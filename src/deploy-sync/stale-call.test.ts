@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { isRedirect, redirect } from "@tanstack/react-router";
 import { describe, it, vi } from "vitest";
 import { BUILD_HEADER, BUILD_ID, STALE_HEADER, STALE_MESSAGE } from "./build-id.js";
 import { guardServerFunction, missingServerFunctionId, withBuildHeader } from "./stale-call.js";
@@ -98,5 +99,25 @@ describe("withBuildHeader", () => {
     assert.equal(withBuildHeader(named), named);
     const bare = { context: {} };
     assert.equal(withBuildHeader(bare), bare);
+  });
+
+  it("keeps a TanStack redirect a redirect, with its destination", () => {
+    const original = redirect({ to: "/" });
+    const result = withBuildHeader({ response: original });
+
+    assert.equal(result.response.headers.get(BUILD_HEADER), BUILD_ID);
+    assert.ok(isRedirect(result.response));
+    assert.equal(result.response.status, 307);
+    assert.deepEqual(Reflect.get(result.response, "options"), Reflect.get(original, "options"));
+  });
+
+  it("keeps extra fields when a read-only reply has to be copied", () => {
+    const readOnly = Object.assign(Response.redirect("http://hub.test/", 302), {
+      options: { to: "/" },
+    });
+    const result = withBuildHeader({ response: readOnly });
+
+    assert.equal(result.response.headers.get(BUILD_HEADER), BUILD_ID);
+    assert.deepEqual(Reflect.get(result.response, "options"), { to: "/" });
   });
 });

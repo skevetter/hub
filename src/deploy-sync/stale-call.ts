@@ -29,15 +29,27 @@ function hasResponse(value: unknown): value is { response: Response } {
   );
 }
 
+function nameBuildOn(response: Response): Response {
+  try {
+    response.headers.set(BUILD_HEADER, BUILD_ID);
+    return response;
+  } catch {
+    // Headers of a redirect or error reply are read-only, so the reply is copied.
+    const copy = Object.assign(new Response(response.body, response), response);
+    copy.headers.set(BUILD_HEADER, BUILD_ID);
+    return copy;
+  }
+}
+
 /**
  * Start copies headers set with `setResponseHeader` onto successful replies only, so a 405 or any
- * other non-2xx answer would reach the tab without the build. Name it on the reply itself.
+ * other non-2xx answer would reach the tab without the build. Name it on the reply itself, in
+ * place when it can be, because Start reads fields it keeps on its own redirect replies.
  */
 export function withBuildHeader<T>(result: T): T {
   if (!hasResponse(result) || result.response.headers.has(BUILD_HEADER)) return result;
-  const named = new Response(result.response.body, result.response);
-  named.headers.set(BUILD_HEADER, BUILD_ID);
-  return { ...result, response: named };
+  const named = nameBuildOn(result.response);
+  return named === result.response ? result : { ...result, response: named };
 }
 
 export interface StaleCallFields {
