@@ -12,7 +12,13 @@ test("cleans only the closed pull request's caches with the narrowest token", ()
   assert.doesNotMatch(workflow, /pull_request_target|workflow_run|actions\/checkout/u);
   assert.match(workflow, /^permissions: \{\}$/mu);
   assert.equal(workflow.match(/^ {6}\w[\w-]*: (?:read|write)$/gmu).join(), "      actions: write");
-  assert.match(workflow, /head\.repo\.full_name == github\.repository/u);
-  assert.match(workflow, /--ref "refs\/pull\/\$PR_NUMBER\/merge"/u);
+  assert.match(
+    workflow,
+    /^ {4}if: github\.repository == 'skevetter\/hub' && github\.event\.pull_request\.head\.repo\.full_name == github\.repository$/mu,
+  );
+  assert.match(
+    workflow,
+    /run: gh cache delete --all --succeed-on-no-caches --ref "refs\/pull\/\$PR_NUMBER\/merge" --repo "\$GITHUB_REPOSITORY"$/mu,
+  );
   assert.match(workflow, /PR_NUMBER: \$\{\{ github\.event\.pull_request\.number \}\}/u);
 });
