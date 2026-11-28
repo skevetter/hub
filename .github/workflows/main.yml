@@ -159,7 +159,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     # The job-wide cap includes quiet, install and rollback. Slow SSH exchanges can exhaust it before all polls finish.
-    timeout-minutes: 55
+    timeout-minutes: 60
     permissions:
       contents: read
     outputs:
