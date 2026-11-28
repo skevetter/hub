@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import { ReloadNotice } from "../components/app/reload-notice.js";
 import { NotFoundPage } from "../components/app/route-state.js";
 import { InitialThemeContext } from "../theme/index.js";
 import { THEME_SCRIPT } from "../theme/preference.js";
@@ -51,7 +52,10 @@ function Document({ children }: { children: ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        <InitialThemeContext value={choice}>{children}</InitialThemeContext>
+        <InitialThemeContext value={choice}>
+          {children}
+          <ReloadNotice />
+        </InitialThemeContext>
         <Scripts />
       </body>
     </html>
