@@ -45,7 +45,15 @@ test("an old tab after a deploy shows a reload prompt, and the server logs a war
   await openOrganization(hub, page);
   await pointServerFunctionsAtAnUnknownId(page);
 
+  const stale = page.waitForResponse((reply) =>
+    reply.url().includes(`/_serverFn/${UNKNOWN_FUNCTION}`),
+  );
   await clickOrganizationLink(page, "Daemons");
+  const reply = await stale;
+  expect(reply.status()).toBe(409);
+  expect(reply.headers()["x-hub-stale"]).toBe("1");
+  expect(reply.headers()["x-hub-build"]).toMatch(/^[A-Za-z0-9_-]{1,64}$/u);
+  expect(reply.headers()["cache-control"]).toBe("no-store");
   const notice = reloadNotice(page);
   await expect(notice).toBeVisible();
   await expect(notice).toHaveAttribute("role", "alert");
@@ -62,17 +70,21 @@ test("an old tab after a deploy shows a reload prompt, and the server logs a war
     expect(await page.evaluate(() => Reflect.get(window, "staleTabMarker"))).toBe("kept");
   });
 
-  await test.step("the server answered 409 and logged one warning, not an error", async () => {
-    const logs = hub.primaryApplication().logs().replace(ANSI_COLOR, "");
-    const entries = logs
-      .split(/^(?=\[\d{4}-\d{2}-\d{2} )/mu)
-      .filter((entry) => entry.includes("Stale server function call"));
-    expect(entries.length).toBeGreaterThan(0);
-    for (const entry of entries) {
+  await test.step("the server logged a warning, not an error", async () => {
+    const staleEntries = () =>
+      hub
+        .primaryApplication()
+        .logs()
+        .replace(ANSI_COLOR, "")
+        .split(/^(?=\[\d{4}-\d{2}-\d{2} )/mu)
+        .filter((entry) => entry.includes("Stale server function call"));
+    await expect.poll(() => staleEntries().length).toBeGreaterThan(0);
+    for (const entry of staleEntries()) {
       expect(entry).toMatch(/\bWARN\b/u);
       expect(entry).not.toMatch(/\bERROR\b/u);
       expect(entry).toContain(UNKNOWN_FUNCTION);
     }
+    const logs = hub.primaryApplication().logs();
     expect(logs).not.toContain("Server function info not found");
   });
 
@@ -103,6 +115,46 @@ test("a normal answer from another build also prompts for a reload", async ({ hu
   await expect(reloadNotice(page)).toBeVisible();
   // The call itself still worked, so the reader sees the page they asked for.
   await expect(page.getByRole("heading", { name: "Daemons", exact: true, level: 1 })).toBeVisible();
+});
+
+test("every server function reply names the build, including a refusal", async ({ hub, page }) => {
+  await openOrganization(hub, page);
+  const read = page.waitForResponse(
+    (reply) =>
+      new URL(reply.url()).pathname.startsWith("/_serverFn/") && reply.request().method() === "GET",
+  );
+  await clickOrganizationLink(page, "Daemons");
+  const first = await read;
+  expect(first.headers()["x-hub-build"]).toMatch(/^[A-Za-z0-9_-]{1,64}$/u);
+
+  // A function that now expects another method answers 405 from inside the handler.
+  const path = new URL(first.url()).pathname;
+  const refusal = await page.evaluate(async (target) => {
+    const reply = await fetch(target, { method: "DELETE", headers: { "x-tsr-serverFn": "true" } });
+    return { status: reply.status, build: reply.headers.get("x-hub-build") };
+  }, path);
+  expect(refusal.status).toBe(405);
+  expect(refusal.build).toBe(first.headers()["x-hub-build"]);
+});
+
+test("a cross-site call to an unknown function is still refused by the CSRF check", async ({
+  hub,
+  page,
+}) => {
+  await openOrganization(hub, page);
+  const reply = await page.request.post(
+    `${new URL(page.url()).origin}/_serverFn/${UNKNOWN_FUNCTION}`,
+    {
+      headers: {
+        origin: "https://attacker.example",
+        "sec-fetch-site": "cross-site",
+        "x-tsr-serverFn": "true",
+      },
+      data: "{}",
+    },
+  );
+  expect(reply.status()).toBe(403);
+  expect(reply.headers()["x-hub-stale"]).toBeUndefined();
 });
 
 test("the prompt fits a 320 px phone with a 44 px Reload button", async ({ hub, page }) => {

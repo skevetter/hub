@@ -20,6 +20,26 @@ function staleResponse(): Response {
   });
 }
 
+function hasResponse(value: unknown): value is { response: Response } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "response" in value &&
+    value.response instanceof Response
+  );
+}
+
+/**
+ * Start copies headers set with `setResponseHeader` onto successful replies only, so a 405 or any
+ * other non-2xx answer would reach the tab without the build. Name it on the reply itself.
+ */
+export function withBuildHeader<T>(result: T): T {
+  if (!hasResponse(result) || result.response.headers.has(BUILD_HEADER)) return result;
+  const named = new Response(result.response.body, result.response);
+  named.headers.set(BUILD_HEADER, BUILD_ID);
+  return { ...result, response: named };
+}
+
 export interface StaleCallFields {
   staleFunctionId: string;
   clientBuild: string;
@@ -45,7 +65,7 @@ export async function guardServerFunction<T>(options: GuardOptions<T>): Promise<
   if (handlerType !== "serverFn") return next();
   nameBuild();
   try {
-    return await next();
+    return withBuildHeader(await next());
   } catch (error) {
     const functionId = missingServerFunctionId(error);
     if (functionId === undefined) throw error;

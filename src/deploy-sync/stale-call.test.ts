@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
 import { BUILD_HEADER, BUILD_ID, STALE_HEADER, STALE_MESSAGE } from "./build-id.js";
-import { guardServerFunction, missingServerFunctionId } from "./stale-call.js";
+import { guardServerFunction, missingServerFunctionId, withBuildHeader } from "./stale-call.js";
 
 type Handler = "serverFn" | "router";
 
@@ -70,5 +70,33 @@ describe("guardServerFunction", () => {
     const { result, nameBuild } = setup("router", () => Promise.reject(failure));
     await assert.rejects(result, (thrown) => thrown === failure);
     assert.equal(nameBuild.mock.calls.length, 0);
+  });
+});
+
+describe("withBuildHeader", () => {
+  it("names the build on a non-2xx reply and keeps its status, body and headers", async () => {
+    const reply = new Response("expected GET method. Got POST", {
+      status: 405,
+      headers: { Allow: "GET" },
+    });
+    const result = withBuildHeader({ request: "kept", response: reply });
+
+    assert.equal(result.request, "kept");
+    assert.equal(result.response.status, 405);
+    assert.equal(result.response.headers.get("Allow"), "GET");
+    assert.equal(result.response.headers.get(BUILD_HEADER), BUILD_ID);
+    assert.equal(await result.response.text(), "expected GET method. Got POST");
+  });
+
+  it("works on a reply whose headers cannot be changed", () => {
+    const result = withBuildHeader({ response: Response.redirect("http://hub.test/", 302) });
+    assert.equal(result.response.headers.get(BUILD_HEADER), BUILD_ID);
+  });
+
+  it("leaves a reply that already names a build, and results without a reply, alone", () => {
+    const named = { response: new Response("", { headers: { [BUILD_HEADER]: "x" } }) };
+    assert.equal(withBuildHeader(named), named);
+    const bare = { context: {} };
+    assert.equal(withBuildHeader(bare), bare);
   });
 });

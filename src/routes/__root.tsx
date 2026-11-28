@@ -29,18 +29,9 @@ export const Route = createRootRouteWithContext<{
     ],
   }),
   shellComponent: Document,
-  component: RootLayout,
+  component: Outlet,
   notFoundComponent: NotFound,
 });
-
-function RootLayout() {
-  return (
-    <>
-      <Outlet />
-      <ReloadNotice />
-    </>
-  );
-}
 
 function NotFound() {
   return (
@@ -61,7 +52,10 @@ function Document({ children }: { children: ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        <InitialThemeContext value={choice}>{children}</InitialThemeContext>
+        <InitialThemeContext value={choice}>
+          {children}
+          <ReloadNotice />
+        </InitialThemeContext>
         <Scripts />
       </body>
     </html>
