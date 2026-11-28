@@ -178,7 +178,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        index: [1, 2, 3]
+        index: [1, 2, 3, 4, 5]
     env:
       PASEO_E2E_WORKTREE: ${{ github.workspace }}/paseo-source
     steps:
@@ -220,7 +220,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Run built-app browser shard
         env:
-          SHARD: ${{ matrix.index }}/3
+          SHARD: ${{ matrix.index }}/${{ strategy.job-total }}
         run: npm run test:e2e:browser -- --shard "$SHARD"
 
   hub-e2e:

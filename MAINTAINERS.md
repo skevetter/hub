@@ -11,10 +11,10 @@ This guide covers repository operations for maintainers. Product usage belongs i
    the built-only tests, and confirms the six shards and built-only tests cover every test
    file exactly once. Static runs both regular lint and strict lint. Strict lint checks
    applicable changed files against the comparison base.
-2. On pull requests, UI paths also trigger three browser shards, Hub integration paths
+2. On pull requests, UI paths also trigger five browser shards, Hub integration paths
    trigger Hub E2E, and workflow paths trigger workflow and shell lint. The required check
    checks the results for the jobs that apply.
-3. [Nightly](.github/workflows/nightly.yml) runs all three browser shards and Hub E2E
+3. [Nightly](.github/workflows/nightly.yml) runs all five browser shards and Hub E2E
    regardless of changed paths. It skips static checks, Docker smoke, unit shards, and
    workflow lint.
 
