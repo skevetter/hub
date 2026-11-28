@@ -64,8 +64,8 @@ export function DeviceCardSkeleton({ detailCount }: { detailCount: 2 | 3 }) {
           <Skeleton className={GLYPH} />
           <div className="grid min-w-0 flex-1 gap-0.5">
             <Skeleton className="h-5 w-32 max-w-full" />
-            <div className="grid gap-1">
-              <Skeleton className="h-4 w-64 max-w-full" />
+            <div className="grid min-w-0 gap-1">
+              <Skeleton className="h-4 w-full max-w-64" />
               <Skeleton className="h-3 w-24 sm:hidden" />
             </div>
           </div>
