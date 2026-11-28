@@ -31,7 +31,7 @@ export const test = base.extend<{
   billing: [false, { option: true }],
   providerScenario: ["connected" as BrowserProviderScenario, { option: true }],
   // Set with `test.use({ bootPrimary: false })` for journeys that start every application they
-  // use. Touching `hub.primaryApplication()` then throws instead of booting one nobody asked for.
+  // use. Reading a property of `hub.primaryApplication()` then throws instead of booting one.
   bootPrimary: [true, { option: true }],
   hub: async (
     { browser, browserName, page, context, billing, bootPrimary, providerScenario },

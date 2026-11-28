@@ -15,9 +15,8 @@ const bob = {
   password: "bob-phase-three-password",
 };
 
-// Most journeys here start a second application next to the fixture's own. Two boots and
-// teardown take about 8 of 10 s on an idle 12-CPU machine, so a loaded runner can reach the
-// 30 s default. With ten parallel workers locally, most journeys did.
+// A journey here takes 5 to 11 s on an idle 12-CPU machine, so a loaded runner can reach the
+// 30 s default. With ten parallel workers locally, most did when they still booted two apps.
 test.describe.configure({ timeout: 90_000 });
 
 test("connects verified providers per organization and disconnects through confirmation", async ({
@@ -96,7 +95,7 @@ test.describe("without provider credentials", () => {
 });
 
 // These journeys start every application they use, so the fixture's own would sit unused.
-test.describe("journeys that start their own application", () => {
+test.describe(() => {
   test.use({ bootPrimary: false });
 
   test("keeps GitHub owner approval terminal and retryable", async ({ hub }) => {

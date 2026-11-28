@@ -27,7 +27,7 @@ test("operator bootstraps the instance and manages an API key", async ({ hub }) 
 });
 
 // These journeys start every application they use, so the fixture's own would sit unused.
-test.describe("journeys that start their own application", () => {
+test.describe(() => {
   test.use({ bootPrimary: false });
 
   test("invite-only signup binds the invited email", async ({ hub }) => {
