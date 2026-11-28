@@ -585,14 +585,14 @@ class PgDatabase implements Database {
     backfillTemporaryCredentialFact(this.pool, id);
 
   scanAuxiliaryPayloads: Database["scanAuxiliaryPayloads"] = (kind, after, cutoff, limit) =>
-    scanAuxiliaryPayloads(this.pool, kind, after, cutoff, limit);
+    scanAuxiliaryPayloads(this.pool, { kind, after, cutoff, limit });
   expireLaunchIntent: Database["expireLaunchIntent"] = (id, cutoff, now) =>
     expireLaunchIntent(this.pool, id, cutoff, now);
   reduceSessionOptions: Database["reduceSessionOptions"] = (id, cutoff, now) =>
-    reduceSessionOptions(this.pool, this.locks, id, cutoff, now);
+    reduceSessionOptions(this.pool, this.locks, { id, cutoff, now });
 
   scanReceiptPayloads: Database["scanReceiptPayloads"] = (after, cutoff, limit, state) =>
-    scanReceiptPayloads(this.pool, after, cutoff, limit, state);
+    scanReceiptPayloads(this.pool, { after, cutoff, limit, state });
   expireReceiptPayload: Database["expireReceiptPayload"] = (id, cutoff, now) =>
     expireReceiptPayload(this.pool, id, cutoff, now);
   scanGitHubSyncPayloads: Database["scanGitHubSyncPayloads"] = (after, cutoff, limit) =>
