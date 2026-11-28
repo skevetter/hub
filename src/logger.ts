@@ -164,27 +164,28 @@ function redactValue(
   path: readonly string[],
   scrubValues: readonly string[],
 ): unknown {
-  const normalizedKey = key === undefined ? undefined : normalizeKey(key);
-  if (
-    normalizedKey !== undefined &&
-    isSensitiveKey(normalizedKey) &&
-    !isSafeErrorDiagnosticPath(path, normalizedKey)
-  ) {
-    return REDACTED;
-  }
+  if (isRedactedKey(key, path)) return REDACTED;
   if (typeof value === "string") return redactString(value, key, scrubValues);
   if (Array.isArray(value)) {
     return value.map((item) => redactValue(item, undefined, path, scrubValues));
   }
-  if (value instanceof Error) {
-    const owned = errorRedactionOptions(value);
-    return serializeError(value, owned.scrubValues === undefined ? { scrubValues } : owned);
-  }
+  if (value instanceof Error) return redactError(value, scrubValues);
   if (value instanceof Date) return value;
   if (typeof value === "object" && value !== null) {
     return redactObject(value, path, scrubValues);
   }
   return value;
+}
+
+function isRedactedKey(key: string | undefined, path: readonly string[]): boolean {
+  if (key === undefined) return false;
+  const normalizedKey = normalizeKey(key);
+  return isSensitiveKey(normalizedKey) && !isSafeErrorDiagnosticPath(path, normalizedKey);
+}
+
+function redactError(error: Error, scrubValues: readonly string[]): Record<string, unknown> {
+  const owned = errorRedactionOptions(error);
+  return serializeError(error, owned.scrubValues === undefined ? { scrubValues } : owned);
 }
 
 function redactObject(

@@ -4,7 +4,7 @@ import { describe, it } from "vitest";
 import { z } from "zod";
 
 import { reportFailure } from "./failures/index.js";
-import { createLogger, errorForLog } from "./logger.js";
+import { createLogger, errorForLog, redact } from "./logger.js";
 
 class CaptureStream extends Writable {
   chunks: string[] = [];
@@ -178,6 +178,107 @@ describe("logger redaction", () => {
     assert.match(output, /"cause":/u);
     assert.match(output, /"type":"Error"/u);
     assert.doesNotMatch(output, /provider failed/u);
+  });
+});
+
+describe("redact value handling", () => {
+  it("redacts by key name, suffix and credential parts, and keeps ordinary values", () => {
+    const when = new Date(0);
+    const result = logRecordSchema.parse(
+      redact({
+        password: "p1",
+        Client_Secret: "s1",
+        apiKey: "k1",
+        sessionToken: "t1",
+        userCredentialsRef: "c1",
+        requestSignature: "sig1",
+        message: "m1",
+        label: "kept",
+        count: 3,
+        flag: true,
+        nothing: null,
+        missing: undefined,
+        when,
+        stamp_token: when,
+      }),
+    );
+
+    assert.deepEqual(result, {
+      password: "[Redacted]",
+      Client_Secret: "[Redacted]",
+      apiKey: "[Redacted]",
+      sessionToken: "[Redacted]",
+      userCredentialsRef: "[Redacted]",
+      requestSignature: "[Redacted]",
+      message: "[Redacted]",
+      label: "kept",
+      count: 3,
+      flag: true,
+      nothing: null,
+      missing: undefined,
+      when,
+      stamp_token: "[Redacted]",
+    });
+    assert.equal(result["when"], when);
+  });
+
+  it("walks arrays and nested objects, and strips URL credentials, query and fragment", () => {
+    const result = redact({
+      url: "https://user:pw@host.test/path?code=abc#frag",
+      href: "not a url",
+      text: "see https://user:pw@host.test/x?y=1 now",
+      list: ["plain", { token: "x" }, ["https://u:p@h.test/p?q=1#f"]],
+      nested: { deeper: { secret: "s", note: "n" } },
+    });
+
+    assert.deepEqual(result, {
+      url: "https://host.test/path",
+      href: "[Redacted]",
+      text: "see https://host.test/x now",
+      list: ["plain", { token: "[Redacted]" }, ["https://h.test/p"]],
+      nested: { deeper: { secret: "[Redacted]", note: "n" } },
+    });
+  });
+
+  it("keeps code, cause and stack only under an err path", () => {
+    const result = redact({
+      err: { code: "E1", stack: "s", cause: "c", token: "t", message: "m", nested: { code: "E2" } },
+      other: { code: "E1", stack: "s", cause: "c" },
+    });
+
+    assert.deepEqual(result, {
+      err: {
+        code: "E1",
+        stack: "s",
+        cause: "c",
+        token: "[Redacted]",
+        message: "[Redacted]",
+        nested: { code: "E2" },
+      },
+      other: { code: "[Redacted]", stack: "[Redacted]", cause: "[Redacted]" },
+    });
+  });
+
+  it("passes top-level primitives through and scrubs known values in strings", () => {
+    assert.equal(redact(5), 5);
+    assert.equal(redact(null), null);
+    assert.equal(redact(undefined), undefined);
+    assert.equal(redact("a secret-x b", { scrubValues: ["secret-x"] }), "a [Redacted] b");
+    assert.equal(redact("plain"), "plain");
+  });
+
+  it("serializes an Error value without its message and honors the scrub values it owns", () => {
+    const plain = new Error("boom secret-x");
+    plain.stack = "Error: boom secret-x\n    at f (/a.js:1:1) secret-x";
+    assert.deepEqual(redact({ failure: plain }, { scrubValues: ["secret-x"] }), {
+      failure: { type: "Error", stack: "    at f (/a.js:1:1) [Redacted]" },
+    });
+
+    const owned = errorForLog(new Error("m"), { scrubValues: ["owned-x"] });
+    owned.stack = "Error: m\n    at owned-x outer-y (/a.js:1:1)";
+    assert.deepEqual(redact({ failure: owned }, { scrubValues: ["outer-y"] }), {
+      failure: { type: "Error", stack: "    at [Redacted] outer-y (/a.js:1:1)" },
+    });
   });
 });
 
