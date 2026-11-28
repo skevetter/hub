@@ -12,41 +12,47 @@ export const DEFAULT_WEBHOOK_OPTIONS: WebhookOptions = Object.freeze({
   maxActiveRuns: 25,
 });
 
+interface IntegerSetting {
+  readonly name: string;
+  readonly min: number;
+  readonly max: number;
+  readonly fallback: number;
+}
+
 export function readWebhookOptions(
   env: Readonly<Record<string, string | undefined>>,
 ): WebhookOptions {
   return {
-    maxBytes: readInteger(
-      env,
-      "PASEO_HUB_WEBHOOK_MAX_BYTES",
-      1_024,
-      1_048_576,
-      DEFAULT_WEBHOOK_OPTIONS.maxBytes,
-    ),
-    ratePerMinute: readInteger(
-      env,
-      "PASEO_HUB_WEBHOOK_RATE_PER_MINUTE",
-      1,
-      6_000,
-      DEFAULT_WEBHOOK_OPTIONS.ratePerMinute,
-    ),
-    burst: readInteger(env, "PASEO_HUB_WEBHOOK_BURST", 1, 1_000, DEFAULT_WEBHOOK_OPTIONS.burst),
-    maxActiveRuns: readInteger(
-      env,
-      "PASEO_HUB_WEBHOOK_MAX_ACTIVE_RUNS",
-      1,
-      1_000,
-      DEFAULT_WEBHOOK_OPTIONS.maxActiveRuns,
-    ),
+    maxBytes: readInteger(env, {
+      name: "PASEO_HUB_WEBHOOK_MAX_BYTES",
+      min: 1_024,
+      max: 1_048_576,
+      fallback: DEFAULT_WEBHOOK_OPTIONS.maxBytes,
+    }),
+    ratePerMinute: readInteger(env, {
+      name: "PASEO_HUB_WEBHOOK_RATE_PER_MINUTE",
+      min: 1,
+      max: 6_000,
+      fallback: DEFAULT_WEBHOOK_OPTIONS.ratePerMinute,
+    }),
+    burst: readInteger(env, {
+      name: "PASEO_HUB_WEBHOOK_BURST",
+      min: 1,
+      max: 1_000,
+      fallback: DEFAULT_WEBHOOK_OPTIONS.burst,
+    }),
+    maxActiveRuns: readInteger(env, {
+      name: "PASEO_HUB_WEBHOOK_MAX_ACTIVE_RUNS",
+      min: 1,
+      max: 1_000,
+      fallback: DEFAULT_WEBHOOK_OPTIONS.maxActiveRuns,
+    }),
   };
 }
 
 function readInteger(
   env: Readonly<Record<string, string | undefined>>,
-  name: string,
-  min: number,
-  max: number,
-  fallback: number,
+  { name, min, max, fallback }: IntegerSetting,
 ): number {
   const raw = env[name]?.trim();
   if (raw === undefined) return fallback;
