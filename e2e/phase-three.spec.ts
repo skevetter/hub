@@ -15,6 +15,11 @@ const bob = {
   password: "bob-phase-three-password",
 };
 
+// Most journeys here start a second application next to the fixture's own. On an idle 12-CPU
+// machine that is about 8 of 10 s (two boots and teardown) and none of it is a wait, so a loaded
+// 4-CPU runner reaches the 30 s default. Ten parallel workers locally push every journey to 30 s.
+test.describe.configure({ timeout: 90_000 });
+
 test("connects verified providers per organization and disconnects through confirmation", async ({
   hub,
 }) => {
