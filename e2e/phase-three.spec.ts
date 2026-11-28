@@ -15,6 +15,11 @@ const bob = {
   password: "bob-phase-three-password",
 };
 
+// Most journeys here start a second application next to the fixture's own. Two boots and
+// teardown take about 8 of 10 s on an idle 12-CPU machine, so a loaded runner can reach the
+// 30 s default. With ten parallel workers locally, most journeys did.
+test.describe.configure({ timeout: 90_000 });
+
 test("connects verified providers per organization and disconnects through confirmation", async ({
   hub,
 }) => {
