@@ -18,7 +18,7 @@ import { CrumbLink } from "./crumb-link.js";
 import { NavItem, PHONE_TAB_CLASS, type NavigationItem } from "./navigation-group.js";
 
 const PHONE_CRUMB_LINK =
-  "relative z-10 -mt-1.5 -mb-5.5 -mx-2.5 truncate px-2.5 pt-1.5 pb-5.5 underline-offset-4 hover:underline focus-visible:underline";
+  "relative z-10 -mt-1.5 -mb-5.5 -mx-2 truncate px-2 pt-1.5 pb-5.5 underline-offset-4 hover:underline focus-visible:underline";
 
 export function PhoneHeader({
   scope,
@@ -53,12 +53,12 @@ function PhoneTrail({ scope, organizationSlug }: { scope: string; organizationSl
   const parents = breadcrumbs.slice(0, -1);
   return (
     <nav aria-label="Breadcrumb" className="grid min-w-0">
-      <span className="flex min-w-0 items-center gap-1 text-xs text-rail-muted">
+      <span className="flex min-w-0 items-center gap-2 text-xs text-rail-muted">
         <CrumbLink to={`/o/${organizationSlug}/home`} className={PHONE_CRUMB_LINK}>
           {scope}
         </CrumbLink>
         {parents.map((entry) => (
-          <span key={`${entry.to}:${entry.label}`} className="flex min-w-0 items-center gap-1">
+          <span key={`${entry.to}:${entry.label}`} className="flex min-w-0 items-center gap-2">
             <span aria-hidden="true">/</span>
             <CrumbLink to={entry.to} className={PHONE_CRUMB_LINK}>
               {entry.label}

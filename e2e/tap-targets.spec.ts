@@ -90,6 +90,20 @@ test("breadcrumb and settings tab links have 44 px hit areas on a phone and look
     const header = await page.locator("header").first().boundingBox();
     expect(header?.height).toBe(48);
   });
+
+  await test.step("at 320 px neighbouring breadcrumb links do not overlap", async () => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    const boxes = await Promise.all((await trail.all()).map((link) => link.boundingBox()));
+    expect(boxes.length).toBeGreaterThanOrEqual(2);
+    for (const [index, box] of boxes.entries()) {
+      expect(box, `link ${String(index + 1)}`).not.toBeNull();
+      const next = boxes[index + 1];
+      if (next === undefined) continue;
+      expect((box?.x ?? 0) + (box?.width ?? 0), `link ${String(index + 1)}`).toBeLessThanOrEqual(
+        next?.x ?? 0,
+      );
+    }
+  });
 });
 
 test("the role Selects on the team page are 44 px on a phone and keep their desktop size above it", async ({
@@ -105,4 +119,42 @@ test("the role Selects on the team page are 44 px on a phone and keep their desk
   await page.getByRole("button", { name: "Invite member" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expectFieldHeights(page, 2);
+});
+
+test("a checkbox row is 44 px taller-hit on a phone and a tap at its edge toggles it", async ({
+  hub,
+  page,
+}) => {
+  await hub.signUpAs("owner", owner);
+  await hub.createOrganization("owner", "Acme");
+  const daemon = await hub.connectProviderDaemon("owner", "Acme");
+  const triggers = new OrganizationTriggers(page);
+  await triggers.open();
+  await triggers.startNew();
+  await triggers.configureManual({
+    name: "checkbox-target",
+    daemon,
+    cwd: "/workspace/acme",
+    agent: AGENT,
+    mode: "full-access",
+    thinking: "low",
+    prompt: "Review the request.",
+  });
+  const rows = page.locator("label").filter({ has: page.getByRole("checkbox") });
+  expect(await rows.count()).toBeGreaterThanOrEqual(2);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const desktop = await Promise.all((await rows.all()).map((row) => row.boundingBox()));
+  await page.setViewportSize({ width: 320, height: 900 });
+  for (const [index, row] of (await rows.all()).entries()) {
+    const box = await row.boundingBox();
+    const before = desktop[index];
+    expect(box?.height, `row ${String(index + 1)}`).toBeGreaterThanOrEqual(44);
+    expect(box?.width).toBeGreaterThanOrEqual(44);
+    expect(before?.height).toBeLessThan(box?.height ?? 0);
+    const checkbox = row.getByRole("checkbox");
+    const was = await checkbox.isChecked();
+    await row.click({ position: { x: 4, y: (box?.height ?? 0) - 4 } });
+    expect(await checkbox.isChecked()).toBe(!was);
+  }
+  await expectNoSidewaysScroll(page);
 });

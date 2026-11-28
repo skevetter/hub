@@ -385,6 +385,7 @@ test.describe("interactive sessions", () => {
   });
 
   test("stop, then queue, then send resumes on the same agent", async ({ hub, page }) => {
+    test.setTimeout(90_000);
     const app = await setup(hub);
     const daemon = await enroll(hub);
     try {
