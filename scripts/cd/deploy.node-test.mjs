@@ -467,3 +467,8 @@ test("rejects malformed refusal replies and accepts the protocol reasons", () =>
   }
   assert.equal(execute("selftest", { REFUSAL: "unknown-reason" }).status, 1);
 });
+
+test("keeps the smoke call open for the host's 180 second daemon window", () => {
+  const wrapper = readFileSync(fileURLToPath(new URL("./ssh.sh", import.meta.url)), "utf8");
+  assert.match(wrapper, /smoke\\ \*\) seconds=240 ;;/u);
+});

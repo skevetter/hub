@@ -10,7 +10,7 @@ cd_ssh() {
     pause\ *) seconds=8; connect_seconds=5; timeout_option=--signal=KILL ;;
     install\ *|rollback|record\ *) seconds=30 ;;
     backup\ *) seconds=330 ;;
-    smoke\ *) seconds=150 ;;
+    smoke\ *) seconds=240 ;;
     quiet\ *) seconds=630 ;;
     wait\ 60) seconds=100 ;;
     wait\ *) seconds=150 ;;
