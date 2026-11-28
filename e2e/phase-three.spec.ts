@@ -15,9 +15,8 @@ const bob = {
   password: "bob-phase-three-password",
 };
 
-// Most journeys here start a second application next to the fixture's own. Two boots and
-// teardown take about 8 of 10 s on an idle 12-CPU machine, so a loaded runner can reach the
-// 30 s default. With ten parallel workers locally, most journeys did.
+// A journey here takes 5 to 11 s on an idle 12-CPU machine, so a loaded runner can reach the
+// 30 s default. With ten parallel workers locally, most did when they still booted two apps.
 test.describe.configure({ timeout: 90_000 });
 
 test("connects verified providers per organization and disconnects through confirmation", async ({
@@ -95,56 +94,61 @@ test.describe("without provider credentials", () => {
   });
 });
 
-test("keeps GitHub owner approval terminal and retryable", async ({ hub }) => {
-  await hub.proveGitHubApprovalRequired(alice);
-});
+// These journeys start every application they use, so the fixture's own would sit unused.
+test.describe(() => {
+  test.use({ bootPrimary: false });
 
-test("fails closed for forged, expired, and replayed connection state", async ({ hub }) => {
-  await hub.proveConnectionStateBoundaries({
-    name: "State Alice",
-    email: "state-alice@example.com",
-    password: "state-boundaries-phase-three-password",
+  test("keeps GitHub owner approval terminal and retryable", async ({ hub }) => {
+    await hub.proveGitHubApprovalRequired(alice);
   });
-});
 
-test("returns a callback without a session to Connections", async ({ hub }) => {
-  await hub.proveSignedOutConnectionReturn({
-    name: "Signed-out Alice",
-    email: "signed-out-alice@example.com",
-    password: "signed-out-return-phase-three-password",
+  test("fails closed for forged, expired, and replayed connection state", async ({ hub }) => {
+    await hub.proveConnectionStateBoundaries({
+      name: "State Alice",
+      email: "state-alice@example.com",
+      password: "state-boundaries-phase-three-password",
+    });
   });
-});
 
-test("keeps provider installation and guild conflicts unavailable", async ({ hub }) => {
-  await hub.proveProviderConnectionConflicts({
-    name: "Conflict Alice",
-    email: "conflict-alice@example.com",
-    password: "conflict-phase-three-password",
+  test("returns a callback without a session to Connections", async ({ hub }) => {
+    await hub.proveSignedOutConnectionReturn({
+      name: "Signed-out Alice",
+      email: "signed-out-alice@example.com",
+      password: "signed-out-return-phase-three-password",
+    });
   });
-});
 
-test("keeps URL scope across organization switches and rejects replaced accounts", async ({
-  hub,
-}) => {
-  await hub.proveStaleConnectionScopeReplacement(
-    {
-      name: "Stale Alice",
-      email: "stale-alice@example.com",
-      password: "stale-phase-three-password",
-    },
-    {
-      name: "Replacement Alice",
-      email: "replacement-alice@example.com",
-      password: "replacement-phase-three-password",
-    },
-  );
-});
+  test("keeps provider installation and guild conflicts unavailable", async ({ hub }) => {
+    await hub.proveProviderConnectionConflicts({
+      name: "Conflict Alice",
+      email: "conflict-alice@example.com",
+      password: "conflict-phase-three-password",
+    });
+  });
 
-test("locks account context while provider starts are pending", async ({ hub }) => {
-  await hub.proveProviderStartLocksAccountContext({
-    name: "Redirect Alice",
-    email: "redirect-alice@example.com",
-    password: "redirect-phase-three-password",
+  test("keeps URL scope across organization switches and rejects replaced accounts", async ({
+    hub,
+  }) => {
+    await hub.proveStaleConnectionScopeReplacement(
+      {
+        name: "Stale Alice",
+        email: "stale-alice@example.com",
+        password: "stale-phase-three-password",
+      },
+      {
+        name: "Replacement Alice",
+        email: "replacement-alice@example.com",
+        password: "replacement-phase-three-password",
+      },
+    );
+  });
+
+  test("locks account context while provider starts are pending", async ({ hub }) => {
+    await hub.proveProviderStartLocksAccountContext({
+      name: "Redirect Alice",
+      email: "redirect-alice@example.com",
+      password: "redirect-phase-three-password",
+    });
   });
 });
 
