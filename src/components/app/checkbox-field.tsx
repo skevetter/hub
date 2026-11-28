@@ -40,7 +40,7 @@ export function CheckboxField({
     [onChange],
   );
   return (
-    <label htmlFor={id} className="flex cursor-pointer items-start gap-3">
+    <label htmlFor={id} className="flex cursor-pointer items-start gap-3 max-md:py-3">
       <CheckboxInput
         id={id}
         {...(name === undefined ? {} : { name })}
