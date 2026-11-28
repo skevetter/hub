@@ -96,12 +96,22 @@ async function checkReceipts(
   );
 }
 
+function requireProof<T>(proof: T | undefined): T {
+  if (proof === undefined)
+    throw new Error("receipt proof invariant: expected one proof per receipt");
+  return proof;
+}
+
+export interface ReceiptPayloadScanOptions {
+  after: string | null;
+  cutoff: Date;
+  limit: number;
+  state?: "intact" | "expiring" | undefined;
+}
+
 export async function scanReceiptPayloads(
   client: QueryHandle,
-  after: string | null,
-  cutoff: Date,
-  limit: number,
-  state: "intact" | "expiring" = "intact",
+  { after, cutoff, limit, state = "intact" }: ReceiptPayloadScanOptions,
 ): Promise<ReceiptExpiryPage> {
   const markerPredicate =
     state === "intact" ? "payload_expiry_state is null" : "payload_expiry_state = 'expiring'";
@@ -131,7 +141,7 @@ export async function scanReceiptPayloads(
     candidates: standalone.map((receipt, index) => ({
       id: receipt.id,
       ageFrom: receipt.receivedAt,
-      disposition: proofs[index]!.disposition,
+      disposition: requireProof(proofs[index]).disposition,
     })),
     nextCursor: receipts.rows.length === limit ? (receipts.rows.at(-1)?.id ?? null) : null,
   };

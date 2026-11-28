@@ -120,12 +120,16 @@ export async function backfillTemporaryCredentialFact(database: DatabaseRuntime,
   });
 }
 
+export interface AuxiliaryPayloadScanOptions {
+  kind: AuxiliaryPayloadKind;
+  after: string | null;
+  cutoff: Date;
+  limit: number;
+}
+
 export async function scanAuxiliaryPayloads(
   database: QueryHandle,
-  kind: AuxiliaryPayloadKind,
-  after: string | null,
-  cutoff: Date,
-  limit: number,
+  { kind, after, cutoff, limit }: AuxiliaryPayloadScanOptions,
 ) {
   const sql = {
     launchIntent: `with page as materialized (
@@ -196,12 +200,16 @@ export async function expireLaunchIntent(
   });
 }
 
+export interface SessionOptionsReduction {
+  id: string;
+  cutoff: Date;
+  now: Date;
+}
+
 export async function reduceSessionOptions(
   database: DatabaseRuntime,
   locks: Locks,
-  id: string,
-  cutoff: Date,
-  now: Date,
+  { id, cutoff, now }: SessionOptionsReduction,
 ) {
   const { rows } = await database.query<{
     id: string;
