@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import { ReloadNotice } from "../components/app/reload-notice.js";
 import { NotFoundPage } from "../components/app/route-state.js";
 import { InitialThemeContext } from "../theme/index.js";
 import { THEME_SCRIPT } from "../theme/preference.js";
@@ -28,9 +29,18 @@ export const Route = createRootRouteWithContext<{
     ],
   }),
   shellComponent: Document,
-  component: Outlet,
+  component: RootLayout,
   notFoundComponent: NotFound,
 });
+
+function RootLayout() {
+  return (
+    <>
+      <Outlet />
+      <ReloadNotice />
+    </>
+  );
+}
 
 function NotFound() {
   return (
