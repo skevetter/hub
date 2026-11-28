@@ -280,6 +280,37 @@ describe("redact value handling", () => {
       failure: { type: "Error", stack: "    at [Redacted] outer-y (/a.js:1:1)" },
     });
   });
+
+  it("falls back to the inherited scrub values when an Error owns options without any", () => {
+    const owned = errorForLog(new Error("m"), { diagnosticMessage: "owned message" });
+    owned.stack = "Error: m\n    at inherited-s (/a.js:1:1)";
+
+    assert.deepEqual(redact({ failure: owned }, { scrubValues: ["inherited-s"] }), {
+      failure: { type: "Error", stack: "    at [Redacted] (/a.js:1:1)" },
+    });
+  });
+
+  it("redacts an Error or an array under a sensitive key before serializing it", () => {
+    const failure = new Error("boom");
+    failure.stack = "Error: boom\n    at f (/a.js:1:1)";
+
+    assert.deepEqual(
+      redact({ token: failure, credentials: ["plain", { note: "n" }], note: "kept" }),
+      { token: "[Redacted]", credentials: "[Redacted]", note: "kept" },
+    );
+  });
+
+  it("serializes Errors inside arrays with the inherited scrub values", () => {
+    const failure = new Error("boom");
+    failure.stack = "Error: boom\n    at f (/a.js:1:1) secret-x";
+
+    assert.deepEqual(
+      redact({ errors: [failure, "secret-x", "kept"] }, { scrubValues: ["secret-x"] }),
+      {
+        errors: [{ type: "Error", stack: "    at f (/a.js:1:1) [Redacted]" }, "[Redacted]", "kept"],
+      },
+    );
+  });
 });
 
 class ProviderTransportError extends Error {}
