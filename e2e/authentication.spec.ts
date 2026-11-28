@@ -26,20 +26,25 @@ test("operator bootstraps the instance and manages an API key", async ({ hub }) 
   });
 });
 
-test("invite-only signup binds the invited email", async ({ hub }) => {
-  await hub.proveInviteOnlyJourney({
-    name: "Invited Member",
-    email: "invited-member@example.com",
-    password: "invited-member-password",
+// These journeys start every application they use, so the fixture's own would sit unused.
+test.describe("journeys that start their own application", () => {
+  test.use({ bootPrimary: false });
+
+  test("invite-only signup binds the invited email", async ({ hub }) => {
+    await hub.proveInviteOnlyJourney({
+      name: "Invited Member",
+      email: "invited-member@example.com",
+      password: "invited-member-password",
+    });
   });
-});
 
-test("disabled registration removes the signup path", async ({ hub }) => {
-  await hub.proveDisabledRegistrationPresentation();
-});
+  test("disabled registration removes the signup path", async ({ hub }) => {
+    await hub.proveDisabledRegistrationPresentation();
+  });
 
-test("disabled organization creation leaves invitation as the path forward", async ({ hub }) => {
-  await hub.proveOrganizationCreationDisabled();
+  test("disabled organization creation leaves invitation as the path forward", async ({ hub }) => {
+    await hub.proveOrganizationCreationDisabled();
+  });
 });
 
 test("verifies signup email and recovers a forgotten password without account disclosure", async ({

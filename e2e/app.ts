@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdir, mkdtemp, open, readFile, rm, unlink } from "node:fs/promises";
 import { promisify } from "node:util";
-import { test as base } from "@playwright/test";
+import { test as base, type TestInfo } from "@playwright/test";
 import { z } from "zod";
 import { PaseoHub, type BuiltApplication, type BuiltApplicationOptions } from "./helpers/hub.js";
 import { SourcePaseo } from "./helpers/source-paseo.js";
@@ -23,14 +23,18 @@ export const test = base.extend<{
   hub: PaseoHub;
   projectExternal: ProjectExternalFacts;
   billing: boolean;
+  bootPrimary: boolean;
   providerScenario: BrowserProviderScenario;
 }>({
   // Set with `test.use({ billing: true })` to configure the primary app with the fixture Stripe
   // catalog — the money test in billing-subscription.spec.ts needs a billing-configured instance.
   billing: [false, { option: true }],
   providerScenario: ["connected" as BrowserProviderScenario, { option: true }],
+  // Set with `test.use({ bootPrimary: false })` for journeys that start every application they
+  // use. Touching `hub.primaryApplication()` then throws instead of booting one nobody asked for.
+  bootPrimary: [true, { option: true }],
   hub: async (
-    { browser, browserName, page, context, billing, providerScenario },
+    { browser, browserName, page, context, billing, bootPrimary, providerScenario },
     provide,
     testInfo,
   ) => {
@@ -46,11 +50,9 @@ export const test = base.extend<{
           return request.call(window, input, init);
         };
       });
-      const primary = await applications.start({
-        databaseProfile: "fresh",
-        billing,
-        providerScenario,
-      });
+      const primary = bootPrimary
+        ? await applications.start({ databaseProfile: "fresh", billing, providerScenario })
+        : absentPrimary();
       await provide(
         new PaseoHub(
           primary,
@@ -62,10 +64,7 @@ export const test = base.extend<{
         ),
       );
       if (testInfo.status !== testInfo.expectedStatus) {
-        await testInfo.attach("application.log", {
-          body: primary.logs(),
-          contentType: "text/plain",
-        });
+        await attachApplicationLogs(testInfo, bootPrimary ? primary : undefined, applications);
       }
     } finally {
       await applications.stop();
@@ -76,8 +75,38 @@ export const test = base.extend<{
   },
 });
 
+function absentPrimary(): BuiltApplication {
+  return new Proxy({} as BuiltApplication, {
+    get(_target, property) {
+      throw new Error(
+        `the primary application was not started (bootPrimary is false); read "${String(property)}" from an application the journey started, or drop bootPrimary: false`,
+      );
+    },
+  });
+}
+
+async function attachApplicationLogs(
+  testInfo: TestInfo,
+  primary: BuiltApplication | undefined,
+  applications: BuiltApplications,
+): Promise<void> {
+  if (primary !== undefined) {
+    await testInfo.attach("application.log", { body: primary.logs(), contentType: "text/plain" });
+    return;
+  }
+  const logs = applications.logs();
+  for (const [index, body] of logs.entries()) {
+    await testInfo.attach(`application-${index + 1}.log`, { body, contentType: "text/plain" });
+  }
+}
+
 class BuiltApplications {
   private readonly running: RunningApplication[] = [];
+
+  logs(): string[] {
+    return this.running.map((application) => application.logs());
+  }
+
   private readonly sourcePaseos: SourcePaseo[] = [];
 
   async start(options: BuiltApplicationOptions = {}): Promise<BuiltApplication> {

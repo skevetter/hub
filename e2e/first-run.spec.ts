@@ -1,7 +1,8 @@
 import { test } from "./app.js";
 
-// Both journeys start a second, genuinely pristine application alongside the fixture's own.
+// Both journeys start their own genuinely pristine application, so the fixture boots none.
 test.describe.configure({ timeout: 90_000 });
+test.use({ bootPrimary: false });
 
 test("a Hub with no accounts sets up the first one and signs it in", async ({ hub }) => {
   await hub.proveFirstRunOperatorClaim({
