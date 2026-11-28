@@ -1,0 +1,22 @@
+name: Cache cleanup
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  delete-caches:
+    name: delete-caches
+    if: github.repository == 'skevetter/hub' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the caches saved for this pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh cache delete --all --succeed-on-no-caches --ref "refs/pull/$PR_NUMBER/merge" --repo "$GITHUB_REPOSITORY"
