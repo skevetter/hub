@@ -199,6 +199,41 @@ run:
   });
 });
 
+describe("Linear audience", () => {
+  const linearDocument = (event: string, audience: string) => `name: answer
+on:
+  ${event}:
+    connection: linear
+    filters:
+      from_users: ${audience}
+      ${event.startsWith("linear.") ? "project: linear-project-id" : "channels: [engineering]"}
+run:
+  target: { daemon: devbox, cwd: /workspace }
+  agent: { provider: claude }
+  max_runtime: 1h
+  idle_timeout: 10m
+  prompt: Answer the question.
+`;
+
+  it.each(["linear.comment_created", "linear.issue_assigned", "linear.issue_entered_scope"])(
+    "refuses a wildcard on %s without needing reply_message",
+    (event) => {
+      for (const audience of ['["*"]', '[operator, "*"]']) {
+        assert.throws(
+          () => compileTriggerDocument(linearDocument(event, audience)),
+          /Linear events match named users, so filters\.from_users cannot contain "\*"/u,
+        );
+      }
+      assert.doesNotThrow(() => compileTriggerDocument(linearDocument(event, "[operator]")));
+    },
+  );
+
+  it("leaves a wildcard audience on other providers alone", () => {
+    const slack = linearDocument("slack.mention", '["*"]').replace("linear", "slack");
+    assert.doesNotThrow(() => compileTriggerDocument(slack));
+  });
+});
+
 describe("self-contained trigger documents", () => {
   it.each([undefined, false, true])("compiles and round-trips background %s", (background) => {
     const yaml =

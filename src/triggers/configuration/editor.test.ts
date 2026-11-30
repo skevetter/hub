@@ -464,7 +464,11 @@ test.each([
   "linear.comment_created",
   "linear.issue_entered_scope",
 ])("edits supported event %s", (event) => {
-  expect(projectTriggerForm(ADVANCED.replace("slack.mention", event)).status).toBe("editable");
+  const named = ADVANCED.replace("slack.mention", event).replace(
+    'from_users: ["*"]',
+    "from_users: [operator]",
+  );
+  expect(projectTriggerForm(named).status).toBe("editable");
 });
 
 test("round trips the added label separately from existing item labels", () => {

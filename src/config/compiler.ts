@@ -1,6 +1,7 @@
 import {
   eventDefinition,
   isEditorEvent,
+  linearAudienceError,
   NOTIFICATION_FROM_USERS_MESSAGE,
   replyMessageError,
   SCRIPT_NOTIFICATION_REASONS,
@@ -635,6 +636,11 @@ interface StepCompilationOptions {
 
 interface TriggerCompilationOptions extends StepCompilationOptions {
   sourceFile: string | undefined;
+}
+
+function validateLinearAudience(trigger: CompiledTrigger): void {
+  const error = linearAudienceError(trigger.on, trigger.filters?.from_users);
+  if (error !== undefined) throw new Error(error);
 }
 
 function compileTrigger(
@@ -1546,6 +1552,7 @@ function validateCompiledTrigger(
   }
   validateExpressionContract(trigger.name, trigger, environments);
   validateTriggerLaunchSecurity(trigger);
+  validateLinearAudience(trigger);
 }
 
 function validateCompiledSteps(
