@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useSnapshotQuery } from "../queries/index.js";
@@ -85,19 +85,20 @@ function useRunEventSubscription(
   { organizationSlug, runId, initial, after, initialSequence }: UseRunEventsOptions,
   refreshDetail: () => void,
 ) {
-  const seed = useRef({ initial, after, initialSequence });
-  seed.current = { initial, after, initialSequence };
+  // Seeded once per mount, so a run or organization change needs a remount. Later pages reach
+  // the subscription through acceptSnapshot.
+  const [seed] = useState(() => ({ initial, after, initialSequence }));
   return useMemo(
     () =>
       new RunEventSubscription({
         url: `/api/v1/runs/${encodeURIComponent(runId)}/events?organization=${encodeURIComponent(organizationSlug)}`,
-        initial: seed.current.initial,
-        initialSequence: seed.current.initialSequence,
-        after: seed.current.after,
+        initial: seed.initial,
+        initialSequence: seed.initialSequence,
+        after: seed.after,
         source: (url) => new EventSource(url),
         probe: probeStream,
         onSeal: refreshDetail,
       }),
-    [organizationSlug, runId, refreshDetail],
+    [organizationSlug, runId, refreshDetail, seed],
   );
 }
