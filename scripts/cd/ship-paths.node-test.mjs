@@ -33,6 +33,11 @@ test("ships build inputs, runtime paths, and unknown paths", () => {
     ".dockerignore",
     "new-config.toml",
     "new-directory/task.mjs",
+    "src/.nvmrc",
+    "anything/renovate.json",
+    ".nvmrc.bak",
+    ".nvmrcx",
+    "renovate.json5",
   ]) {
     assert.equal(shouldShip(tag, [path]), true, path);
   }
