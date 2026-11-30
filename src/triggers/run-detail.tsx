@@ -226,12 +226,7 @@ export function RunDetailView({
           />
         </PageHeader>
       </div>
-      {renderStopFailure(stopError)}
-      {terminal || detail.daemonWait === undefined ? null : (
-        <DaemonWaitNotice wait={detail.daemonWait} />
-      )}
-      {timeline.status === "canceled" ? <CanceledRunNotice details={detail.stopDetails} /> : null}
-      {renderPayloadNotice(run.payloadExpiredAt)}
+      <RunNotices detail={detail} timeline={timeline} stopError={stopError} />
       <RunPromptSection run={run} />
       <RunResultSection view={result} />
       <Section>
@@ -240,6 +235,28 @@ export function RunDetailView({
       {renderRunTimeline(timeline, events, rows)}
       <RunSteps steps={detail.steps} events={events} terminal={terminal} />
       <RunTechnicalDetails run={run} rows={rows} />
+    </>
+  );
+}
+
+function RunNotices({
+  detail,
+  timeline,
+  stopError,
+}: {
+  detail: RunDetailSnapshot;
+  timeline: RunEventPage;
+  stopError: Failure | undefined;
+}) {
+  const terminal = timeline.status !== "running";
+  return (
+    <>
+      {renderStopFailure(stopError)}
+      {terminal || detail.daemonWait === undefined ? null : (
+        <DaemonWaitNotice wait={detail.daemonWait} />
+      )}
+      {timeline.status === "canceled" ? <CanceledRunNotice details={detail.stopDetails} /> : null}
+      {renderPayloadNotice(detail.run.payloadExpiredAt)}
     </>
   );
 }
