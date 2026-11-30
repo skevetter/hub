@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { expect, test, vi } from "vitest";
 import { z } from "zod";
 import { createDatabase } from "../db/pg.js";
@@ -68,9 +68,7 @@ function signedDelivery(payload: ReturnType<typeof createdPayload>): Request {
 
 async function registeredDatabase(backend: "embedded" | "postgres") {
   if (backend === "postgres") {
-    const container = await new PostgreSqlContainer("postgres:17-alpine")
-      .withStartupTimeout(60_000)
-      .start();
+    const container = await testPostgresContainer().withStartupTimeout(60_000).start();
     try {
       const bundle = await postgresDatabaseRuntime(
         container.getConnectionUri(),

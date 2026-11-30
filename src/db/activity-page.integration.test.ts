@@ -33,7 +33,7 @@ describe("organization activity pages on PostgreSQL", () => {
   }, 120_000);
 
   afterAll(async () => {
-    await harness.close();
+    await harness?.close();
   });
 
   const scopes = () => [{ projectId }];

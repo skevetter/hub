@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { PGlite } from "@electric-sql/pglite";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterEach, describe, it } from "vitest";
@@ -188,7 +188,7 @@ async function legacyDatabase(engine: "PGlite" | "PostgreSQL"): Promise<{
     await seedLegacyConnections(bundle);
     return { bundle, close: () => bundle.runtime.close() };
   }
-  const postgres = await new PostgreSqlContainer("postgres:17-alpine").start();
+  const postgres = await testPostgresContainer().start();
   const bundle = await postgresDatabaseRuntime(postgres.getConnectionUri());
   await applyPostgresMigrationsBeforeProviderApplications(bundle);
   await seedLegacyConnections(bundle);

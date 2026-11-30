@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { createPostgresQueryRuntime, createDatabase } from "../db/test-utils/runtime.js";
 import type { Database } from "../db/types.js";
 import { EntitlementDenied, UNLIMITED_TEMPLATE } from "./catalog.js";
@@ -12,7 +13,7 @@ describe("EntitlementsService.consume against PostgreSQL", () => {
   let database: Database;
 
   beforeAll(async () => {
-    postgres = await new PostgreSqlContainer("postgres:17-alpine").start();
+    postgres = await testPostgresContainer().start();
     database = await createDatabase(postgres.getConnectionUri());
   }, 120_000);
 

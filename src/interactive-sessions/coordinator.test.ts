@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { DaemonAgentError } from "../daemons/agents/index.js";
 import { DaemonResponseLostError } from "../daemons/protocol.js";
@@ -872,7 +873,7 @@ describe("coordinator with PostgreSQL", () => {
   let container: StartedPostgreSqlContainer | undefined;
   let postgres: Awaited<ReturnType<typeof createPostgresTestRuntime>>;
   beforeAll(async () => {
-    container = await new PostgreSqlContainer("postgres:17-alpine").start();
+    container = await testPostgresContainer().start();
     postgres = await createPostgresTestRuntime(container.getConnectionUri());
   }, 120_000);
   afterAll(async () => {

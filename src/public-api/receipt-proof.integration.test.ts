@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { postgresDatabaseRuntime } from "../db/runtime/index.js";
 import { ageReceiptAndSettleRuns, drainReceiptSweep } from "../db/test-utils/receipt-expiry.js";
@@ -32,7 +33,7 @@ describe("public webhook replay after production receipt expiry", () => {
   let postgres: StartedPostgreSqlContainer;
   let hub: Hub;
   beforeAll(async () => {
-    postgres = await new PostgreSqlContainer("postgres:17-alpine").start();
+    postgres = await testPostgresContainer().start();
     hub = await webhookFixture(
       {},
       {

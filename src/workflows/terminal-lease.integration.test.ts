@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import type { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterAll, beforeAll, describe, it, vi } from "vitest";
 import { createPostgresTestRuntime } from "../db/test-utils/runtime.js";
 import {
@@ -14,7 +15,7 @@ describe("Postgres terminal notification lease", () => {
   let postgres: Awaited<ReturnType<PostgreSqlContainer["start"]>> | undefined;
   let store: Awaited<ReturnType<typeof createPostgresTestRuntime>>;
   beforeAll(async () => {
-    postgres = await new PostgreSqlContainer("postgres:17-alpine").start();
+    postgres = await testPostgresContainer().start();
     store = await createPostgresTestRuntime(postgres.getConnectionUri());
     await store.runtime.query("insert into organization (id, name, slug) values ($1, $1, $1)", [
       TERMINAL_TEST_ORG,

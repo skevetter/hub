@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { Writable } from "node:stream";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../../../test-utils/postgres-container.js";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -59,9 +60,7 @@ function capture() {
 describe("PostgreSQL failure diagnostics", () => {
   let postgres: StartedPostgreSqlContainer;
   beforeAll(async () => {
-    postgres = await new PostgreSqlContainer("postgres:17-alpine")
-      .withPassword("private-db-password-canary")
-      .start();
+    postgres = await testPostgresContainer().withPassword("private-db-password-canary").start();
   }, 120_000);
   afterAll(async () => {
     await postgres?.stop();

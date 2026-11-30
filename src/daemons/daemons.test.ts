@@ -5,14 +5,14 @@ import { DaemonDispatchFailure } from "./index.js";
 import { DaemonResponseLostError } from "./protocol.js";
 import { ENROLLMENT_LIFETIME_MS } from "./registration.js";
 import { HubHarness } from "./test-utils/hub-harness.js";
-import { startDaemonTestPostgres } from "./test-utils/postgres-container.js";
 import { currentProjectConfigurationFiles } from "../test-utils/current-project-configuration.js";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 
 describe("daemon enrollment and execution", () => {
   let postgres: StartedPostgreSqlContainer;
   let hub: HubHarness;
   beforeAll(async () => {
-    postgres = await startDaemonTestPostgres();
+    postgres = await testPostgresContainer().start();
   }, 120_000);
   afterAll(async () => {
     await postgres?.stop();

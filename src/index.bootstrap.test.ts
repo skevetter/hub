@@ -3,7 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "./test-utils/postgres-container.js";
 import { HubHarness } from "./daemons/test-utils/hub-harness.js";
 import {
   createDatabase,
@@ -47,7 +48,7 @@ describe("production Hub cold start", () => {
   const originalDirectory = process.cwd();
 
   beforeAll(async () => {
-    postgres = await new PostgreSqlContainer("postgres:17-alpine").start();
+    postgres = await testPostgresContainer().start();
   }, 120_000);
 
   beforeEach(async () => {

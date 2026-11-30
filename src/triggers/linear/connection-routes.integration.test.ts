@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../../test-utils/postgres-container.js";
 import { describe, it, vi } from "vitest";
 import { ProjectConfigurationStore } from "../../configuration/store.js";
 import { createMemoryDatabase } from "../../db/memory.js";
@@ -276,7 +276,7 @@ async function memoryFixture(): Promise<Fixture> {
 }
 
 async function postgresFixture(): Promise<Fixture> {
-  const postgres = await new PostgreSqlContainer("postgres:17-alpine").start();
+  const postgres = await testPostgresContainer().start();
   try {
     const { database, runtime } = await createPostgresTestRuntime(postgres.getConnectionUri());
     const close = async () => {

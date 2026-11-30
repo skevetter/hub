@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../../test-utils/postgres-container.js";
 import { createDatabase } from "../pg.js";
 import { postgresDatabaseRuntime } from "../runtime/index.js";
 import type { DatabaseRuntime, QueryHandle, QueryResult, QueryRow } from "../runtime/index.js";
@@ -74,7 +74,7 @@ export function observedRuntime(
 }
 
 export async function createTimelinePostgresHarness(): Promise<TimelinePostgresHarness> {
-  const container = await new PostgreSqlContainer("postgres:17-alpine").start();
+  const container = await testPostgresContainer().start();
   const connections: DatabaseRuntime[] = [];
   try {
     const root = await createPostgresTestRuntime(container.getConnectionUri());

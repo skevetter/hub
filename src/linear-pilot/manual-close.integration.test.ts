@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { expect, it, vi } from "vitest";
 import { createDatabase } from "../db/pg.js";
 import { embeddedDatabaseRuntime, postgresDatabaseRuntime } from "../db/runtime/index.js";
@@ -24,9 +24,7 @@ import {
 
 async function openManualCloseDatabase(backend: "embedded" | "postgres") {
   if (backend === "postgres") {
-    const container = await new PostgreSqlContainer("postgres:17-alpine")
-      .withStartupTimeout(60_000)
-      .start();
+    const container = await testPostgresContainer().withStartupTimeout(60_000).start();
     try {
       const bundle = await postgresDatabaseRuntime(container.getConnectionUri());
       return {
