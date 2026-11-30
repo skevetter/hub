@@ -17,6 +17,7 @@ import { parseCompiledHubConfig } from "../config/compiler.js";
 import type { DaemonAgentConfigurationValidator } from "../configuration/store.js";
 import { projectTriggerForm } from "./configuration/editor.js";
 import { OrganizationTriggerStore } from "./store.js";
+import { triggerStepsView, type TriggerStepsView } from "./step-view.js";
 import { notificationStatusView, type NotificationStatusView } from "./notification-status.js";
 import {
   activityCursorScope,
@@ -135,6 +136,26 @@ export class TriggerDashboard {
       includeActivity: false,
       hasNotifications: false,
     });
+  }
+
+  async triggerSteps(
+    request: Request,
+    organizationSlug: string,
+    triggerId: string,
+  ): Promise<TriggerStepsView | null> {
+    const { tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+      organizationSlug,
+    });
+    const store = new OrganizationTriggerStore(
+      this.database,
+      tenant.organization.id,
+      this.agentValidator,
+    );
+    const trigger = triggerIdSchema.safeParse(triggerId).success
+      ? await store.find(triggerId)
+      : undefined;
+    if (trigger === undefined) return null;
+    return triggerStepsView((await store.activeRevision(trigger)).yaml);
   }
 
   async triggerPage(request: Request, organizationSlug: string, input: TriggerSearch) {

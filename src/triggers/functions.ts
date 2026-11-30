@@ -9,6 +9,7 @@ import { PAGE_SIZES } from "../components/app/page-size.js";
 import { activityFiltersSchema, droppedActivityFiltersSchema } from "./activity-query.js";
 import { triggerSearchSchema } from "./trigger-query.js";
 import type { TriggerDashboard } from "./dashboard.js";
+import type { TriggerStepsView } from "./step-view.js";
 import { isTenantRouteNotFoundError } from "../projects/access.js";
 
 import type { RunDetailSnapshot, RunEventPage } from "./run-events.js";
@@ -192,6 +193,22 @@ export const triggerEditorSnapshot = createServerFn({ method: "GET" })
     } catch (error) {
       return respondWithFailure(error, triggerContext("trigger.editor", data.organizationSlug), {
         fallback: "Hub couldn't load this trigger. Reload the page.",
+      });
+    }
+  });
+
+export const triggerSteps = createServerFn({ method: "GET" })
+  .validator(scopeSchema.extend({ triggerId: z.string() }))
+  .handler(async ({ data }): Promise<Result<TriggerStepsView | null>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      return respondOk(
+        await dashboard.triggerSteps(getRequest(), data.organizationSlug, data.triggerId),
+      );
+    } catch (error) {
+      return respondWithFailure(error, triggerContext("trigger.steps", data.organizationSlug), {
+        fallback: "Hub couldn't load this trigger's steps.",
       });
     }
   });
