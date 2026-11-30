@@ -951,8 +951,13 @@ export class HubE2E {
   }
 
   async launchWasBackground(executionId: string): Promise<void> {
+    const session = await this.requirePool().query<{ agent_session_id: string | null }>(
+      "select agent_session_id from agent_executions where id = $1",
+      [executionId],
+    );
+    const sessionId = requiredString({ sessionId: session.rows[0]?.agent_session_id }, "sessionId");
     await this.observe(
-      async () => this.requireProxy().createWasBackground(executionId),
+      async () => this.requireProxy().createWasBackground(sessionId),
       "background agent creation request",
     );
   }
