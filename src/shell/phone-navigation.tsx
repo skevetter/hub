@@ -17,6 +17,9 @@ import { CommandSearchButton } from "./command-menu.js";
 import { CrumbLink } from "./crumb-link.js";
 import { NavItem, PHONE_TAB_CLASS, type NavigationItem } from "./navigation-group.js";
 
+export const PHONE_NAV_CLASS =
+  "fixed inset-x-0 bottom-0 z-20 grid h-[var(--shell-bottom-bar)] grid-cols-4 border-t border-rail-border bg-rail pb-[var(--shell-bottom-safe-area)] md:hidden";
+
 const PHONE_CRUMB_LINK =
   "relative z-10 -mt-1.5 -mb-5.5 -mx-2 truncate px-2 pt-1.5 pb-5.5 underline-offset-4 hover:underline focus-visible:underline";
 
@@ -31,18 +34,30 @@ export function PhoneHeader({
   unavailable?: boolean;
 }) {
   return (
-    <header className="top-0 z-10 flex h-12 shrink-0 items-center gap-3 border-b border-rail-border bg-rail px-4 text-rail-foreground max-md:sticky md:hidden">
-      <span
-        role="img"
-        aria-label="Paseo"
-        className="size-5 shrink-0 rounded-sm bg-rail-foreground"
-      />
+    <PhoneHeaderFrame>
       {unavailable ? (
         <span className="truncate text-sm font-strong">Paseo Hub</span>
       ) : (
         <PhoneTrail scope={scope} organizationSlug={organizationSlug} />
       )}
       <CommandSearchButton phone />
+    </PhoneHeaderFrame>
+  );
+}
+
+/** The phone header's box, shared with the first-paint frame. */
+export function PhoneHeaderFrame({ children, ...props }: React.ComponentProps<"header">) {
+  return (
+    <header
+      className="top-0 z-10 flex h-12 shrink-0 items-center gap-3 border-b border-rail-border bg-rail px-4 text-rail-foreground max-md:sticky md:hidden"
+      {...props}
+    >
+      <span
+        role="img"
+        aria-label="Paseo"
+        className="size-5 shrink-0 rounded-sm bg-rail-foreground"
+      />
+      {children}
     </header>
   );
 }
@@ -83,10 +98,7 @@ export function PhoneNavigation({
   const { isMobile, openMobile, setOpenMobile } = useSidebar();
   const active = useActiveDestination(items);
   return (
-    <nav
-      aria-label="Quick navigation"
-      className="fixed inset-x-0 bottom-0 z-20 grid h-[var(--shell-bottom-bar)] grid-cols-4 border-t border-rail-border bg-rail pb-[var(--shell-bottom-safe-area)] md:hidden"
-    >
+    <nav aria-label="Quick navigation" className={PHONE_NAV_CLASS}>
       {items.map((item) => (
         <NavItem key={item.to} item={item} active={item.to === active} phoneTab />
       ))}

@@ -1,14 +1,11 @@
 /* oxlint-disable typescript-eslint/no-unsafe-type-assertion -- dynamic tenant URLs are assembled from server-resolved route metadata */
-import { Cable, Cpu, History, House, MessagesSquare, Settings, Users, Zap } from "lucide-react";
 import { Outlet, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback, useMemo, type CSSProperties } from "react";
-import { usePageContext } from "../navigation/index.js";
+import { useCallback, useMemo } from "react";
 import { CrumbLabelsProvider } from "../navigation/crumb-label-context.js";
 import { Page } from "../components/app/page.js";
 import { FailureAlert } from "../components/app/failure-alert.js";
-import { PanelSkeleton } from "../components/app/loading.js";
 import { NavigationPending } from "../components/app/navigation-pending.js";
 import { Toaster } from "../components/app/toaster.js";
 import {
@@ -36,24 +33,18 @@ import {
 } from "../projects/context.js";
 import { SidebarHelp } from "../auth/sidebar-help.js";
 import { ExecutionMeter } from "../entitlements/ui/index.js";
-import { NavigationGroup, type NavigationItem } from "./navigation-group.js";
+import { NavigationGroup } from "./navigation-group.js";
+import { organizationNavigation } from "./sections.js";
+import { CONTENT_CLASS, INSET_CLASS, SIDEBAR_STYLE } from "./frame.js";
 import { AccountMenu, OrganizationSwitcher, type RouteTenant } from "./switchers.js";
 import { CommandMenuProvider, CommandSearchButton } from "./command-menu.js";
 import { PhoneHeader, PhoneNavigation } from "./phone-navigation.js";
 import { SiteHeader } from "./site-header.js";
+import { RoutePending } from "./route-pending.js";
 import { CONTENT_ID, SkipLink } from "./skip-link.js";
 import { SiteHeaderActionsProvider } from "./site-header-actions.js";
 
 type ActiveAccount = ActiveAccountState;
-const SIDEBAR_STYLE: CSSProperties & {
-  "--sidebar-width": string;
-  "--shell-bottom-safe-area": string;
-  "--shell-bottom-bar": string;
-} = {
-  "--sidebar-width": "14.5rem",
-  "--shell-bottom-safe-area": "env(safe-area-inset-bottom)",
-  "--shell-bottom-bar": "calc(var(--spacing) * 14 + var(--shell-bottom-safe-area))",
-};
 type AccountCommandResult = Result<{
   state: "sessionExpired" | "organizationRequired" | "complete";
 }>;
@@ -170,18 +161,14 @@ function DashboardContent(props: DashboardContentProps) {
           <DashboardSidebar {...props} tenant={tenant} navigation={navigation} />
         </Sidebar>
         <SiteHeaderActionsProvider>
-          <SidebarInset className="pb-[var(--shell-bottom-bar)] md:pb-0">
+          <SidebarInset className={INSET_CLASS}>
             <ShellHeaders
               organization={organization}
               unavailable={unavailable}
               project={tenant?.project?.name}
             />
             {/* The app's one content inset. Screens never pad themselves. */}
-            <div
-              id={CONTENT_ID}
-              tabIndex={-1}
-              className="flex flex-1 flex-col p-4 outline-none md:p-8"
-            >
+            <div id={CONTENT_ID} tabIndex={-1} className={CONTENT_CLASS}>
               <Page>
                 <ErrorSummary message={error} />
                 <PageContent account={account} tenant={tenant} transitioning={transitioning} />
@@ -260,14 +247,10 @@ function PageContent({
   transitioning: boolean;
 }) {
   const status = useRouteTenantStatus();
-  const page = usePageContext();
   // One name for the slot, whichever read is in flight: switching organization and resolving the
   // tenant behind a URL are the same wait to someone listening to the page.
   if (transitioning || status.state === "pending") {
-    // Route metadata says whether the page arriving here is one of the settings sections, and
-    // those carry a tab strip above their own header. Holding that rail open is the difference
-    // between a page that fills in and a page that drops when the tenant resolves.
-    return <PanelSkeleton label="Loading account context" tabs={page.tabs} />;
+    return <RoutePending label="Loading account context" />;
   }
   if (status.state === "failed") {
     return <FailureAlert title={status.title} error={status.message} fallback={status.message} />;
@@ -358,62 +341,3 @@ function AccountFooter({
     </SidebarFooter>
   );
 }
-
-function organizationNavigation(
-  slug: string,
-  { sessionsEnabled, manageResources }: { sessionsEnabled: boolean; manageResources: boolean },
-) {
-  const base = `/o/${slug}`;
-  const setup =
-    sessionsEnabled && manageResources ? SETUP_SECTIONS : SETUP_SECTIONS_WITHOUT_PROFILES;
-  return {
-    items: destinations(
-      base,
-      sessionsEnabled ? ORGANIZATION_SECTIONS : ORGANIZATION_SECTIONS_WITHOUT_SESSIONS,
-    ),
-    setup: destinations(base, setup),
-    administration: destinations(base, ORGANIZATION_ADMINISTRATION),
-  };
-}
-
-interface SectionDestination {
-  section: string;
-  label: string;
-  icon: NavigationItem["icon"];
-  subtree?: boolean;
-}
-
-function destinations(base: string, sections: readonly SectionDestination[]): NavigationItem[] {
-  return sections.map((entry) => ({
-    to: `${base}/${entry.section}`,
-    label: entry.label,
-    icon: entry.icon,
-    ...(entry.subtree === undefined ? {} : { subtree: entry.subtree }),
-  }));
-}
-
-// Where you are, then work, then administration. Home is the landing and says what to do next;
-// Team, API keys, Usage, and Billing are configured once and read occasionally, so they sit
-// behind Settings rather than competing with the surfaces an operator opens daily, and Settings
-// itself sits under a rule: it is where the organization is changed, not where work is done.
-const ORGANIZATION_SECTIONS: readonly SectionDestination[] = [
-  { section: "home", label: "Home", icon: House },
-  { section: "activity", label: "Activity", icon: History },
-  { section: "sessions", label: "Sessions", icon: MessagesSquare, subtree: true },
-  { section: "triggers", label: "Triggers", icon: Zap, subtree: true },
-];
-const SETUP_SECTIONS: readonly SectionDestination[] = [
-  { section: "daemons", label: "Daemons", icon: Cpu },
-  { section: "connections", label: "Connections", icon: Cable },
-  { section: "sessions/profiles", label: "Profiles", icon: Users, subtree: true },
-];
-const ORGANIZATION_ADMINISTRATION: readonly SectionDestination[] = [
-  { section: "settings", label: "Settings", icon: Settings, subtree: true },
-];
-const ORGANIZATION_SECTIONS_WITHOUT_SESSIONS = ORGANIZATION_SECTIONS.filter(
-  ({ section }) => section !== "sessions",
-);
-// Profiles needs sessions and the right to manage resources; the page refuses everyone else.
-const SETUP_SECTIONS_WITHOUT_PROFILES = SETUP_SECTIONS.filter(
-  ({ section }) => section !== "sessions/profiles",
-);

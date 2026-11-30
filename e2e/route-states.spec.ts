@@ -23,7 +23,7 @@ for (const width of [390, 1280]) {
     await capture(page, "not-found", width);
     await page.getByRole("link", { name: "Go home" }).click();
     await expect(page).toHaveURL(home);
-    await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+    await expectHomeLoaded(page);
     for (const nested of ["/settings/__missing__", "/activity/run/extra"]) {
       await page.goto(home.replace(/\/home$/u, nested));
       await expect(page.getByRole("heading", { name: "Page not found", level: 1 })).toBeVisible();
@@ -37,7 +37,7 @@ for (const width of [390, 1280]) {
     await expect(page.getByRole("heading", { name: "Page not found", level: 1 })).toBeVisible();
     await expectShell(page, width);
     await page.getByRole("link", { name: "Go home" }).click();
-    await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+    await expectHomeLoaded(page);
 
     await page.route("**/_serverFn/**", (route) => route.abort());
     await page.getByRole("link", { name: "Triggers", exact: true }).first().click();
@@ -102,4 +102,11 @@ async function capture(page: Page, state: string, width: number) {
     }
     await page.screenshot({ path: `${shots}/${state}-${width}-${colorScheme}.png` });
   }
+}
+
+// The frame paints a Home heading while the account is still unknown, so the heading alone does
+// not say the page has loaded.
+async function expectHomeLoaded(page: Page) {
+  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await expect(page.getByRole("main", { name: "Loading Paseo Hub", exact: true })).toBeHidden();
 }

@@ -1,11 +1,11 @@
 import { CrumbLink } from "./crumb-link.js";
-import { usePageContext, type Crumb } from "../navigation/index.js";
+import { usePageContext, type Crumb as CrumbEntry } from "../navigation/index.js";
 import { cn } from "../lib/utils.js";
 import { Separator } from "../components/ui/separator.js";
 import { SidebarTrigger } from "../components/ui/sidebar.js";
 import { SiteHeaderActionsTarget } from "./site-header-actions.js";
 
-const CRUMB_LINK =
+export const CRUMB_LINK =
   "truncate underline-offset-4 hover:text-foreground hover:underline focus-visible:underline";
 
 /**
@@ -26,13 +26,25 @@ export function SiteHeader({
   unavailable?: boolean;
 }) {
   return (
-    <header className="sticky top-0 z-10 hidden shrink-0 items-center gap-2 bg-background px-4 max-md:static sm:flex md:h-12 md:border-b">
-      <SidebarTrigger className="-ml-1 hidden md:inline-flex" />
-      <Separator orientation="vertical" className="mr-1 hidden h-4 md:block" />
+    <SiteHeaderFrame>
       {unavailable ? null : (
         <HeaderTrail scope={scope} organizationSlug={organizationSlug} project={project} />
       )}
       <SiteHeaderActionsTarget />
+    </SiteHeaderFrame>
+  );
+}
+
+/** The header's box, shared with the first-paint frame so the trail lands where its placeholder was. */
+export function SiteHeaderFrame({ children, ...props }: React.ComponentProps<"header">) {
+  return (
+    <header
+      className="sticky top-0 z-10 hidden shrink-0 items-center gap-2 bg-background px-4 max-md:static sm:flex md:h-12 md:border-b"
+      {...props}
+    >
+      <SidebarTrigger className="-ml-1 hidden md:inline-flex" />
+      <Separator orientation="vertical" className="mr-1 hidden h-4 md:block" />
+      {children}
     </header>
   );
 }
@@ -70,7 +82,7 @@ function HeaderTrail({
   );
 }
 
-function TrailCrumb({ entry, current }: { entry: Crumb; current: boolean }) {
+function TrailCrumb({ entry, current }: { entry: CrumbEntry; current: boolean }) {
   if (current) return <Crumb current>{entry.label}</Crumb>;
   return (
     <Crumb context>
@@ -81,7 +93,7 @@ function TrailCrumb({ entry, current }: { entry: Crumb; current: boolean }) {
   );
 }
 
-function Crumb({
+export function Crumb({
   context = false,
   current = false,
   children,

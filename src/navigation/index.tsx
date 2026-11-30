@@ -1,5 +1,5 @@
 import { useMatches } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useMemo, type ReactElement } from "react";
 
 import { applyCrumbLabels } from "./crumb-labels.js";
 import { useCrumbLabels } from "./crumb-label-context.js";
@@ -10,6 +10,8 @@ declare module "@tanstack/react-router" {
     breadcrumb?: string;
     tabs?: boolean;
     projectSection?: "overview" | "configuration" | "activity" | "settings";
+    /** What this page draws while its tenant or route read is pending, when the generic panel has the wrong shape. */
+    pendingSkeleton?: ReactElement;
   }
 }
 
@@ -44,6 +46,18 @@ function usePresentedPage() {
           .at(-1) ?? "overview",
     }),
     structuralSharing: true,
+  });
+}
+
+/** The presented route's own pending shape, if it declares one. */
+export function usePendingSkeleton(): ReactElement | undefined {
+  return useMatches({
+    select: (matches) =>
+      matches.reduce<ReactElement | undefined>(
+        (found, { staticData }) => staticData.pendingSkeleton ?? found,
+        undefined,
+      ),
+    structuralSharing: false,
   });
 }
 
