@@ -41,7 +41,12 @@ import {
 import { finishHomeSetup, homeSnapshot, type HomeSnapshot } from "./functions.js";
 import { memberFlagKey, useMemberFlag } from "./member-preference.js";
 import { HomeOverview } from "./overview.js";
-import { thingsToTry, type TrySurface, type TrySurfaceKey } from "./things-to-try.js";
+import {
+  defaultSurface,
+  thingsToTry,
+  type TrySurface,
+  type TrySurfaceKey,
+} from "./things-to-try.js";
 
 const HOME_HEADING_ID = "home-heading";
 
@@ -147,6 +152,7 @@ function HomeContent({
   const base = `/o/${data.organization.slug}`;
   return (
     <>
+      <HomeOverview data={data} base={base} />
       {data.checklistCompletedAt === null ? (
         <HomeChecklist
           snapshot={data}
@@ -158,7 +164,6 @@ function HomeContent({
           onFinished={onFinished}
         />
       ) : null}
-      <HomeOverview data={data} base={base} />
       <ThingsToTry
         snapshot={data}
         base={base}
@@ -200,8 +205,8 @@ function ThingsToTry({
     () => thingsToTry(snapshot, profiles, canManageProfiles),
     [snapshot, profiles, canManageProfiles],
   );
-  const [selected, setSelected] = useState<TrySurfaceKey>("linear");
-  const surface = surfaces.find(({ key }) => key === selected) ?? surfaces[0];
+  const [selected, setSelected] = useState<TrySurfaceKey | null>(null);
+  const surface = surfaces.find(({ key }) => key === selected) ?? defaultSurface(surfaces);
   const options = useMemo(
     () =>
       surfaces.map(({ key, label }) => ({
@@ -286,7 +291,7 @@ function HomeChecklist({
           focusOnArrival
         />
       ) : null}
-      {setupReady ? (
+      {setupReady && (operator || checklist.complete) ? (
         <FinishSetupCard
           complete={checklist.complete}
           operator={operator}
@@ -562,10 +567,16 @@ function appStep(
       .filter(({ needsAuthorization }) => !needsAuthorization)
       .map(({ label }) => label)
       .join(", ");
+    if (authorizationHint === "") return { title, hint: connected, status: DONE };
     return {
       title,
-      hint: authorizationHint === "" ? connected : `${connected} connected. ${authorizationHint}`,
-      status: DONE,
+      hint: `${connected} connected. ${authorizationHint}`,
+      status: { label: "Needs authorization", tone: "warning" },
+      action: (
+        <Button asChild variant="outline" size="sm">
+          <Link to={`${base}/connections` as never}>Open connections</Link>
+        </Button>
+      ),
     };
   }
   if (state === "setup") {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
-import { thingsToTry } from "./things-to-try.js";
+import { defaultSurface, thingsToTry } from "./things-to-try.js";
 
 const nothing = { connections: [], triggers: [], sessionStarted: null };
 const linear = {
@@ -181,5 +181,28 @@ describe("things to try", () => {
       assert.equal(surface.examples.length, 3);
       for (const { prompt } of surface.examples) assert.doesNotMatch(prompt, /[<>{}[\]]/u);
     }
+  });
+});
+
+describe("default surface", () => {
+  it("is the first surface when nothing is connected", () => {
+    assert.equal(defaultSurface(thingsToTry(nothing))?.key, "linear");
+  });
+
+  it("skips an app that is not connected for one that is", () => {
+    const github = { ...linear, provider: "github" as const };
+    const surfaces = thingsToTry({ ...nothing, connections: [github] });
+    assert.equal(defaultSurface(surfaces)?.key, "github");
+  });
+
+  it("skips an app that needs authorization for one that does not", () => {
+    const expired = { ...linear, needsAuthorization: true };
+    const github = { ...linear, provider: "github" as const };
+    const surfaces = thingsToTry({ ...nothing, connections: [expired, github] });
+    assert.equal(defaultSurface(surfaces)?.key, "github");
+  });
+
+  it("has nothing to open on without surfaces", () => {
+    assert.equal(defaultSurface([]), undefined);
   });
 });

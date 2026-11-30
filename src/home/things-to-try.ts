@@ -109,6 +109,19 @@ export function thingsToTry(
   return surfaces;
 }
 
+/**
+ * The surface to open on: one the reader can try now, then one that is connected and only needs
+ * a trigger or a profile, then the first. A surface still waiting for a connection is last, so
+ * the card does not open on an app this Hub has never had.
+ */
+export function defaultSurface(surfaces: readonly TrySurface[]): TrySurface | undefined {
+  return (
+    surfaces.find(({ next, examples }) => next === undefined && examples.length > 0) ??
+    surfaces.find(({ next }) => next !== undefined && next.path !== "connections") ??
+    surfaces[0]
+  );
+}
+
 function sessionGuidance(
   profiles: NonNullable<ProfileAvailability>,
   canManage: boolean,
