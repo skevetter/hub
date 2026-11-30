@@ -92,7 +92,7 @@ export function AccountReadFailure({
   onRetry: () => void;
 }) {
   return (
-    <PageHeader title="Paseo Hub could not load your account" description={message}>
+    <PageHeader title="Paseo Hub could not load your account" description={message} focusOnMount>
       <Button type="button" disabled={retrying} onClick={onRetry}>
         {retrying ? "Retrying..." : "Try again"}
       </Button>
