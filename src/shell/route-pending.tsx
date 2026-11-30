@@ -8,11 +8,11 @@ import { usePageContext, usePendingSkeleton } from "../navigation/index.js";
  */
 export function RoutePending({ label }: { label: string }) {
   const { tabs } = usePageContext();
-  const Skeleton = usePendingSkeleton();
-  if (Skeleton === undefined) return <PanelSkeleton label={label} tabs={tabs} />;
+  const skeleton = usePendingSkeleton();
+  if (skeleton === undefined) return <PanelSkeleton label={label} tabs={tabs} />;
   return (
     <section aria-label={label} aria-busy="true">
-      <Skeleton />
+      {skeleton}
     </section>
   );
 }
