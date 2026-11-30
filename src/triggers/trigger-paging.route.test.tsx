@@ -29,14 +29,17 @@ vi.mock("../projects/context.js", async (original) => ({
 
 vi.mock("./functions.js", async (original) => ({
   ...(await original<typeof TriggerFunctionsModule>()),
-  triggerListPage: async () => ({ status: "ok", data: state.data }),
+  triggerListPage: async () => {
+    if (state.failed) throw new TypeError("Failed to fetch");
+    return { status: "ok", data: state.data };
+  },
 }));
 
 vi.mock("../queries/index.js", async (original) => ({
   ...(await original<typeof QueriesModule>()),
   useSnapshotQuery: () =>
     state.failed
-      ? { status: "error", error: "Fixture unavailable" }
+      ? { status: "error", error: "Fixture unavailable", refetch: () => {} }
       : { status: "success", data: state.data, refreshFailure: null },
 }));
 
@@ -109,6 +112,8 @@ describe("trigger list route", () => {
     state.failed = true;
     const { html } = await render("/o/acme/triggers?state=disabled");
     assert.match(html, /Triggers unavailable/u);
+    assert.match(html, /Try again/u);
+    assert.match(html, /<h1[^>]*>Triggers/u);
     assert.doesNotMatch(html, /No triggers match these filters/u);
   });
 });

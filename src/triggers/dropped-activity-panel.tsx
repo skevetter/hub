@@ -69,6 +69,8 @@ export function DroppedActivityPanel({ headingId }: { headingId: string }) {
         title="Dropped events unavailable"
         error={snapshot.error}
         fallback="Hub couldn't load dropped events."
+        onRetry={snapshot.refetch}
+        page
       />
     );
   }

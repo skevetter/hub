@@ -1,5 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { triggerListPage } from "../../../../../triggers/functions.js";
+import { readForLoader } from "../../../../../triggers/loader-read.js";
 import { TriggersPanel } from "../../../../../triggers/panel.js";
 import { triggerPageKey, triggerSearchSchema } from "../../../../../triggers/trigger-query.js";
 
@@ -22,8 +23,10 @@ export const Route = createFileRoute("/_shell/o/$organizationSlug/triggers/")({
   loaderDeps: ({ search }) => triggerSearchSchema.parse(search),
   loader: async ({ context, deps, params, location }) => {
     const organizationSlug = params.organizationSlug;
-    const result = await triggerListPage({ data: { organizationSlug, ...deps } });
-    if (result.status !== "ok") return;
+    const result = await readForLoader(() =>
+      triggerListPage({ data: { organizationSlug, ...deps } }),
+    );
+    if (result?.status !== "ok") return;
     context.queryClient.setQueryData(triggerPageKey(organizationSlug, deps), result.data);
     if (deps.cursor !== undefined && result.data.previousCursor === null) {
       throw redirect({

@@ -20,6 +20,11 @@ const state = vi.hoisted(() => ({
   failed: false,
 }));
 
+function readFixture() {
+  if (state.failed) return Promise.reject(new TypeError("Failed to fetch"));
+  return Promise.resolve({ status: "ok", data: state.snapshot });
+}
+
 vi.mock("@tanstack/react-start", async (importOriginal) => ({
   ...(await importOriginal<typeof ReactStart>()),
   useServerFn: (fn: unknown) => fn,
@@ -32,8 +37,8 @@ vi.mock("../projects/context.js", async (importOriginal) => ({
 
 vi.mock("./functions.js", async (importOriginal) => ({
   ...(await importOriginal<typeof Functions>()),
-  triggerActivityPage: () => Promise.resolve({ status: "ok", data: state.snapshot }),
-  droppedActivityPage: () => Promise.resolve({ status: "ok", data: state.snapshot }),
+  triggerActivityPage: () => readFixture(),
+  droppedActivityPage: () => readFixture(),
 }));
 
 vi.mock("../queries/index.js", async (importOriginal) => ({
@@ -51,7 +56,7 @@ vi.mock("../queries/index.js", async (importOriginal) => ({
       queryKey[0] === "run-detail"
         ? { sequence: 1, value: state.snapshot }
         : { triggers: [], startOffset: 0, ...state.snapshot };
-    if (state.failed) return { status: "error", error: "Fixture unavailable" };
+    if (state.failed) return { status: "error", error: "Fixture unavailable", refetch: () => {} };
     return { status: "success", data, refetch: () => {}, refreshFailure: state.refreshFailure };
   },
 }));
@@ -183,10 +188,9 @@ describe("organization activity routes", () => {
       assert.match(filtered, /Rows per page/u);
 
       state.failed = true;
-      assert.match(
-        await renderRoute("/o/acme%20team/activity?status=did_not_finish"),
-        /Activity unavailable/u,
-      );
+      const failed = await renderRoute("/o/acme%20team/activity?status=did_not_finish");
+      assert.match(failed, /Activity unavailable/u);
+      assert.match(failed, /Try again/u);
       state.failed = false;
 
       state.snapshot = { events: [], nextCursor: null, previousCursor: null };
@@ -204,7 +208,9 @@ describe("organization activity routes", () => {
       await renderRoute(`${droppedPath}&cursor=older-cursor`);
       assert.equal(state.intervals.at(-1), undefined);
       state.failed = true;
-      assert.match(await renderRoute(droppedPath), /Dropped events unavailable/u);
+      const droppedFailed = await renderRoute(droppedPath);
+      assert.match(droppedFailed, /Dropped events unavailable/u);
+      assert.match(droppedFailed, /Try again/u);
       state.failed = false;
 
       state.snapshot = null;

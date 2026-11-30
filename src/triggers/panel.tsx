@@ -190,7 +190,12 @@ export function TriggersPanel() {
     );
   }
   if (snapshot.status === "error") {
-    return <TriggerLoadError error={snapshot.error} />;
+    return (
+      <>
+        <PageHeader title="Triggers" />
+        <TriggerLoadError error={snapshot.error} onRetry={snapshot.refetch} />
+      </>
+    );
   }
   const data = snapshot.data;
   return (
@@ -576,7 +581,7 @@ export function TriggerEditorPanel({ triggerId }: { triggerId: string }) {
   });
   if (snapshot.status === "pending") return <TriggerEditorSkeleton />;
   if (snapshot.status === "error") {
-    return <TriggerLoadError error={snapshot.error} />;
+    return <TriggerLoadError error={snapshot.error} onRetry={snapshot.refetch} />;
   }
   const data = snapshot.data;
   const trigger = triggerId === "new" ? null : data.triggers.find(({ id }) => id === triggerId);
@@ -611,12 +616,14 @@ export function TriggerEditorPanel({ triggerId }: { triggerId: string }) {
   );
 }
 
-function TriggerLoadError({ error }: { error: string | null }) {
+function TriggerLoadError({ error, onRetry }: { error: string | null; onRetry: () => void }) {
   return (
     <FailureAlert
       title="Triggers unavailable"
       error={error}
       fallback="Hub couldn't load this organization's triggers."
+      onRetry={onRetry}
+      page
     />
   );
 }

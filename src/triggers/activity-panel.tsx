@@ -110,6 +110,8 @@ function RunsActivityPanel() {
         title="Activity unavailable"
         error={snapshot.error}
         fallback="Hub couldn't load trigger activity."
+        onRetry={snapshot.refetch}
+        page
       />
     );
   }
