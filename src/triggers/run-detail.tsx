@@ -213,7 +213,7 @@ export function RunDetailView({
       <div className="min-w-0 max-w-full overflow-hidden [&_p]:break-words">
         <PageHeader
           title="Run detail"
-          description={`${run.webhookSummary === undefined ? run.provider : "Webhook"} - ${run.configuredTriggerName}`}
+          description={`${run.source === "webhook.received" ? "Webhook" : run.provider} - ${run.configuredTriggerName}`}
         >
           <StopRunAction
             detail={detail}

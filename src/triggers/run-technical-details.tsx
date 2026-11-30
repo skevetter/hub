@@ -5,7 +5,7 @@ import { ProviderGlyph } from "../connections/provider-glyph.js";
 import type { RunDetailSnapshot } from "./run-events.js";
 import { activityCounts, type TimelineRow } from "./run-timeline-view.js";
 
-export function runActivityLabel(run: RunDetailSnapshot["run"], rows: readonly TimelineRow[]) {
+function runActivityLabel(run: RunDetailSnapshot["run"], rows: readonly TimelineRow[]) {
   const counts = run.payloadSummary?.timelineCounts;
   if (counts == null) return activityCounts(rows);
   return `${counts.events} timeline events (${counts.dropped} dropped)`;
@@ -39,8 +39,10 @@ function technicalRows(run: RunDetailSnapshot["run"], rows: readonly TimelineRow
       label: "Source",
       value: (
         <span className="flex items-center gap-2">
-          <ProviderGlyph provider={run.provider} source={run.source} />
-          <span className="font-mono">{run.source}</span>
+          <span className="shrink-0">
+            <ProviderGlyph provider={run.provider} source={run.source} />
+          </span>
+          <span className="min-w-0 font-mono wrap-anywhere">{run.source}</span>
         </span>
       ),
     },

@@ -148,7 +148,7 @@ describe("run timeline UI", () => {
   it("keeps the raw source and run ID in a closed Technical details section", () => {
     const markup = render(runDetailFixture);
     const { facts, technical } = splitTechnicalDetails(markup);
-    assert.match(technical, /<span class="font-mono">pull_request_opened<\/span>/u);
+    assert.match(technical, /font-mono[^>]*>pull_request_opened<\/span>/u);
     assert.match(
       technical,
       /<span class="font-mono">00000000-0000-4000-8000-000000000001<\/span>/u,
@@ -162,6 +162,8 @@ describe("run timeline UI", () => {
       ...runDetailFixture,
       run: {
         ...runDetailFixture.run,
+        provider: "manual",
+        source: "webhook.received",
         webhookSummary: {
           provider: "github",
           headline: "Pull request opened by octo",
@@ -170,10 +172,20 @@ describe("run timeline UI", () => {
         },
       },
     });
-    const { facts } = splitTechnicalDetails(markup);
+    const { facts, technical } = splitTechnicalDetails(markup);
     assert.match(facts, />Event<\/dt>/u);
     assert.match(facts, /Pull request opened by octo/u);
-    assert.doesNotMatch(facts, /pull_request_opened/u);
+    assert.doesNotMatch(facts, /webhook\.received/u);
+    assert.match(technical, /webhook\.received/u);
+  });
+
+  it("still calls an expired webhook run a webhook once its summary is gone", () => {
+    const markup = render({
+      ...runDetailFixture,
+      run: { ...runDetailFixture.run, provider: "manual", source: "webhook.received" },
+    });
+    assert.match(markup, /Webhook - /u);
+    assert.doesNotMatch(splitTechnicalDetails(markup).facts, />Event<\/dt>/u);
   });
 
   it("shows summary counts from merged tool calls and distinct steps", () => {
