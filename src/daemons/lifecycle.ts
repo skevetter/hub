@@ -130,6 +130,7 @@ export interface ExecutionDeadlineClock {
 }
 
 const STOP_RECOVERY_INTERVAL_MS = 60_000;
+const DAEMON_WAIT_WARN_MS = 10 * 60_000;
 
 const systemExecutionDeadlineClock: ExecutionDeadlineClock = {
   now: Date.now,
@@ -1045,7 +1046,20 @@ export class DaemonDispatchLifecycle {
             execution.daemonId === daemon.id ||
             (execution.daemonId === null && execution.machineId === daemon.machineId),
         )
-        .map((execution) => this.recoverExecutionOnce(daemon, execution)),
+        .map((execution) => {
+          this.warnIfWaitedForDaemon(daemon, execution);
+          return this.recoverExecutionOnce(daemon, execution);
+        }),
+    );
+  }
+
+  private warnIfWaitedForDaemon(daemon: DaemonRecord, execution: AgentExecutionRecord): void {
+    if (daemon.disconnectedAt === null) return;
+    const waitedMs = this.now() - daemon.disconnectedAt.getTime();
+    if (waitedMs <= DAEMON_WAIT_WARN_MS) return;
+    this.logger.warn(
+      { executionId: execution.id, daemonId: daemon.id, waitedMs },
+      "run waited more than 10 minutes for its daemon",
     );
   }
 

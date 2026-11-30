@@ -4,6 +4,7 @@ import { AgentSessions } from "../agent-sessions/index.js";
 import { DaemonResponseLostError } from "./protocol.js";
 import type { AgentConnection } from "./agents/index.js";
 import assert from "node:assert/strict";
+import { z } from "zod";
 import { describe, it, vi } from "vitest";
 import { createMemoryDatabase } from "../db/memory.js";
 import type { DaemonEvent, DaemonConnection } from "./protocol.js";
@@ -351,6 +352,56 @@ describe("durable Hub action acknowledgement state", () => {
       component: "daemons",
       canary,
     });
+    await lifecycle.stop();
+  });
+
+  const logLine = z.object({
+    msg: z.string(),
+    executionId: z.string().optional(),
+    waitedMs: z.number().optional(),
+  });
+
+  it.each([
+    { waitMs: 10 * 60_000 + 1, warned: true },
+    { waitMs: 10 * 60_000, warned: false },
+  ])("warns on reconnect only after more than 10 minutes offline ($waitMs ms)", async (input) => {
+    const database = createMemoryDatabase();
+    const daemon = daemonRecord();
+    const executionId = "00000000-0000-4000-8000-0000000000f2";
+    await database.insertAgentExecution({
+      id: executionId,
+      organizationId: "organization-lifecycle-wait",
+      projectId: "project-lifecycle-wait",
+      machineId: null,
+      daemonId: daemon.id,
+      triggerContext: {},
+      outputContext: {},
+      configurationRevisionId: "revision-lifecycle-wait",
+    });
+    const lines: string[] = [];
+    const disconnectedAt = new Date("2026-01-01T00:00:00.000Z");
+    const lifecycle = createDaemonDispatchLifecycle({
+      database,
+      connectionForDaemon: () => new AcknowledgementConnection(),
+      publicBaseUrl: "http://hub.test",
+      test: {
+        logger: createLogger({ write: (line: string) => void lines.push(line) }),
+        deadlineClock: {
+          now: () => disconnectedAt.getTime() + input.waitMs,
+          schedule: () => () => {},
+        },
+      },
+    });
+
+    await lifecycle.recoverDaemon({ ...daemon, disconnectedAt });
+
+    const warnings = lines
+      .map((line) => logLine.parse(JSON.parse(line)))
+      .filter(({ msg }) => msg === "run waited more than 10 minutes for its daemon");
+    assert.deepEqual(
+      warnings.map(({ executionId: id, waitedMs }) => ({ id, waitedMs })),
+      input.warned ? [{ id: executionId, waitedMs: input.waitMs }] : [],
+    );
     await lifecycle.stop();
   });
 

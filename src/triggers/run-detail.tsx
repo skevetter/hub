@@ -17,6 +17,7 @@ import { ProviderGlyph } from "../connections/provider-glyph.js";
 import { useRouteTenant } from "../projects/context.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { runDetailSnapshot, stopRun } from "./functions.js";
+import type { RunDaemonWait } from "./run-daemon-wait.js";
 import type { RunConnection, RunDetailSnapshot, RunEventPage } from "./run-events.js";
 import { RunSteps } from "./run-steps.js";
 import {
@@ -105,12 +106,13 @@ function LiveRunDetail({
   const runId = detail.run.id;
   const cleanupPending = detail.stopDetails?.cleanupState === "waiting_for_daemon";
   const replyPending = awaitingRunReply(state.status, detail);
+  const daemonWaiting = detail.daemonWait !== undefined;
   useEffect(() => {
-    if (!cleanupPending && !replyPending) return undefined;
+    if (!cleanupPending && !replyPending && !daemonWaiting) return undefined;
     return pollRunDetail(() => {
       void queryClient.invalidateQueries({ queryKey: runDetailKey(organizationSlug, runId) });
     });
-  }, [cleanupPending, organizationSlug, queryClient, replyPending, runId]);
+  }, [cleanupPending, daemonWaiting, organizationSlug, queryClient, replyPending, runId]);
   const { stop, confirm, readImpact } = useRunStop(detail, organizationSlug, runId, queryClient);
   const stoppedStatus =
     stop.data?.status === "ok" && stop.data.data.status === "stopped"
@@ -223,6 +225,9 @@ export function RunDetailView({
         </PageHeader>
       </div>
       {renderStopFailure(stopError)}
+      {terminal || detail.daemonWait === undefined ? null : (
+        <DaemonWaitNotice wait={detail.daemonWait} />
+      )}
       {timeline.status === "canceled" ? <CanceledRunNotice details={detail.stopDetails} /> : null}
       {renderPayloadNotice(run.payloadExpiredAt)}
       <Section>
@@ -429,6 +434,14 @@ function stopDescription(
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+function DaemonWaitNotice({ wait }: { wait: RunDaemonWait }) {
+  return (
+    <PageAlert role="status" tone="neutral" title={`Waiting for daemon ${wait.daemonSlug}`}>
+      It went offline <RelativeTime value={wait.since} />. The run continues when it reconnects.
+    </PageAlert>
+  );
 }
 
 function CanceledRunNotice({ details }: { details: RunDetailSnapshot["stopDetails"] }) {

@@ -9,6 +9,7 @@ import type {
   ProjectActivityRunListRecord,
   TriggerRunRecord,
 } from "../db/types.js";
+import { readRunDaemonWait } from "./run-daemon-wait.js";
 import { canStopRun, type StopRun } from "./run-stop.js";
 import { resolveRouteTenant } from "../projects/access.js";
 import { ProjectCommandError } from "../projects/command-error.js";
@@ -242,7 +243,18 @@ export class TriggerDashboard {
     const canStop =
       canAuthorizeStop &&
       (detail.timeline.status === "running" || stopDetails?.retryAttemptId != null);
-    return { ...detail, canStop, ...(stopDetails === undefined ? {} : { stopDetails }) };
+    return {
+      ...detail,
+      canStop,
+      ...(stopDetails === undefined ? {} : { stopDetails }),
+      ...(await this.daemonWaitField(detail.timeline.status, runId)),
+    };
+  }
+
+  private async daemonWaitField(status: string, runId: string) {
+    if (status !== "running") return {};
+    const daemonWait = await readRunDaemonWait(this.database, runId);
+    return daemonWait === undefined ? {} : { daemonWait };
   }
 
   async stopRun({
