@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 
 /**
- * An open menu or dialog marks the page it covers aria-hidden and traps focus, but leaves every
- * link and button in it tabbable. Mirroring the mark as `inert` takes them out of the tab order
+ * An open menu or dialog marks the parts of the page around it aria-hidden, at every level it
+ * sits under, and traps focus, but leaves every link and button in them tabbable. Mirroring the mark as `inert` takes them out of the tab order
  * and the accessibility tree together, and puts them back when the overlay closes.
  */
 export function ModalInert() {
@@ -25,13 +25,15 @@ export function ModalInert() {
 }
 
 function syncInert(marked: Set<Element>): void {
-  for (const element of Array.from(document.body.children)) {
-    const hidden = element.getAttribute("data-aria-hidden") === "true";
-    if (hidden && !marked.has(element)) {
-      element.setAttribute("inert", "");
-      marked.add(element);
-    } else if (!hidden && marked.delete(element)) {
-      element.removeAttribute("inert");
-    }
+  const hidden = new Set(document.querySelectorAll('[data-aria-hidden="true"]'));
+  for (const element of hidden) {
+    if (marked.has(element)) continue;
+    element.setAttribute("inert", "");
+    marked.add(element);
+  }
+  for (const element of marked) {
+    if (hidden.has(element)) continue;
+    element.removeAttribute("inert");
+    marked.delete(element);
   }
 }
