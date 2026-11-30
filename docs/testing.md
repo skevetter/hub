@@ -68,6 +68,10 @@ the local timing cache and the machine load.
 
 The three built-server suites listed under `.output/server/` in `scripts/test-runtime-files.json`
 are not in any shard. Run them after `npm run build` with `npm run test:parallel -- --built-only`.
+The built public API contract in `src/public-api/built-server.integration.test.ts` also needs
+the built server and takes 45 seconds to 2.5 minutes. It is skipped unless
+`RUN_BUILT_PUBLIC_API_TESTS=1`.
+Run it with `npm run test:public-api:built`; Nightly runs it in the `hub-e2e` job.
 `npm run test:parallel -- --check-coverage` runs no tests. It exits 0 when the shards plus the
 built-only suites cover every discovered file exactly once, 1 when they do not, and 2 on bad
 arguments. `TEST_SHARD_TOTAL` sets the shard count for the check, 6 by default.

@@ -265,6 +265,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm run test:e2e:hub:source
+      - name: Run the built public API contract
+        if: ${{ inputs.nightly }}
+        run: npm run test:public-api:built
 
   workflow-lint:
     name: workflow-lint
