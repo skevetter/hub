@@ -1,18 +1,16 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-const SiteHeaderActionsContext = createContext<RefObject<HTMLDivElement | null> | null>(null);
+interface HeaderTarget {
+  element: HTMLDivElement | null;
+  attach: (element: HTMLDivElement | null) => void;
+}
+
+const SiteHeaderActionsContext = createContext<HeaderTarget | null>(null);
 
 export function SiteHeaderActionsProvider({ children }: { children: ReactNode }) {
-  const target = useRef<HTMLDivElement>(null);
+  const [element, attach] = useState<HTMLDivElement | null>(null);
+  const target = useMemo(() => ({ element, attach }), [element]);
   return (
     <SiteHeaderActionsContext.Provider value={target}>{children}</SiteHeaderActionsContext.Provider>
   );
@@ -25,12 +23,10 @@ export function SiteHeaderActionsProvider({ children }: { children: ReactNode })
 export function SiteHeaderActionsTarget() {
   const target = useContext(SiteHeaderActionsContext);
   if (target === null) throw new Error("site header actions require their provider");
-  return <div ref={target} className="ml-auto hidden shrink-0 items-center gap-2 sm:flex" />;
+  return <div ref={target.attach} className="ml-auto hidden shrink-0 items-center gap-2 sm:flex" />;
 }
 
 export function SiteHeaderActions({ children }: { children: ReactNode }) {
-  const target = useContext(SiteHeaderActionsContext);
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-  return mounted && target?.current != null ? createPortal(children, target.current) : null;
+  const element = useContext(SiteHeaderActionsContext)?.element ?? null;
+  return element === null ? null : createPortal(children, element);
 }

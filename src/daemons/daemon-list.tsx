@@ -32,10 +32,12 @@ interface DeviceProviders {
   onRetry?: () => Promise<void>;
 }
 
+const NO_RESULTS: readonly ReactNode[] = [];
+
 export function DaemonResults({
   hasDaemons,
   onClear,
-  children = [],
+  children = NO_RESULTS,
 }: {
   hasDaemons: boolean;
   onClear: () => void;
