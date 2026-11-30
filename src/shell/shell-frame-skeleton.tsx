@@ -45,6 +45,8 @@ import { Crumb, SiteHeaderFrame } from "./site-header.js";
  */
 const CONDITIONAL_SECTIONS = new Set(["sessions", "sessions/profiles"]);
 const PHONE_TABS = 3;
+// The frame has nothing to collapse; the shortcut and the toggle must not change the rail the shell mounts into.
+const HOLD_OPEN = () => undefined;
 
 /**
  * Whether the page being loaded is a dashboard page. The frame draws the dashboard before the
@@ -89,13 +91,13 @@ export function ShellFrame({
   children: React.ReactNode;
 }) {
   return (
-    <SidebarProvider style={SIDEBAR_STYLE}>
+    <SidebarProvider style={SIDEBAR_STYLE} open onOpenChange={HOLD_OPEN}>
       <Sidebar collapsible="icon" aria-hidden="true">
         <FrameRail activeSection={activeSection} />
       </Sidebar>
       <SidebarInset aria-label="Loading Paseo Hub" aria-busy="true" className={INSET_CLASS}>
         <FramePhoneHeader trail={trail} />
-        <SiteHeaderFrame aria-hidden="true">
+        <SiteHeaderFrame aria-hidden="true" inert>
           <DesktopTrail trail={trail} />
         </SiteHeaderFrame>
         <div className={CONTENT_CLASS}>

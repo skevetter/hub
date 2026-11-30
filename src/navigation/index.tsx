@@ -49,12 +49,16 @@ function usePresentedPage() {
   });
 }
 
-/** The presented route's own pending shape, if it declares one. A component is not serializable, so no `select`. */
+/** The presented route's own pending shape, if it declares one. */
 export function usePendingSkeleton(): ComponentType | undefined {
-  return useMatches().reduce<ComponentType | undefined>(
-    (found, { staticData }) => staticData.pendingSkeleton ?? found,
-    undefined,
-  );
+  return useMatches({
+    select: (matches) =>
+      matches.reduce<ComponentType | undefined>(
+        (found, { staticData }) => staticData.pendingSkeleton ?? found,
+        undefined,
+      ),
+    structuralSharing: false,
+  });
 }
 
 /** Parameters are already decoded by the router; never reconstruct tenant identity from a URL. */

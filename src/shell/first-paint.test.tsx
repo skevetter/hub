@@ -31,6 +31,11 @@ describe("first paint before the account is known", () => {
     expect(html).not.toContain("@");
   });
 
+  it("keeps the frame's toggle out of the tab order", async () => {
+    const html = await firstPaint("/o/acme/home");
+    expect(html).toMatch(/<header[^>]*inert=""/u);
+  });
+
   it("names the page it is for, whichever page that is", async () => {
     const html = await firstPaint("/o/acme/activity");
     expect(html).toContain(">Activity<");
