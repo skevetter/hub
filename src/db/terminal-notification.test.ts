@@ -21,7 +21,73 @@ async function claim(database: Database, claimedAt = NOW) {
     TERMINAL_LEASE_MS,
   );
   assert.equal(claimed?.id, id);
+  assert.equal(claimed.terminalNotificationAttempts, 1);
   return { id, generation: claimed.terminalNotificationGeneration };
+}
+
+function retryTests(getDatabase: () => Database) {
+  it("counts claims and skips notifications until due or after abandonment", async () => {
+    const database = getDatabase();
+    const { id, generation } = await claim(database);
+    const due = at(60_000);
+    assert.equal(await database.retryWorkflowRunTerminalNotification(id, generation, due), true);
+    assert.equal(
+      await database.claimPendingWorkflowRunTerminalNotification(at(59_999), TERMINAL_LEASE_MS),
+      undefined,
+    );
+    const run = await database.claimPendingWorkflowRunTerminalNotification(due, TERMINAL_LEASE_MS);
+    assert.equal(run?.id, id);
+    assert.equal(run.terminalNotificationAttempts, 2);
+    assert.equal(run.terminalNotificationGeneration, generation + 1);
+    assert.equal(
+      await database.abandonWorkflowRunTerminalNotification(id, generation + 1, due),
+      true,
+    );
+    assert.equal(
+      await database.claimPendingWorkflowRunTerminalNotification(at(120_000), TERMINAL_LEASE_MS),
+      undefined,
+    );
+    const abandoned = await database.findTriggerRunById(id);
+    assert.ok(abandoned?.outcome === "accepted");
+    assert.deepEqual(abandoned.terminalNotificationAbandonedAt, due);
+    assert.equal(abandoned.terminalNotificationLeaseExpiresAt, null);
+    assert.equal(abandoned.terminalNotificationNextAttemptAt, null);
+    assert.equal(abandoned.terminalNotificationPendingAt, null);
+  });
+
+  it("fences retry and abandonment from a stale claim", async () => {
+    const database = getDatabase();
+    const { id, generation } = await claim(database);
+    const next = await database.claimPendingWorkflowRunTerminalNotification(
+      at(30_000),
+      TERMINAL_LEASE_MS,
+    );
+    assert.equal(next?.terminalNotificationGeneration, generation + 1);
+    assert.equal(
+      await database.retryWorkflowRunTerminalNotification(id, generation, at(120_000)),
+      false,
+    );
+    assert.equal(
+      await database.abandonWorkflowRunTerminalNotification(id, generation, at(31_000)),
+      false,
+    );
+    assert.equal(await database.ownsWorkflowRunTerminalNotification(id, generation + 1), true);
+    assert.deepEqual(await database.findTriggerRunById(id), next);
+    await database.markWorkflowRunTerminalNotificationDelivered(
+      id,
+      generation + 1,
+      at(31_000),
+      null,
+    );
+    assert.equal(
+      await database.retryWorkflowRunTerminalNotification(id, generation + 1, at(120_000)),
+      false,
+    );
+    assert.equal(
+      await database.abandonWorkflowRunTerminalNotification(id, generation + 1, at(31_000)),
+      false,
+    );
+  });
 }
 
 function renewalTests(getDatabase: () => Database) {
@@ -215,9 +281,10 @@ function renewalTests(getDatabase: () => Database) {
 }
 
 describe("memory terminal notification renewal", () => {
-  renewalTests(() =>
-    createMemoryDatabase({ organizationIds: [TERMINAL_TEST_ORG], now: () => NOW }),
-  );
+  const database = () =>
+    createMemoryDatabase({ organizationIds: [TERMINAL_TEST_ORG], now: () => NOW });
+  renewalTests(database);
+  retryTests(database);
 });
 
 describe("Postgres terminal notification renewal", () => {
@@ -236,6 +303,7 @@ describe("Postgres terminal notification renewal", () => {
   }, 120_000);
 
   renewalTests(() => store.database);
+  retryTests(() => store.database);
 
   it("checks delivery and payload expiry even when the lease is active", async () => {
     const { database, runtime } = store;

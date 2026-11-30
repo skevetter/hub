@@ -613,6 +613,13 @@ export const triggerRuns = pgTable(
     terminalNotificationGeneration: integer("terminal_notification_generation")
       .notNull()
       .default(0),
+    terminalNotificationAttempts: integer("terminal_notification_attempts").notNull().default(0),
+    terminalNotificationNextAttemptAt: timestamp("terminal_notification_next_attempt_at", {
+      withTimezone: true,
+    }),
+    terminalNotificationAbandonedAt: timestamp("terminal_notification_abandoned_at", {
+      withTimezone: true,
+    }),
     payloadExpiredAt: timestamp("payload_expired_at", { withTimezone: true }),
     payloadExpiryState: text("payload_expiry_state").$type<"expiring" | "expired">(),
     payloadSummary: jsonb("payload_summary").$type<RunPayloadSummary>(),

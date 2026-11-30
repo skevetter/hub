@@ -10,6 +10,7 @@ import type {
   MeterReservation,
   MeterReservationDenied,
   AcceptedTriggerRunRecord,
+  ClaimedTerminalNotification,
   TriggerRunRecord,
   WorkflowWakeupRecord,
   WorkflowDeadlineRecovery,
@@ -26,7 +27,11 @@ import {
 import { triggerDocumentName, type CompiledProjectConfiguration } from "../configuration/store.js";
 import { logger as defaultLogger } from "../logger.js";
 import { capturesReply, isReplyCaptureCandidate } from "./reply-capture.js";
-import { reportFailure } from "../failures/index.js";
+import { classifyFailure, reportFailure, UpstreamFailure } from "../failures/index.js";
+import {
+  MAX_TERMINAL_NOTIFICATION_ATTEMPTS,
+  nextTerminalNotificationAttempt,
+} from "./terminal-notification-retry.js";
 import { durableExecutionId } from "../daemons/lifecycle.js";
 import { EntitlementDenied } from "../entitlements/catalog.js";
 import { encodeEntitlementDenialFailureReason } from "../entitlements/denial.js";
@@ -79,9 +84,6 @@ type AcceptedWorkflowRun = Extract<
   { outcome: "accepted" }
 >;
 type WorkflowStepRun = Awaited<ReturnType<Database["listWorkflowStepRunsForTriggerRun"]>>[number];
-type ClaimedTerminalNotification = AcceptedTriggerRunRecord & {
-  terminalNotificationGeneration: number;
-};
 interface PreparedWorkflowWakeup {
   run: AcceptedWorkflowRun;
   configuration: CompiledProjectConfiguration;
@@ -1292,6 +1294,14 @@ export class DurableWorkflowEngine {
     run: ClaimedTerminalNotification,
     claimedAt: Date,
   ): Promise<boolean> {
+    if (run.terminalNotificationAttempts > MAX_TERMINAL_NOTIFICATION_ATTEMPTS) {
+      await this.settleFailedTerminalNotification(
+        database,
+        run,
+        new UpstreamFailure("Terminal notification retry budget exhausted", "timeout"),
+      );
+      return true;
+    }
     const lease = new TerminalNotificationLease({
       now: this.now,
       leaseMs: this.leaseMs,
@@ -1384,7 +1394,46 @@ export class DurableWorkflowEngine {
         reactionState === undefined ? terminalReactionState(run) : reactionState,
       );
     } catch (error) {
-      this.report(error, "workflow.notification.terminal.deliver", { triggerRunId: run.id });
+      await lease.pendingRenewal;
+      if (!lease.lost) await this.settleFailedTerminalNotification(database, run, error);
+    }
+  }
+
+  private async settleFailedTerminalNotification(
+    database: Database,
+    run: ClaimedTerminalNotification,
+    error: unknown,
+  ): Promise<void> {
+    const {
+      id,
+      terminalNotificationAttempts: attempts,
+      terminalNotificationGeneration: generation,
+    } = run;
+    const now = this.now();
+    const next = nextTerminalNotificationAttempt(error, attempts, now);
+    try {
+      const settled = next.abandon
+        ? await database.abandonWorkflowRunTerminalNotification(id, generation, now)
+        : await database.retryWorkflowRunTerminalNotification(id, generation, next.retryAt);
+      if (!settled) return;
+
+      const context = {
+        operation: next.abandon
+          ? "workflow.notification.terminal.abandon"
+          : "workflow.notification.terminal.deliver",
+        component: "workflows",
+        attempts,
+        ...(next.abandon ? {} : { retryAt: next.retryAt.toISOString() }),
+      };
+      reportFailure(
+        new UpstreamFailure("Terminal notification delivery failed", classifyFailure(error), {
+          cause: error,
+        }),
+        context,
+        { logger: this.logger, diagnostic: { triggerRunId: id } },
+      );
+    } catch (settleError) {
+      this.report(settleError, "workflow.notification.terminal.settle", { triggerRunId: id });
     }
   }
 

@@ -914,8 +914,16 @@ export interface AcceptedTriggerRunRecord extends TriggerRunEvidence {
   terminalNotificationPendingAt: Date | null;
   terminalNotificationDeliveredAt: Date | null;
   terminalNotificationLeaseExpiresAt: Date | null;
+  terminalNotificationAttempts?: number;
+  terminalNotificationNextAttemptAt?: Date | null;
+  terminalNotificationAbandonedAt?: Date | null;
   completedAt: Date | null;
 }
+
+export type ClaimedTerminalNotification = AcceptedTriggerRunRecord & {
+  terminalNotificationGeneration: number;
+  terminalNotificationAttempts: number;
+};
 
 export interface RejectedTriggerRunRecord extends TriggerRunEvidence {
   outcome: "rejected";
@@ -1600,7 +1608,7 @@ export interface Database
     now: Date,
     leaseMs: number,
     excludedRunIds?: readonly string[],
-  ): Promise<(AcceptedTriggerRunRecord & { terminalNotificationGeneration: number }) | undefined>;
+  ): Promise<ClaimedTerminalNotification | undefined>;
   ownsWorkflowRunTerminalNotification(triggerRunId: string, generation: number): Promise<boolean>;
   renewWorkflowRunTerminalNotification(
     triggerRunId: string,
@@ -1614,6 +1622,16 @@ export interface Database
     deliveredAt: Date,
     reactionState: JsonValue | null,
   ): Promise<void>;
+  retryWorkflowRunTerminalNotification(
+    triggerRunId: string,
+    generation: number,
+    nextAttemptAt: Date,
+  ): Promise<boolean>;
+  abandonWorkflowRunTerminalNotification(
+    triggerRunId: string,
+    generation: number,
+    abandonedAt: Date,
+  ): Promise<boolean>;
   setWorkflowRunReactionState(
     triggerRunId: string,
     reactionState: JsonValue | null,

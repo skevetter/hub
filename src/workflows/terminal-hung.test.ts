@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryDatabase } from "../db/memory.js";
 import {
   seedTerminalNotification,
+  TERMINAL_LEASE_MS,
   TERMINAL_TEST_ORG,
 } from "../db/test-utils/terminal-notification.js";
 import type { TriggerRunRecord } from "../db/types.js";
@@ -87,6 +88,28 @@ function reports(work: Awaited<ReturnType<typeof fixture>>, operation: string): 
     .filter((record) => record.operation === operation);
 }
 
+async function expectRetryBudgetExhausted(work: Awaited<ReturnType<typeof fixture>>) {
+  const [id] = work.runIds;
+  if (id === undefined) throw new Error("missing terminal run");
+  const run = await work.database.findTriggerRunById(id);
+  expect(run?.outcome === "accepted" && run.terminalNotificationAbandonedAt).toBeInstanceOf(Date);
+  expect(run).toMatchObject({
+    terminalNotificationAttempts: 9,
+    terminalNotificationGeneration: 9,
+    terminalNotificationDeliveredAt: null,
+    terminalNotificationLeaseExpiresAt: null,
+  });
+  await work.engine.processAvailable();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(reports(work, "workflow.notification.terminal.abandon")).toEqual([
+    expect.objectContaining({
+      attempts: 9,
+      failureKind: "timeout",
+      diagnostic: { triggerRunId: id },
+    }),
+  ]);
+}
+
 async function delivered(work: Awaited<ReturnType<typeof fixture>>) {
   const runs = await Promise.all(work.runIds.map((id) => work.database.findTriggerRunById(id)));
   return runs.map(
@@ -150,6 +173,48 @@ describe("hung terminal notification handler", () => {
     await work.engine.processAvailable();
     await vi.advanceTimersByTimeAsync(0);
     expect(work.calls).toEqual([work.runIds[0], work.runIds[1], work.runIds[0]]);
+    await stopEngine(work);
+  });
+
+  it("abandons on the ninth claim without calling a handler that keeps hanging", async () => {
+    const work = await fixture(1);
+    const [id] = work.runIds;
+    const calls = () => work.calls.filter((runId) => runId === id);
+    for (let attempt = 1; attempt <= 8; attempt += 1) {
+      await work.engine.processAvailable();
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      expect(calls()).toHaveLength(attempt);
+    }
+    expect(reports(work, "workflow.notification.terminal.timeout")).toHaveLength(8);
+
+    await work.engine.processAvailable();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls()).toHaveLength(8);
+    await expectRetryBudgetExhausted(work);
+    await stopEngine(work);
+  });
+
+  it("abandons on the ninth claim after eight leases expire without delivery", async () => {
+    const work = await fixture(1);
+    const [id] = work.runIds;
+    for (let attempt = 1; attempt <= 8; attempt += 1) {
+      const run = await work.database.claimPendingWorkflowRunTerminalNotification(
+        new Date(),
+        TERMINAL_LEASE_MS,
+        work.runIds.slice(1),
+      );
+      expect(run).toMatchObject({
+        id,
+        terminalNotificationAttempts: attempt,
+        terminalNotificationGeneration: attempt,
+      });
+      await vi.advanceTimersByTimeAsync(TERMINAL_LEASE_MS);
+    }
+
+    await work.engine.processAvailable();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(work.calls).not.toContain(id);
+    await expectRetryBudgetExhausted(work);
     await stopEngine(work);
   });
 

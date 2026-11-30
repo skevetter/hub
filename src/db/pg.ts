@@ -1683,6 +1683,11 @@ class PgDatabase implements Database {
            and not (id = any($2::uuid[]))
            and terminal_notification_pending_at is not null
            and terminal_notification_delivered_at is null
+           and terminal_notification_abandoned_at is null
+           and (
+             terminal_notification_next_attempt_at is null
+             or terminal_notification_next_attempt_at <= $1
+           )
            and (
              terminal_notification_lease_expires_at is null
              or terminal_notification_lease_expires_at <= $1
@@ -1698,7 +1703,8 @@ class PgDatabase implements Database {
         const updated = await client.query<TriggerRunRow>(
           `update trigger_runs
          set terminal_notification_lease_expires_at = $2,
-             terminal_notification_generation = terminal_notification_generation + 1
+             terminal_notification_generation = terminal_notification_generation + 1,
+             terminal_notification_attempts = terminal_notification_attempts + 1
          where id = $1 and payload_expiry_state is null
          returning *`,
           [run.id, new Date(now.getTime() + leaseMs)],
@@ -1706,7 +1712,11 @@ class PgDatabase implements Database {
         const row = requireReturnedRow(updated.rows[0], "claimed terminal notification run");
         const record = toTriggerRunRecord(row);
         if (record.outcome !== "accepted") throw new Error("unexpected notification run outcome");
-        return { ...record, terminalNotificationGeneration: row.terminal_notification_generation };
+        return {
+          ...record,
+          terminalNotificationGeneration: row.terminal_notification_generation,
+          terminalNotificationAttempts: row.terminal_notification_attempts,
+        };
       });
     } catch (error) {
       throw toDatabaseError(error);
@@ -1762,6 +1772,47 @@ class PgDatabase implements Database {
          and terminal_notification_delivered_at is null`,
       [triggerRunId, deliveredAt, reactionState, generation],
     );
+  }
+
+  async retryWorkflowRunTerminalNotification(
+    triggerRunId: string,
+    generation: number,
+    nextAttemptAt: Date,
+  ) {
+    return this.settleTerminalNotificationFailure(triggerRunId, generation, nextAttemptAt, null);
+  }
+
+  async abandonWorkflowRunTerminalNotification(
+    triggerRunId: string,
+    generation: number,
+    abandonedAt: Date,
+  ) {
+    return this.settleTerminalNotificationFailure(triggerRunId, generation, null, abandonedAt);
+  }
+
+  private async settleTerminalNotificationFailure(
+    triggerRunId: string,
+    generation: number,
+    nextAttemptAt: Date | null,
+    abandonedAt: Date | null,
+  ): Promise<boolean> {
+    // Payload expiry must not wait on an abandoned notification.
+    const result = await query(
+      this.pool,
+      `update trigger_runs
+       set terminal_notification_lease_expires_at = null,
+           terminal_notification_next_attempt_at = $3,
+           terminal_notification_abandoned_at = $4,
+           terminal_notification_pending_at = case when $4::timestamptz is null
+             then terminal_notification_pending_at else null end
+       where id = $1 and terminal_notification_generation = $2
+         and terminal_notification_lease_expires_at is not null
+         and terminal_notification_delivered_at is null
+         and terminal_notification_abandoned_at is null
+         and payload_expiry_state is null`,
+      [triggerRunId, generation, nextAttemptAt, abandonedAt],
+    );
+    return result.rowCount === 1;
   }
 
   async setWorkflowRunReactionState(triggerRunId: string, reactionState: JsonValue | null) {
@@ -5129,6 +5180,9 @@ interface TriggerRunRow extends QueryRow {
   terminal_notification_pending_at: Date | null;
   terminal_notification_delivered_at: Date | null;
   terminal_notification_lease_expires_at: Date | null;
+  terminal_notification_attempts: number;
+  terminal_notification_next_attempt_at: Date | null;
+  terminal_notification_abandoned_at: Date | null;
   rejection: unknown;
   created_at: Date;
   completed_at: Date | null;
@@ -5875,6 +5929,9 @@ export function toTriggerRunRecord(row: TriggerRunRow): TriggerRunRecord {
     terminalNotificationPendingAt: row.terminal_notification_pending_at,
     terminalNotificationDeliveredAt: row.terminal_notification_delivered_at,
     terminalNotificationLeaseExpiresAt: row.terminal_notification_lease_expires_at,
+    terminalNotificationAttempts: row.terminal_notification_attempts,
+    terminalNotificationNextAttemptAt: row.terminal_notification_next_attempt_at,
+    terminalNotificationAbandonedAt: row.terminal_notification_abandoned_at,
     completedAt: row.completed_at,
   };
   return accepted;

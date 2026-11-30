@@ -688,7 +688,7 @@ describe("agent execution PostgreSQL repository", () => {
     }
   });
 
-  it("retries a failed terminal workflow notification and stops after delivery", async () => {
+  it("waits for terminal workflow notification backoff and stops after delivery", async () => {
     const fixture = await executionFixture(postgres);
     let now = new Date("2026-08-05T12:00:00.000Z");
     const delivered: string[] = [];
@@ -744,8 +744,17 @@ describe("agent execution PostgreSQL repository", () => {
       const failedDelivery = await fixture.database.findTriggerRunById(run.id);
       assert.equal(failedDelivery?.outcome, "accepted");
       assert.equal(failedDelivery.terminalNotificationDeliveredAt, null);
+      assert.equal(failedDelivery.terminalNotificationAttempts, 1);
+      assert.ok(failedDelivery.terminalNotificationNextAttemptAt instanceof Date);
+      assert.ok(failedDelivery.terminalNotificationNextAttemptAt > now);
 
       now = new Date("2026-08-05T12:00:01.001Z");
+      const earlyEngine = createEngine();
+      await earlyEngine.processAvailable();
+      await earlyEngine.stop();
+      assert.deepEqual(delivered, [run.id]);
+
+      now = new Date("2026-08-05T12:00:15.001Z");
       const retryEngine = createEngine();
       await retryEngine.processAvailable();
       await retryEngine.stop();

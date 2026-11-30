@@ -4155,6 +4155,7 @@ class MemoryDatabase implements Database {
           run.payloadExpiryState == null &&
           run.terminalNotificationPendingAt !== null &&
           run.terminalNotificationDeliveredAt === null &&
+          terminalNotificationDue(run, now) &&
           (run.terminalNotificationLeaseExpiresAt === null ||
             run.terminalNotificationLeaseExpiresAt <= now),
       )
@@ -4168,6 +4169,7 @@ class MemoryDatabase implements Database {
     const updated = {
       ...candidate,
       terminalNotificationGeneration: (candidate.terminalNotificationGeneration ?? 0) + 1,
+      terminalNotificationAttempts: (candidate.terminalNotificationAttempts ?? 0) + 1,
       terminalNotificationLeaseExpiresAt: new Date(now.getTime() + leaseMs),
     };
     this.triggerRuns.set(updated.id, updated);
@@ -4230,6 +4232,41 @@ class MemoryDatabase implements Database {
       terminalNotificationDeliveredAt: deliveredAt,
       terminalNotificationLeaseExpiresAt: null,
     });
+  }
+
+  async retryWorkflowRunTerminalNotification(
+    triggerRunId: string,
+    generation: number,
+    nextAttemptAt: Date,
+  ) {
+    return this.settleTerminalNotificationFailure(triggerRunId, generation, nextAttemptAt, null);
+  }
+
+  async abandonWorkflowRunTerminalNotification(
+    triggerRunId: string,
+    generation: number,
+    abandonedAt: Date,
+  ) {
+    return this.settleTerminalNotificationFailure(triggerRunId, generation, null, abandonedAt);
+  }
+
+  private settleTerminalNotificationFailure(
+    triggerRunId: string,
+    generation: number,
+    nextAttemptAt: Date | null,
+    abandonedAt: Date | null,
+  ): boolean {
+    const run = this.fencedTerminalNotification(triggerRunId, generation);
+    if (run === undefined || run.terminalNotificationAbandonedAt != null) return false;
+    this.triggerRuns.set(run.id, {
+      ...run,
+      terminalNotificationLeaseExpiresAt: null,
+      terminalNotificationNextAttemptAt: nextAttemptAt,
+      terminalNotificationAbandonedAt: abandonedAt,
+      terminalNotificationPendingAt:
+        abandonedAt === null ? run.terminalNotificationPendingAt : null,
+    });
+    return true;
   }
 
   async setWorkflowRunReactionState(triggerRunId: string, reactionState: JsonValue | null) {
@@ -7729,9 +7766,19 @@ function newAcceptedTriggerRun(
     terminalNotificationPendingAt: null,
     terminalNotificationDeliveredAt: null,
     terminalNotificationLeaseExpiresAt: null,
+    terminalNotificationAttempts: 0,
+    terminalNotificationNextAttemptAt: null,
+    terminalNotificationAbandonedAt: null,
     createdAt: now,
     completedAt: null,
   };
+}
+
+function terminalNotificationDue(run: AcceptedTriggerRunRecord, now: Date): boolean {
+  return (
+    run.terminalNotificationAbandonedAt == null &&
+    (run.terminalNotificationNextAttemptAt == null || run.terminalNotificationNextAttemptAt <= now)
+  );
 }
 
 function initialAgentExecutionPayload(input: InsertAgentExecutionInput) {

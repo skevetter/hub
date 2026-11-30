@@ -1,4 +1,11 @@
+import { RequestError } from "octokit";
 import type { ProjectConfigurationStore } from "../../configuration/store.js";
+import {
+  classifyFailure,
+  parseRetryAfterMs,
+  retryAdvice,
+  UpstreamFailure,
+} from "../../failures/index.js";
 import type { JsonValue } from "../../config/compiler.js";
 import {
   type TriggerProvider,
@@ -80,64 +87,118 @@ export function createGitHubReactionClient(
   return {
     async createReaction(input) {
       try {
-        const [owner, repo] = splitRepo(input.repo);
+        const options = { ...reactionRequestOptions(input.repo), content: input.content };
         const octokit = await auth.createInstallationOctokit(input.installationId);
         if (input.subject.kind === "item") {
           const response = await octokit.request(
             "POST /repos/{owner}/{repo}/issues/{issue_number}/reactions",
-            { owner, repo, issue_number: input.subject.issueNumber, content: input.content },
+            { ...options, issue_number: input.subject.issueNumber },
           );
           return { id: response.data.id };
         }
         if (input.subject.kind === "issue_comment") {
           const response = await octokit.request(
             "POST /repos/{owner}/{repo}/issues/comments/{comment_id}/reactions",
-            { owner, repo, comment_id: input.subject.commentId, content: input.content },
+            { ...options, comment_id: input.subject.commentId },
           );
           return { id: response.data.id };
         }
         const response = await octokit.request(
           "POST /repos/{owner}/{repo}/pulls/comments/{comment_id}/reactions",
-          { owner, repo, comment_id: input.subject.commentId, content: input.content },
+          { ...options, comment_id: input.subject.commentId },
         );
         return { id: response.data.id };
       } catch (error) {
         // GitHub also uses 404 when this installation can no longer access the target.
         // A cosmetic reaction cannot be delivered there; settle it without retrying.
         if (isUnavailableReactionTarget(error)) return null;
-        throw error;
+        throw withReactionRetryAdvice(error);
       }
     },
-    async deleteReaction(input) {
-      try {
-        const [owner, repo] = splitRepo(input.repo);
-        const octokit = await auth.createInstallationOctokit(input.installationId);
-        if (input.subject.kind === "item") {
-          await octokit.request(
-            "DELETE /repos/{owner}/{repo}/issues/{issue_number}/reactions/{reaction_id}",
-            { owner, repo, issue_number: input.subject.issueNumber, reaction_id: input.reactionId },
-          );
-        } else if (input.subject.kind === "issue_comment") {
-          await octokit.request(
-            "DELETE /repos/{owner}/{repo}/issues/comments/{comment_id}/reactions/{reaction_id}",
-            { owner, repo, comment_id: input.subject.commentId, reaction_id: input.reactionId },
-          );
-        } else {
-          await octokit.request(
-            "DELETE /repos/{owner}/{repo}/pulls/comments/{comment_id}/reactions/{reaction_id}",
-            { owner, repo, comment_id: input.subject.commentId, reaction_id: input.reactionId },
-          );
-        }
-      } catch (error) {
-        if (isUnavailableReactionTarget(error)) return;
-        throw error;
-      }
-    },
+    deleteReaction: (input) => deleteGitHubReaction(auth, input),
   };
+}
+
+async function deleteGitHubReaction(
+  auth: Pick<GitHubAuth, "createInstallationOctokit">,
+  input: Parameters<GitHubReactionClient["deleteReaction"]>[0],
+): Promise<void> {
+  try {
+    const options = { ...reactionRequestOptions(input.repo), reaction_id: input.reactionId };
+    const octokit = await auth.createInstallationOctokit(input.installationId);
+    if (input.subject.kind === "item") {
+      await octokit.request(
+        "DELETE /repos/{owner}/{repo}/issues/{issue_number}/reactions/{reaction_id}",
+        { ...options, issue_number: input.subject.issueNumber },
+      );
+    } else if (input.subject.kind === "issue_comment") {
+      await octokit.request(
+        "DELETE /repos/{owner}/{repo}/issues/comments/{comment_id}/reactions/{reaction_id}",
+        { ...options, comment_id: input.subject.commentId },
+      );
+    } else {
+      await octokit.request(
+        "DELETE /repos/{owner}/{repo}/pulls/comments/{comment_id}/reactions/{reaction_id}",
+        { ...options, comment_id: input.subject.commentId },
+      );
+    }
+  } catch (error) {
+    if (isUnavailableReactionTarget(error)) return;
+    throw withReactionRetryAdvice(error);
+  }
+}
+
+function reactionRequestOptions(fullName: string) {
+  const [owner, repo] = splitRepo(fullName);
+  return { owner, repo, request: { retries: 0 } };
 }
 
 function isUnavailableReactionTarget(error: unknown): boolean {
   return typeof error === "object" && error !== null && Reflect.get(error, "status") === 404;
+}
+
+function withReactionRetryAdvice(error: unknown): unknown {
+  if (!(error instanceof RequestError)) return error;
+  const headers = error.response?.headers ?? {};
+  const nowMs = Date.now();
+  const waitMs = parseRetryAfterMs(headers["retry-after"], nowMs);
+  if (error.status === 429 || isRateLimited403(error, waitMs, headers)) {
+    const delay = waitMs ?? rateLimitResetDelay(headers["x-ratelimit-reset"], nowMs);
+    return new UpstreamFailure("GitHub API rate limited", "rateLimited", {
+      cause: error,
+      ...(delay === undefined ? {} : { retryAfterMs: delay }),
+    });
+  }
+  if (waitMs === undefined || !retryAdvice(error).retryable) return error;
+  return new UpstreamFailure("GitHub API request failed", classifyFailure(error), {
+    cause: error,
+    retryAfterMs: waitMs,
+  });
+}
+
+function isRateLimited403(
+  error: RequestError,
+  waitMs: number | undefined,
+  headers: Record<string, unknown>,
+): boolean {
+  if (error.status !== 403 || headers["x-github-sso"] !== undefined) return false;
+  if (
+    /\b(?:sso|saml|permissions?|access denied|not accessible|not authorized|must have)\b/iu.test(
+      error.message,
+    )
+  ) {
+    return false;
+  }
+  return (
+    waitMs !== undefined ||
+    headers["x-ratelimit-remaining"] === "0" ||
+    /\bsecondary rate\b/iu.test(error.message)
+  );
+}
+
+function rateLimitResetDelay(value: unknown, nowMs: number): number | undefined {
+  const waitMs = Number(value) * 1_000 - nowMs;
+  return Number.isFinite(waitMs) && waitMs > 0 ? waitMs : undefined;
 }
 
 export type GitHubReactionSubject =

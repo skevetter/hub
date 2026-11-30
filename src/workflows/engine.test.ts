@@ -36,6 +36,12 @@ import {
 } from "../triggers/github/provider.js";
 import { notifyAgentExecutionCompleted } from "../triggers/lifecycle.js";
 import { runWithFailureTracking } from "../failures/index.js";
+import { createSlackBotClient } from "../triggers/slack/client.js";
+import { createSlackTriggerProvider } from "../triggers/slack/provider.js";
+import {
+  seedTerminalNotification,
+  TERMINAL_TEST_ORG,
+} from "../db/test-utils/terminal-notification.js";
 import { createLogger } from "../logger.js";
 import { assertOneFailure, FailureLogStream } from "../test-utils/failure-logs.js";
 import { once } from "node:events";
@@ -501,6 +507,15 @@ run:
     "missing reaction",
     "transport",
     "429",
+    "429 with HTTP-date",
+    "503 with HTTP-date",
+    "403 with retry-after",
+    "403 with zero retry-after",
+    "403 with hex retry-after",
+    "403 with SSO",
+    "403 with explicit permission error",
+    "403 rate limit",
+    "403 secondary rate limit",
     "500",
     "401",
     "403",
@@ -509,7 +524,7 @@ run:
     "settles GitHub terminal reactions across leases and restart: %s",
     async (scenario) => {
       const fixture = await workflowFixture({ rawConfiguration: allSkippedConfiguration() });
-      let now = new Date(Date.now() + 60_000);
+      let now = new Date(Math.floor(Date.now() / 1_000) * 1_000 + 60_000);
       let unavailable = true;
       const requests: string[] = [];
       const logs = new FailureLogStream();
@@ -531,13 +546,13 @@ run:
             ? tokenStatus
             : terminalReactionStatus({ method, scenario, unavailable });
           let body: unknown = { id: 2 };
-          if (status >= 400) body = { message: "unavailable" };
+          if (status >= 400) body = { message: githubFailureMessage(scenario) };
           else if (token)
             body = {
               token: "test-token",
               expires_at: new Date(now.getTime() + 3_600_000).toISOString(),
             };
-          return Response.json(body, { status, headers: { "retry-after": "0" } });
+          return Response.json(body, { status, headers: githubFailureHeaders(scenario) });
         },
       });
       const provider = createGitHubTriggerProvider({
@@ -595,6 +610,7 @@ run:
         await engine.stop();
         ({ engine } = start());
       };
+      const wallClock = vi.spyOn(Date, "now").mockImplementation(() => now.getTime());
       try {
         await handler(fixture.trigger("run"));
         await drain();
@@ -603,16 +619,28 @@ run:
         );
         assert.ok(run);
         const retryable = !scenario.startsWith("missing");
-        if (retryable) {
-          const pending = await fixture.database.findTriggerRunById(run.id);
-          assert.ok(pending?.outcome === "accepted");
-          assert.equal(pending.terminalNotificationDeliveredAt, null);
-          assert.ok(logs.records().length > 0);
+        if (githubPermanentFailure(scenario)) {
+          await assertTerminalNotificationAbandoned(fixture.database, run.id);
           const failedRequests = requests.length;
+          unavailable = false;
+          now = new Date(now.getTime() + 3_600_000);
+          await drain();
+          assert.equal(requests.length, failedRequests);
+          assert.deepEqual(
+            logs.records().map((record) => record["operation"]),
+            ["workflow.notification.terminal.abandon"],
+          );
+          return;
+        }
+        if (retryable) {
+          const retryAt = await assertTerminalNotificationRetry(fixture.database, run.id, logs);
+          assert.ok(retryAt.getTime() - now.getTime() >= githubMinimumRetryDelay(scenario));
+          const failedRequests = requests.length;
+          now = new Date(now.getTime() + 1_001);
           await drain();
           assert.equal(requests.length, failedRequests);
           unavailable = false;
-          now = new Date(now.getTime() + 1_001);
+          now = retryAt;
           await drain();
           assert.ok(requests.length > failedRequests);
         }
@@ -623,7 +651,6 @@ run:
           delivered.reactionState,
           ["missing comment", "missing installation"].includes(scenario) ? null : { reactionId: 2 },
         );
-        if (!retryable) assert.deepEqual(logs.records(), []);
         const settledRequests = requests.length;
         await engine.stop();
         ({ engine } = start());
@@ -634,10 +661,59 @@ run:
         assert.equal(requests.length, settledRequests);
         if (!retryable) assert.deepEqual(logs.records(), []);
       } finally {
+        wallClock.mockRestore();
         await engine.stop();
       }
     },
     60_000,
+  );
+
+  it.each(["POST", "DELETE"] as const)(
+    "gives the workflow the first over-cap GitHub %s reaction failure with default Octokit",
+    async (method) => {
+      const now = new Date();
+      const database = createMemoryDatabase({
+        organizationIds: [TERMINAL_TEST_ORG],
+        now: () => now,
+      });
+      const id = await seedTerminalNotification(database, now);
+      const reports = new FailureLogStream();
+      const requests: string[] = [];
+      const auth = createGitHubAuth({
+        appId: "123",
+        privateKey: generateKeyPairSync("rsa", { modulusLength: 2048 })
+          .privateKey.export({ format: "pem", type: "pkcs8" })
+          .toString(),
+        fetch: overCapGitHubReactionFetch(now, requests),
+      });
+      const reactions = createGitHubReactionClient(auth);
+      const target = {
+        installationId: 42,
+        repo: "example/project",
+        subject: { kind: "issue_comment" as const, commentId: 99 },
+      };
+      const { engine } = createDurableWorkflowHandler({
+        database,
+        entitlements: createUnlimitedEntitlementsService(),
+        providers: [],
+        now: () => now,
+        logger: createLogger(reports),
+        onWorkflowRunTerminal: async () => {
+          if (method === "POST") await reactions.createReaction({ ...target, content: "+1" });
+          else await reactions.deleteReaction({ ...target, reactionId: 1 });
+        },
+      });
+
+      try {
+        await engine.processAvailable();
+        await vi.waitFor(() => assert.equal(reports.records().length, 1), { timeout: 8_000 });
+        await assertTerminalNotificationAbandoned(database, id);
+        assert.deepEqual(requests, [method]);
+        assert.equal(reports.records()[0]?.["operation"], "workflow.notification.terminal.abandon");
+      } finally {
+        await engine.stop();
+      }
+    },
   );
 
   it("does not repost a GitHub billing notice after recording delivery fails", async () => {
@@ -767,6 +843,10 @@ run:
 
     now = new Date("2026-08-06T12:00:01.001Z");
     await engine.processAvailable();
+    assert.deepEqual(delivered, [run.id]);
+
+    now = new Date("2026-08-06T12:00:15.001Z");
+    await engine.processAvailable();
     assert.deepEqual(delivered, [run.id, run.id]);
     const completedDelivery = await fixture.database.findTriggerRunById(run.id);
     assert.equal(
@@ -775,6 +855,155 @@ run:
         : false,
       true,
     );
+  });
+
+  it("waits for Slack's Retry-After on a terminal notification and abandons once the attempt cap is reached", async () => {
+    const delivery = await slackTerminalDelivery(() =>
+      Response.json(
+        { ok: false, error: "ratelimited" },
+        { status: 429, headers: { "retry-after": "120" } },
+      ),
+    );
+    await delivery.drain();
+    assert.equal(delivery.checkmarkCalls(), 1);
+
+    await delivery.advance(119_999);
+    assert.equal(delivery.checkmarkCalls(), 1);
+    await delivery.advance(1);
+    assert.equal(delivery.checkmarkCalls(), 2);
+
+    for (let hour = 0; hour < 24; hour += 1) await delivery.advance(3_600_000);
+    assert.equal(delivery.checkmarkCalls(), 8);
+
+    const run = await delivery.run();
+    assert.equal(run.terminalNotificationDeliveredAt, null);
+    assert.ok(run.terminalNotificationAbandonedAt instanceof Date);
+    assert.equal(run.terminalNotificationAttempts, 8);
+    assert.equal(delivery.abandonmentLogs().length, 1);
+    const [abandonment] = delivery.abandonmentLogs();
+    assert.equal(abandonment?.["failureKind"], "rateLimited");
+    assert.equal(abandonment?.["attempts"], 8);
+  });
+
+  it.each(["not_in_channel", "token_revoked", "missing_scope", "invalid_auth"])(
+    "abandons a terminal notification after one attempt when Slack answers %s",
+    async (code) => {
+      const delivery = await slackTerminalDelivery(() => Response.json({ ok: false, error: code }));
+      await delivery.drain();
+      for (let hour = 0; hour < 24; hour += 1) await delivery.advance(3_600_000);
+
+      assert.equal(delivery.checkmarkCalls(), 1);
+      const run = await delivery.run();
+      assert.equal(run.terminalNotificationDeliveredAt, null);
+      assert.ok(run.terminalNotificationAbandonedAt instanceof Date);
+      assert.equal(run.terminalNotificationAttempts, 1);
+      assert.equal(delivery.abandonmentLogs().length, 1);
+    },
+  );
+
+  it("abandons a terminal notification after one attempt when the Slack workspace is disconnected", async () => {
+    const delivery = await slackTerminalDelivery(() => Response.json({ ok: true }), {
+      connected: false,
+    });
+    await delivery.drain();
+    for (let hour = 0; hour < 24; hour += 1) await delivery.advance(3_600_000);
+
+    const run = await delivery.run();
+    assert.equal(run.terminalNotificationAttempts, 1);
+    assert.ok(run.terminalNotificationAbandonedAt instanceof Date);
+  });
+
+  it.each([429, 503])("honors an HTTP-date Retry-After from Slack HTTP %d", async (status) => {
+    const now = new Date("2026-08-05T12:00:00Z");
+    const retryAt = new Date(now.getTime() + 120_000);
+    let failing = true;
+    const delivery = await slackTerminalDelivery(
+      () =>
+        failing
+          ? new Response(null, { status, headers: { "retry-after": retryAt.toUTCString() } })
+          : Response.json({ ok: true }),
+      { now },
+    );
+    const wallClock = vi.spyOn(Date, "now").mockReturnValue(now.getTime());
+    try {
+      await delivery.drain();
+      assert.deepEqual((await delivery.run()).terminalNotificationNextAttemptAt, retryAt);
+      failing = false;
+      await delivery.advance(119_999);
+      assert.equal(delivery.checkmarkCalls(), 1);
+      await delivery.advance(1);
+      assert.equal(delivery.checkmarkCalls(), 2);
+      assert.ok((await delivery.run()).terminalNotificationDeliveredAt instanceof Date);
+    } finally {
+      wallClock.mockRestore();
+    }
+  });
+
+  it("abandons Slack notifications with an overflowing Retry-After header", async () => {
+    const delivery = await slackTerminalDelivery(
+      () => new Response(null, { status: 429, headers: { "retry-after": "1".repeat(400) } }),
+    );
+    await delivery.drain();
+    const run = await delivery.run();
+    assert.ok(run.terminalNotificationAbandonedAt instanceof Date);
+    assert.equal(run.terminalNotificationNextAttemptAt, null);
+    assert.equal(run.terminalNotificationAttempts, 1);
+    assert.equal(delivery.checkmarkCalls(), 1);
+  });
+
+  it.each(["05/11/2099", "Wed, 05 Aug 2026 11:59:00 GMT"])(
+    "ignores Slack Retry-After %s and retries after local backoff",
+    async (header) => {
+      const now = new Date("2026-08-05T12:00:00Z");
+      let failing = true;
+      const delivery = await slackTerminalDelivery(
+        () =>
+          failing
+            ? new Response(null, { status: 429, headers: { "retry-after": header } })
+            : Response.json({ ok: true }),
+        { now },
+      );
+      const wallClock = vi.spyOn(Date, "now").mockReturnValue(now.getTime());
+      try {
+        await delivery.drain();
+        const run = await delivery.run();
+        assert.equal(run.terminalNotificationAbandonedAt, null);
+        assert.ok(run.terminalNotificationNextAttemptAt instanceof Date);
+        const waitMs = run.terminalNotificationNextAttemptAt.getTime() - now.getTime();
+        assert.ok(waitMs >= 7_500 && waitMs <= 15_000);
+
+        failing = false;
+        await delivery.advance(15_000);
+        assert.equal(delivery.checkmarkCalls(), 2);
+        assert.ok((await delivery.run()).terminalNotificationDeliveredAt instanceof Date);
+      } finally {
+        wallClock.mockRestore();
+      }
+    },
+  );
+
+  it("backs off a transient Slack failure and delivers the terminal notification later", async () => {
+    let failing = true;
+    const delivery = await slackTerminalDelivery(() =>
+      failing ? new Response("unavailable", { status: 503 }) : Response.json({ ok: true }),
+    );
+    await delivery.drain();
+    assert.equal(delivery.checkmarkCalls(), 1);
+
+    await delivery.advance(5_000);
+    assert.equal(delivery.checkmarkCalls(), 1);
+
+    failing = false;
+    await delivery.advance(60_000);
+    assert.equal(delivery.checkmarkCalls(), 2);
+
+    const run = await delivery.run();
+    assert.notEqual(run.terminalNotificationDeliveredAt, null);
+    assert.equal(run.terminalNotificationAbandonedAt, null);
+    assert.equal(delivery.abandonmentLogs().length, 0);
+
+    for (let hour = 0; hour < 4; hour += 1) await delivery.advance(3_600_000);
+    assert.equal(delivery.checkmarkCalls(), 2);
   });
 
   it("does not lose a terminal notification requested during an empty recovery pass", async () => {
@@ -2391,7 +2620,8 @@ function terminalReactionStatus(options: {
   if (method === "DELETE") return scenario === "cleanup 500" && unavailable ? 500 : 404;
   if (scenario === "missing comment") return 404;
   if (unavailable && scenario === "transport") throw new TypeError("fetch failed");
-  return unavailable && ["429", "500", "401", "403"].includes(scenario) ? Number(scenario) : 201;
+  const status = scenario.slice(0, 3);
+  return unavailable && ["429", "500", "503", "401", "403"].includes(status) ? Number(status) : 201;
 }
 
 function allSkippedConfiguration(): Record<string, unknown> {
@@ -2812,4 +3042,169 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function readUnknownArray(value: unknown): readonly unknown[] | undefined {
   return Array.isArray(value) ? value : undefined;
+}
+
+async function slackTerminalDelivery(
+  respond: () => Response,
+  options: { connected?: boolean; now?: Date } = {},
+) {
+  let now = options.now ?? new Date();
+  const database = createMemoryDatabase({ organizationIds: [TERMINAL_TEST_ORG], now: () => now });
+  const id = await seedTerminalNotification(database, now);
+  const logs = new FailureLogStream();
+  let checkmarkCalls = 0;
+  const client = createSlackBotClient({
+    tokenForWorkspace: async () => (options.connected === false ? undefined : "xoxb-test"),
+    fetch: async (input) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (!url.pathname.endsWith("/reactions.add")) return Response.json({ ok: true });
+      checkmarkCalls += 1;
+      return respond();
+    },
+  });
+  const provider = createSlackTriggerProvider({
+    configurationStoreForProject: () => {
+      throw new Error("not used for terminal delivery");
+    },
+    botUserIdForWorkspace: async () => "U-BOT",
+    client,
+  });
+  const target = {
+    provider: "slack",
+    organizationId: TERMINAL_TEST_ORG,
+    teamId: "T1",
+    channelId: "C1",
+    threadTs: "1.000001",
+    messageTs: "1.000001",
+  };
+  const start = () =>
+    createDurableWorkflowHandler({
+      database,
+      entitlements: createUnlimitedEntitlementsService(),
+      providers: [],
+      now: () => now,
+      leaseMs: 1_000,
+      logger: createLogger(logs),
+      onWorkflowRunTerminal: () =>
+        notifyAgentExecutionCompleted({
+          provider,
+          triggerContext: { provider: "slack", target },
+          outputContext: target,
+          result: { status: "succeeded" },
+        }),
+    });
+  const drain = async () => {
+    const { engine } = start();
+    try {
+      await engine.processAvailable();
+    } finally {
+      await engine.stop();
+    }
+  };
+  return {
+    drain,
+    async advance(ms: number) {
+      now = new Date(now.getTime() + ms);
+      await drain();
+    },
+    checkmarkCalls: () => checkmarkCalls,
+    abandonmentLogs: () =>
+      logs
+        .records()
+        .filter((record) => record["operation"] === "workflow.notification.terminal.abandon"),
+    async run() {
+      const run = await database.findTriggerRunById(id);
+      assert.ok(run?.outcome === "accepted");
+      return run;
+    },
+  };
+}
+
+async function assertTerminalNotificationAbandoned(database: Database, id: string) {
+  const run = await database.findTriggerRunById(id);
+  assert.ok(run?.outcome === "accepted");
+  assert.equal(run.terminalNotificationDeliveredAt, null);
+  assert.equal(run.terminalNotificationAttempts, 1);
+  assert.ok(run.terminalNotificationAbandonedAt instanceof Date);
+}
+
+async function assertTerminalNotificationRetry(
+  database: Database,
+  id: string,
+  logs: FailureLogStream,
+) {
+  const pending = await database.findTriggerRunById(id);
+  assert.ok(pending?.outcome === "accepted");
+  assert.equal(pending.terminalNotificationDeliveredAt, null);
+  assert.equal(pending.terminalNotificationAttempts, 1);
+  assert.ok(pending.terminalNotificationNextAttemptAt instanceof Date);
+  const [failure] = logs.records();
+  assert.equal(failure?.["operation"], "workflow.notification.terminal.deliver");
+  assert.equal(failure?.["retryAt"], pending.terminalNotificationNextAttemptAt.toISOString());
+  return pending.terminalNotificationNextAttemptAt;
+}
+
+function overCapGitHubReactionFetch(now: Date, requests: string[]): typeof fetch {
+  return async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.pathname.endsWith("/access_tokens")) {
+      return Response.json(
+        {
+          token: "test-token",
+          expires_at: new Date(now.getTime() + 3_600_000).toISOString(),
+        },
+        { status: 201 },
+      );
+    }
+    requests.push(init?.method ?? "GET");
+    return Response.json(
+      { message: "unavailable" },
+      { status: 503, headers: { "retry-after": "7200" } },
+    );
+  };
+}
+
+function githubPermanentFailure(scenario: string): boolean {
+  return [
+    "401",
+    "403",
+    "403 with SSO",
+    "403 with explicit permission error",
+    "403 with hex retry-after",
+  ].includes(scenario);
+}
+
+function githubFailureMessage(scenario: string): string {
+  if (scenario === "403 secondary rate limit") return "You have exceeded a secondary rate limit";
+  if (scenario === "403 with explicit permission error")
+    return "Resource not accessible by integration";
+  return "unavailable";
+}
+
+function githubFailureHeaders(scenario: string): Record<string, string> {
+  if (scenario === "403 with zero retry-after") return { "retry-after": "0" };
+  if (scenario === "403 with hex retry-after") return { "retry-after": "0x20" };
+  if (scenario === "403 rate limit") {
+    return {
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-reset": String(Math.ceil(Date.now() / 1_000) + 31),
+    };
+  }
+  if (scenario === "403 with SSO") {
+    return {
+      "retry-after": "30",
+      "x-github-sso": "required; url=https://github.com/orgs/acme/sso",
+    };
+  }
+  const delay = githubMinimumRetryDelay(scenario);
+  if (scenario.endsWith("HTTP-date")) {
+    return { "retry-after": new Date(Date.now() + delay).toUTCString() };
+  }
+  return delay > 0 ? { "retry-after": String(delay / 1_000) } : {};
+}
+
+function githubMinimumRetryDelay(scenario: string): number {
+  if (scenario === "403 with zero retry-after") return 7_500;
+  if (scenario.endsWith("HTTP-date")) return 120_000;
+  return scenario === "429" || scenario.startsWith("403 ") ? 30_000 : 0;
 }

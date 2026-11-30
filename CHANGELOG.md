@@ -23,6 +23,8 @@
 
 ### Fixed
 
+- Failed Slack, Discord, and GitHub completion notifications wait for the provider's `Retry-After` or a longer backoff with jitter. Hub stops after eight attempts, or immediately if the provider rejects the request permanently.
+
 - Run timelines retain stored history and order configuration evidence by request issuance across delayed reads.
 - Completed capture-off run pages stop event polling after final results load when no timeline remains.
 - Run details refresh completed step results when timeline capture is off.

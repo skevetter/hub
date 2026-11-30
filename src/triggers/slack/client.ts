@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { reportFailure } from "../../failures/index.js";
+import {
+  classifyFailure,
+  parseRetryAfterMs,
+  reportFailure,
+  UpstreamFailure,
+  type FailureKind,
+} from "../../failures/index.js";
 
 const SlackApiResponseSchema = z.object({ ok: z.boolean(), error: z.string().optional() }).loose();
 const SlackFileSchema = z
@@ -40,15 +46,50 @@ const SLACK_GONE_ERRORS = ["message_not_found", "channel_not_found"];
 const SLACK_ADD_REACTION_SETTLED = ["already_reacted", ...SLACK_GONE_ERRORS];
 const SLACK_REMOVE_REACTION_SETTLED = ["no_reaction", ...SLACK_GONE_ERRORS];
 
-export class SlackApiError extends Error {
+export class SlackApiError extends UpstreamFailure {
   readonly code: string;
 
-  constructor(code: string) {
-    super(`Slack API ${code}`);
+  constructor(code: string, options: { retryAfterMs?: number } = {}) {
+    super(`Slack API ${code}`, SLACK_ERROR_KINDS.get(code) ?? "internal", options);
     this.name = "SlackApiError";
     this.code = code;
   }
 }
+const SLACK_ERROR_KINDS = new Map<string, FailureKind>([
+  ["ratelimited", "rateLimited"],
+  ["invalid_auth", "credentialsRejected"],
+  ["not_authed", "credentialsRejected"],
+  ["account_inactive", "credentialsRejected"],
+  ["token_revoked", "credentialsRejected"],
+  ["token_expired", "credentialsRejected"],
+  ["missing_scope", "permissionMissing"],
+  ["no_permission", "permissionMissing"],
+  ["not_allowed_token_type", "permissionMissing"],
+  ["not_in_channel", "forbidden"],
+  ["is_archived", "forbidden"],
+  ["restricted_action", "forbidden"],
+  ["channel_not_found", "notFound"],
+  ["message_not_found", "notFound"],
+  ["invalid_name", "validation"],
+  ["too_many_reactions", "validation"],
+]);
+
+function workspaceNotConnected(): UpstreamFailure {
+  return new UpstreamFailure("Slack workspace is not connected", "credentialsRejected");
+}
+
+function throwForHttpStatus(response: Response): void {
+  if (response.ok) return;
+  const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"), Date.now());
+  const options = retryAfterMs === undefined ? {} : { retryAfterMs };
+  if (response.status === 429) throw new SlackApiError("ratelimited", options);
+  throw new UpstreamFailure(
+    `Slack API HTTP ${response.status}`,
+    classifyFailure(response),
+    options,
+  );
+}
+
 const SLACK_THREAD_REPLIES_MAX_PAGES = 10;
 const SLACK_THREAD_CONTEXT_LIMIT = 50;
 
@@ -159,7 +200,7 @@ function createPostCalls(options: SlackBotClientOptions, request: typeof fetch) 
     body: Record<string, string>,
   ): Promise<void> {
     const token = await options.tokenForWorkspace(workspace.organizationId, workspace.teamId);
-    if (token === undefined) throw new Error("Slack workspace is not connected");
+    if (token === undefined) throw workspaceNotConnected();
     const response = await request(`https://slack.com/api/${method}`, {
       method: "POST",
       headers: {
@@ -170,7 +211,7 @@ function createPostCalls(options: SlackBotClientOptions, request: typeof fetch) 
       redirect: "error",
       signal: AbortSignal.timeout(options.requestTimeoutMs ?? SLACK_API_TIMEOUT_MS),
     });
-    if (!response.ok) throw new Error(`Slack API HTTP ${response.status}`);
+    throwForHttpStatus(response);
     const result = SlackApiResponseSchema.parse(await response.json());
     if (!result.ok && result.error !== undefined && settledErrors.includes(result.error)) return;
     assertSlackApiSuccess(result);
@@ -192,7 +233,7 @@ function createQueryCall(options: SlackBotClientOptions, request: typeof fetch) 
     query: Record<string, string>,
   ): Promise<unknown> {
     const token = await options.tokenForWorkspace(organizationId, teamId);
-    if (token === undefined) throw new Error("Slack workspace is not connected");
+    if (token === undefined) throw workspaceNotConnected();
     const url = new URL(`https://slack.com/api/${method}`);
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
     const response = await request(url, {
@@ -201,7 +242,7 @@ function createQueryCall(options: SlackBotClientOptions, request: typeof fetch) 
       redirect: "error",
       signal: AbortSignal.timeout(options.requestTimeoutMs ?? SLACK_API_TIMEOUT_MS),
     });
-    if (!response.ok) throw new Error(`Slack API HTTP ${response.status}`);
+    throwForHttpStatus(response);
     return response.json();
   }
 
@@ -364,7 +405,7 @@ function createResourceReaders(
     fileId: string;
   }): Promise<Response> {
     const token = await options.tokenForWorkspace(input.organizationId, input.teamId);
-    if (token === undefined) throw new Error("Slack workspace is not connected");
+    if (token === undefined) throw workspaceNotConnected();
     const result = SlackFileInfoSchema.parse(
       await queryJson(input.organizationId, input.teamId, "files.info", { file: input.fileId }),
     );
