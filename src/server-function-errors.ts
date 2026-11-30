@@ -1,4 +1,4 @@
-import { isNotFound, isRedirect } from "@tanstack/react-router";
+import { isNotFound, isRedirect, notFound } from "@tanstack/react-router";
 import { createMiddleware, createServerOnlyFn } from "@tanstack/react-start";
 import { reportFailure } from "./failures/index.js";
 import { isSafeRouteMessage, referenceIn, withReference } from "./failures/reference.js";
@@ -18,15 +18,17 @@ function publicMessage(source: Error, report: (error: Error) => string): string 
 
 /**
  * A server function serializes whatever it throws into the response, and the default serializer
- * keeps an Error's message and any string or object as is. The original stays in the log under a
- * reference, and the caller gets a generic Error. Redirects, not-found results and responses are
- * how a handler answers on purpose, so they pass through.
+ * keeps an Error's message and any string or object as is. Redacted diagnostics of the original go
+ * to the log under a reference, and the caller gets a generic Error. Redirects and responses are
+ * how a handler answers on purpose, so they pass through. A not-found result is rebuilt so that
+ * extra fields on a plain object cannot ride along.
  */
 export function publicServerFunctionError(
   error: unknown,
   report: (error: Error) => string,
 ): unknown {
-  if (error instanceof Response || isRedirect(error) || isNotFound(error)) return error;
+  if (error instanceof Response || isRedirect(error)) return error;
+  if (isNotFound(error)) return notFound();
   const source =
     error instanceof Error
       ? error

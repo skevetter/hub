@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { notFound, redirect } from "@tanstack/react-router";
+import { isNotFound, notFound, redirect } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { toCrossJSONAsync } from "seroval";
 import { describe, it } from "vitest";
@@ -118,11 +118,17 @@ describe("server function errors", () => {
   it("passes redirects, not-found results and responses through", () => {
     const never = () => assert.fail("must not be reported");
     const moved = redirect({ to: "/" });
-    const missing = notFound();
     const response = new Response("conflict", { status: 409 });
     assert.equal(publicServerFunctionError(moved, never), moved);
-    assert.equal(publicServerFunctionError(missing, never), missing);
     assert.equal(publicServerFunctionError(response, never), response);
+    assert.ok(isNotFound(publicServerFunctionError(notFound(), never)));
+  });
+
+  it("drops extra fields from a not-found object", async () => {
+    const forged = { isNotFound: true, dsn: SECRET };
+    const result = publicServerFunctionError(forged, () => assert.fail("must not be reported"));
+    assert.ok(isNotFound(result));
+    assert.doesNotMatch(await wire(result), /hunter2/u);
   });
 
   it.each([
