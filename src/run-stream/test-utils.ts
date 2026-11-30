@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { testPostgresContainer } from "../test-utils/postgres-container.js";
+import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { z } from "zod";
 import { createMemoryDatabase } from "../db/memory.js";
 import { createDatabase } from "../db/pg.js";
@@ -170,7 +170,7 @@ async function embeddedStreamBundle(cleanup: (() => Promise<unknown>)[]) {
 }
 
 async function pooledStreamBundle(cleanup: (() => Promise<unknown>)[]) {
-  const container = await testPostgresContainer().start();
+  const container = await new PostgreSqlContainer("postgres:17-alpine").start();
   cleanup.push(() => container.stop());
   return postgresDatabaseRuntime(container.getConnectionUri(), { max: 8 });
 }
