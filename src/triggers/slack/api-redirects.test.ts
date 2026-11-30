@@ -62,7 +62,7 @@ async function assertRefusedWithoutFollowing(
 ): Promise<void> {
   const { client, slack, elsewhere } = await clientBehindRedirect();
 
-  await assert.rejects(call(client));
+  await assert.rejects(call(client), /fetch failed/u);
 
   assert.equal(slack.requests.length, 1);
   assert.equal(elsewhere.requests.length, 0);
