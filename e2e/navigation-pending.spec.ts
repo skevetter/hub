@@ -24,6 +24,7 @@ test("keeps shell and body together through a slow download and cached navigatio
     await download.showPendingPage();
     await expectOrganizationDestination(page, "Daemons");
     await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeHidden();
+    await expect(navigationStatus(page)).toHaveText("");
   } finally {
     await download.release();
   }
@@ -142,23 +143,34 @@ test("replaces the old body while destination data is delayed", async ({ hub, pa
   await expectOrganizationPage(page, "Daemons");
 });
 
-test("shows a loading cue while a read-first page is slow, and keeps the old page", async ({
+test("shows a loading cue only after 300 ms of a slow read, and keeps the old page", async ({
   hub,
   page,
 }) => {
   await openOrganization(hub, page);
+  const pausedAt = new Date();
+  await page.clock.install({ time: new Date(pausedAt.getTime() - 60_000) });
+  await page.clock.pauseAt(pausedAt);
   const data = await holdPageData(page);
   try {
     await projectApp(page).navigation.openOrganizationSection("Triggers");
     await data.requested;
-    await expect(page.getByRole("status").filter({ hasText: /^Loading$/u })).toBeVisible();
+    await page.clock.runFor(299);
+    await expect(navigationStatus(page)).toHaveText("");
+    await page.clock.runFor(1);
+    await expect(navigationStatus(page)).toHaveText("Loading");
     await expect(page.getByRole("heading", { name: "Home", exact: true, level: 1 })).toBeVisible();
   } finally {
+    await page.clock.resume();
     await data.release();
   }
   await expectOrganizationPage(page, "Triggers");
-  await expect(page.getByRole("status").filter({ hasText: /^Loading$/u })).toBeHidden();
+  await expect(navigationStatus(page)).toHaveText("");
 });
+
+function navigationStatus(page: Page) {
+  return page.getByRole("status", { name: "Navigation", exact: true });
+}
 
 async function openOrganization(hub: PaseoHub, page: Page) {
   await hub.signUpAs("owner", owner);
