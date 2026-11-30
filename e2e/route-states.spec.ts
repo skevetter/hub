@@ -69,13 +69,15 @@ test("a failed account read on a hard load offers a retry instead of a sign-in c
     page.getByRole("heading", { name: "Paseo Hub could not load your account", level: 1 }),
   ).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Sign in to Paseo Hub")).toHaveCount(0);
+  const frame = page.getByRole("main", { name: "Paseo Hub", exact: true });
+  await expect(frame.getByRole("button", { name: "Try again" })).toBeVisible();
   await page.unrouteAll({ behavior: "wait" });
   const retry = await holdPageData(page);
   await page.getByRole("button", { name: "Try again" }).click();
   await retry.requested;
-  await expect(page.getByRole("button", { name: "Retrying..." })).toBeDisabled();
+  await expect(frame.getByRole("button", { name: "Retrying..." })).toBeDisabled();
   await expect(
-    page.getByRole("heading", { name: "Paseo Hub could not load your account", level: 1 }),
+    frame.getByRole("heading", { name: "Paseo Hub could not load your account", level: 1 }),
   ).toBeVisible();
   await retry.release();
   await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();

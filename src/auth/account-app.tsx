@@ -1,12 +1,16 @@
 import { useSnapshotQuery } from "../queries/index.js";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { accountState } from "./functions.js";
 import { DaemonHandoffEntry } from "../daemons/handoff.js";
 import { AccountEntry, InvitationEntry, OrganizationGate } from "./account-entry.js";
 import { FailedEntry, LoadingEntry, UnavailableInvitation } from "./account-states.js";
 import { DashboardShell } from "../shell/dashboard-shell.js";
-import { ShellFrameSkeleton, useFramedRoute } from "../shell/shell-frame-skeleton.js";
+import {
+  ShellFrameFailed,
+  ShellFrameSkeleton,
+  useFramedRoute,
+} from "../shell/shell-frame-skeleton.js";
 import { InstanceSetupEntry } from "./instance-setup-entry.js";
 import { AppSetupEntry } from "../provider-applications/panel.js";
 import { PasswordChangeEntry } from "./password-change.js";
@@ -52,7 +56,12 @@ function AccountApplication() {
     return <ResolvedAccount state={account.data} />;
   }
   if (failure === null) return <PendingEntry />;
-  return <FailedEntry message={failure} retrying={account.isFetching} onRetry={retry} />;
+  return <FailedAccount message={failure} retrying={account.isFetching} onRetry={retry} />;
+}
+
+/** Like the wait before it, the failure keeps the dashboard's frame for a URL that can only be a dashboard page. */
+function FailedAccount(props: ComponentProps<typeof FailedEntry>) {
+  return useFramedRoute() ? <ShellFrameFailed {...props} /> : <FailedEntry {...props} />;
 }
 
 /**
