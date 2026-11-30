@@ -10,8 +10,6 @@ import {
 } from "./resolver.js";
 import type { ResolveHubConfig, ResolvedHubConfig } from "./resolver.js";
 import { createLocalConfigStrategy } from "./strategies/local.js";
-export { planWorkspace } from "./workspace.js";
-export type { Sidecar, WorkspacePlan, WorkspaceRepoPlan } from "./workspace.js";
 export {
   HubConfigSchema,
   ConfigRefSchema,
