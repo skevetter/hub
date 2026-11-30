@@ -532,7 +532,7 @@ run:
       const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
       const auth = createGitHubAuth({
         appId: "123",
-        privateKey: privateKey.export({ format: "pem", type: "pkcs8" }).toString(),
+        privateKey: privateKey.export({ format: "pem", type: "pkcs8" }),
         now: () => now.getTime(),
         // Retry backoff and the one second write spacing are real-time waits this test does not exercise.
         octokitPlugins: { retry: false, throttle: false },

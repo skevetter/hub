@@ -8,9 +8,10 @@ import { createGitHubAuth } from "./github.js";
 const TIMEOUT_MS = 40;
 const REPO_ROUTE = "GET /repos/acme/app";
 const COMMENT_ROUTE = "POST /repos/acme/app/issues/7/comments";
-const privateKey = generateKeyPairSync("rsa", { modulusLength: 2048 })
-  .privateKey.export({ format: "pem", type: "pkcs8" })
-  .toString();
+const privateKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
+  format: "pem",
+  type: "pkcs8",
+});
 const appOptions = { appId: "12345", privateKey, requestTimeoutMs: TIMEOUT_MS };
 
 function createAuth(respond: (signal?: AbortSignal) => Promise<Response>) {

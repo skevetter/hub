@@ -99,22 +99,22 @@
     "typescript/prefer-readonly": "error",
     "typescript/use-unknown-in-catch-callback-variable": "error",
 
-    "typescript/no-meaningless-void-operator": "off",
-    "typescript/no-unsafe-class-instance-assignment": "off",
+    "typescript/no-meaningless-void-operator": "error",
+    "typescript/no-unsafe-class-instance-assignment": "error",
 
     "jsx-a11y/prefer-tag-over-role": "off",
     "jsx-a11y/no-redundant-roles": "off",
-    "jsx-a11y/interactive-supports-focus": "off",
+    "jsx-a11y/interactive-supports-focus": "error",
 
     "react/set-state-in-effect": "off",
     "react/refs": "off",
-    "react/purity": "off",
-    "react/hooks": "off",
+    "react/purity": "error",
+    "react/hooks": "error",
     "react/exhaustive-effect-dependencies": "off",
-    "react/memo-dependencies": "off",
-    "react/no-object-type-as-default-prop": "off",
+    "react/memo-dependencies": "error",
+    "react/no-object-type-as-default-prop": "error",
 
-    "no-underscore-dangle": "off",
+    "no-underscore-dangle": ["error", { "allow": ["__typename", "__TSR_key", "__HUB_BUILD_ID__"] }],
 
     "import/no-self-import": "error",
     "import/no-mutable-exports": "error",
@@ -156,6 +156,24 @@
       ],
       "rules": {
         "no-restricted-imports": "off"
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "src/test-utils/**", "src/daemons/test-utils/**"],
+      "rules": {
+        "no-underscore-dangle": [
+          "error",
+          {
+            "allow": [
+              "__typename",
+              "__TSR_key",
+              "__HUB_BUILD_ID__",
+              "_socket",
+              "_serverResult",
+              "__executeServer"
+            ]
+          }
+        ]
       }
     },
     {
