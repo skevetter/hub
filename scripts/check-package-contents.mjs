@@ -15,7 +15,7 @@ const testArea = [
   /\.(?:test|spec)\.[^/]+$/u,
   /(?:^|\/)(?:__tests__|__snapshots__)\//u,
   /(?:^|\/)test-utils(?:\/|\.[^/]+$)/u,
-  /(?:^|[/-])test-fixtures?(?:\.[^/]+$|\/)/u,
+  /(?:^|\/)[^/]*test-fixture[^/]*(?:\/|$)/u,
   /(?:^|\/)test-daemon\.[^/]+$/u,
   /^dist\/e2e\//u,
 ];

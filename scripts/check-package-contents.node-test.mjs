@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { unexpectedTestFiles } from "./check-package-contents.mjs";
 
@@ -17,6 +20,8 @@ test("flags test files, helpers, fixtures and harness output", () => {
     "dist/agent-sessions/credential-test-fixtures.js",
     "dist/triggers/schedule/test-fixture.js",
     "dist/triggers/test-fixtures/a.js",
+    "dist/jobs/test-fixture-clock.js",
+    "dist/jobs/foo_test-fixture.js",
     "dist/triggers/schedule/test-daemon.js",
     "dist/e2e/harness/index.js",
     "dist/e2e/hub-foundation.e2e.test.js",
@@ -43,7 +48,7 @@ test("keeps lookalike runtime files", () => {
     "dist/index.js",
     "dist/latest.js",
     "dist/contest.js",
-    "dist/attest-fixture.js",
+    "dist/fixture-loader.js",
     "dist/protest-utils.js",
     "dist/testing-notes.js",
     "dist/triggers/schedule/test-daemon-status.js",
@@ -69,6 +74,20 @@ test("the build config keeps one harness entry and the package builds from it", 
   assert.deepEqual(build.files, ["src/e2e/harness/browser-child.ts"]);
   assert.ok(build.exclude.includes("src/e2e/**"));
   const { scripts } = readJson("../package.json");
-  assert.equal(scripts["build:node"], "tsgo -p tsconfig.build.json");
+  assert.ok(scripts["build:node"].endsWith(" && tsgo -p tsconfig.build.json"));
   assert.equal(scripts["typecheck:node"], "tsgo --noEmit -p tsconfig.json");
+});
+
+test("build:node removes stale output before emitting", () => {
+  const { scripts } = readJson("../package.json");
+  const [clean] = scripts["build:node"].split(" && tsgo ");
+  const cwd = mkdtempSync(join(tmpdir(), "hub-dist-clean-"));
+  try {
+    mkdirSync(join(cwd, "dist", "db"), { recursive: true });
+    writeFileSync(join(cwd, "dist", "db", "stale.test.js"), "export {};\n");
+    execFileSync("sh", ["-c", clean], { cwd });
+    assert.equal(existsSync(join(cwd, "dist")), false);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
