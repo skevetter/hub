@@ -147,7 +147,7 @@ async function step<T>(audit: Audit, where: string, run: () => Promise<T>) {
   } catch (error) {
     audit.errors++;
     const message = error instanceof Error ? error.message : String(error);
-    log({ error: safeText(message), where });
+    log({ error: safeText(message.replaceAll(/\r?\n/gu, " | "), 500), where });
     return undefined;
   }
 }
@@ -725,7 +725,9 @@ async function auditContext(
 
 test.describe.configure({ timeout: 900_000 });
 test.use({
-  billing: true,
+  billing: false,
+  actionTimeout: 15_000,
+  navigationTimeout: 30_000,
   colorScheme: "light",
   viewport: conditions[0].viewport,
   deviceScaleFactor: 1,
