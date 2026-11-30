@@ -170,6 +170,36 @@ test("an oxlint crash is an error, not an empty result", async () => {
   });
 });
 
+function runOxlint(args) {
+  const result = spawnSync("node_modules/.bin/oxlint", ["-c", RATCHET_CONFIG, ...args], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  return `${result.stdout}${result.stderr}`;
+}
+
+test("keeps the base billing boundary and its composition root exemption", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ratchet-billing-"));
+  const probe = join(dir, "probe.ts");
+  writeFileSync(probe, 'import { x } from "./billing/index.js";\nexport const y = x;\n');
+  try {
+    const outside = runOxlint([probe]);
+    assert.match(outside, /on 1 file/u);
+    assert.match(outside, /no-restricted-imports/u);
+    const roots = runOxlint([
+      "--tsconfig",
+      "tsconfig.json",
+      "src/index.ts",
+      "src/application-runtime.ts",
+      "src/server/runtime.ts",
+    ]);
+    assert.match(roots, /on 3 files/u);
+    assert.doesNotMatch(roots, /no-restricted-imports/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the length rules are off for every kind of test file", () => {
   const config = JSON.parse(readFileSync(join(repoRoot, RATCHET_CONFIG), "utf8"));
   const testFiles = config.overrides.find((item) => item.files.includes("**/*.test.ts"));
