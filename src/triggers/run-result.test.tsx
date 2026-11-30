@@ -88,7 +88,7 @@ function kindCases(): KindCase[] {
     {
       name: "expired with no output ever",
       steps: [step(0, { outputExpired: false, payloadSummary: summary })],
-      run: {},
+      run: { payloadExpiredAt: "2026-11-17T00:00:00.000Z" },
       kind: "empty",
     },
     {
