@@ -15,6 +15,15 @@ export const DiscordMessageAttachmentSchema = z.object({
   size: z.number().int().nonnegative(),
 });
 
+export const DiscordMessageEmbedSchema = z.object({
+  title: z.string().optional(),
+  description: z.string().optional(),
+  url: z.string().optional(),
+  author: z.string().optional(),
+  fields: z.array(z.object({ name: z.string(), value: z.string() })),
+  footer: z.string().optional(),
+});
+
 export const DiscordReferencedMessageSchema = z.object({
   id: DiscordSnowflakeSchema,
   channelId: DiscordSnowflakeSchema,
@@ -28,6 +37,7 @@ export const NormalizedDiscordContextMessageSchema = z.object({
   author: DiscordMessageAuthorSchema,
   createdAt: z.string(),
   attachments: z.array(DiscordMessageAttachmentSchema),
+  embeds: z.array(DiscordMessageEmbedSchema).optional(),
   referencedMessage: DiscordReferencedMessageSchema.nullable(),
 });
 
@@ -49,5 +59,6 @@ export const NormalizedDiscordMessageEventSchema = z.object({
 });
 
 export type DiscordMessageAuthor = z.infer<typeof DiscordMessageAuthorSchema>;
+export type DiscordMessageEmbed = z.infer<typeof DiscordMessageEmbedSchema>;
 export type NormalizedDiscordContextMessage = z.infer<typeof NormalizedDiscordContextMessageSchema>;
 export type NormalizedDiscordMessageEvent = z.infer<typeof NormalizedDiscordMessageEventSchema>;

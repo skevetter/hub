@@ -468,6 +468,82 @@ describe("Discord Phase 1 trigger provider", () => {
     });
   });
 
+  it("carries embeds of referenced messages and thread messages into the context", async () => {
+    const { project, revision, store } = await activeConfiguration();
+    const embeds = [
+      {
+        title: "Deploy failed",
+        description: "The production deploy exited with code 1",
+        fields: [{ name: "Branch", value: "main" }],
+      },
+    ];
+    const bot = new MemoryDiscordBotClient({
+      selfUserId: "900",
+      messages: [
+        {
+          id: "298",
+          channelId: "200",
+          content: "",
+          author: { id: "401", username: "ci-bot", bot: true },
+          createdAt: "2026-05-18T23:59:00.000Z",
+          attachments: [],
+          embeds,
+          referencedMessage: null,
+        },
+      ],
+      threadMessages: [
+        {
+          id: "299",
+          channelId: "207",
+          content: "",
+          author: { id: "401", username: "ci-bot", bot: true },
+          createdAt: "2026-05-18T23:59:00.000Z",
+          attachments: [],
+          embeds,
+          referencedMessage: null,
+        },
+      ],
+    });
+    const provider = createDiscordTriggerProvider({
+      configurationStoreForProject: () => store,
+      bot,
+    });
+    const referenced = (
+      await provider.match(
+        external(
+          project.id,
+          revision.id,
+          event({ referencedMessage: { id: "298", channelId: "200", guildId: "100" } }),
+        ),
+      )
+    )[0];
+    const threaded = (
+      await provider.match(external(project.id, revision.id, event({ threadId: "207" })))
+    )[0];
+    if (!isAcceptedTriggerProviderMatch(referenced) || !isAcceptedTriggerProviderMatch(threaded)) {
+      throw new Error("expected accepted matches");
+    }
+    const launch = {
+      executionId: "execution-discord-embeds",
+      organizationId: "org_1",
+      projectId: project.id,
+      providerEventReceiptId: "11111111-1111-4111-8111-111111111118",
+    };
+
+    const fromReference = await provider.materializeContext!({
+      ...launch,
+      triggerContext: referenced.triggerContext,
+    });
+    const fromThread = await provider.materializeContext!({
+      ...launch,
+      triggerContext: threaded.triggerContext,
+    });
+
+    assert.deepEqual(fromReference?.discord.referenced_message?.embeds, embeds);
+    assert.deepEqual(fromThread?.discord.thread?.messages[0]?.embeds, embeds);
+    assert.equal("embeds" in referenced.triggerContext.event.discord.trigger_message, false);
+  });
+
   it("does not require attachment capability during Discord ingestion", async () => {
     const { project, revision, store } = await activeConfiguration();
     const provider = createDiscordTriggerProvider({
