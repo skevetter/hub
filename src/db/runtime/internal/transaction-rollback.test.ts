@@ -31,6 +31,9 @@ it("returns the original rollback payload from a PostgreSQL transaction", async 
   const pool = {
     runQuery,
     connect: vi.fn().mockResolvedValue(client),
+    releaseClient: vi.fn((released: typeof client) => {
+      released.release();
+    }),
     end: vi.fn().mockResolvedValue(undefined),
     options: {},
   };
