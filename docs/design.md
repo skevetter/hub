@@ -169,6 +169,7 @@ The "Step" column says when a component reaches its Grid form: "Now" means it al
 | `FormDialog`                                                            | A dialog whose body is one form with one submit.                                                                                                                  | Now  |
 | `ConfirmAction`, `ConfirmMenuItem`                                      | Ask before something irreversible.                                                                                                                                | Now  |
 | `Spinner`, `LoadingLine`, `PanelSkeleton`                               | Wait. Skeletons for pages, a spinner for one fact.                                                                                                                | Now  |
+| `ShellFrame`, `RoutePending`                                            | First paint of a dashboard URL before the account is known: real rail labels and page name over placeholders, in the shell's boxes. Pages set `pendingSkeleton`.  | Now  |
 | `NavigationPending`                                                     | After 300 ms of a route read, say the app is working. Fixed under the headers, so it moves nothing; the old page stays. Stands down while a route skeleton shows. | Now  |
 | `SegmentedControl`                                                      | Pick one of a few modes, with radio semantics.                                                                                                                    | Now  |
 | `TabNav`, `TabNavSkeleton`                                              | Navigate between sibling routes under one page.                                                                                                                   | Now  |
@@ -190,6 +191,8 @@ Rules for the roster:
 7. Every component has one visual result. `className` is for placement in a grid only; if a caller needs it to change a look, the component is missing a prop.
 8. Delete what nothing imports. Dead primitives in `ui` are deleted, not kept for later.
 9. A route that reads its data before it changes keeps the old page on screen. The shell shows `NavigationPending` after 300 ms and never before; the route does not swap to a skeleton mid-paging.
+
+10. Before the account is known, a dashboard URL paints `ShellFrame` and any other URL paints the neutral entry. The frame never names an organization, a person or an entitlement-dependent row; those are placeholders. Its boxes come from the shell's own constants, so a change to the shell moves both.
 
 Notification levels, one component each: field (`FormField` error), section (`StatusLine`), page (`PageAlert`), completed action (`Toaster`), app (`AppStatusBar`), empty (`EmptyState`), loading (a skeleton or `LoadingLine`).
 

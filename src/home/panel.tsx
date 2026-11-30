@@ -8,8 +8,7 @@ import { MessagesSquare } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useActiveAccount } from "../auth/active-account.js";
-import { Card, CardSkeleton } from "../components/app/card.js";
-import { FigureSkeleton, Figures } from "../components/app/figure.js";
+import { Card } from "../components/app/card.js";
 import {
   Checklist,
   ChecklistItem,
@@ -18,6 +17,7 @@ import {
 } from "../components/app/checklist.js";
 import { CopyField } from "../components/app/copy-field.js";
 import { Disclosure } from "../components/app/disclosure.js";
+import { HomeLoading } from "./loading.js";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { PageHeader } from "../components/app/page.js";
 import { RelativeTime } from "../components/app/relative-time.js";
@@ -171,22 +171,6 @@ function HomeContent({
         canManageProfiles={canManageProfiles}
       />
     </>
-  );
-}
-
-function HomeLoading() {
-  return (
-    <div role="group" aria-busy="true" aria-label="Loading Home">
-      <div className="grid gap-8">
-        <Figures label="Loading overview" columns={4}>
-          {Array.from({ length: 4 }, (_, position) => (
-            <FigureSkeleton key={position} />
-          ))}
-        </Figures>
-        <CardSkeleton lines={4} />
-        <CardSkeleton lines={3} />
-      </div>
-    </div>
   );
 }
 

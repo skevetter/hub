@@ -1,7 +1,7 @@
 import { createRouter } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { routeTree } from "./routeTree.gen";
-import { PanelSkeleton } from "./components/app/loading.js";
+import { RoutePending } from "./shell/route-pending.js";
 import { RouteErrorBoundary, RouteNotFound } from "./components/app/route-state.js";
 import { resetQueriesOnReaderChange } from "./auth/reader-cache.js";
 import { installRouteErrorGuard, routeSerializationAdapters } from "./ssr-errors.js";
@@ -20,7 +20,7 @@ export function getRouter() {
     routeTree,
     scrollRestoration: true,
     ...SERIALIZATION,
-    defaultPendingComponent: () => <PanelSkeleton label="Loading page" />,
+    defaultPendingComponent: () => <RoutePending label="Loading page" />,
     defaultErrorComponent: RouteErrorBoundary,
     defaultNotFoundComponent: RouteNotFound,
     // The router re-serialises the query it parses; this keeps the bytes the visitor sent.

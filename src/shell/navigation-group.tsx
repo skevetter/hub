@@ -93,13 +93,16 @@ function SetupGroup({
 // beside Profiles. The deepest destination is chosen by `useActiveDestination` instead.
 const EXACT_PATH = { exact: true };
 
+export const NAV_BUTTON_CLASS =
+  "h-9 rounded-sm text-rail-muted hover:bg-sidebar-accent hover:text-sidebar-foreground data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground data-[active=true]:font-strong";
+
+export const PHONE_TAB_CLASS =
+  "flex min-h-11 flex-col items-center justify-center gap-1 text-xs focus-visible:outline-sidebar-ring focus-visible:-outline-offset-2";
+
 /**
  * Navigation stays inside the running app. A plain anchor reloads the document, which
  * throws away the resolved account and repaints the pre-auth shell on every hop.
  */
-export const PHONE_TAB_CLASS =
-  "flex min-h-11 flex-col items-center justify-center gap-1 text-xs focus-visible:outline-sidebar-ring focus-visible:-outline-offset-2";
-
 export function NavItem({
   item,
   active,
@@ -142,12 +145,7 @@ export function NavItem({
 
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton
-        asChild
-        isActive={active}
-        tooltip={label}
-        className="h-9 rounded-sm text-rail-muted hover:bg-sidebar-accent hover:text-sidebar-foreground data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground data-[active=true]:font-strong"
-      >
+      <SidebarMenuButton asChild isActive={active} tooltip={label} className={NAV_BUTTON_CLASS}>
         {link}
       </SidebarMenuButton>
     </SidebarMenuItem>

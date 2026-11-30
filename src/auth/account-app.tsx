@@ -6,6 +6,7 @@ import { DaemonHandoffEntry } from "../daemons/handoff.js";
 import { AccountEntry, InvitationEntry, OrganizationGate } from "./account-entry.js";
 import { FailedEntry, LoadingEntry, UnavailableInvitation } from "./account-states.js";
 import { DashboardShell } from "../shell/dashboard-shell.js";
+import { ShellFrameSkeleton, useFramedRoute } from "../shell/shell-frame-skeleton.js";
 import { InstanceSetupEntry } from "./instance-setup-entry.js";
 import { AppSetupEntry } from "../provider-applications/panel.js";
 import { PasswordChangeEntry } from "./password-change.js";
@@ -50,8 +51,17 @@ function AccountApplication() {
     if (failure !== null) setFailure(null);
     return <ResolvedAccount state={account.data} />;
   }
-  if (failure === null) return <LoadingEntry />;
+  if (failure === null) return <PendingEntry />;
   return <FailedEntry message={failure} retrying={account.isFetching} onRetry={retry} />;
+}
+
+/**
+ * The account is unknown. A URL that can only be a dashboard page gets the dashboard's frame, so
+ * the first paint is the page being asked for; any other URL gets the neutral entry, which
+ * claims nothing about who is signed in.
+ */
+function PendingEntry() {
+  return useFramedRoute() ? <ShellFrameSkeleton /> : <LoadingEntry />;
 }
 
 function ResolvedAccount({ state }: { state: AccountState }) {

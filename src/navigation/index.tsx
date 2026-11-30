@@ -1,5 +1,5 @@
 import { useMatches } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useMemo, type ComponentType } from "react";
 
 import { applyCrumbLabels } from "./crumb-labels.js";
 import { useCrumbLabels } from "./crumb-label-context.js";
@@ -10,6 +10,8 @@ declare module "@tanstack/react-router" {
     breadcrumb?: string;
     tabs?: boolean;
     projectSection?: "overview" | "configuration" | "activity" | "settings";
+    /** What this page draws while its tenant or route read is pending, when the generic panel has the wrong shape. */
+    pendingSkeleton?: ComponentType;
   }
 }
 
@@ -45,6 +47,14 @@ function usePresentedPage() {
     }),
     structuralSharing: true,
   });
+}
+
+/** The presented route's own pending shape, if it declares one. A component is not serializable, so no `select`. */
+export function usePendingSkeleton(): ComponentType | undefined {
+  return useMatches().reduce<ComponentType | undefined>(
+    (found, { staticData }) => staticData.pendingSkeleton ?? found,
+    undefined,
+  );
 }
 
 /** Parameters are already decoded by the router; never reconstruct tenant identity from a URL. */
