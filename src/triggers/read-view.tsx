@@ -22,6 +22,7 @@ import {
   triggerReadRunsKey,
   type TriggerReadScope,
 } from "./read-runs.js";
+import { TriggerReadSteps } from "./read-steps.js";
 import { TriggerInvocation, canInvokeManually } from "./read-invocation.js";
 
 type Trigger = TriggerSnapshot["triggers"][number];
@@ -93,6 +94,7 @@ function TriggerReadView({
       <div className="grid min-w-0 gap-6 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2">
           <TriggerReadRuns {...scope} />
+          <TriggerReadSteps {...scope} />
           <TriggerInvocation
             organizationSlug={scope.organizationSlug}
             triggerName={trigger.name}

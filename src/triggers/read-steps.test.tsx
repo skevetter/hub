@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, it } from "vitest";
+import { TriggerStepsSection } from "./read-steps.js";
+import type { TriggerStepsView } from "./step-view.js";
+
+const three: TriggerStepsView = {
+  status: "ready",
+  daemon: "build-box",
+  cwd: "/work",
+  steps: [
+    { id: "plan", kind: "agent", condition: null, agent: "codex/gpt-5", text: "Plan <it>" },
+    {
+      id: "build",
+      kind: "agent",
+      condition: "steps.plan.outputs.ready",
+      agent: "claude",
+      text: "Build",
+    },
+    { id: "check", kind: "script", condition: null, agent: null, text: "npm test" },
+  ],
+};
+
+const single: TriggerStepsView = { ...three, steps: three.steps.slice(0, 1) };
+
+describe("trigger steps section", () => {
+  it("lists every step in order with its host, condition and text", () => {
+    const html = renderToStaticMarkup(<TriggerStepsSection view={three} />);
+    assert.match(html, /Run in order on build-box in \/work\./u);
+    const order = ["plan", "build", "check"].map((id) => html.indexOf(`>${id}<`));
+    assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > (order[index - 1] ?? 0))));
+    assert.match(html, /Runs only if <span class="font-mono">steps\.plan\.outputs\.ready<\/span>/u);
+    assert.match(html, /codex\/gpt-5/u);
+    assert.match(html, />Script</u);
+    assert.match(html, /npm test/u);
+  });
+
+  it("escapes prompt text", () => {
+    const html = renderToStaticMarkup(<TriggerStepsSection view={three} />);
+    assert.match(html, /Plan &lt;it&gt;/u);
+    assert.doesNotMatch(html, /Plan <it>/u);
+  });
+
+  it("says Runs, not Run in order, for one step", () => {
+    const html = renderToStaticMarkup(<TriggerStepsSection view={single} />);
+    assert.match(html, /Runs on build-box in \/work\./u);
+  });
+
+  it.each([null, { status: "unavailable" } as const])("renders nothing for %j", (view) => {
+    assert.equal(renderToStaticMarkup(<TriggerStepsSection view={view} />), "");
+  });
+});
