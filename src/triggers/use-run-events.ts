@@ -85,8 +85,8 @@ function useRunEventSubscription(
   { organizationSlug, runId, initial, after, initialSequence }: UseRunEventsOptions,
   refreshDetail: () => void,
 ) {
-  // The caller is keyed by organization and run, so the first-render page is the one to build
-  // from. Later pages reach the subscription through acceptSnapshot.
+  // Seeded once per mount, so a run or organization change needs a remount. Later pages reach
+  // the subscription through acceptSnapshot.
   const [seed] = useState(() => ({ initial, after, initialSequence }));
   return useMemo(
     () =>
