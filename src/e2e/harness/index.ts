@@ -1395,7 +1395,8 @@ export class HubE2E {
     return startChild({
       name: "hub",
       command: process.execPath,
-      args: ["--import", "tsx", "src/e2e/harness/hub-child.ts"],
+      // Node 24 wasm code GC crash: https://github.com/nodejs/node/issues/66366
+      args: ["--no-wasm-code-gc", "--import", "tsx", "src/e2e/harness/hub-child.ts"],
       cwd: HUB_ROOT,
       root: this.root,
       env: {
