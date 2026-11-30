@@ -5,7 +5,7 @@ const PHRASES = {
   run_timeout: "the run reached its time limit",
   agent_interrupted: "the agent stopped before it finished",
   agent_failed: "the agent run failed",
-  host_unavailable: "the host could not be reached",
+  host_unavailable: "the daemon could not be reached",
   launch_failed: "the agent could not be started",
   credentials_unavailable: "access for the run was not available",
   configuration_error: "the trigger configuration could not be applied",
