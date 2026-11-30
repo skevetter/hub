@@ -466,7 +466,12 @@ describe("Home getting started", () => {
       /Connect an app<span class="text-warning"> \S+ Needs authorization<\/span>/u,
     );
     assert.match(markup, /Expired needs authorization\./u);
-    assert.match(markup, /<a href="\/o\/acme\/connections">Open connections<\/a>/u);
+    const row = markup.slice(markup.indexOf("Connect an app<"));
+    assert.match(
+      row.slice(0, row.indexOf("</li>")),
+      /<a href="\/o\/acme\/connections">Open connections<\/a>/u,
+    );
+    assert.match(markup, /1 of 4 done/u);
   });
 });
 

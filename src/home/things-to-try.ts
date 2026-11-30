@@ -16,6 +16,8 @@ export interface TrySurface {
   label: string;
   /** Where the prompt goes, and what has to exist for it to start an agent. */
   where: string;
+  /** Ready now, one step of setup away, or blocked on something the reader may not be able to do. */
+  readiness: "ready" | "setup" | "blocked";
   /** The one thing still missing, as a link to where it is made. Absent when nothing is. */
   next?: { label: string; path: string };
   examples: readonly TryExample[];
@@ -115,31 +117,35 @@ export function thingsToTry(
  * the card does not open on an app this Hub has never had.
  */
 export function defaultSurface(surfaces: readonly TrySurface[]): TrySurface | undefined {
-  return (
-    surfaces.find(({ next, examples }) => next === undefined && examples.length > 0) ??
-    surfaces.find(({ next }) => next !== undefined && next.path !== "connections") ??
-    surfaces[0]
-  );
+  for (const readiness of ["ready", "setup", "blocked"] as const) {
+    const found = surfaces.find((surface) => surface.readiness === readiness);
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }
 
 function sessionGuidance(
   profiles: NonNullable<ProfileAvailability>,
   canManage: boolean,
-): Pick<TrySurface, "where" | "next"> {
-  if (profiles === "checking") return { where: "Checking session profiles." };
-  if (profiles === "unavailable") return { where: "Session profiles could not be loaded." };
+): Pick<TrySurface, "where" | "next" | "readiness"> {
+  if (profiles === "checking") return { where: "Checking session profiles.", readiness: "blocked" };
+  if (profiles === "unavailable") {
+    return { where: "Session profiles could not be loaded.", readiness: "blocked" };
+  }
   if (profiles > 0) {
     return {
       where: "Choose an active profile and send one of these as the first message.",
       next: { label: "New session", path: "sessions/new" },
+      readiness: "ready",
     };
   }
   return canManage
     ? {
         where: "Create a session profile to choose the daemon, folder and agent.",
         next: { label: "Create a profile", path: "sessions/profiles" },
+        readiness: "setup",
       }
-    : { where: "Ask an organization admin to create a session profile." };
+    : { where: "Ask an organization admin to create a session profile.", readiness: "blocked" };
 }
 
 function appSurface(
@@ -155,6 +161,7 @@ function appSurface(
       label,
       where: `${label} is not connected yet. Connect it to continue setup.`,
       next: { label: `Connect ${label}`, path: "connections" },
+      readiness: "blocked",
       examples,
     };
   }
@@ -165,6 +172,7 @@ function appSurface(
       label,
       where: `${label} needs authorization. Review its connections before trying these prompts.`,
       next: { label: "Open connections", path: "connections" },
+      readiness: "blocked",
       examples,
     };
   }
@@ -176,6 +184,7 @@ function appSurface(
       label,
       where: `${name ?? label} is connected. Create a comment trigger and configure its filters and reply output.`,
       next: { label: "New trigger", path: "triggers/new/edit" },
+      readiness: "setup",
       examples,
     };
   }
@@ -197,6 +206,7 @@ function matchedAppSurface(
       label,
       where: `${trigger.name} only starts for comments that match its filters.`,
       next: { label: "Open trigger", path: `triggers/${trigger.id}` },
+      readiness: "setup",
       examples: [],
     };
   }
@@ -206,6 +216,7 @@ function matchedAppSurface(
     where: hasReplyOutput
       ? `${comment.action}${location} with one of these where ${trigger.name} is configured to run.`
       : `${trigger.name} needs a reply output for the answer to appear on the ${comment.pullRequest ? "pull request" : "issue"}.`,
+    readiness: hasReplyOutput ? "ready" : "setup",
     examples: commentPrefix === null ? [] : commentExamples(event.on, commentPrefix),
   };
 }

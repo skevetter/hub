@@ -202,6 +202,29 @@ describe("default surface", () => {
     assert.equal(defaultSurface(surfaces)?.key, "github");
   });
 
+  it("opens on Sessions while its profile is missing and the apps are not connected", () => {
+    const surfaces = thingsToTry({ ...nothing, sessionStarted: false }, 0, true);
+    assert.equal(defaultSurface(surfaces)?.key, "sessions");
+  });
+
+  it("does not open on Sessions while profiles load or a member cannot make one", () => {
+    const github = { ...linear, provider: "github" as const };
+    for (const profiles of ["checking", "unavailable", 0] as const) {
+      const surfaces = thingsToTry(
+        { ...nothing, connections: [github], sessionStarted: false },
+        profiles,
+        false,
+      );
+      assert.equal(defaultSurface(surfaces)?.key, "github");
+    }
+  });
+
+  it("prefers Sessions with an active profile over an app that still needs a trigger", () => {
+    const github = { ...linear, provider: "github" as const };
+    const surfaces = thingsToTry({ ...nothing, connections: [github], sessionStarted: false }, 1);
+    assert.equal(defaultSurface(surfaces)?.key, "sessions");
+  });
+
   it("has nothing to open on without surfaces", () => {
     assert.equal(defaultSurface([]), undefined);
   });
