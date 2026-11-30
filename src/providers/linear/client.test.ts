@@ -173,6 +173,11 @@ describe("Linear connection client", () => {
     });
     assert.equal(requests[0]?.authorization, "Bearer access-token");
     const request = graphqlRequest(requests[0]?.body ?? "{}");
+    // Linear's schema types the issue id comparator as ID and the createdAt comparator as
+    // DateTimeOrDuration, and GraphQL rejects any other variable type in those positions.
+    assert.match(request.query, /\$issueId: ID!/u);
+    assert.match(request.query, /\$before: DateTimeOrDuration!/u);
+    assert.match(request.query, /issue: \{ id: \{ eq: \$issueId \} \}/u);
     assert.match(request.query, /last: 49/u);
     assert.match(request.query, /orderBy: createdAt/u);
     assert.match(request.query, /createdAt: \{ lt: \$before \}/u);
