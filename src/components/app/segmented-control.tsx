@@ -4,7 +4,7 @@ import {
   isValidElement,
   useCallback,
   useId,
-  useRef,
+  useState,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -48,7 +48,7 @@ export function SegmentedControl({
   options,
   onChange,
 }: SegmentedControlProps) {
-  const items = useRef(new Map<string, HTMLButtonElement>());
+  const [items] = useState(() => new Map<string, HTMLButtonElement>());
   const descriptionId = useId();
   const move = useCallback(
     (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -56,9 +56,9 @@ export function SegmentedControl({
       if (next === undefined) return;
       event.preventDefault();
       onChange(next);
-      items.current.get(next)?.focus();
+      items.get(next)?.focus();
     },
-    [onChange, options, value],
+    [items, onChange, options, value],
   );
   const hint = segmentHint(options, value);
 
@@ -86,7 +86,7 @@ export function SegmentedControl({
             key={option.value}
             option={option}
             active={option.value === value}
-            items={items.current}
+            items={items}
             onChange={onChange}
             onKeyDown={move}
           />

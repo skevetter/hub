@@ -5,9 +5,19 @@ import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { basicSetup } from "codemirror";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export type CodeLanguage = "yaml" | "markdown";
+
+// Written in a layout effect, not during render, so a listener never holds a callback from a
+// render that did not commit; it also runs before this component's passive effects.
+function useLatest<T>(value: T): { readonly current: T } {
+  const latest = useRef(value);
+  useLayoutEffect(() => {
+    latest.current = value;
+  });
+  return latest;
+}
 
 /**
  * CodeMirror behind a controlled-input interface: `value` in, `onChange` out.
@@ -36,8 +46,7 @@ export function CodeEditor({
 }) {
   const host = useRef<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
-  const notify = useRef(onChange);
-  notify.current = onChange;
+  const notify = useLatest(onChange);
   // The view owns its content after mount; the effects below keep it in sync.
   const [initial] = useState(() => ({ value, language, readOnly, label }));
 
@@ -65,7 +74,7 @@ export function CodeEditor({
       view.current = null;
       editor.destroy();
     };
-  }, [initial]);
+  }, [initial, notify]);
 
   useEffect(() => {
     const editor = view.current;
