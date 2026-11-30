@@ -182,9 +182,9 @@ async function serveMcp(
   server: McpServer["server"],
 ): Promise<Response> {
   const transport = new WebStandardStreamableHTTPServerTransport({
-    // Omitting sessionIdGenerator is the SDK's stateless-mode setting.
+    // Omitting sessionIdGenerator is the SDK's stateless-mode setting. DNS rebinding protection
+    // stays at the SDK default (off): every request needs the execution's bearer token.
     enableJsonResponse: true,
-    enableDnsRebindingProtection: false,
   });
   let responseLifecycleRegistered = false;
   const closeMcp = async (): Promise<void> => {
