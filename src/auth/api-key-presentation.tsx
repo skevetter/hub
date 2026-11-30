@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ConfirmMenuItem } from "../components/app/confirm-action.js";
 import { CopyBlock, CopyField } from "../components/app/copy-field.js";
 import { CheckboxField } from "../components/app/checkbox-field.js";
+import { useBefore, useNow } from "../components/app/clock.js";
 import { DataCell, DataRow, DataTable } from "../components/app/data-table.js";
 import { EmptyState } from "../components/app/empty-state.js";
 import { FailureAlert, WarningAlert } from "../components/app/failure-alert.js";
@@ -307,7 +308,7 @@ export function ApiKeyTable({
   signingAvailability = "disabled",
   onRotate,
   onRetire,
-  now = Date.now(),
+  now: pinnedNow,
 }: {
   records: ApiKeyRecord[];
   now?: number;
@@ -318,6 +319,8 @@ export function ApiKeyTable({
   busy: boolean;
   onRevoke: (input: { data: { id: string } }) => void;
 }) {
+  const clock = useNow();
+  const now = pinnedNow ?? clock;
   return (
     <DataTable
       label="API keys"
@@ -562,14 +565,7 @@ function signingStatus(
 }
 
 function useActiveOverlap(deadline: string | null | undefined): boolean {
-  const [, tick] = useState(0);
-  const remaining = deadline == null ? 0 : new Date(deadline).getTime() - Date.now();
-  useEffect(() => {
-    if (remaining <= 0) return undefined;
-    const timer = setTimeout(() => tick((value) => value + 1), remaining);
-    return () => clearTimeout(timer);
-  }, [remaining]);
-  return remaining > 0;
+  return useBefore(deadline == null ? Number.NaN : new Date(deadline).getTime());
 }
 
 export function signingOverlapDeadline(value: string): string {

@@ -584,6 +584,12 @@ function SidebarMenuBadge({ className, ...props }: React.ComponentProps<"div">) 
   );
 }
 
+function skeletonPercent(seed: string): number {
+  let hash = 0;
+  for (const character of seed) hash = (hash * 31 + character.charCodeAt(0)) % 40;
+  return hash + 50;
+}
+
 function SidebarMenuSkeleton({
   className,
   showIcon = false,
@@ -591,9 +597,7 @@ function SidebarMenuSkeleton({
 }: React.ComponentProps<"div"> & {
   showIcon?: boolean;
 }) {
-  const width = React.useMemo(() => {
-    return `${Math.floor(Math.random() * 40) + 50}%`;
-  }, []);
+  const width = `${skeletonPercent(React.useId())}%`;
   const skeletonStyle = React.useMemo<SidebarStyle>(() => ({ "--skeleton-width": width }), [width]);
 
   return (

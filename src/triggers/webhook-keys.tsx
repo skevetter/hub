@@ -8,6 +8,7 @@ import {
   revokeTriggerWebhookKey,
   rotateTriggerWebhookKey,
 } from "../auth/functions.js";
+import { useNow } from "../components/app/clock.js";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine } from "../components/app/loading.js";
 import { Section } from "../components/app/section.js";
@@ -89,6 +90,7 @@ function WebhookKeyList({
   onRotate: (record: WebhookKeyRecord) => void;
   onRevoke: (id: string) => void;
 }) {
+  const now = useNow();
   if (keys.status === "pending") return <LoadingLine>Loading webhook keys</LoadingLine>;
   if (keys.status === "error") {
     return (
@@ -103,7 +105,7 @@ function WebhookKeyList({
   return (
     <WebhookKeyTable
       records={keys.data.keys}
-      now={Date.now()}
+      now={now}
       busy={busy}
       onRotate={onRotate}
       onRevoke={onRevoke}
