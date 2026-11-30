@@ -27,6 +27,30 @@ export function hasListControls({
   return rows > 0 || filtered || newer !== null || older !== null;
 }
 
+/**
+ * Clearing the last filter on an empty list unmounts the filters that held focus. Send focus to the
+ * heading then, so a keyboard reader is not left on the page body.
+ */
+export function FocusWhenControlsLeave({
+  controls,
+  fallbackFocusId,
+}: {
+  controls: boolean;
+  fallbackFocusId: string;
+}) {
+  const had = useRef(controls);
+  useEffect(() => {
+    const left = had.current && !controls;
+    had.current = controls;
+    if (!left) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      document.getElementById(fallbackFocusId)?.focus();
+    }
+  }, [controls, fallbackFocusId]);
+  return null;
+}
+
 interface PageSizeControl {
   value: PageSize;
   accountId: string;

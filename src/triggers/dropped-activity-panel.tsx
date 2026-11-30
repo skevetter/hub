@@ -8,6 +8,7 @@ import { ClearListFilters, ListFilters, ListFilterSelect } from "../components/a
 import { LIST_RESULT_ACTION } from "../components/app/list-result-announcement.js";
 import { DEFAULT_PAGE_SIZE, type PageSize } from "../components/app/page-size.js";
 import {
+  FocusWhenControlsLeave,
   hasListControls,
   Pagination,
   type PaginationTarget,
@@ -175,6 +176,7 @@ function DroppedActivityResults({
   const controlled = hasListControls({ rows: events.length, filtered, newer, older });
   return (
     <>
+      <FocusWhenControlsLeave controls={controlled} fallbackFocusId={headingId} />
       {controlled ? (
         <DroppedActivityFilters
           search={search}

@@ -41,6 +41,12 @@ test("requires daemon setup before trigger configuration", async ({ hub, page })
     /\/o\/[^/]+\/daemons$/u,
   );
   await page.screenshot({ path: `${SHOTS}/00-no-daemon-callout.png`, fullPage: true });
+  await page.goto(`${page.url().split("?")[0]}?q=absent`);
+  await expect(page.getByRole("alert")).toContainText("Add a daemon first");
+  await page.getByRole("link", { name: "Clear filters" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Search triggers")).toHaveCount(0);
+  await expect(page.locator("#triggers-title")).toBeFocused();
   await triggers.startNew();
   await triggers.expectWaitingForDaemon();
   await triggers.exploreEventQualifiers();

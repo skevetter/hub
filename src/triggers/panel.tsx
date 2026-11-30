@@ -31,6 +31,7 @@ import { LoadingLine, Spinner } from "../components/app/loading.js";
 import { DEFAULT_PAGE_SIZE, type PageSize } from "../components/app/page-size.js";
 import { PageHeader, PageHeaderSkeleton } from "../components/app/page.js";
 import {
+  FocusWhenControlsLeave,
   hasListControls,
   Pagination,
   type PaginationTarget,
@@ -254,6 +255,7 @@ function TriggerList({
         <TriggerListNotices
           data={data}
           organizationSlug={organizationSlug}
+          filtered={hasTriggerFilters(search)}
           refreshFailure={refreshFailure}
           refetch={refetch}
         />
@@ -272,12 +274,15 @@ function TriggerList({
 function TriggerListNotices({
   data,
   organizationSlug,
+  filtered,
   refreshFailure,
   refetch,
-}: Pick<TriggerListProps, "data" | "organizationSlug" | "refreshFailure" | "refetch">) {
+}: Pick<TriggerListProps, "data" | "organizationSlug" | "refreshFailure" | "refetch"> & {
+  filtered: boolean;
+}) {
   return (
     <>
-      {data.daemons.length === 0 && data.triggers.length > 0 ? (
+      {data.daemons.length === 0 && (data.triggers.length > 0 || filtered) ? (
         <WarningAlert
           title="Add a daemon first"
           action={
@@ -333,6 +338,7 @@ function TriggerListResults({
   );
   return (
     <div>
+      <FocusWhenControlsLeave controls={controls} fallbackFocusId={LIST_HEADING_ID} />
       {controls ? (
         <TriggerListFilters search={search}>
           {filtered && data.triggers.length > 0 ? clear : null}
@@ -415,7 +421,11 @@ function TriggerListTable({
       empty={
         filtered
           ? { title: NO_FILTERED_TRIGGERS, action: clear }
-          : emptyTriggers(data.daemons.length === 0 ? organizationSlug : null)
+          : emptyTriggers({
+              organizationSlug,
+              noDaemons: data.daemons.length === 0,
+              canManage: data.canManage,
+            })
       }
     >
       {data.triggers.map((trigger) => (
@@ -426,8 +436,22 @@ function TriggerListTable({
 }
 
 /** With no daemon, the way forward is the Daemons page, said where the list would be. */
-function emptyTriggers(daemonsSlug: string | null) {
-  if (daemonsSlug === null) {
+function emptyTriggers({
+  organizationSlug,
+  noDaemons,
+  canManage,
+}: {
+  organizationSlug: string;
+  noDaemons: boolean;
+  canManage: boolean;
+}) {
+  if (!canManage) {
+    return {
+      title: "No triggers",
+      description: "No triggers have been created in this organization yet.",
+    };
+  }
+  if (!noDaemons) {
     return {
       title: "No triggers",
       description: "Connect a provider and daemon, then create your first trigger.",
@@ -439,7 +463,7 @@ function emptyTriggers(daemonsSlug: string | null) {
       "Triggers need a daemon that can run agents. Connect one, then create your first trigger.",
     action: (
       <Button asChild variant="outline" size="sm">
-        <Link to="/o/$organizationSlug/daemons" params={{ organizationSlug: daemonsSlug }}>
+        <Link to="/o/$organizationSlug/daemons" params={{ organizationSlug }}>
           Go to Daemons
         </Link>
       </Button>

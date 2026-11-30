@@ -85,6 +85,7 @@ describe("trigger list route", () => {
     RootRoute.options.component = Outlet;
     ShellRoute.options.component = Outlet;
     state.failed = false;
+    state.data = { ...state.data, canManage: false };
   });
   afterEach(() => {
     if (root === undefined) delete RootRoute.options.component;
@@ -115,12 +116,26 @@ describe("trigger list route", () => {
   });
 
   it("shows an empty list with no daemon as its empty state alone, with no filters or pager", async () => {
+    state.data = { ...state.data, canManage: true };
     const { html } = await render("/o/acme/triggers");
     assert.match(html, /No triggers/u);
     assert.match(html, /Triggers need a daemon that can run agents\./u);
     assert.match(html, /Go to Daemons/u);
     assert.doesNotMatch(html, /Add a daemon first|role="alert"/u);
     assert.doesNotMatch(html, /Search triggers|Rows per page|Trigger pages/u);
+  });
+
+  it("keeps the no-daemon alert when filters hide every trigger", async () => {
+    const { html } = await render("/o/acme/triggers?q=absent");
+    assert.match(html, /Add a daemon first/u);
+    assert.match(html, /Clear filters/u);
+  });
+
+  it("tells a reader who cannot manage triggers nothing was created, without a Daemons link", async () => {
+    state.data = { ...state.data, canManage: false };
+    const { html } = await render("/o/acme/triggers");
+    assert.match(html, /No triggers have been created in this organization yet\./u);
+    assert.doesNotMatch(html, /Go to Daemons|Add a daemon first|Search triggers/u);
   });
 
   it("keeps the filters and pager when another page exists", async () => {

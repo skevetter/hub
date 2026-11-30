@@ -18,6 +18,7 @@ import { PageHeader } from "../components/app/page.js";
 import { usePageSizePreference } from "../components/app/use-page-size-preference.js";
 import { useRouteTenant } from "../projects/context.js";
 import {
+  FocusWhenControlsLeave,
   hasListControls,
   Pagination,
   type PaginationTarget,
@@ -227,6 +228,7 @@ function renderRunsActivity({
           page
         />
       )}
+      <FocusWhenControlsLeave controls={controlled} fallbackFocusId={HEADING_ID} />
       {controlled
         ? renderActivityFilters(
             search,
