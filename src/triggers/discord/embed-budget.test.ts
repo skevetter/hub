@@ -5,8 +5,8 @@ import type { DiscordMessageEmbed } from "./events.js";
 
 const BUDGET = 60_000;
 
-function heavyEmbed(): DiscordMessageEmbed {
-  return { description: "x".repeat(5_000), fields: [] };
+function heavyEmbed(title?: string): DiscordMessageEmbed {
+  return { ...(title === undefined ? {} : { title }), description: "x".repeat(5_000), fields: [] };
 }
 
 function message(id: string, embeds: DiscordMessageEmbed[], content = "content") {
@@ -57,7 +57,7 @@ describe("Discord context embed budget", () => {
   it("serves the referenced message before thread messages, counting a shared message twice", () => {
     const shared = message("shared", [heavyEmbed()]);
     const others = Array.from({ length: 24 }, (_, index) => message(String(index), [heavyEmbed()]));
-    const context = threadContext([...others, shared], shared);
+    const context = threadContext([shared, ...others], shared);
 
     limitContextEmbeds(context);
 
@@ -80,21 +80,26 @@ describe("Discord context embed budget", () => {
     assert.equal(context.discord.thread.messages[0]?.content.length, BUDGET + 1);
   });
 
-  it("keeps whole embeds only, trimming the later ones of a message first", () => {
-    const first: DiscordMessageEmbed = { title: "first", fields: [] };
+  it("keeps a leading run of whole embeds when only part of a message fits", () => {
+    const titled = (prefix: string) =>
+      Array.from({ length: 5 }, (_, index) => heavyEmbed(`${prefix}-${index}`));
     const context = threadContext([
-      message("1", [heavyEmbed(), heavyEmbed(), heavyEmbed(), heavyEmbed(), heavyEmbed()]),
-      message("2", [first, heavyEmbed(), heavyEmbed(), heavyEmbed(), heavyEmbed(), heavyEmbed()]),
-      message("3", [first, heavyEmbed(), heavyEmbed(), heavyEmbed(), heavyEmbed(), heavyEmbed()]),
+      message("1", titled("old")),
+      message("2", titled("mid")),
+      message("3", titled("new")),
     ]);
 
     limitContextEmbeds(context);
 
+    const [oldest, middle, newest] = context.discord.thread.messages;
+    const titles = (item: typeof oldest) => item?.embeds?.map((embed) => embed.title) ?? [];
     assert.ok(bytes(context) <= BUDGET);
-    for (const item of context.discord.thread.messages) {
-      if (item.embeds === undefined) continue;
-      assert.ok(item.embeds.length > 0);
-    }
-    assert.equal(context.discord.thread.messages[2]?.embeds?.[0]?.title, "first");
+    assert.deepEqual(titles(newest), ["new-0", "new-1", "new-2", "new-3", "new-4"]);
+    assert.deepEqual(titles(middle), ["mid-0", "mid-1", "mid-2", "mid-3", "mid-4"]);
+    assert.ok(titles(oldest).length > 0 && titles(oldest).length < 5);
+    assert.deepEqual(
+      titles(oldest),
+      ["old-0", "old-1", "old-2", "old-3", "old-4"].slice(0, titles(oldest).length),
+    );
   });
 });
