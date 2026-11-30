@@ -10,10 +10,10 @@ import { emptyTimeline, runDetailFixture } from "./test-utils/run-detail.js";
 const base = runDetailFixture.steps[0];
 assert.ok(base);
 
-function step(
-  ordinal: number,
-  overrides: Partial<RunDetailSnapshot["steps"][number]> = {},
-): RunDetailSnapshot["steps"][number] {
+type Step = RunDetailSnapshot["steps"][number];
+type Run = RunDetailSnapshot["run"];
+
+function step(ordinal: number, overrides: Partial<Step> = {}): Step {
   return Object.assign(
     {},
     base,
@@ -31,84 +31,74 @@ function step(
   );
 }
 
-function detail(
-  steps: RunDetailSnapshot["steps"],
-  run: Partial<RunDetailSnapshot["run"]> = {},
-): RunDetailSnapshot {
+function detail(steps: Step[], run: Partial<Run> = {}): RunDetailSnapshot {
   return {
     ...runDetailFixture,
-    run: Object.assign({}, runDetailFixture.run, run),
+    run: Object.assign({}, runDetailFixture.run, { status: "succeeded" as const }, run),
     steps,
   };
 }
 
 interface KindCase {
   name: string;
-  steps: RunDetailSnapshot["steps"];
-  terminal: boolean;
-  run: Partial<RunDetailSnapshot["run"]>;
+  steps: Step[];
+  run: Partial<Run>;
   kind: RunResultView["kind"];
 }
 
 function kindCases(): KindCase[] {
-  const expiredAt = "2026-11-17T00:00:00.000Z";
+  const summary = {
+    version: 1 as const,
+    stepKey: "review",
+    status: "succeeded" as const,
+    durationMs: 1000,
+    hadOutput: false,
+    exitCode: null,
+    truncated: false,
+    provider: null,
+    model: null,
+    failureCode: null,
+  };
   return [
     {
       name: "no agent step",
       steps: [step(0, { isAgent: false, output: "x" })],
-      terminal: true,
       run: {},
       kind: "hidden",
     },
     {
       name: "no step started",
       steps: [step(0, { startedAt: null, status: "pending" })],
-      terminal: true,
       run: {},
       kind: "hidden",
     },
     {
-      name: "still running",
+      name: "a running run",
       steps: [step(0, { output: "partial" })],
-      terminal: false,
-      run: {},
+      run: { status: "running" },
       kind: "running",
     },
     {
       name: "a failed run",
       steps: [step(0, { output: "x" })],
-      terminal: true,
-      run: { failureReason: "Agent crashed" },
+      run: { status: "failed", failureReason: "Agent crashed" },
       kind: "failed",
     },
+    { name: "expired output", steps: [step(0, { outputExpired: true })], run: {}, kind: "expired" },
     {
-      name: "expired output",
-      steps: [step(0, { outputExpired: true })],
-      terminal: true,
-      run: {},
-      kind: "expired",
-    },
-    {
-      name: "an expired run",
-      steps: [step(0, { output: "x" })],
-      terminal: true,
-      run: { payloadExpiredAt: expiredAt },
-      kind: "expired",
-    },
-    {
-      name: "blank output",
-      steps: [step(0, { output: "  " })],
-      terminal: true,
+      name: "expired with no output ever",
+      steps: [step(0, { outputExpired: false, payloadSummary: summary })],
       run: {},
       kind: "empty",
     },
     {
-      name: "null output",
-      steps: [step(0, { output: null })],
-      terminal: true,
-      run: {},
-      kind: "empty",
+      name: "an agent that was stopped",
+      steps: [step(0, { status: "canceled", output: null })],
+      run: { status: "canceled" },
+      kind: "stopped",
     },
+    { name: "blank output", steps: [step(0, { output: "  " })], run: {}, kind: "empty" },
+    { name: "null output", steps: [step(0, { output: null })], run: {}, kind: "empty" },
   ];
 }
 
@@ -123,41 +113,75 @@ describe("run result", () => {
         step(2, { output: "never", startedAt: null, status: "skipped" }),
         step(3, { output: { output_tail: "script" }, isAgent: false }),
       ]),
-      true,
     );
     assert.equal(text(view), "second");
   });
 
+  it("keeps a finished agent's output when Stop only interrupted a later script", () => {
+    const view = runResult(
+      detail(
+        [
+          step(0, { output: "answer" }),
+          step(1, { isAgent: false, status: "canceled", output: null }),
+        ],
+        { status: "canceled" },
+      ),
+    );
+    assert.equal(text(view), "answer");
+  });
+
+  it("waits for the run snapshot to finish, not the live timeline", () => {
+    const view = runResult(
+      detail(
+        [step(0, { output: "first agent" }), step(1, { startedAt: null, status: "pending" })],
+        {
+          status: "running",
+        },
+      ),
+    );
+    assert.equal(view.kind, "running");
+  });
+
   it("reads the turn text when completion was inferred, and formats other values as JSON", () => {
     const inferred = step(0, { completion: "inferred_from_turn_end", output: { output: "done" } });
-    assert.equal(text(runResult(detail([inferred]), true)), "done");
+    assert.equal(text(runResult(detail([inferred]))), "done");
     const structured = step(0, { output: { verdict: "ship", count: 2 } });
     assert.equal(
-      text(runResult(detail([structured]), true)),
+      text(runResult(detail([structured]))),
       JSON.stringify({ verdict: "ship", count: 2 }, null, 2),
     );
   });
 
-  it.each(kindCases())("is $name", ({ steps, terminal, run, kind }) => {
-    assert.equal(runResult(detail(steps, run), terminal).kind, kind);
+  it.each(kindCases())("is $name", ({ steps, run, kind }) => {
+    assert.equal(runResult(detail(steps, run)).kind, kind);
   });
 
   it("keeps the failure reason instead of the output of a failed run", () => {
     const view = runResult(
-      detail([step(0, { output: "partial" })], { failureReason: "Agent crashed" }),
-      true,
+      detail([step(0, { output: "partial" })], {
+        status: "failed",
+        failureReason: "Agent crashed",
+      }),
     );
     assert.deepEqual(view, { kind: "failed", reason: "Agent crashed" });
   });
 
   it("cuts a very long result and says so", () => {
-    const view = runResult(detail([step(0, { output: "a".repeat(70_000) })]), true);
+    const view = runResult(detail([step(0, { output: "a".repeat(70_000) })]));
     assert.equal(view.kind, "text");
     if (view.kind !== "text") return;
     assert.equal(view.text.length, 65_536);
     assert.equal(view.truncated, true);
     const markup = renderToStaticMarkup(createElement(RunResultSection, { view }));
     assert.match(markup, /Showing the first 65,536 characters/u);
+  });
+
+  it("does not cut a surrogate pair in half", () => {
+    const view = runResult(detail([step(0, { output: `${"a".repeat(65_535)}\u{1F600}tail` })]));
+    assert.equal(view.kind, "text");
+    if (view.kind !== "text") return;
+    assert.equal(view.text, "a".repeat(65_535));
+    assert.equal(view.truncated, true);
   });
 
   it("shows the result as escaped text with a copy button, or one line saying why not", () => {
@@ -169,11 +193,15 @@ describe("run result", () => {
     assert.match(shown, /<h2[^>]*>Result<\/h2>/u);
     assert.match(shown, /&lt;i&gt;ok&lt;\/i&gt;/u);
     assert.match(shown, /aria-label="Copy result"/u);
-    const noted = renderToStaticMarkup(
-      createElement(RunResultSection, { view: { kind: "running" } }),
-    );
-    assert.match(noted, /The result appears when the run finishes/u);
-    assert.doesNotMatch(noted, /Copy result/u);
+    for (const [kind, line] of [
+      ["running", /The result appears when the run finishes/u],
+      ["stopped", /The run was stopped before the agent produced a result/u],
+      ["empty", /finished without producing output/u],
+    ] as const) {
+      const noted = renderToStaticMarkup(createElement(RunResultSection, { view: { kind } }));
+      assert.match(noted, line);
+      assert.doesNotMatch(noted, /Copy result/u);
+    }
     assert.equal(
       renderToStaticMarkup(createElement(RunResultSection, { view: { kind: "hidden" } })),
       "",
@@ -189,5 +217,20 @@ describe("run result", () => {
     const at = markup.indexOf("All checks passed");
     assert.ok(at > 0);
     assert.ok(at < markup.indexOf(">Source<"));
+  });
+
+  it("does not show an earlier agent's answer while the run snapshot is still running", () => {
+    const stale = {
+      ...detail(
+        [step(0, { output: "first agent" }), step(1, { startedAt: null, status: "pending" })],
+        {
+          status: "running",
+        },
+      ),
+      timeline: { ...emptyTimeline, status: "succeeded" as const },
+    };
+    const markup = renderToStaticMarkup(createElement(RunDetailView, { detail: stale }));
+    assert.match(markup, /The result appears when the run finishes/u);
+    assert.doesNotMatch(markup, /aria-label="Copy result"/u);
   });
 });

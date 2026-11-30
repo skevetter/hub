@@ -209,7 +209,7 @@ export function RunDetailView({
     () => runSummaryRows(detail, timeline, connection),
     [detail, timeline, connection],
   );
-  const result = useMemo(() => runResult(detail, terminal), [detail, terminal]);
+  const result = useMemo(() => runResult(detail), [detail]);
   return (
     <>
       <div className="min-w-0 max-w-full overflow-hidden [&_p]:break-words">

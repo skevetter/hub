@@ -12,6 +12,7 @@ export type RunResultView =
   | { kind: "running" }
   | { kind: "failed"; reason: string }
   | { kind: "expired" }
+  | { kind: "stopped" }
   | { kind: "empty" }
   | { kind: "text"; text: string; truncated: boolean };
 
@@ -27,26 +28,36 @@ function outputText(step: Step): string {
   return typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? "");
 }
 
-function stepExpired(step: Step, run: RunDetailSnapshot["run"]): boolean {
-  return run.payloadExpiredAt != null || step.outputExpired === true || step.payloadSummary != null;
+/** Never ends on half of a surrogate pair, so the shown and copied text stay valid. */
+function cutAtLimit(text: string): string {
+  if (text.length <= RESULT_LIMIT) return text;
+  const high = text.charCodeAt(RESULT_LIMIT - 1);
+  const splitsPair = high >= 0xd800 && high <= 0xdbff;
+  return text.slice(0, splitsPair ? RESULT_LIMIT - 1 : RESULT_LIMIT);
 }
 
-/** The result is what the last agent step that actually ran produced, never the posted reply. */
-export function runResult(detail: RunDetailSnapshot, terminal: boolean): RunResultView {
+/**
+ * The result is what the last agent step that actually ran produced, never the posted reply.
+ * It waits for the run snapshot itself to finish: the live timeline can end before the steps in
+ * that snapshot catch up, and an earlier agent's answer must not stand in for the last one's.
+ */
+export function runResult(detail: RunDetailSnapshot): RunResultView {
   const step = lastAgentStepThatRan(detail.steps);
   if (step === undefined) return { kind: "hidden" };
-  if (!terminal) return { kind: "running" };
   const { run } = detail;
+  if (run.status === "running") return { kind: "running" };
   if (run.failureReason !== null) return { kind: "failed", reason: run.failureReason };
-  if (stepExpired(step, run)) return { kind: "expired" };
+  if (step.outputExpired === true) return { kind: "expired" };
+  if (step.status === "canceled") return { kind: "stopped" };
   const text = outputText(step);
   if (text.trim() === "") return { kind: "empty" };
-  return { kind: "text", text: text.slice(0, RESULT_LIMIT), truncated: text.length > RESULT_LIMIT };
+  return { kind: "text", text: cutAtLimit(text), truncated: text.length > RESULT_LIMIT };
 }
 
 const NOTES = {
   running: "The result appears when the run finishes.",
   expired: "The result expired under this Hub's retention policy.",
+  stopped: "The run was stopped before the agent produced a result.",
   empty: "The agent finished without producing output.",
 } as const;
 
