@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { z } from "zod";
 import { createMemoryDatabase } from "../db/memory.js";
 import { createDatabase } from "../db/pg.js";
@@ -26,6 +25,7 @@ import { RunTimeline } from "../run-timeline/index.js";
 import { RunTimelineReconciler } from "../run-timeline/reconcile.js";
 import { createTimelineScrubber } from "../run-timeline/scrub.js";
 import { RunStream } from "./index.js";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 
 export const ORGANIZATION = "stream-organization";
 export const FOREIGN = "foreign-organization";
@@ -170,7 +170,7 @@ async function embeddedStreamBundle(cleanup: (() => Promise<unknown>)[]) {
 }
 
 async function pooledStreamBundle(cleanup: (() => Promise<unknown>)[]) {
-  const container = await new PostgreSqlContainer("postgres:17-alpine").start();
+  const container = await testPostgresContainer().start();
   cleanup.push(() => container.stop());
   return postgresDatabaseRuntime(container.getConnectionUri(), { max: 8 });
 }
