@@ -24,19 +24,15 @@ describe("run prompt", () => {
     assert.doesNotMatch(markup, /No prompt was recorded/u);
   });
 
-  it("says why there is no prompt", () => {
-    assert.equal(
-      promptAbsence({ source: "webhook.received", payloadExpiredAt: null }),
-      "Webhook runs do not store a prompt.",
-    );
-    assert.equal(
-      promptAbsence({ source: "manual.run", payloadExpiredAt: EXPIRED_AT }),
-      "The prompt expired under this Hub's retention policy.",
-    );
-    assert.equal(
-      promptAbsence({ source: "manual.run", payloadExpiredAt: null }),
-      "No prompt was recorded for this run.",
-    );
+  it.each([
+    ["webhook.received", null, "Prompts are not shown for webhook runs."],
+    ["manual.run", EXPIRED_AT, "The prompt expired under this Hub&#x27;s retention policy."],
+    ["manual.run", null, "No prompt was recorded for this run."],
+  ])("says why there is no prompt for %s expiring %s", (source, payloadExpiredAt, line) => {
+    const markup = show({ source, payloadExpiredAt });
+    assert.ok(markup.includes(line), line);
+    assert.doesNotMatch(markup, /Copy prompt/u);
+    assert.equal(promptAbsence({ source, payloadExpiredAt }).replace("'", "&#x27;"), line);
   });
 
   it("reports expiry before the webhook reason and offers no copy button", () => {
