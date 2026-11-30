@@ -8,6 +8,7 @@ const excluded = [
   /^lint-baseline\.json$/u,
   /(?:^|\/)(?:__tests__|__snapshots__|test-fixtures|test-utils)\//u,
   /^src\/(?:config\/fixtures\/current-project|triggers\/fixtures)\//u,
+  /^src\/(?:run-stream\/test-utils|e2e\/harness\/index)\.ts$/u,
   /(?:^|[/-])test-fixtures?\.[^/]+$/u,
   /(?:\.(?:node-test|test|spec)\.[^/]+|\.snap|\.mdx?)$/iu,
   /^(?:LICENSE|lefthook\.yml|\.nvmrc|renovate\.json|\.oxfmtrc\.json|oxlint(?:\.(?:strict|ratchet))?\.json)$/u,
