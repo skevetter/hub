@@ -681,9 +681,9 @@ run:
       const requests: string[] = [];
       const auth = createGitHubAuth({
         appId: "123",
-        privateKey: generateKeyPairSync("rsa", { modulusLength: 2048 })
-          .privateKey.export({ format: "pem", type: "pkcs8" })
-          .toString(),
+        privateKey: generateKeyPairSync("rsa", {
+          modulusLength: 2048,
+        }).privateKey.export({ format: "pem", type: "pkcs8" }),
         fetch: overCapGitHubReactionFetch(now, requests),
       });
       const reactions = createGitHubReactionClient(auth);
