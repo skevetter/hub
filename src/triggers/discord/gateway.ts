@@ -3,6 +3,8 @@ import type { ProviderEventAcceptance } from "../../db/types.js";
 import type { TriggerHandler, TriggerSource } from "../index.js";
 import type { ProviderEventDropReasonCode } from "../drop-reason.js";
 import { logProviderEventIntake } from "../audit.js";
+import { reportFailure } from "../../failures/index.js";
+import { DiscordLoginTimeoutError } from "./bot.js";
 import type { DiscordBotClient } from "./bot.js";
 import { NormalizedDiscordMessageEventSchema } from "./events.js";
 import type { NormalizedDiscordMessageEvent } from "./events.js";
@@ -33,7 +35,7 @@ export function createDiscordGatewaySource(
       if (unsubscribe !== undefined) {
         return;
       }
-      await options.bot.start();
+      if (!(await startBot(options.bot))) return;
       unsubscribe = options.bot.onMessageCreate(async (message) => {
         await dispatchMessage(message, handlers, options.bot.getSelfUserId(), options);
       });
@@ -52,6 +54,23 @@ export function createDiscordGatewaySource(
       await options.bot.stop();
     },
   };
+}
+
+// A silent Gateway must not hold back HTTP or the other providers, so a login timeout
+// leaves only Discord unavailable. Any other start failure still aborts startup.
+async function startBot(bot: DiscordBotClient): Promise<boolean> {
+  try {
+    await bot.start();
+    return true;
+  } catch (error) {
+    if (!(error instanceof DiscordLoginTimeoutError)) throw error;
+    reportFailure(error, {
+      operation: "discord.gateway.login-timeout",
+      component: "triggers",
+      provider: "discord",
+    });
+    return false;
+  }
 }
 
 export function normalizeMessage(

@@ -1,9 +1,84 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { DiscordAPIError, RESTJSONErrorCodes, Client } from "discord.js";
-import { describe, it } from "vitest";
-import { createDiscordBotClient } from "./bot.js";
+import { afterEach, describe, it, vi } from "vitest";
+import { DiscordLoginTimeoutError, createDiscordBotClient } from "./bot.js";
 import type { DiscordEmbedSource } from "./embeds.js";
+
+describe("Discord bot client login deadline", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function silentClient(overrides: { destroy?: () => unknown } = {}) {
+    const login = Promise.withResolvers<string>();
+    const client = Object.assign(new EventEmitter(), {
+      login: () => login.promise,
+      destroy: vi.fn(overrides.destroy ?? (() => undefined)),
+    });
+    // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion -- focused event-compatible client double
+    return { client, login, asClient: client as unknown as Client };
+  }
+
+  it("gives up on a silent gateway, destroys the client and removes its observer", async () => {
+    const { client, asClient } = silentClient();
+    const bot = createDiscordBotClient({ token: "token", client: asClient, loginTimeoutMs: 20 });
+
+    await assert.rejects(bot.start(), (error: unknown) => {
+      return error instanceof DiscordLoginTimeoutError && error.timeoutMs === 20;
+    });
+
+    assert.equal(client.destroy.mock.calls.length, 1);
+    assert.equal(client.listenerCount("shardDisconnect"), 0);
+  });
+
+  it("destroys a client whose login completes after the deadline", async () => {
+    const { client, login, asClient } = silentClient();
+    const bot = createDiscordBotClient({ token: "token", client: asClient, loginTimeoutMs: 20 });
+
+    await assert.rejects(bot.start(), DiscordLoginTimeoutError);
+    login.resolve("late");
+    await vi.waitFor(() => assert.equal(client.destroy.mock.calls.length, 2));
+  });
+
+  it("does not wait forever for a client that cannot be destroyed", async () => {
+    vi.useFakeTimers();
+    const { asClient } = silentClient({ destroy: () => new Promise(() => undefined) });
+    const bot = createDiscordBotClient({ token: "token", client: asClient, loginTimeoutMs: 20 });
+
+    const outcome = assert.rejects(bot.start(), DiscordLoginTimeoutError);
+    await vi.advanceTimersByTimeAsync(20 + 1_000);
+    await outcome;
+  });
+
+  it("keeps the default deadline at 15 seconds", async () => {
+    vi.useFakeTimers();
+    const { asClient } = silentClient();
+    const bot = createDiscordBotClient({ token: "token", client: asClient });
+
+    const outcome = assert.rejects(bot.start(), (error: unknown) => {
+      return error instanceof DiscordLoginTimeoutError && error.timeoutMs === 15_000;
+    });
+    await vi.advanceTimersByTimeAsync(14_999);
+    assert.equal(vi.getTimerCount(), 1);
+    await vi.advanceTimersByTimeAsync(1_001);
+    await outcome;
+  });
+
+  it("starts normally and clears the deadline when login succeeds in time", async () => {
+    vi.useFakeTimers();
+    const { client, login, asClient } = silentClient();
+    const bot = createDiscordBotClient({ token: "token", client: asClient, loginTimeoutMs: 20 });
+
+    const started = bot.start();
+    login.resolve("ok");
+    await started;
+
+    assert.equal(vi.getTimerCount(), 0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    assert.equal(client.destroy.mock.calls.length, 0);
+  });
+});
 
 describe("Discord bot client", () => {
   it("classifies a disallowed-intents gateway close from its structured code", async () => {

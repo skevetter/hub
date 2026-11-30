@@ -49,6 +49,50 @@ class DiscordGatewayError extends Error {
   }
 }
 
+export const DISCORD_LOGIN_TIMEOUT_MS = 15_000;
+const DISCORD_DESTROY_GRACE_MS = 1_000;
+
+export class DiscordLoginTimeoutError extends Error {
+  override readonly name = "DiscordLoginTimeoutError";
+
+  constructor(readonly timeoutMs: number) {
+    super(`Discord gateway did not finish login within ${timeoutMs} ms`);
+  }
+}
+
+async function loginWithDeadline(client: Client, options: CreateDiscordBotClientOptions) {
+  const timeoutMs = options.loginTimeoutMs ?? DISCORD_LOGIN_TIMEOUT_MS;
+  const login = client.login(options.token);
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new DiscordLoginTimeoutError(timeoutMs)), timeoutMs);
+  });
+  try {
+    await Promise.race([login, deadline]);
+  } catch (error) {
+    if (error instanceof DiscordLoginTimeoutError) await abandonLogin(client, login);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function abandonLogin(client: Client, login: Promise<unknown>): Promise<void> {
+  const destroy = async () => {
+    try {
+      await client.destroy();
+    } catch {
+      // The client is being discarded; a failed teardown changes nothing.
+    }
+  };
+  // A login that completes after the deadline must not revive the abandoned client.
+  void login.then(destroy, () => undefined);
+  await Promise.race([
+    destroy(),
+    new Promise<void>((resolve) => setTimeout(resolve, DISCORD_DESTROY_GRACE_MS).unref()),
+  ]);
+}
+
 function discordGatewayError(closeCode: number, cause: unknown): DiscordGatewayError | undefined {
   const classification = UNRECOVERABLE_GATEWAY_FAILURES.get(closeCode);
   if (classification === undefined) return undefined;
@@ -113,6 +157,7 @@ export interface CreateDiscordBotClientOptions {
   token: string;
   clientId?: string;
   client?: Client;
+  loginTimeoutMs?: number;
 }
 
 export function createDiscordBotClient(options: CreateDiscordBotClientOptions): DiscordBotClient {
@@ -202,7 +247,7 @@ function discordLifecycle(
       };
       client.on("shardDisconnect", observeGatewayClose);
       try {
-        await client.login(options.token);
+        await loginWithDeadline(client, options);
         started = true;
       } catch (error) {
         const classified =

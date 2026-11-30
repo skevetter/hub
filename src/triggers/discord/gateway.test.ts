@@ -1,11 +1,80 @@
 import assert from "node:assert/strict";
-import { describe, it } from "vitest";
+import { EventEmitter } from "node:events";
+import type { Client } from "discord.js";
+import { describe, it, vi } from "vitest";
+import type { ProviderEventAcceptance } from "../../db/types.js";
 import type { ExternalTrigger } from "../index.js";
 import { NormalizedDiscordMessageEventSchema } from "./events.js";
+import { DiscordLoginTimeoutError, createDiscordBotClient } from "./bot.js";
 import { createDiscordGatewaySource, normalizeMessage } from "./gateway.js";
 import { MemoryDiscordBotClient } from "./memory-bot.js";
 
+const idleAccept = async (): Promise<ProviderEventAcceptance> => ({
+  status: "accepted",
+  events: [],
+  receiptId: "receipt",
+});
+
 describe("Discord gateway source", () => {
+  it("stays unavailable instead of failing startup when the gateway login times out", async () => {
+    const bot = new MemoryDiscordBotClient({ selfUserId: "900" });
+    bot.start = () => Promise.reject(new DiscordLoginTimeoutError(15_000));
+    const source = createDiscordGatewaySource({
+      bot,
+      accept: idleAccept,
+      applyGuildDelete: async () => undefined,
+    });
+
+    const subscribe = vi.spyOn(bot, "onMessageCreate");
+
+    await source.start(async () => undefined);
+
+    assert.equal(subscribe.mock.calls.length, 0);
+    await source.stop();
+  });
+
+  it("does not hold back other sources when a real bot client never finishes login", async () => {
+    const silent = Object.assign(new EventEmitter(), {
+      login: () => new Promise<string>(() => undefined),
+      destroy: () => undefined,
+    });
+    const bot = createDiscordBotClient({
+      token: "token",
+      // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion -- focused event-compatible client double
+      client: silent as unknown as Client,
+      loginTimeoutMs: 20,
+    });
+    const gateway = createDiscordGatewaySource({
+      bot,
+      accept: idleAccept,
+      applyGuildDelete: async () => undefined,
+    });
+    let otherStarted = false;
+    const otherSource = async () => {
+      otherStarted = true;
+    };
+
+    await Promise.all([gateway.start(async () => undefined), otherSource()]);
+
+    assert.equal(otherStarted, true);
+  });
+
+  it("still fails startup for other gateway start errors", async () => {
+    const bot = new MemoryDiscordBotClient({ selfUserId: "900" });
+    const failure = new Error("invalid token");
+    bot.start = () => Promise.reject(failure);
+    const source = createDiscordGatewaySource({
+      bot,
+      accept: idleAccept,
+      applyGuildDelete: async () => undefined,
+    });
+
+    await assert.rejects(
+      source.start(async () => undefined),
+      (error: unknown) => error === failure,
+    );
+  });
+
   it("requires a top-level event id in the normalized event schema", () => {
     const parsed = NormalizedDiscordMessageEventSchema.safeParse({
       type: "mention",
