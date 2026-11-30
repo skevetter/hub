@@ -86,13 +86,13 @@ describe("Slack Socket setup verification redirects", () => {
       const fixture = await startSlackSocketFixture();
       closers.push(() => fixture.close());
       const trap = await start(respondOk);
-      const front = await start((request, response) => {
-        if (request.url?.startsWith(redirectedPath) === true) {
-          respondRedirect(`${trap.url}/stolen`)(request, response);
-          return;
-        }
-        void proxyToFixture(fixture.apiBaseUrl, request, response);
-      });
+      const front = await start(
+        redirectOnePathProxyRest({
+          redirectedPath,
+          location: `${trap.url}/stolen`,
+          fixtureApiBaseUrl: fixture.apiBaseUrl,
+        }),
+      );
       const verifier = createSlackSocketInstallationVerifier({
         apiBaseUrl: `${front.url}/api`,
         timeoutMs: 1_000,
@@ -108,6 +108,21 @@ describe("Slack Socket setup verification redirects", () => {
     },
   );
 });
+
+function redirectOnePathProxyRest(options: {
+  redirectedPath: string;
+  location: string;
+  fixtureApiBaseUrl: string;
+}): (request: IncomingMessage, response: ServerResponse) => void {
+  const redirect = respondRedirect(options.location);
+  return (request, response) => {
+    if (request.url?.startsWith(options.redirectedPath) === true) {
+      redirect(request, response);
+      return;
+    }
+    proxyToFixture(options.fixtureApiBaseUrl, request, response).catch(() => response.destroy());
+  };
+}
 
 async function proxyToFixture(
   fixtureApiBaseUrl: string,
