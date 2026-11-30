@@ -77,6 +77,7 @@ describe("Slack attachment redirects", () => {
     ["a credentialed lookalike", "https://files.slack.com@attacker.example/steal"],
     ["a plain http downgrade", "http://files.slack.com/files-pri/T1-F1/download/image.png"],
     ["a protocol-relative host", "//attacker.example/steal"],
+    ["a non-default port", "https://files.slack.com:444/files-pri/T1-F1/download/image.png"],
   ])("refuses a redirect to %s without sending the token", async (_name, location) => {
     const { requests, download } = downloadThrough(() => redirectTo(location));
 
@@ -100,6 +101,17 @@ describe("Slack attachment redirects", () => {
     await assert.rejects(download(), /redirected too many times/u);
 
     assert.equal(requests.length, 4);
+  });
+
+  it("does not follow the location of a response that is not a redirect", async () => {
+    const { requests, download } = downloadThrough(() =>
+      redirectTo("https://attacker.example/x", 304),
+    );
+
+    const response = await download();
+
+    assert.equal(response.status, 304);
+    assert.equal(requests.length, 1);
   });
 
   it("returns a non-redirect error response to the caller unchanged", async () => {

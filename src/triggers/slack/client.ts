@@ -317,7 +317,7 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 function slackFileUrl(value: string | URL): URL {
   const url = new URL(value);
-  if (url.protocol !== "https:" || !SLACK_FILE_HOSTS.has(url.hostname)) {
+  if (url.protocol !== "https:" || url.port !== "" || !SLACK_FILE_HOSTS.has(url.hostname)) {
     throw new Error("Slack returned an invalid attachment URL");
   }
   return url;
