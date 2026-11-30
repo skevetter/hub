@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { outboundFetch } from "../../http/outbound-fetch.js";
 import { GitHubNotificationThreadSchema, type GitHubNotificationThread } from "./notification.js";
 
 const API_ROOT = "https://api.github.com";
@@ -49,7 +50,7 @@ export interface GitHubNotificationsClientOptions {
 export function createGitHubNotificationsClient(
   options: GitHubNotificationsClientOptions,
 ): GitHubNotificationsClient {
-  const request = options.fetch ?? ((input, init) => fetch(input, init));
+  const request = outboundFetch(options.fetch ?? ((input, init) => fetch(input, init)));
   const root = options.apiRoot ?? API_ROOT;
   const scrub = (text: string) =>
     options.token.length === 0 ? text : text.replaceAll(options.token, "[redacted]");
