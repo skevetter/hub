@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { ConfirmMenuItem } from "../components/app/confirm-action.js";
 import { CopyBlock, CopyField } from "../components/app/copy-field.js";
 import { CheckboxField } from "../components/app/checkbox-field.js";
-import { useBefore, useNow } from "../components/app/clock.js";
+import { useBefore } from "../components/app/clock.js";
 import { DataCell, DataRow, DataTable } from "../components/app/data-table.js";
 import { EmptyState } from "../components/app/empty-state.js";
 import { FailureAlert, WarningAlert } from "../components/app/failure-alert.js";
@@ -21,7 +21,8 @@ import {
 } from "../components/ui/dialog.js";
 import { DropdownMenuItem } from "../components/ui/dropdown-menu.js";
 import { StateBlock } from "../components/app/state-block.js";
-import { webhookKeyState, webhookKeyStatus } from "../triggers/webhook-keys-model.js";
+import { useWebhookKeyStatus } from "../triggers/use-webhook-key-status.js";
+import { webhookKeyState } from "../triggers/webhook-keys-model.js";
 import { FieldDescription, FieldError } from "../components/ui/field.js";
 import type { Snapshot } from "../queries/index.js";
 import { githubSignerUrl, webhookCurl } from "../webhooks/contract.js";
@@ -308,7 +309,7 @@ export function ApiKeyTable({
   signingAvailability = "disabled",
   onRotate,
   onRetire,
-  now: pinnedNow,
+  now,
 }: {
   records: ApiKeyRecord[];
   now?: number;
@@ -319,8 +320,6 @@ export function ApiKeyTable({
   busy: boolean;
   onRevoke: (input: { data: { id: string } }) => void;
 }) {
-  const clock = useNow();
-  const now = pinnedNow ?? clock;
   return (
     <DataTable
       label="API keys"
@@ -347,7 +346,7 @@ export function ApiKeyTable({
 
 interface ApiKeyRowProps {
   record: ApiKeyRecord;
-  now: number;
+  now: number | undefined;
   signingAvailability: ApiKeySigningAvailability;
   onRotate: ((record: ApiKeyRecord) => void) | undefined;
   onRetire: ((id: string, versionId: string) => void) | undefined;
@@ -362,6 +361,7 @@ function ApiKeyRow(props: ApiKeyRowProps) {
   const auth = record.authentication;
   const previousDeadline = auth?.previousAcceptUntil;
   const overlapActive = useActiveOverlap(previousDeadline);
+  const status = useWebhookKeyStatus(record, now);
   const rotate = useCallback(() => onRotate?.(record), [onRotate, record]);
   const retire = useCallback(() => {
     const id = auth?.previousVersionId;
@@ -376,7 +376,7 @@ function ApiKeyRow(props: ApiKeyRowProps) {
   return (
     <DataRow>
       <DataCell>
-        <StateBlock state={webhookKeyState(webhookKeyStatus(record, now))} />
+        <StateBlock state={webhookKeyState(status)} />
       </DataCell>
       <DataCell>
         <TwoLine

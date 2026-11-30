@@ -10,7 +10,6 @@ import { cn } from "../../lib/utils.js";
 import { Button } from "./button.js";
 import { Input } from "./input.js";
 import { Separator } from "./separator.js";
-import { Skeleton } from "./skeleton.js";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./tooltip.js";
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state";
@@ -22,7 +21,6 @@ const SIDEBAR_KEYBOARD_SHORTCUT = "b";
 interface SidebarStyle extends React.CSSProperties {
   "--sidebar-width"?: string;
   "--sidebar-width-icon"?: string;
-  "--skeleton-width"?: string;
 }
 
 interface SidebarContextProps {
@@ -584,39 +582,6 @@ function SidebarMenuBadge({ className, ...props }: React.ComponentProps<"div">) 
   );
 }
 
-function skeletonPercent(seed: string): number {
-  let hash = 0;
-  for (const character of seed) hash = (hash * 31 + character.charCodeAt(0)) % 40;
-  return hash + 50;
-}
-
-function SidebarMenuSkeleton({
-  className,
-  showIcon = false,
-  ...props
-}: React.ComponentProps<"div"> & {
-  showIcon?: boolean;
-}) {
-  const width = `${skeletonPercent(React.useId())}%`;
-  const skeletonStyle = React.useMemo<SidebarStyle>(() => ({ "--skeleton-width": width }), [width]);
-
-  return (
-    <div
-      data-slot="sidebar-menu-skeleton"
-      data-sidebar="menu-skeleton"
-      className={cn("flex h-8 items-center gap-2 rounded-sm px-2", className)}
-      {...props}
-    >
-      {showIcon && <Skeleton className="size-4 rounded-sm" data-sidebar="menu-skeleton-icon" />}
-      <Skeleton
-        className="h-4 max-w-(--skeleton-width) flex-1"
-        data-sidebar="menu-skeleton-text"
-        style={skeletonStyle}
-      />
-    </div>
-  );
-}
-
 function SidebarMenuSub({ className, ...props }: React.ComponentProps<"ul">) {
   return (
     <ul
@@ -691,7 +656,6 @@ export {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSkeleton,
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
