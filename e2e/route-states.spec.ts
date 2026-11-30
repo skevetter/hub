@@ -47,7 +47,10 @@ for (const width of [390, 1280]) {
     await capture(page, "error", width);
     await page.unrouteAll({ behavior: "wait" });
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByRole("heading", { name: "Triggers", level: 1 })).toBeVisible();
+    await expect(page.getByText("No triggers", { exact: true })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Triggers unavailable" })).toHaveCount(
+      0,
+    );
   });
 }
 

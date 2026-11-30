@@ -20,6 +20,11 @@ const state = vi.hoisted(() => ({
   failed: false,
 }));
 
+function readFixture() {
+  if (state.failed) return Promise.reject(new TypeError("Failed to fetch"));
+  return Promise.resolve({ status: "ok", data: state.snapshot });
+}
+
 vi.mock("@tanstack/react-start", async (importOriginal) => ({
   ...(await importOriginal<typeof ReactStart>()),
   useServerFn: (fn: unknown) => fn,
@@ -32,8 +37,8 @@ vi.mock("../projects/context.js", async (importOriginal) => ({
 
 vi.mock("./functions.js", async (importOriginal) => ({
   ...(await importOriginal<typeof Functions>()),
-  triggerActivityPage: () => Promise.resolve({ status: "ok", data: state.snapshot }),
-  droppedActivityPage: () => Promise.resolve({ status: "ok", data: state.snapshot }),
+  triggerActivityPage: () => readFixture(),
+  droppedActivityPage: () => readFixture(),
 }));
 
 vi.mock("../queries/index.js", async (importOriginal) => ({
