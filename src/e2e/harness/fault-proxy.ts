@@ -23,6 +23,7 @@ export class HubFaultProxy {
   private providerSnapshot: ((value: Record<string, unknown>) => void) | undefined;
   private readonly creationExecutions = new Map<string, string>();
   private readonly createsByExecution = new Map<string, number>();
+  private readonly backgroundByExecution = new Map<string, boolean>();
   private readonly agentIdsByExecution = new Map<string, Set<string>>();
   private readonly createdAgentsByExecution = new Map<
     string,
@@ -136,6 +137,10 @@ export class HubFaultProxy {
 
   createAttempts(executionId: string): number {
     return this.createsByExecution.get(executionId) ?? 0;
+  }
+
+  createWasBackground(executionId: string): boolean {
+    return this.backgroundByExecution.get(executionId) === true;
   }
 
   daemonAgents(executionId: string): number {
@@ -263,6 +268,7 @@ export class HubFaultProxy {
     if (path[1] !== "agent-executions" || !path[2]) return;
     const executionId = path[2];
     this.creationExecutions.set(requestId, executionId);
+    this.backgroundByExecution.set(executionId, message["background"] === true);
     this.createsByExecution.set(executionId, (this.createsByExecution.get(executionId) ?? 0) + 1);
   }
 

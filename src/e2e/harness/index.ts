@@ -950,6 +950,13 @@ export class HubE2E {
     }, "session workspace archival");
   }
 
+  async launchWasBackground(executionId: string): Promise<void> {
+    await this.observe(
+      async () => this.requireProxy().createWasBackground(executionId),
+      "background agent creation request",
+    );
+  }
+
   async sessionIdleWasAcknowledged(executionId: string): Promise<void> {
     await this.observe(async () => {
       const result = await this.requirePool().query<{ idle: boolean }>(

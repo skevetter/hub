@@ -31,6 +31,7 @@ describeHubE2E("Paseo Hub cross-repository contract", () => {
     const firstResult = await hub.completedCapabilityRun(first.executionId);
     assert.equal(firstResult.replySucceeded, true);
     assert.equal(firstResult.duplicateRejected, true);
+    await hub.launchWasBackground(first.executionId);
     await hub.sessionIdleWasAcknowledged(first.executionId);
     await hub.sessionIsArchived(first.executionId);
     const session = await hub.sessionEvidence(first.executionId);
