@@ -13,7 +13,7 @@ const TABLE = [
   ["agent_interrupted", "agent_interrupted", "the agent stopped before it finished"],
   ["agent_execution_failed", "agent_failed", "the agent run failed"],
   ...["daemon_disconnected", "daemon_unreachable", "daemon_not_registered", "daemon_timeout"].map(
-    (reason) => [reason, "host_unavailable", "the host could not be reached"] as const,
+    (reason) => [reason, "host_unavailable", "the daemon could not be reached"] as const,
   ),
   ...["launch_failed", "workflow_environment_unavailable"].map(
     (reason) => [reason, "launch_failed", "the agent could not be started"] as const,
