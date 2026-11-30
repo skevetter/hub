@@ -17,7 +17,6 @@ const cases = [
       "src/daemons/lifecycle.test.ts.bak",
       "src/daemons/helper.test.json",
       "src/lint-baseline.json",
-      "lint-baseline.json.bak",
       "src/e2e/harness/browser-child.ts",
       "drizzle/0070_x.sql",
       "Dockerfile",
@@ -42,6 +41,7 @@ const cases = [
       "package-lock.json",
       "brand-new-dir/file.txt",
       "mystery.bin",
+      "lint-baseline.json.bak",
     ],
   ],
   [
