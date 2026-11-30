@@ -1,0 +1,35 @@
+import { CodeBlock, CopyButton } from "../components/app/copy-field.js";
+import { Section } from "../components/app/section.js";
+import type { RunDetailSnapshot } from "./run-events.js";
+
+type Run = RunDetailSnapshot["run"];
+
+export function promptAbsence(run: Pick<Run, "source" | "payloadExpiredAt">): string {
+  if (run.payloadExpiredAt != null) {
+    return "The prompt expired under this Hub's retention policy.";
+  }
+  if (run.source === "webhook.received") return "Prompts are not shown for webhook runs.";
+  return "No prompt was recorded for this run.";
+}
+
+export function RunPromptSection({ run }: { run: Run }) {
+  const { prompt } = run;
+  return (
+    <Section title="Prompt">
+      {prompt === null ? (
+        <p className="text-sm text-muted-foreground">{promptAbsence(run)}</p>
+      ) : (
+        <PromptText prompt={prompt} />
+      )}
+    </Section>
+  );
+}
+
+function PromptText({ prompt }: { prompt: string }) {
+  return (
+    <div className="grid min-w-0 justify-items-start gap-2">
+      <CodeBlock label="Run prompt">{prompt}</CodeBlock>
+      <CopyButton label="prompt" value={prompt} />
+    </div>
+  );
+}

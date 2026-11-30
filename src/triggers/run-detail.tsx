@@ -19,6 +19,7 @@ import { useSnapshotQuery } from "../queries/index.js";
 import { runDetailSnapshot, stopRun } from "./functions.js";
 import type { RunDaemonWait } from "./run-daemon-wait.js";
 import type { RunConnection, RunDetailSnapshot, RunEventPage } from "./run-events.js";
+import { RunPromptSection } from "./run-prompt.js";
 import { RunSteps } from "./run-steps.js";
 import {
   stopCleanupNotes,
@@ -229,6 +230,7 @@ export function RunDetailView({
       )}
       {timeline.status === "canceled" ? <CanceledRunNotice details={detail.stopDetails} /> : null}
       {renderPayloadNotice(run.payloadExpiredAt)}
+      <RunPromptSection run={run} />
       <Section>
         <SummaryPanel label="Run" rows={summary} />
       </Section>
