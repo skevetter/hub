@@ -279,6 +279,43 @@ describe("daemon socket deadlines", () => {
     },
   );
 
+  const validationAgent = { provider: "codex", model: "m", mode: "default", options: {} };
+
+  it("removes agent validation after 20 seconds without an answer", async () => {
+    const { connection, requestId, isPending } = setupProviderRead();
+    const rejected = assert.rejects(
+      connection.validateAgentConfiguration(validationAgent),
+      (error: unknown) => {
+        assert(error instanceof Error);
+        assert.equal(error.message, "daemon_validation_timeout");
+        assert.equal(classifyFailure(error), "timeout");
+        return true;
+      },
+    );
+    const id = requestId();
+
+    await vi.advanceTimersByTimeAsync(19_999);
+    assert.equal(isPending(id), true);
+    await vi.advanceTimersByTimeAsync(1);
+
+    await rejected;
+    assert.equal(isPending(id), false);
+    assert.equal(vi.getTimerCount(), 0);
+  });
+
+  it("clears the validation deadline when the daemon answers in time", async () => {
+    const { connection, requestId, receive } = setupProviderRead();
+    const verdict = connection.validateAgentConfiguration(validationAgent);
+    await vi.advanceTimersByTimeAsync(19_999);
+    receive({
+      type: "hub.execution.agent.validate.response",
+      payload: { requestId: requestId(), valid: true, issues: [], error: null },
+    });
+
+    assert.deepEqual(await verdict, { valid: true });
+    assert.equal(vi.getTimerCount(), 0);
+  });
+
   it("clears the provider deadline when a snapshot arrives in time", async () => {
     const { connection, requestId, receive } = setupProviderRead();
     const snapshot = connection.getProviderSnapshot({});

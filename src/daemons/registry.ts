@@ -28,7 +28,7 @@ import type { HubProviderSnapshot } from "../hub/protocol.js";
 interface PendingAgentValidationRequest {
   kind: "agent-validation";
   generation: number;
-  resolve(value: { valid: true } | { valid: false; issues: readonly AgentValidationIssue[] }): void;
+  resolve(value: AgentValidationVerdict): void;
   reject(error: Error): void;
 }
 interface PendingProviderSnapshotRequest {
@@ -47,6 +47,9 @@ interface AgentValidationIssue {
   path: readonly (string | number)[];
   message: string;
 }
+type AgentValidationVerdict =
+  | { valid: true }
+  | { valid: false; issues: readonly AgentValidationIssue[] };
 type PendingRequest =
   | PendingAgentValidationRequest
   | PendingProviderSnapshotRequest
@@ -69,7 +72,7 @@ export type DaemonSessionProtocol = "legacy" | "session-v1";
 
 const DAEMON_SESSION_PROTOCOL_HEADER = "x-paseo-session-protocol";
 const DAEMON_SESSION_PROTOCOL_VERSION = "1";
-const PROVIDER_REQUEST_DEADLINE_MS = 20_000;
+const DAEMON_REQUEST_DEADLINE_MS = 20_000;
 // Proxies such as Cloudflare drop a WebSocket that carries no frames for about 100 seconds, and
 // daemons before 0.12.0 send no keepalive of their own. Protocol pings are answered by every
 // daemon version without application support.
@@ -213,7 +216,7 @@ export class ActiveDaemonRegistry {
   validateAgentConfiguration(
     daemonId: string,
     agent: CompiledAgent,
-  ): Promise<{ valid: true } | { valid: false; issues: readonly AgentValidationIssue[] }> {
+  ): Promise<AgentValidationVerdict> {
     const active = this.active.get(daemonId);
     if (!active?.ready) return Promise.reject(new Error("daemon_not_connected"));
     if (!active.daemon.permissions.includes("hub.execute")) {
@@ -229,15 +232,12 @@ export class ActiveDaemonRegistry {
       thinkingOptionId: agent.thinkingOptionId,
       providerOptions: agent.options,
     });
-    return new Promise((resolve, reject) => {
-      this.pendingFor(daemonId).set(requestId, {
-        kind: "agent-validation",
-        generation: active.generation,
-        resolve,
-        reject,
-      });
-      active.socket.send(JSON.stringify({ type: "session", message: request }));
-    });
+    return this.sendRequest<AgentValidationVerdict>(
+      active,
+      request,
+      "daemon_validation_timeout",
+      (settle) => ({ kind: "agent-validation", ...settle }),
+    );
   }
 
   updatePermissions(daemon: DaemonRecord): void {
@@ -326,10 +326,12 @@ export class ActiveDaemonRegistry {
       requestId,
       cwd: options.cwd,
     });
-    return this.sendProviderRequest<HubProviderSnapshot>(active, request, (settle) => ({
-      kind: "provider-snapshot",
-      ...settle,
-    }));
+    return this.sendRequest<HubProviderSnapshot>(
+      active,
+      request,
+      "daemon_provider_timeout",
+      (settle) => ({ kind: "provider-snapshot", ...settle }),
+    );
   }
 
   private refreshProviderSnapshot(
@@ -344,29 +346,28 @@ export class ActiveDaemonRegistry {
       cwd: options.cwd,
       providers: options.providers,
     });
-    return this.sendProviderRequest<void>(active, request, (settle) => ({
+    return this.sendRequest<void>(active, request, "daemon_provider_timeout", (settle) => ({
       kind: "provider-refresh",
       ...settle,
     }));
   }
 
-  private sendProviderRequest<T>(
+  private sendRequest<T>(
     active: ActiveSocket,
-    request:
-      | z.infer<typeof GetProvidersSnapshotRequestSchema>
-      | z.infer<typeof RefreshProvidersSnapshotRequestSchema>,
+    request: { requestId: string },
+    timeoutMessage: string,
     createPending: (settle: {
       generation: number;
       resolve: (value: T) => void;
       reject: (error: Error) => void;
-    }) => PendingProviderSnapshotRequest | PendingProviderRefreshRequest,
+    }) => PendingRequest,
   ): Promise<T> {
     const { promise, resolve, reject } = Promise.withResolvers<T>();
     const { requestId } = request;
     const requests = this.pendingFor(active.daemon.id);
     const timer = setTimeout(
-      () => fail(Object.assign(new Error("daemon_provider_timeout"), { code: "timeout" })),
-      PROVIDER_REQUEST_DEADLINE_MS,
+      () => fail(Object.assign(new Error(timeoutMessage), { code: "timeout" })),
+      DAEMON_REQUEST_DEADLINE_MS,
     );
     timer.unref?.();
     function cleanup() {
