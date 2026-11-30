@@ -232,8 +232,12 @@ async function authenticateExecution(
 }
 
 function createCapabilityMcpServer(name: string): McpServer["server"] {
-  // The raw handlers expose the original JSON Schemas without SDK conversion.
-  return new McpServer({ name, version: "1.0.0" }, { capabilities: { tools: {} } }).server;
+  // The raw handlers expose the original JSON Schemas without SDK conversion. Declaring tools in
+  // the constructor makes the SDK install its own handlers and advertise listChanged, which this
+  // stateless server never sends, so the capability is registered afterwards.
+  const { server } = new McpServer({ name, version: "1.0.0" });
+  server.registerCapabilities({ tools: {} });
+  return server;
 }
 
 function createMcpServer(

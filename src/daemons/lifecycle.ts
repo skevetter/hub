@@ -130,6 +130,7 @@ export interface ExecutionDeadlineClock {
 }
 
 const STOP_RECOVERY_INTERVAL_MS = 60_000;
+const DAEMON_WAIT_WARN_MS = 10 * 60_000;
 
 const systemExecutionDeadlineClock: ExecutionDeadlineClock = {
   now: Date.now,
@@ -201,6 +202,7 @@ export class DaemonDispatchLifecycle {
   private readonly providersByName: Map<string, TriggerProvider>;
   private readonly executionCapabilities: OutputExecutorRegistry;
   private readonly startedExecutions = new Set<string>();
+  private readonly warnedOutages = new Map<string, number>();
   private readonly pendingStreamHandlersByExecution = new Map<string, Promise<void>>();
   private readonly deadlineTimersByExecution = new Map<string, () => void>();
   private readonly activeExecutionDispatches = new Map<string, Promise<unknown>>();
@@ -1038,15 +1040,30 @@ export class DaemonDispatchLifecycle {
 
   private async recoverLiveExecutions(daemon: DaemonRecord): Promise<void> {
     const executions = await this.options.database.findPendingAgentExecutions();
-    await Promise.all(
-      executions
-        .filter(
-          (execution) =>
-            execution.daemonId === daemon.id ||
-            (execution.daemonId === null && execution.machineId === daemon.machineId),
-        )
-        .map((execution) => this.recoverExecutionOnce(daemon, execution)),
+    const owned = executions.filter(
+      (execution) =>
+        execution.daemonId === daemon.id ||
+        (execution.daemonId === null && execution.machineId === daemon.machineId),
     );
+    this.warnWaitedExecutions(daemon, owned);
+    await Promise.all(owned.map((execution) => this.recoverExecutionOnce(daemon, execution)));
+  }
+
+  private warnWaitedExecutions(daemon: DaemonRecord, executions: AgentExecutionRecord[]): void {
+    // The registry hands over the record from before this connect, so "offline" here means this
+    // connect ended an outage; a replaced socket or a stale timestamp must not warn.
+    if (daemon.presence !== "offline" || daemon.disconnectedAt === null) return;
+    const outage = daemon.disconnectedAt.getTime();
+    if (this.warnedOutages.get(daemon.id) === outage) return;
+    this.warnedOutages.set(daemon.id, outage);
+    const waitedMs = this.now() - outage;
+    if (waitedMs <= DAEMON_WAIT_WARN_MS) return;
+    for (const execution of executions) {
+      this.logger.warn(
+        { executionId: execution.id, daemonId: daemon.id, waitedMs },
+        "run waited more than 10 minutes for its daemon",
+      );
+    }
   }
 
   private recoverExecutionOnce(
