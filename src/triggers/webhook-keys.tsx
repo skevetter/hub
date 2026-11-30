@@ -101,13 +101,7 @@ function WebhookKeyList({
     );
   }
   return (
-    <WebhookKeyTable
-      records={keys.data.keys}
-      now={Date.now()}
-      busy={busy}
-      onRotate={onRotate}
-      onRevoke={onRevoke}
-    />
+    <WebhookKeyTable records={keys.data.keys} busy={busy} onRotate={onRotate} onRevoke={onRevoke} />
   );
 }
 

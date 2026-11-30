@@ -10,9 +10,9 @@ import {
   canRevokeWebhookKey,
   canRotateWebhookKey,
   webhookKeyState,
-  webhookKeyStatus,
   type WebhookKeyRecord,
 } from "./webhook-keys-model.js";
+import { useWebhookKeyStatus } from "./use-webhook-key-status.js";
 
 export const WEBHOOK_KEY_COLUMNS = [
   { header: "Status", lead: true },
@@ -31,13 +31,12 @@ const EMPTY = {
 
 interface WebhookKeyTableProps {
   records: readonly WebhookKeyRecord[];
-  now: number;
   busy: boolean;
   onRotate: (record: WebhookKeyRecord) => void;
   onRevoke: (id: string) => void;
 }
 
-export function WebhookKeyTable({ records, now, busy, onRotate, onRevoke }: WebhookKeyTableProps) {
+export function WebhookKeyTable({ records, busy, onRotate, onRevoke }: WebhookKeyTableProps) {
   return (
     <DataTable
       label="Webhook keys"
@@ -49,7 +48,6 @@ export function WebhookKeyTable({ records, now, busy, onRotate, onRevoke }: Webh
         <WebhookKeyRow
           key={record.id}
           record={record}
-          now={now}
           busy={busy}
           onRotate={onRotate}
           onRevoke={onRevoke}
@@ -61,12 +59,11 @@ export function WebhookKeyTable({ records, now, busy, onRotate, onRevoke }: Webh
 
 function WebhookKeyRow({
   record,
-  now,
   busy,
   onRotate,
   onRevoke,
 }: { record: WebhookKeyRecord } & Omit<WebhookKeyTableProps, "records">) {
-  const status = webhookKeyStatus(record, now);
+  const status = useWebhookKeyStatus(record);
   const rotate = useCallback(() => onRotate(record), [onRotate, record]);
   const revoke = useCallback(() => onRevoke(record.id), [onRevoke, record.id]);
   const canRotate = canRotateWebhookKey(status);
