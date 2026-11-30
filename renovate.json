@@ -1,0 +1,73 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", "schedule:weekly"],
+  "timezone": "UTC",
+  "forkProcessing": "enabled",
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "automerge": false,
+  "rangeStrategy": "bump",
+  "rebaseWhen": "conflicted",
+  "minimumReleaseAge": "7 days",
+  "prConcurrentLimit": 4,
+  "prHourlyLimit": 2,
+  "labels": ["dependencies"],
+  "semanticCommits": "enabled",
+  "semanticCommitType": "chore",
+  "semanticCommitScope": "deps",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": ["dependencies", "security"],
+    "minimumReleaseAge": null,
+    "schedule": ["at any time"]
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on monday"]
+  },
+  "packageRules": [
+    {
+      "description": "Start, the router and Vite must move together",
+      "matchPackageNames": [
+        "/^@tanstack\\/(?:react-start|react-router|router-.+|start-.+)$/",
+        "vite",
+        "@vitejs/plugin-react"
+      ],
+      "groupName": "framework"
+    },
+    {
+      "description": "The lint tools share rule and config changes",
+      "matchPackageNames": ["oxlint", "oxfmt", "oxlint-tsgolint"],
+      "groupName": "lint tools"
+    },
+    {
+      "description": "Vitest packages share a version",
+      "matchPackageNames": ["vitest", "/^@vitest\\//"],
+      "groupName": "vitest"
+    },
+    {
+      "description": "One weekly PR for action digests and patch or minor action updates",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["digest", "pin", "patch", "minor"],
+      "groupName": "github actions"
+    },
+    {
+      "description": "Majors open only after a tick on the dependency dashboard, one PR each",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true,
+      "labels": ["dependencies", "major"]
+    },
+    {
+      "description": "The Node major is chosen by hand: .nvmrc, engines, Dockerfile, CI and the VPS role move together",
+      "matchPackageNames": ["node", "@types/node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "The compiler snapshot moves by hand to a stable release",
+      "matchPackageNames": ["@typescript/native-preview"],
+      "enabled": false
+    }
+  ]
+}
