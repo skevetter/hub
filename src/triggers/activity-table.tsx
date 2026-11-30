@@ -1,5 +1,6 @@
 import { DataCell, DataRow, DataTable } from "../components/app/data-table.js";
 import { RelativeTime } from "../components/app/relative-time.js";
+import { PHONE_LINK } from "../components/app/phone-link.js";
 import { StateBlock } from "../components/app/state-block.js";
 import { runListState } from "../components/app/state-label.js";
 import { TwoLine } from "../components/app/two-line.js";
@@ -40,7 +41,7 @@ export function TriggerActivityTable({
           <DataCell>
             <a
               href={`/o/${encodeURIComponent(organizationSlug)}/activity/${encodeURIComponent(run.id)}`}
-              className="text-link hover:underline"
+              className={`text-link hover:underline ${PHONE_LINK}`}
             >
               {run.triggerName}
             </a>

@@ -2,14 +2,14 @@
 import { Link } from "@tanstack/react-router";
 
 import { Figure, Figures } from "../components/app/figure.js";
+import { PHONE_LINK } from "../components/app/phone-link.js";
 import { FAILED_RUN_FILTER } from "../triggers/run-status.js";
 import type { HomeSnapshot } from "./dashboard.js";
 import { needsYou, type NeedsYou } from "./needs-you.js";
 
 const FAILED_RUNS_SEARCH = { status: FAILED_RUN_FILTER };
 
-const LINK =
-  "text-link underline underline-offset-4 max-md:inline-flex max-md:min-h-11 max-md:items-center";
+const LINK = `text-link underline underline-offset-4 ${PHONE_LINK}`;
 
 function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many;
