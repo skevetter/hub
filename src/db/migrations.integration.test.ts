@@ -41,6 +41,7 @@ const SURFACE_PERSISTENCE_MIGRATION = "0068_surface_persistence";
 const ACCOUNT_ATTENTION_STATE_MIGRATION = "0069_account_attention_state";
 const TRIGGER_WEBHOOK_KEY_EXPIRY_MIGRATION = "0070_trigger_webhook_key_expiry";
 const DAEMON_VERSION_MIGRATION = "0071_daemon_version";
+const TERMINAL_NOTIFICATION_RETRIES_MIGRATION = "0072_terminal_notification_retries";
 const LINEAR_RUN_REPLIES_WHEN = 1795305193694;
 const migrationJournalSchema = z.object({
   entries: z.array(
@@ -129,6 +130,7 @@ describe("database migration application", () => {
           [69, ACCOUNT_ATTENTION_STATE_MIGRATION],
           [70, TRIGGER_WEBHOOK_KEY_EXPIRY_MIGRATION],
           [71, DAEMON_VERSION_MIGRATION],
+          [72, TERMINAL_NOTIFICATION_RETRIES_MIGRATION],
         ],
       );
       const baseline = (await journal()).rows;
@@ -183,6 +185,7 @@ describe("database migration application", () => {
         { hash: await migrationHash(ACCOUNT_ATTENTION_STATE_MIGRATION) },
         { hash: await migrationHash(TRIGGER_WEBHOOK_KEY_EXPIRY_MIGRATION) },
         { hash: await migrationHash(DAEMON_VERSION_MIGRATION) },
+        { hash: await migrationHash(TERMINAL_NOTIFICATION_RETRIES_MIGRATION) },
       ]);
       const [definition] = (await index(triggerIndex)).rows;
       assert.ok(definition);
@@ -272,6 +275,8 @@ describe("database migration application", () => {
       assert.equal(keyExpiry?.tag, TRIGGER_WEBHOOK_KEY_EXPIRY_MIGRATION);
       const daemonVersion = (await readMigrationJournal()).entries[71];
       assert.equal(daemonVersion?.tag, DAEMON_VERSION_MIGRATION);
+      const terminalRetries = (await readMigrationJournal()).entries[72];
+      assert.equal(terminalRetries?.tag, TERMINAL_NOTIFICATION_RETRIES_MIGRATION);
       const upgraded = [
         ...baseline,
         {
@@ -289,6 +294,10 @@ describe("database migration application", () => {
         {
           hash: await migrationHash(DAEMON_VERSION_MIGRATION),
           created_at: String(daemonVersion.when),
+        },
+        {
+          hash: await migrationHash(TERMINAL_NOTIFICATION_RETRIES_MIGRATION),
+          created_at: String(terminalRetries.when),
         },
       ];
       await runtime.migrate();
@@ -547,7 +556,7 @@ describe("database migration application", () => {
         url,
         "select hash from drizzle.__drizzle_migrations order by id",
       );
-      assert.equal(migrated.rowCount, baseline.rows.length + 13);
+      assert.equal(migrated.rowCount, baseline.rows.length + 14);
       assert.deepEqual(migrated.rows, [
         ...baseline.rows,
         { hash: createHash("sha256").update(receiptMigration).digest("hex") },
@@ -563,6 +572,7 @@ describe("database migration application", () => {
         { hash: await migrationHash(ACCOUNT_ATTENTION_STATE_MIGRATION) },
         { hash: await migrationHash(TRIGGER_WEBHOOK_KEY_EXPIRY_MIGRATION) },
         { hash: await migrationHash(DAEMON_VERSION_MIGRATION) },
+        { hash: await migrationHash(TERMINAL_NOTIFICATION_RETRIES_MIGRATION) },
       ]);
       assert.deepEqual(
         (await poolQuery(url, "select home_checklist_completed_at from organization")).rows,
@@ -744,6 +754,7 @@ describe("database migration application", () => {
       { hash: await migrationHash(ACCOUNT_ATTENTION_STATE_MIGRATION) },
       { hash: await migrationHash(TRIGGER_WEBHOOK_KEY_EXPIRY_MIGRATION) },
       { hash: await migrationHash(DAEMON_VERSION_MIGRATION) },
+      { hash: await migrationHash(TERMINAL_NOTIFICATION_RETRIES_MIGRATION) },
     ]);
     assert.deepEqual(
       (
@@ -756,12 +767,17 @@ describe("database migration application", () => {
     );
     const runs = await poolQuery(
       url,
-      "select payload_expired_at, payload_expiry_state, payload_summary from trigger_runs",
+      `select payload_expired_at, payload_expiry_state, payload_summary,
+              terminal_notification_attempts, terminal_notification_next_attempt_at,
+              terminal_notification_abandoned_at from trigger_runs`,
     );
     assert.equal(runs.rowCount, 2);
     assert.ok(
       runs.rows.every(
         (row) =>
+          row["terminal_notification_attempts"] === 0 &&
+          row["terminal_notification_next_attempt_at"] === null &&
+          row["terminal_notification_abandoned_at"] === null &&
           row["payload_expired_at"] === null &&
           row["payload_expiry_state"] === null &&
           row["payload_summary"] === null,
@@ -822,7 +838,7 @@ describe("database migration application", () => {
     try {
       await runtime.migrate();
       const journal = await runtime.query("select id from drizzle.__drizzle_migrations");
-      assert.equal(journal.rowCount, 72);
+      assert.equal(journal.rowCount, (await readMigrationJournal()).entries.length);
       const settings = readWebhookSigningSettings({
         PASEO_HUB_WEBHOOK_HMAC_ENABLED: "true",
         PASEO_HUB_WEBHOOK_GITHUB_SIGNATURES_ENABLED: "true",

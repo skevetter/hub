@@ -21,6 +21,84 @@ export type FailureKind =
   | "conflict"
   | "internal";
 
+export class UpstreamFailure extends Error {
+  readonly kind: FailureKind;
+  readonly retryAfterMs: number | undefined;
+
+  constructor(
+    message: string,
+    kind: FailureKind,
+    options: { retryAfterMs?: number; cause?: unknown } = {},
+  ) {
+    super(message, options);
+    this.name = "UpstreamFailure";
+    this.kind = kind;
+    this.retryAfterMs = options.retryAfterMs;
+  }
+}
+
+export type RetryAdvice = { retryable: false } | { retryable: true; retryAfterMs: number };
+
+export function parseRetryAfterMs(value: unknown, nowMs: number): number | undefined {
+  if (typeof value !== "string") return undefined;
+  const header = trimOws(value);
+  if (/^\d+$/u.test(header)) return Math.min(Number(header) * 1_000, Number.MAX_SAFE_INTEGER);
+  const date = normalizeHttpDate(header, nowMs);
+  if (date === undefined) return undefined;
+  const timestamp = Date.parse(date);
+  const waitMs = timestamp - nowMs;
+  if (!Number.isFinite(waitMs) || waitMs <= 0) return undefined;
+  return new Date(timestamp).toUTCString() === date ? waitMs : undefined;
+}
+
+// A regex trim is quadratic on long runs of whitespace from an untrusted header.
+function trimOws(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && (value[start] === " " || value[start] === "\t")) start += 1;
+  while (end > start && (value[end - 1] === " " || value[end - 1] === "\t")) end -= 1;
+  return value.slice(start, end);
+}
+
+function normalizeHttpDate(header: string, nowMs: number): string | undefined {
+  if (/^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/u.test(header)) {
+    return header;
+  }
+  const rfc850 =
+    /^(?<weekday>Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (?<day>\d{2})-(?<month>[A-Za-z]{3})-(?<year>\d{2}) (?<time>\d{2}:\d{2}:\d{2}) GMT$/u;
+  const legacy = rfc850.exec(header)?.groups;
+  if (legacy) {
+    const { weekday = "", day, month, year = "", time = "" } = legacy;
+    const date = `${day} ${month}`;
+    return `${weekday.slice(0, 3)}, ${date} ${rfc850Year(year, date, time, nowMs)} ${time} GMT`;
+  }
+  const asctime =
+    /^(?<weekday>[A-Za-z]{3}) (?<month>[A-Za-z]{3}) (?<day>\d{2}| \d) (?<time>\d{2}:\d{2}:\d{2}) (?<year>\d{4})$/u;
+  const { weekday, day, month, year, time } = asctime.exec(header)?.groups ?? {};
+  if (!day) return undefined;
+  return `${weekday}, ${day.replace(" ", "0")} ${month} ${year} ${time} GMT`;
+}
+
+function rfc850Year(suffix: string, date: string, time: string, nowMs: number): string {
+  // Start with the matching year in the cutoff century, then roll back if needed.
+  const cutoff = new Date(nowMs);
+  const cutoffYear = cutoff.getUTCFullYear() + 50;
+  cutoff.setUTCFullYear(cutoffYear);
+  let year = Math.floor(cutoffYear / 100) * 100 + Number(suffix);
+  if (year > cutoffYear || Date.parse(`${date} ${year} ${time} GMT`) > cutoff.getTime()) {
+    year -= 100;
+  }
+  return String(year).padStart(4, "0");
+}
+
+export function retryAdvice(error: unknown): RetryAdvice {
+  if (isPermanent(classifyFailure(error))) return { retryable: false };
+  return {
+    retryable: true,
+    retryAfterMs: error instanceof UpstreamFailure ? (error.retryAfterMs ?? 0) : 0,
+  };
+}
+
 export interface FailureContext {
   operation: string;
   component: string;
@@ -104,7 +182,7 @@ export function reportFailure(
   const report = describeFailure(error, context, options);
   const record = failureRecord(asError(error), context, options, report);
   const log = failureLogger(options, activeRequest);
-  if (isExpected(report.kind)) log.warn(record, `${context.operation} failed`);
+  if (isPermanent(report.kind)) log.warn(record, `${context.operation} failed`);
   else log.error(record, `${context.operation} failed`);
   if (typeof error === "object" && error !== null) reportedErrors.set(error, report);
   return report;
@@ -160,6 +238,7 @@ export function respondWithFailure(
 }
 
 export function classifyFailure(error: unknown, status?: number): FailureKind {
+  if (error instanceof UpstreamFailure) return error.kind;
   const statusKind = classifyStatus(status ?? errorStatus(error));
   if (statusKind !== undefined) return statusKind;
   const code = errorProperty(error, "code") ?? errorProperty(error, "reason");
@@ -218,7 +297,9 @@ function classifyStatus(status: number | undefined): FailureKind | undefined {
       [401, "authentication"],
       [403, "forbidden"],
       [404, "notFound"],
+      [408, "timeout"],
       [409, "conflict"],
+      [425, "upstreamUnavailable"],
       [429, "rateLimited"],
     ]).get(status) ?? (status >= 500 ? "internal" : "validation")
   );
@@ -232,7 +313,7 @@ function classifyErrorName(name: string): FailureKind | undefined {
   return undefined;
 }
 
-function isExpected(kind: FailureKind): boolean {
+function isPermanent(kind: FailureKind): boolean {
   return [
     "validation",
     "authentication",

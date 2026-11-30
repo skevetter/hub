@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
+import { classifyFailure, retryAdvice } from "../../failures/index.js";
+import { nextTerminalNotificationAttempt } from "../../workflows/terminal-notification-retry.js";
 import { createSlackBotClient, SlackApiError } from "./client.js";
 
 const REACTION = {
@@ -434,4 +436,94 @@ it("accepts Slack extension fields and stops on a repeated replies cursor", asyn
   assert.deepEqual(thread?.messages[0]?.attachments, [
     { id: "F1", filename: "F1", contentType: null, size: null },
   ]);
+});
+
+describe("Slack failure advice", () => {
+  it.each([
+    ["not_in_channel", false],
+    ["missing_scope", false],
+    ["invalid_auth", false],
+    ["account_inactive", false],
+    ["token_revoked", false],
+    ["is_archived", false],
+    ["internal_error", true],
+    ["fatal_error", true],
+  ] as const)("tells callers whether %s can succeed on retry", async (code, retryable) => {
+    const client = createSlackBotClient({
+      tokenForWorkspace: async () => "xoxb-test",
+      fetch: async () => Response.json({ ok: false, error: code }),
+    });
+    await assert.rejects(client.addReaction(REACTION), (error: unknown) => {
+      assert.ok(error instanceof SlackApiError);
+      assert.equal(retryAdvice(error).retryable, retryable);
+      return true;
+    });
+  });
+
+  it.each([
+    [401, "authentication"],
+    [403, "forbidden"],
+    [408, "timeout"],
+    [429, "rateLimited"],
+  ] as const)("classifies HTTP %d", async (status, kind) => {
+    const client = createSlackBotClient({
+      tokenForWorkspace: async () => "xoxb-test",
+      fetch: async (_input, init) => {
+        assert.equal(init?.redirect, "error");
+        return new Response(null, { status, headers: { "retry-after": "30" } });
+      },
+    });
+    await assert.rejects(client.addReaction(REACTION), (error: unknown) => {
+      assert.equal(classifyFailure(error), kind);
+      assert.deepEqual(
+        retryAdvice(error),
+        status === 408 || status === 429
+          ? { retryable: true, retryAfterMs: 30_000 }
+          : { retryable: false },
+      );
+      return true;
+    });
+  });
+
+  it.each([
+    ["Wed, 05 Aug 2026 14:00:00 GMT", true],
+    ["Wednesday, 05-Aug-26 14:00:00 GMT", true],
+    ["Wed Aug  5 14:00:00 2026", true],
+    ["Wed, 05 Aug 2026 12:00:30 GMT", false],
+    ["Wednesday, 05-Aug-26 12:00:30 GMT", false],
+    ["Wed Aug  5 12:00:30 2026", false],
+  ] as const)("uses HTTP 429 Retry-After %s for settlement", async (header, abandon) => {
+    const now = new Date("2026-08-05T12:00:00Z");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now.getTime());
+    try {
+      const client = createSlackBotClient({
+        tokenForWorkspace: async () => "xoxb-test",
+        fetch: async () => new Response(null, { status: 429, headers: { "retry-after": header } }),
+      });
+      await assert.rejects(client.addReaction(REACTION), (error: unknown) => {
+        assert.ok(error instanceof SlackApiError);
+        assert.deepEqual(
+          nextTerminalNotificationAttempt(error, 1, now),
+          abandon
+            ? { abandon: true }
+            : { abandon: false, retryAt: new Date(now.getTime() + 30_000) },
+        );
+        return true;
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("does not retry a disconnected workspace", async () => {
+    const client = createSlackBotClient({
+      tokenForWorkspace: async () => undefined,
+      fetch: async () => assert.fail("no request should be sent"),
+    });
+    await assert.rejects(client.addReaction(REACTION), (error: unknown) => {
+      assert.match(String(error), /Slack workspace is not connected/u);
+      assert.deepEqual(retryAdvice(error), { retryable: false });
+      return true;
+    });
+  });
 });

@@ -45,6 +45,7 @@ export async function seedTerminalNotification(
     outputContext: {},
     deadlineAt: new Date(now.getTime() + 3_600_000),
     stepIds: ["work"],
+    createdAt: now,
   });
   assert.equal((await database.failWorkflowRun(run.id, "failed", "test"))?.transitioned, true);
   return run.id;
