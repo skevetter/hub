@@ -395,6 +395,7 @@ describe("ProjectConfigurationStore resource compilation", () => {
     const filters = (await store.activate(revision.id)).configuration.triggers[0]?.filters;
     assert.equal(filters?.connectionId, secondary.id);
     assert.equal(filters?.guild, "200");
+    assert.equal(filters?.resourceId, "200");
   });
 
   it("resolves a Slack workspace ID and still accepts the connection slug", async () => {
@@ -407,6 +408,7 @@ describe("ProjectConfigurationStore resource compilation", () => {
       const filters = (await store.activate(revision.id)).configuration.triggers[0]?.filters;
       assert.equal(filters?.connectionId, slackPrimary.id);
       assert.equal(filters?.workspace, "T100");
+      assert.equal(filters?.resourceId, "T100");
     }
   });
 
@@ -463,6 +465,7 @@ describe("ProjectConfigurationStore resource compilation", () => {
     const filters = (await store.activate(revision.id)).configuration.triggers[0]?.filters;
     assert.equal(filters?.connectionId, slugged.id);
     assert.equal(filters?.guild, "200");
+    assert.equal(filters?.resourceId, "200");
   });
 
   it("does not report a conflict when one connection's slug equals its own server ID", async () => {
