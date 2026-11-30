@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./app.js";
+import { holdPageData } from "./helpers/pending-navigation.js";
 
 const shots = "/tmp/hub-ui/step2-shots";
 const owner = {
@@ -53,6 +54,7 @@ test("a failed account read on a hard load offers a retry instead of a sign-in c
   hub,
   page,
 }) => {
+  test.setTimeout(90_000);
   await hub.signUpAs("owner", { ...owner, email: "alice-account-retry@example.com" });
   await hub.createOrganization("owner", "Acme");
   const home = page.url();
@@ -63,7 +65,14 @@ test("a failed account read on a hard load offers a retry instead of a sign-in c
   ).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Sign in to Paseo Hub")).toHaveCount(0);
   await page.unrouteAll({ behavior: "wait" });
+  const retry = await holdPageData(page);
   await page.getByRole("button", { name: "Try again" }).click();
+  await retry.requested;
+  await expect(page.getByRole("button", { name: "Retrying..." })).toBeDisabled();
+  await expect(
+    page.getByRole("heading", { name: "Paseo Hub could not load your account", level: 1 }),
+  ).toBeVisible();
+  await retry.release();
   await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
 });
 
