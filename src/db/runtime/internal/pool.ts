@@ -76,7 +76,10 @@ export class PostgresPool extends Pool {
     this.on("connect", (client) => {
       client.on("error", (error) => {
         if (idleSince.has(client)) return;
+        // pg can report the same drop twice, once for the server's message and once for the socket.
+        const alreadyReported = this.unusableClients.has(client);
         this.unusableClients.add(client);
+        if (alreadyReported) return;
         this.failure(error, "checkedOut", acquiredAt.get(client) ?? performance.now());
         reportFailure(error, { operation: "database.postgres.client", component: "database" });
       });
@@ -90,6 +93,16 @@ export class PostgresPool extends Pool {
       this.failure(error, "idle", idleSince.get(client) ?? performance.now());
       reportFailure(error, { operation: "database.postgres.pool", component: "database" });
     });
+  }
+
+  /** Close a checked-out client on release instead of returning it to the pool. */
+  discard(client: PoolClient): void {
+    this.unusableClients.add(client);
+  }
+
+  /** Whether the client failed while checked out. */
+  hasFailed(client: PoolClient): boolean {
+    return this.unusableClients.has(client);
   }
 
   /** Return a checked-out client, closing it instead when it can no longer be trusted. */

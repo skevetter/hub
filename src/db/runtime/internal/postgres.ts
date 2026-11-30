@@ -6,7 +6,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import type { PoolClient } from "pg";
 import { createPool, type PostgresPool, type PostgresPoolOptions } from "./pool.js";
 import * as schema from "../../schema.js";
-import { toDatabaseError } from "../../errors.js";
+import { DatabaseUnavailableError, toDatabaseError } from "../../errors.js";
 import type {
   DatabaseRuntime,
   DatabaseRuntimeBundle,
@@ -62,6 +62,7 @@ class PostgresRuntime implements DatabaseRuntime {
         try {
           await connection.query("rollback");
         } catch (rollbackError) {
+          this.pool.discard(client);
           reportFailure(rollbackError, {
             operation: "database.postgres.transaction.rollback",
             component: "database",
@@ -133,7 +134,13 @@ class PostgresRuntime implements DatabaseRuntime {
   async withConnection<T>(operation: (connection: QueryHandle) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     try {
-      return await operation(new PostgresQueryHandle(client, this.pool));
+      const result = await operation(new PostgresQueryHandle(client, this.pool));
+      // Session state such as an advisory lock ended with the connection, so the operation ran
+      // without what it asked for.
+      if (this.pool.hasFailed(client)) {
+        throw new DatabaseUnavailableError("database connection was lost during the operation");
+      }
+      return result;
     } finally {
       this.pool.releaseClient(client);
     }

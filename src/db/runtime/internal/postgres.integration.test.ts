@@ -178,12 +178,16 @@ describe("PostgreSQL failure diagnostics", () => {
     try {
       await runWithFailureTracking(async () => {
         const client = await pool.connect();
-        const result = await client.query<{ pid: number }>("select pg_backend_pid() as pid");
-        const ended = new Promise((resolve) => client.once("end", resolve));
-        await admin.query("select pg_terminate_backend($1)", [result.rows[0]!.pid]);
-        await ended;
-        pool.releaseClient(client);
+        try {
+          const result = await client.query<{ pid: number }>("select pg_backend_pid() as pid");
+          const ended = new Promise((resolve) => client.once("end", resolve));
+          await admin.query("select pg_terminate_backend($1)", [result.rows[0]!.pid]);
+          await ended;
+        } finally {
+          pool.releaseClient(client);
+        }
       }, log.logger);
+      assert.equal(log.records().length, 1);
       const [record] = log.records();
       assert.ok(record);
       assert.equal(record.operation, "database.postgres.client");
@@ -202,9 +206,12 @@ describe("PostgreSQL failure diagnostics", () => {
     const pool = createPool(postgres.getConnectionUri());
     try {
       const client = await pool.connect();
-      await client.query("set statement_timeout = 0");
-      await assert.rejects(pool.runQuery(client, "select pg_sleep(5)", []), /timeout|timed out/u);
-      pool.releaseClient(client);
+      try {
+        await client.query("set statement_timeout = 0");
+        await assert.rejects(pool.runQuery(client, "select pg_sleep(5)", []), /timeout|timed out/u);
+      } finally {
+        pool.releaseClient(client);
+      }
       assert.equal(pool.totalCount, 0);
       const next = await pool.runQuery<{ one: number }>(undefined, "select 1 as one", []);
       assert.deepEqual(next.rows, [{ one: 1 }]);
