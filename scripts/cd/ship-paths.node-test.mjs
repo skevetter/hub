@@ -41,6 +41,10 @@ test("ships build inputs, runtime paths, and unknown paths", () => {
     ".nvmrc.bak",
     ".nvmrcx",
     "renovate.json5",
+    "src/oxlint.ratchet.json",
+    "oxlint.ratchet.json.bak",
+    "oxlint.ratchetx.json",
+    "oxlint.other.json",
   ]) {
     assert.equal(shouldShip(tag, [path], unreadable), true, path);
   }
@@ -86,6 +90,7 @@ test("does not ship docs, tests, tooling, or deploy examples alone", () => {
     "renovate.json",
     ".oxfmtrc.json",
     "oxlint.strict.json",
+    "oxlint.ratchet.json",
     "playwright.config.ts",
     "vitest.config.ts",
     "tsconfig.e2e.json",
@@ -110,6 +115,7 @@ test("does not ship the recent test, workflow, and changed-paths change sets", (
     ["scripts/cd/changed-paths.mjs", "scripts/cd/changed-paths.node-test.mjs"],
     ["vitest.config.ts", "src/db/runtime/internal/postgres-shutdown.test.ts"],
     [".nvmrc", "renovate.json", ".github/workflows/ci.yml"],
+    ["oxlint.ratchet.json", "scripts/lint-ratchet.mjs", "scripts/lint-ratchet/collect.mjs"],
   ]) {
     assert.equal(shouldShip(tag, paths), false, paths.join(", "));
   }

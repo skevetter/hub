@@ -9,7 +9,7 @@ const excluded = [
   /^src\/(?:config\/fixtures\/current-project|triggers\/fixtures)\//u,
   /(?:^|[/-])test-fixtures?\.[^/]+$/u,
   /(?:\.(?:node-test|test|spec)\.[^/]+|\.snap|\.mdx?)$/iu,
-  /^(?:LICENSE|lefthook\.yml|\.nvmrc|renovate\.json|\.oxfmtrc\.json|oxlint(?:\.strict)?\.json)$/u,
+  /^(?:LICENSE|lefthook\.yml|\.nvmrc|renovate\.json|\.oxfmtrc\.json|oxlint(?:\.(?:strict|ratchet))?\.json)$/u,
   /^(?:(?:playwright|vitest)\.config\.ts|tsconfig\.e2e\.json|components\.json|paseo\.json)$/u,
   /^(?:compose\.yml|fly(?:\.example)?\.toml|hub\.yml\.example|\.env\.example|slack(?:-webhook)?-app-manifest\.yml)$/u,
 ];
