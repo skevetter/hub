@@ -172,6 +172,21 @@ test("remembered size stays silent on reload and when opening either list from t
     password: "trigger-owner-password",
   });
   await hub.createOrganization("owner", "Acme");
+  const daemon = await hub.connectProviderDaemon("owner", "Acme");
+  const triggers = new OrganizationTriggers(page);
+  await triggers.open();
+  await triggers.startNew();
+  await triggers.configureManual({
+    name: "sample-work",
+    daemon,
+    cwd: "/workspace/acme",
+    agent: "opencode/gateway/vendor/model-v1",
+    mode: "full-access",
+    thinking: "low",
+    prompt: "Handle the event.",
+  });
+  await triggers.save("sample-work");
+  await hub.seedTriggerRun("sample-work", { minutesAgo: 1, status: "succeeded" });
   const navigation = projectApp(page).navigation;
   await navigation.openOrganizationSection("Triggers");
   const triggerPager = page.getByRole("navigation", { name: "Trigger pages" });
