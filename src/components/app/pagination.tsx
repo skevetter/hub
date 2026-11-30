@@ -9,6 +9,24 @@ import { LIST_RESULT_ACTION, useListResultAnnouncement } from "./list-result-ann
 /** Where a control leads. Absent means there is no page that way, and the control is disabled. */
 export type PaginationTarget = Pick<LinkProps, "to" | "search" | "params">;
 
+/**
+ * A list with no rows, no filters in use and no other page shows its empty state alone: a pager
+ * and filters over nothing are controls for something that is not there.
+ */
+export function hasListControls({
+  rows,
+  filtered,
+  newer,
+  older,
+}: {
+  rows: number;
+  filtered: boolean;
+  newer: PaginationTarget | null;
+  older: PaginationTarget | null;
+}): boolean {
+  return rows > 0 || filtered || newer !== null || older !== null;
+}
+
 interface PageSizeControl {
   value: PageSize;
   accountId: string;

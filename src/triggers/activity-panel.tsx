@@ -17,7 +17,11 @@ import { DroppedActivityPanel } from "./dropped-activity-panel.js";
 import { PageHeader } from "../components/app/page.js";
 import { usePageSizePreference } from "../components/app/use-page-size-preference.js";
 import { useRouteTenant } from "../projects/context.js";
-import { Pagination, type PaginationTarget } from "../components/app/pagination.js";
+import {
+  hasListControls,
+  Pagination,
+  type PaginationTarget,
+} from "../components/app/pagination.js";
 import {
   ACTIVITY_RANGES,
   ACTIVITY_RANGE_LABELS,
@@ -204,6 +208,7 @@ function renderRunsActivity({
   const newer =
     previousCursor === null ? null : pageTarget(organizationSlug, search, previousCursor);
   const older = nextCursor === null ? null : pageTarget(organizationSlug, search, nextCursor);
+  const controlled = hasListControls({ rows: activity.length, filtered, newer, older });
   const { summary, announcement } = activityPageFeedback({
     search,
     runCount: activity.length,
@@ -222,24 +227,48 @@ function renderRunsActivity({
           page
         />
       )}
-      {renderActivityFilters(
-        search,
-        changeFilter,
-        triggerOptions,
-        filtered && activity.length > 0 ? clear : null,
-      )}
+      {controlled
+        ? renderActivityFilters(
+            search,
+            changeFilter,
+            triggerOptions,
+            filtered && activity.length > 0 ? clear : null,
+          )
+        : null}
       <TriggerActivityTable activity={activity} organizationSlug={organizationSlug} empty={empty} />
-      <Pagination
-        label="Activity pages"
-        position={cursor ?? ""}
-        fallbackFocusId={HEADING_ID}
-        summary={summary}
-        announcement={announcement}
-        newer={newer}
-        older={older}
-        pageSize={sizeControl}
-      />
+      {controlled
+        ? renderActivityPager({ cursor, summary, announcement, newer, older, sizeControl })
+        : null}
     </>
+  );
+}
+
+function renderActivityPager({
+  cursor,
+  summary,
+  announcement,
+  newer,
+  older,
+  sizeControl,
+}: {
+  cursor: string | undefined;
+  summary: string;
+  announcement: string;
+  newer: PaginationTarget | null;
+  older: PaginationTarget | null;
+  sizeControl: ReturnType<typeof useRunsActivityControls>["sizeControl"];
+}) {
+  return (
+    <Pagination
+      label="Activity pages"
+      position={cursor ?? ""}
+      fallbackFocusId={HEADING_ID}
+      summary={summary}
+      announcement={announcement}
+      newer={newer}
+      older={older}
+      pageSize={sizeControl}
+    />
   );
 }
 

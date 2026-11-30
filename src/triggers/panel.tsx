@@ -30,7 +30,11 @@ import { LIST_RESULT_ACTION } from "../components/app/list-result-announcement.j
 import { LoadingLine, Spinner } from "../components/app/loading.js";
 import { DEFAULT_PAGE_SIZE, type PageSize } from "../components/app/page-size.js";
 import { PageHeader, PageHeaderSkeleton } from "../components/app/page.js";
-import { Pagination } from "../components/app/pagination.js";
+import {
+  hasListControls,
+  Pagination,
+  type PaginationTarget,
+} from "../components/app/pagination.js";
 import { Steps } from "../components/app/steps.js";
 import { SegmentedControl, type SegmentedOption } from "../components/app/segmented-control.js";
 import { StateBlock } from "../components/app/state-block.js";
@@ -273,7 +277,7 @@ function TriggerListNotices({
 }: Pick<TriggerListProps, "data" | "organizationSlug" | "refreshFailure" | "refetch">) {
   return (
     <>
-      {data.daemons.length === 0 ? (
+      {data.daemons.length === 0 && data.triggers.length > 0 ? (
         <WarningAlert
           title="Add a daemon first"
           action={
@@ -314,13 +318,13 @@ function TriggerListResults({
   changeSize,
 }: Omit<TriggerListProps, "refreshFailure" | "refetch">) {
   const filtered = hasTriggerFilters(search);
-  const summary = `${data.triggers.length} ${data.triggers.length === 1 ? "trigger" : "triggers"}`;
-  const size = search.size ?? DEFAULT_PAGE_SIZE;
-  const announcement = triggerListAnnouncement(
-    search,
-    size,
-    filtered && data.triggers.length === 0 ? NO_FILTERED_TRIGGERS : summary,
-  );
+  const newer =
+    data.previousCursor === null
+      ? null
+      : triggerPageTarget(organizationSlug, search, data.previousCursor);
+  const older =
+    data.nextCursor === null ? null : triggerPageTarget(organizationSlug, search, data.nextCursor);
+  const controls = hasListControls({ rows: data.triggers.length, filtered, newer, older });
   const clear = (
     <ClearListFilters
       target={triggerPageTarget(organizationSlug, { size: search.size })}
@@ -329,9 +333,11 @@ function TriggerListResults({
   );
   return (
     <div>
-      <TriggerListFilters search={search}>
-        {filtered && data.triggers.length > 0 ? clear : null}
-      </TriggerListFilters>
+      {controls ? (
+        <TriggerListFilters search={search}>
+          {filtered && data.triggers.length > 0 ? clear : null}
+        </TriggerListFilters>
+      ) : null}
       <TriggerListTable
         data={data}
         organizationSlug={organizationSlug}
@@ -339,31 +345,50 @@ function TriggerListResults({
         filtered={filtered}
         clear={clear}
       />
-      <Pagination
-        label="Trigger pages"
-        position={search.cursor ?? ""}
-        fallbackFocusId={LIST_HEADING_ID}
-        summary={summary}
-        announcement={announcement}
-        newer={
-          data.previousCursor === null
-            ? null
-            : triggerPageTarget(organizationSlug, search, data.previousCursor)
-        }
-        older={
-          data.nextCursor === null
-            ? null
-            : triggerPageTarget(organizationSlug, search, data.nextCursor)
-        }
-        pageSize={{
-          value: size,
-          accountId,
-          onChange: changeSize,
-        }}
-        previousLabel="Previous"
-        nextLabel="Next"
-      />
+      {controls ? (
+        <TriggerListPager
+          pager={{ rows: data.triggers.length, filtered, newer, older }}
+          search={search}
+          pageSize={{ value: search.size ?? DEFAULT_PAGE_SIZE, accountId, onChange: changeSize }}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function TriggerListPager({
+  pager,
+  search,
+  pageSize,
+}: {
+  pager: {
+    rows: number;
+    filtered: boolean;
+    newer: PaginationTarget | null;
+    older: PaginationTarget | null;
+  };
+  search: TriggerSearch;
+  pageSize: { value: PageSize; accountId: string; onChange: (size: PageSize) => void };
+}) {
+  const summary = `${pager.rows} ${pager.rows === 1 ? "trigger" : "triggers"}`;
+  const announcement = triggerListAnnouncement(
+    search,
+    pageSize.value,
+    pager.filtered && pager.rows === 0 ? NO_FILTERED_TRIGGERS : summary,
+  );
+  return (
+    <Pagination
+      label="Trigger pages"
+      position={search.cursor ?? ""}
+      fallbackFocusId={LIST_HEADING_ID}
+      summary={summary}
+      announcement={announcement}
+      newer={pager.newer}
+      older={pager.older}
+      pageSize={pageSize}
+      previousLabel="Previous"
+      nextLabel="Next"
+    />
   );
 }
 
@@ -390,10 +415,7 @@ function TriggerListTable({
       empty={
         filtered
           ? { title: NO_FILTERED_TRIGGERS, action: clear }
-          : {
-              title: "No triggers",
-              description: "Connect a provider and daemon, then create your first trigger.",
-            }
+          : emptyTriggers(data.daemons.length === 0 ? organizationSlug : null)
       }
     >
       {data.triggers.map((trigger) => (
@@ -401,6 +423,28 @@ function TriggerListTable({
       ))}
     </DataTable>
   );
+}
+
+/** With no daemon, the way forward is the Daemons page, said where the list would be. */
+function emptyTriggers(daemonsSlug: string | null) {
+  if (daemonsSlug === null) {
+    return {
+      title: "No triggers",
+      description: "Connect a provider and daemon, then create your first trigger.",
+    };
+  }
+  return {
+    title: "No triggers",
+    description:
+      "Triggers need a daemon that can run agents. Connect one, then create your first trigger.",
+    action: (
+      <Button asChild variant="outline" size="sm">
+        <Link to="/o/$organizationSlug/daemons" params={{ organizationSlug: daemonsSlug }}>
+          Go to Daemons
+        </Link>
+      </Button>
+    ),
+  };
 }
 
 interface TriggerRowTarget {
