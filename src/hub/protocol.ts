@@ -83,11 +83,16 @@ const HubTimelineItemSchema = z
   })
   .loose();
 
-/** `hub / finish_execution` is how the daemon's omp provider titles a bridged MCP tool call. */
+/**
+ * `hub / finish_execution` is how the daemon's omp provider titles a bridged MCP tool call.
+ * `hub_finish_execution` is the OpenCode name. The name only classifies a timeline event;
+ * completing an execution still takes the capability token at the MCP endpoint.
+ */
 export function isHubFinishExecutionToolName(name: string): boolean {
   return (
     name === "hub.finish_execution" ||
     name === "mcp__hub__finish_execution" ||
+    name === "hub_finish_execution" ||
     name === "hub / finish_execution"
   );
 }

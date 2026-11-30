@@ -348,6 +348,7 @@ describe("closed stored-event projection", () => {
     ["TodoWrite", "plan"],
     ["mcp__test__operation", "mcp"],
     ["hub / finish_execution", "finish"],
+    ["hub_finish_execution", "finish"],
     ["unrecognized", "other"],
     ["__proto__", "other"],
   ])("derives %s category %s internally", (name, category) => {

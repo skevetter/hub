@@ -530,6 +530,7 @@ describe("durable Hub action acknowledgement state", () => {
 
   it.each([
     { description: "ordinary finish", reads: 3, records: true },
+    { description: "OpenCode finish", name: "hub_finish_execution", reads: 3, records: true },
     { description: "continued finish", continuationKey: "continued", reads: 3, records: false },
     { description: "unrelated tool", name: "shell", reads: 2, records: false },
     { description: "unrecognised status", status: "unknown", reads: 2, records: false },
@@ -579,6 +580,39 @@ describe("durable Hub action acknowledgement state", () => {
             ]
           : [],
       );
+    } finally {
+      await fixture.lifecycle.stop();
+    }
+  });
+
+  it.each([
+    "mcp__hub__finish_execution",
+    "hub.finish_execution",
+    "hub / finish_execution",
+    "hub_finish_execution",
+  ])("a %s call alone records the acknowledgement and completes nothing", async (name) => {
+    const organizationId = "org-finish-name";
+    const database = createMemoryDatabase({ organizationIds: [organizationId] });
+    const fixture = await turnEndFixture({ database, organizationId });
+    try {
+      const { execution } = await fixture.dispatch();
+      const before = await database.findAgentExecutionById(execution.id);
+      const event = fixture.stream({
+        type: "timeline",
+        provider: "claude",
+        item: { type: "tool_call", name, status: "completed", callId: "finish-call" },
+      });
+      await fixture.deliver(event);
+
+      const after = await database.findAgentExecutionById(execution.id);
+      assert.deepEqual(after?.hubActionAcknowledgements.finishExecutionCall, {
+        callId: "finish-call",
+        status: "completed",
+        observedAt: new Date(event.timestamp),
+      });
+      assert.equal(after?.status, before?.status);
+      assert.equal(after?.completedByAgentAt, null);
+      assert.equal(after?.completedAt, before?.completedAt);
     } finally {
       await fixture.lifecycle.stop();
     }
