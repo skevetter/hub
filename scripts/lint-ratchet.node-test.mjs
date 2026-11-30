@@ -162,6 +162,15 @@ test("a check does not carry renames: the committed baseline must use current pa
   assert.ok(outcome.lines.some((line) => line.includes("baseline is stale")));
 });
 
+test("a moved file named by its new path also reports its stale old entry", () => {
+  const files = { "src/old.ts": { [PARAMS]: 1 } };
+  const renames = [{ from: "src/old.ts", to: "src/new.ts" }];
+  const outcome = run(files, [finding("src/new.ts", PARAMS)], { renames, files: ["src/new.ts"] });
+  assert.equal(outcome.exitCode, 1);
+  assert.ok(outcome.lines.some((line) => line.includes("src/old.ts: baseline is stale")));
+  assert.ok(outcome.lines.some((line) => line.includes("--update")));
+});
+
 test("fails when the committed baseline is higher than the base's", () => {
   const previous = baselineOf({ "src/a.ts": { [PARAMS]: 1 } }).files;
   const now = [finding("src/a.ts", PARAMS, 1), finding("src/a.ts", PARAMS, 2)];

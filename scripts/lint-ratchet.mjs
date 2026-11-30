@@ -133,8 +133,16 @@ export function evaluate(input) {
   }
   const raised = raisedCounts(input);
   if (input.files.length === 0) return check(input.baseline.files, counts, details, raised);
-  const wanted = pickFiles(input.baseline.files, input.files);
-  return check(wanted, pickFiles(counts, input.files), details, raised);
+  const files = withRenameSources(input.files, input.renames);
+  const wanted = pickFiles(input.baseline.files, files);
+  return check(wanted, pickFiles(counts, files), details, raised);
+}
+
+// A moved file named by its new path also checks the old one, so the stale entry is reported
+// with the --update hint instead of the move showing up as a bare new violation.
+function withRenameSources(files, renames) {
+  const named = new Set(files);
+  return [...named, ...renames.filter((move) => named.has(move.to)).map((move) => move.from)];
 }
 
 function gitOutput(args, cwd) {
