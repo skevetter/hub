@@ -108,6 +108,7 @@ export const HubDaemonServerInfoEnvelopeSchema = z.object({
       .object({
         status: z.literal("server_info"),
         permissions: z.array(z.string()),
+        version: z.unknown().optional(),
         features: z.object({ providersSnapshot: z.boolean().optional() }).optional(),
       })
       .loose(),

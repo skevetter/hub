@@ -1,4 +1,5 @@
 import { DaemonAgents, DaemonFrameNotSentError } from "./agents/index.js";
+import { daemonVersionFrom } from "./version.js";
 import { DaemonTerminals } from "./terminals/index.js";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
@@ -102,7 +103,10 @@ export class ActiveDaemonRegistry {
   private generation = 0;
 
   constructor(
-    private readonly database: Pick<Database, "setDaemonPresence" | "touchDaemon">,
+    private readonly database: Pick<
+      Database,
+      "setDaemonPresence" | "setDaemonVersion" | "touchDaemon"
+    >,
     private readonly clock: DaemonClock = systemDaemonClock,
     private readonly failureLogger: Pick<Logger, "info" | "warn" | "error"> = defaultLogger,
   ) {}
@@ -130,7 +134,7 @@ export class ActiveDaemonRegistry {
       this.report(error, "daemon.socket.error", daemon.id, "network");
     });
     socket.on("close", (code: number, reason: Buffer) => this.closed(active, code, reason));
-    if (sessionProtocol === "legacy") this.markReady(active);
+    if (sessionProtocol === "legacy") this.markReady(active, { version: null });
     else sendHello(daemon, socket);
   }
 
@@ -421,6 +425,7 @@ export class ActiveDaemonRegistry {
         active,
         serverInfo.data.message.payload.permissions,
         serverInfo.data.message.payload.features?.providersSnapshot === true,
+        daemonVersionFrom(serverInfo.data.message.payload.version),
       );
       return;
     }
@@ -445,21 +450,25 @@ export class ActiveDaemonRegistry {
     active: ActiveSocket,
     permissions: readonly string[],
     providerSnapshotSupported = false,
+    version: string | null = null,
   ): void {
     if (!samePermissions(permissions, active.daemon.permissions)) {
       active.socket.close(4403, "daemon session permissions do not match enrollment");
       return;
     }
     active.providerSnapshotSupported = providerSnapshotSupported;
-    this.markReady(active);
+    this.markReady(active, { version });
   }
 
-  private markReady(active: ActiveSocket): void {
+  private markReady(active: ActiveSocket, info?: { version: string | null }): void {
     if (active.ready) return;
     active.ready = true;
     const write = Promise.all([
       this.database.touchDaemon(active.daemon.id),
       this.database.setDaemonPresence(active.daemon.id, "connected"),
+      info === undefined
+        ? undefined
+        : this.database.setDaemonVersion(active.daemon.id, info.version),
     ]).then(
       () => undefined,
       (error: unknown) => this.report(error, "daemon.presence.connected", active.daemon.id),

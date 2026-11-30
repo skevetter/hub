@@ -51,16 +51,17 @@ describe("daemon socket deadlines", () => {
       presence: "connected",
       connectedAt: now,
       disconnectedAt: null,
+      daemonVersion: null,
       lastSeenAt: now,
       createdAt: now,
     };
     const stream = new FailureLogStream();
     const setDaemonPresence = vi.fn(async (): Promise<void> => undefined);
+    const setDaemonVersion = vi.fn(
+      async (_id: string, _version: string | null): Promise<void> => undefined,
+    );
     const registry = new ActiveDaemonRegistry(
-      {
-        touchDaemon: async () => undefined,
-        setDaemonPresence,
-      },
+      { touchDaemon: async () => undefined, setDaemonVersion, setDaemonPresence },
       undefined,
       createLogger(stream),
     );
@@ -72,8 +73,81 @@ describe("daemon socket deadlines", () => {
       setTimeout(() => socket.emit("close", 1006, Buffer.alloc(0)), 1);
     });
     registry.accept(daemon, socket);
-    return { registry, daemon, socket, close, terminate, stream, setDaemonPresence };
+    return {
+      registry,
+      daemon,
+      socket,
+      close,
+      terminate,
+      stream,
+      setDaemonPresence,
+      setDaemonVersion,
+    };
   }
+
+  it("writes the version once per connection and clears it when a legacy socket replaces it", async () => {
+    const { registry, daemon, socket, setDaemonVersion } = setup(true);
+    const frame = Buffer.from(
+      JSON.stringify({
+        type: "session",
+        message: {
+          type: "status",
+          payload: {
+            status: "server_info",
+            serverId: daemon.serverId,
+            permissions: daemon.permissions,
+            version: "0.18.1",
+          },
+        },
+      }),
+    );
+    socket.emit("message", frame);
+    socket.emit("message", frame);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(setDaemonVersion.mock.calls, [[daemon.id, "0.18.1"]]);
+
+    const legacy = unopenedSocket();
+    vi.spyOn(legacy, "close").mockImplementation(() => {
+      legacy.emit("close", 1001, Buffer.alloc(0));
+    });
+    registry.accept(daemon, legacy, "legacy");
+    socket.emit("message", frame);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(setDaemonVersion.mock.calls, [
+      [daemon.id, "0.18.1"],
+      [daemon.id, null],
+    ]);
+    await registry.stop();
+  });
+
+  it.each([
+    { reported: "0.18.1", stored: "0.18.1" },
+    { reported: "0.18.1 <script>", stored: null },
+    { reported: 18, stored: null },
+    { reported: undefined, stored: null },
+  ])("stores the daemon version from server_info ($reported)", async (input) => {
+    const { registry, daemon, socket, setDaemonVersion } = setup(true);
+    socket.emit(
+      "message",
+      Buffer.from(
+        JSON.stringify({
+          type: "session",
+          message: {
+            type: "status",
+            payload: {
+              status: "server_info",
+              serverId: daemon.serverId,
+              permissions: daemon.permissions,
+              ...(input.reported === undefined ? {} : { version: input.reported }),
+            },
+          },
+        }),
+      ),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(setDaemonVersion.mock.calls, [[daemon.id, input.stored]]);
+    await registry.stop();
+  });
 
   it("reports a disconnect once per socket generation and ignores a replaced socket", async () => {
     const { registry, daemon, socket } = setup(true);
@@ -472,11 +546,13 @@ describe("daemon socket protocol negotiation", () => {
         presence: "offline",
         connectedAt: null,
         disconnectedAt: null,
+        daemonVersion: null,
         lastSeenAt: now,
         createdAt: now,
       };
       const registry = new ActiveDaemonRegistry({
         touchDaemon: async () => undefined,
+        setDaemonVersion: async () => undefined,
         setDaemonPresence: async () => undefined,
       });
       const server = createServer();
@@ -786,6 +862,7 @@ describe("daemon socket heartbeat", () => {
       presence: "offline",
       connectedAt: null,
       disconnectedAt: null,
+      daemonVersion: null,
       lastSeenAt: now,
       createdAt: now,
     };
@@ -794,6 +871,7 @@ describe("daemon socket heartbeat", () => {
     const registry = new ActiveDaemonRegistry(
       {
         touchDaemon: async () => undefined,
+        setDaemonVersion: async () => undefined,
         setDaemonPresence: async (_id, value) => {
           presence.push(value);
         },

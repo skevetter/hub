@@ -2295,6 +2295,10 @@ class PgDatabase implements Database {
     );
   }
 
+  async setDaemonVersion(id: string, version: string | null): Promise<void> {
+    await query(this.pool, `update daemons set daemon_version = $2 where id = $1`, [id, version]);
+  }
+
   async setDaemonPermissions(id: string, permissions: string[]): Promise<DaemonRecord | undefined> {
     const rows = await query<DaemonRow>(
       this.pool,
@@ -6060,6 +6064,7 @@ interface DaemonRow extends QueryRow {
   presence: "offline" | "connected";
   connected_at: Date | null;
   disconnected_at: Date | null;
+  daemon_version: string | null;
   last_seen_at: Date;
   created_at: Date;
 }
@@ -6104,6 +6109,7 @@ function toDaemon(row: DaemonRow): DaemonRecord {
     presence: row.presence,
     connectedAt: row.connected_at,
     disconnectedAt: row.disconnected_at,
+    daemonVersion: row.daemon_version,
     lastSeenAt: row.last_seen_at,
     createdAt: row.created_at,
   };

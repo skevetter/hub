@@ -17,6 +17,7 @@ const daemon: BrowserDaemon = {
   status: "active",
   presence: "connected",
   connectedAt: "2026-11-20T19:00:00.000Z",
+  daemonVersion: "0.18.1",
   lastSeenAt: "2026-11-20T18:00:00.000Z",
   registeredAt: "2026-11-20T18:00:00.000Z",
   permissions: ["hub.execute"],
@@ -41,6 +42,7 @@ it("renders connected provider labels, permission wording, and linked profile na
   );
   assert.match(markup, />Connected</u);
   assert.match(markup, /Connected <time dateTime="2026-11-20T19:00:00.000Z"/u);
+  assert.match(markup, /Paseo 0\.18\.1/u);
   assert.match(markup, /Claude, Codex/u);
   assert.match(markup, /Can run Hub automations/u);
   assert.match(markup, /href="\/o\/acme\/sessions\/profiles"[^>]*>Review<\/a>/u);

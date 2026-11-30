@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { DaemonDispatchFailure } from "./index.js";
 import { DaemonResponseLostError } from "./protocol.js";
 import { ENROLLMENT_LIFETIME_MS } from "./registration.js";
@@ -46,6 +46,10 @@ describe("daemon enrollment and execution", () => {
       daemonHasCredential: true,
       databaseHasVerifierOnly: true,
     });
+    // Presence and version are separate writes, so the version can land just after presence.
+    await vi.waitFor(async () => {
+      assert.equal((await hub.daemon(daemonId)).daemonVersion, "0.18.1");
+    });
     const daemon = await hub.daemon(daemonId);
     assert.deepEqual(
       {
@@ -53,12 +57,14 @@ describe("daemon enrollment and execution", () => {
         status: daemon.status,
         presence: daemon.presence,
         connected: daemon.connectedAt !== null,
+        version: daemon.daemonVersion,
       },
       {
         id: daemonId,
         status: "active",
         presence: "connected",
         connected: true,
+        version: "0.18.1",
       },
     );
   });

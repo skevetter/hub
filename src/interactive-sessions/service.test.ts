@@ -187,6 +187,7 @@ describe("interactive session service", () => {
       createdAt: now,
       connectedAt: now,
       disconnectedAt: null,
+      daemonVersion: null,
       lastSeenAt: now,
       machineId: randomUUID(),
       serverId: "private-server",

@@ -1258,6 +1258,7 @@ function daemonRecord(): DaemonRecord {
     presence: "connected",
     connectedAt: now,
     disconnectedAt: null,
+    daemonVersion: null,
     lastSeenAt: now,
     createdAt: now,
   };

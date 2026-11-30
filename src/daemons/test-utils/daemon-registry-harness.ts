@@ -385,6 +385,8 @@ class DaemonPresence {
 
   async touchDaemon(_id: string): Promise<void> {}
 
+  async setDaemonVersion(_id: string, _version: string | null): Promise<void> {}
+
   async waitUntilWriting(): Promise<void> {
     if (!this.writing) throw new Error("Offline presence is not held");
     await this.writing;
@@ -511,6 +513,7 @@ function daemonRecord(): DaemonRecord {
     presence: "connected",
     connectedAt: now,
     disconnectedAt: null,
+    daemonVersion: null,
     lastSeenAt: now,
     createdAt: now,
   };

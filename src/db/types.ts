@@ -318,6 +318,7 @@ export interface DaemonRecord {
   presence: "offline" | "connected";
   connectedAt: Date | null;
   disconnectedAt: Date | null;
+  daemonVersion: string | null;
   lastSeenAt: Date;
   createdAt: Date;
 }
@@ -1721,6 +1722,7 @@ export interface Database
   ): Promise<DaemonWriteResult>;
   touchDaemon(id: string): Promise<void>;
   setDaemonPresence(id: string, presence: "offline" | "connected"): Promise<void>;
+  setDaemonVersion(id: string, version: string | null): Promise<void>;
   setDaemonPermissions(id: string, permissions: string[]): Promise<DaemonRecord | undefined>;
   revokeDaemon(id: string): Promise<boolean>;
   attachAgentToExecution(

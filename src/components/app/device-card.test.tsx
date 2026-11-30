@@ -58,6 +58,22 @@ it("shows the last-seen time for an offline device that has a connect time", () 
   assert.doesNotMatch(markup, /Connected <time/u);
 });
 
+it("shows the daemon version only when one is known", () => {
+  const card = (version: string | null) =>
+    renderToStaticMarkup(
+      <DeviceCard
+        name="build-studio"
+        id="4e0b6391-8ff2-4c7e-b94c-f0ba48e4a11a"
+        status="offline"
+        lastSeenAt="2026-11-20T18:00:00.000Z"
+        version={version}
+        details={details}
+      />,
+    );
+  assert.match(card("0.18.1"), /Paseo 0\.18\.1/u);
+  assert.doesNotMatch(card(null), /Paseo /u);
+});
+
 it("marks the card skeleton busy", () => {
   const markup = renderToStaticMarkup(<DeviceCardSkeleton detailCount={3} />);
   assert.match(markup, /aria-busy="true"/u);

@@ -2783,6 +2783,7 @@ export class TestDaemon {
         payload: {
           status: "server_info",
           serverId: this.daemonId,
+          version: "0.18.1",
           permissions: this.permissions,
           features: {
             hubAgentRpc: true,
