@@ -1,7 +1,8 @@
 name: Node 26 trial
 
-# Runs every CI suite on Node 26. It is not a required check: the required check is the
-# `required` job of CI itself, which stays on Node 24.
+# Runs the runner-side CI suites on Node 26. It is not a required check: the required check is the
+# `required` job of CI itself, which stays on Node 24. Docker smoke still builds the Dockerfile's
+# Node image.
 on:
   pull_request:
     paths:
@@ -22,3 +23,5 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       node-version: "26"
+      # A base that is not in the history makes the path classifier run every suite.
+      base: "0000000000000000000000000000000000000000"

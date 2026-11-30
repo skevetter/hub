@@ -212,7 +212,7 @@ jobs:
             paseo-source/node_modules
             paseo-source/packages/*/node_modules
             paseo-source/packages/*/dist
-          key: paseo-server-${{ runner.os }}-${{ runner.arch }}-node24-${{ env.PASEO_E2E_COMMIT }}
+          key: paseo-server-${{ runner.os }}-${{ runner.arch }}-node${{ inputs.node-version || '24' }}-${{ env.PASEO_E2E_COMMIT }}
       - name: Build exact Paseo source
         if: steps.paseo-cache.outputs.cache-hit != 'true'
         working-directory: paseo-source
