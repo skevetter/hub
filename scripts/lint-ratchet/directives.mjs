@@ -2,68 +2,80 @@
 // templates and JSX text, which a line regex cannot.
 import ts from "typescript";
 
+const { SyntaxKind } = ts;
 const DIRECTIVE =
   /^\s*\*?\s*(oxlint-disable|eslint-disable|@ts-ignore|@ts-expect-error|@ts-nocheck)(?![\w])/u;
 const OPENER = /^(?:\/\/+|\/\*+)/u;
+const LINE_BREAK = /\r\n|[\n\r\u2028\u2029]/gu;
+
+// Nodes and closing tokens after which the source text is JSX text, not trivia.
+const JSX_ENDS = new Set([
+  SyntaxKind.JsxElement,
+  SyntaxKind.JsxOpeningElement,
+  SyntaxKind.JsxClosingElement,
+  SyntaxKind.JsxSelfClosingElement,
+  SyntaxKind.JsxFragment,
+  SyntaxKind.JsxOpeningFragment,
+  SyntaxKind.JsxClosingFragment,
+  SyntaxKind.JsxExpression,
+]);
+const JSX_END_TOKENS = new Set([SyntaxKind.GreaterThanToken, SyntaxKind.CloseBraceToken]);
 
 function scriptKind(file) {
   if (file.endsWith(".tsx")) return ts.ScriptKind.TSX;
   return file.endsWith(".ts") ? ts.ScriptKind.TS : ts.ScriptKind.JS;
 }
 
-function isJsx(node) {
-  return ts.SyntaxKind[node.kind].startsWith("Jsx");
+function endsInJsxText(node, parent) {
+  if (JSX_ENDS.has(node.kind)) return true;
+  return JSX_END_TOKENS.has(node.kind) && parent !== undefined && JSX_ENDS.has(parent.kind);
 }
 
-// Trivia before a token belongs to that token's start, so leading ranges at every node start,
-// plus trailing ranges at every node end, reach every comment. Text after a JSX node is JSX
-// text, not trivia, so JSX nodes only contribute leading ranges and JSX text none.
+// Trivia before a token belongs to that token's start, but a comment on the same line as the
+// previous token is only reachable as a trailing range of that token. Every token is visited,
+// including punctuation and keywords that the AST children omit.
 function commentRanges(sourceFile) {
   const text = sourceFile.text;
   const ranges = new Map();
-  const visit = (node) => {
-    if (node.kind === ts.SyntaxKind.JsxText) return;
+  const visit = (node, parent) => {
+    if (node.kind === SyntaxKind.JsxText) return;
     const found = ts.getLeadingCommentRanges(text, node.pos) ?? [];
-    if (!isJsx(node)) found.push(...(ts.getTrailingCommentRanges(text, node.end) ?? []));
-    if (node.kind === ts.SyntaxKind.JsxExpression) {
-      const inside = node.getStart(sourceFile) + 1;
-      found.push(...(ts.getLeadingCommentRanges(text, inside) ?? []));
-      found.push(...(ts.getTrailingCommentRanges(text, inside) ?? []));
-    }
+    if (!endsInJsxText(node, parent))
+      found.push(...(ts.getTrailingCommentRanges(text, node.end) ?? []));
     for (const range of found) ranges.set(range.pos, range);
-    ts.forEachChild(node, visit);
+    for (const child of node.getChildren(sourceFile)) visit(child, node);
   };
-  visit(sourceFile);
+  visit(sourceFile, undefined);
   return [...ranges.values()];
 }
 
+function commentLines(range, text) {
+  const body = text.slice(range.pos, range.end);
+  const lines = [];
+  let start = 0;
+  for (const match of body.matchAll(LINE_BREAK)) {
+    lines.push({ text: body.slice(start, match.index), offset: start });
+    start = match.index + match[0].length;
+  }
+  lines.push({ text: body.slice(start), offset: start });
+  return lines;
+}
+
 function rangeFindings(file, sourceFile, range) {
-  const lines = sourceFile.text.slice(range.pos, range.end).split("\n");
-  const first = sourceFile.getLineAndCharacterOfPosition(range.pos).line;
   const findings = [];
-  lines.forEach((raw, index) => {
-    const kind = DIRECTIVE.exec(index === 0 ? raw.replace(OPENER, "") : raw)?.[1];
+  commentLines(range, sourceFile.text).forEach((line, index) => {
+    const kind = DIRECTIVE.exec(index === 0 ? line.text.replace(OPENER, "") : line.text)?.[1];
     if (kind === undefined) return;
+    const row = sourceFile.getLineAndCharacterOfPosition(range.pos + line.offset).line + 1;
     const message = `inline suppression: ${kind}`;
-    findings.push({
-      file,
-      rule: `hub-ratchet(${kind})`,
-      line: first + index + 1,
-      column: 1,
-      message,
-    });
+    findings.push({ file, rule: `hub-ratchet(${kind})`, line: row, column: 1, message });
   });
   return findings;
 }
 
 export function directiveFindings(file, source) {
-  const sourceFile = ts.createSourceFile(
-    file,
-    source,
-    ts.ScriptTarget.Latest,
-    false,
-    scriptKind(file),
-  );
+  const kind = scriptKind(file);
+  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, kind);
   return commentRanges(sourceFile)
     .flatMap((range) => rangeFindings(file, sourceFile, range))
     .toSorted((left, right) => left.line - right.line);

@@ -91,3 +91,58 @@ test("counts a directive inside empty JSX braces", () => {
   ].join("\n");
   assert.deepEqual(found("src/view.tsx", source), [["hub-ratchet(eslint-disable)", 3]]);
 });
+
+test("counts directives before closing brackets, else, in empty bodies and after the last property", () => {
+  const source = [
+    "call(1,",
+    "// eslint-disable-next-line",
+    ");",
+    "if (a) {",
+    "  b();",
+    "// oxlint-disable-next-line",
+    "}",
+    "// @ts-ignore",
+    "else {",
+    "  c();",
+    "}",
+    "function f() {",
+    "  // eslint-disable-next-line",
+    "}",
+    "const o = {",
+    "  a: 1,",
+    "  // oxlint-disable-next-line",
+    "};",
+    "try {",
+    "  d();",
+    "} // @ts-ignore",
+    "catch {",
+    "  e();",
+    "}",
+  ].join("\n");
+  assert.deepEqual(
+    found("src/a.ts", source).map(([, line]) => line),
+    [2, 6, 8, 13, 17, 21],
+  );
+});
+
+test("reports the right line for a block comment with CR-only line ends", () => {
+  const source = "/*\r eslint-disable no-console\r*/\rconsole.log(1);";
+  assert.deepEqual(found("src/a.ts", source), [["hub-ratchet(eslint-disable)", 2]]);
+});
+
+test("counts a directive after a JSX attribute and inside braces next to text", () => {
+  const source = [
+    "const a = (",
+    "  <div",
+    '    id="x" // eslint-disable-line',
+    "  >",
+    "    text // not a comment",
+    "    {/* oxlint-disable-next-line */}",
+    "  </div>",
+    ");",
+  ].join("\n");
+  assert.deepEqual(found("src/view.tsx", source), [
+    ["hub-ratchet(eslint-disable)", 3],
+    ["hub-ratchet(oxlint-disable)", 6],
+  ]);
+});
