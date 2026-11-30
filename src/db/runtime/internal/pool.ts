@@ -28,8 +28,10 @@ export function createPool(
 export class PostgresPool extends Pool {
   private readonly scrubValues: string[];
   private readonly queryPhase = new AsyncLocalStorage<{ value: "acquire" | "query" }>();
-  /** Clients whose connection failed or whose query is still pending; never reused. */
+  /** Clients that are closed on release instead of being reused. */
   private readonly unusableClients = new WeakSet<PoolClient>();
+  /** Clients whose connection reported an error while checked out. */
+  private readonly droppedClients = new WeakSet<PoolClient>();
 
   constructor(connectionString: string, options: PostgresPoolOptions = {}) {
     super({
@@ -77,7 +79,8 @@ export class PostgresPool extends Pool {
       client.on("error", (error) => {
         if (idleSince.has(client)) return;
         // pg can report the same drop twice, once for the server's message and once for the socket.
-        const alreadyReported = this.unusableClients.has(client);
+        const alreadyReported = this.droppedClients.has(client);
+        this.droppedClients.add(client);
         this.unusableClients.add(client);
         if (alreadyReported) return;
         this.failure(error, "checkedOut", acquiredAt.get(client) ?? performance.now());
@@ -100,9 +103,9 @@ export class PostgresPool extends Pool {
     this.unusableClients.add(client);
   }
 
-  /** Whether the client failed while checked out. */
-  hasFailed(client: PoolClient): boolean {
-    return this.unusableClients.has(client);
+  /** Whether the client's connection dropped while checked out. */
+  wasDropped(client: PoolClient): boolean {
+    return this.droppedClients.has(client);
   }
 
   /** Return a checked-out client, closing it instead when it can no longer be trusted. */

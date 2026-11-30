@@ -1,11 +1,11 @@
-import type { QueryHandle, TransactionHandle } from "../../index.js";
-import type { Locks } from "../index.js";
+import type { TransactionHandle } from "../../index.js";
+import type { LockConnection, Locks } from "../index.js";
 import { reportFailure } from "../../../../failures/index.js";
 
 export class PostgresLocks implements Locks {
   constructor(
     private readonly withConnection: <T>(
-      operation: (connection: QueryHandle) => Promise<T>,
+      operation: (connection: LockConnection) => Promise<T>,
     ) => Promise<T>,
   ) {}
 
@@ -18,6 +18,8 @@ export class PostgresLocks implements Locks {
         try {
           await connection.query(`select pg_advisory_unlock(hashtextextended($1, 0))`, [key]);
         } catch (error) {
+          // A session lock that was not released would stay with this pooled connection.
+          connection.discard();
           reportFailure(error, {
             operation: "database.postgres.advisory_lock.release",
             component: "database",

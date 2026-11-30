@@ -8,6 +8,11 @@ export interface Locks {
   tryTxLock(transaction: TransactionHandle, key: string): Promise<boolean>;
 }
 
+/** A pooled connection that a lock can close when it cannot trust the connection's state. */
+export interface LockConnection extends QueryHandle {
+  discard(): void;
+}
+
 /** @package */
 export interface EmbeddedLockLifecycle extends Locks {
   releaseTransaction(transaction: TransactionHandle): void;
@@ -15,7 +20,7 @@ export interface EmbeddedLockLifecycle extends Locks {
 
 /** @package */
 export function postgresLocks(
-  withConnection: <T>(operation: (connection: QueryHandle) => Promise<T>) => Promise<T>,
+  withConnection: <T>(operation: (connection: LockConnection) => Promise<T>) => Promise<T>,
 ): Locks {
   return new PostgresLocks(withConnection);
 }

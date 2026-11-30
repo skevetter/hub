@@ -36,6 +36,18 @@ describe("errors on checked-out PostgreSQL clients", () => {
     await pool.end();
   });
 
+  it("tells a dropped connection from a client closed for another reason", async () => {
+    const pool = createPool(unreachable);
+    const { client } = checkOut(pool);
+
+    pool.discard(client);
+    assert.equal(pool.wasDropped(client), false);
+    client.emit("error", new Error("Connection terminated unexpectedly"));
+
+    assert.equal(pool.wasDropped(client), true);
+    await pool.end();
+  });
+
   it("keeps a client that never failed", async () => {
     const pool = createPool(unreachable);
     const { client, released } = checkOut(pool);
