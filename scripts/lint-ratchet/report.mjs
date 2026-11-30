@@ -29,10 +29,22 @@ export function reportLines(result, details) {
   return lines;
 }
 
-export function summaryLine(result, total) {
-  if (result.added.length + result.stale.length === 0) {
+export function raisedLines(raised) {
+  const lines = [...raised]
+    .sort(byFileThenRule)
+    .map(
+      (entry) =>
+        `${entry.file}: baseline was raised [${entry.rule}] (base ${entry.was}, now ${entry.is})`,
+    );
+  if (raised.length > 0)
+    lines.push("lint ratchet: a baseline never goes up; fix the findings instead");
+  return lines;
+}
+
+export function summaryLine(result, total, raised = 0) {
+  if (result.added.length + result.stale.length + raised === 0) {
     return `lint ratchet: ok (${total} finding(s) held by the baseline)`;
   }
-  const counts = `${result.added.length} rule(s) over the baseline, ${result.stale.length} stale`;
+  const counts = `${result.added.length} rule(s) over the baseline, ${result.stale.length} stale, ${raised} raised`;
   return `lint ratchet: failed, ${counts}`;
 }

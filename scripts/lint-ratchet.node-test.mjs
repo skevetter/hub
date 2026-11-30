@@ -147,14 +147,51 @@ test("carries a baseline entry to the new path of a moved file", () => {
     "src/other.ts": { [DEPTH]: 1 },
     "src/moved/new.ts": { [PARAMS]: 1 },
   });
-  const outcome = run(
-    files,
-    [finding("src/moved/new.ts", PARAMS), finding("src/other.ts", DEPTH)],
-    {
-      renames,
-    },
+  const now = [finding("src/moved/new.ts", PARAMS), finding("src/other.ts", DEPTH)];
+  const updated = run(files, now, { renames, update: true });
+  assert.equal(updated.exitCode, 0);
+  assert.deepEqual(plain(parseBaseline(updated.write).files), carry(files, renames));
+});
+
+test("a check does not carry renames: the committed baseline must use current paths", () => {
+  const files = { "src/old.ts": { [PARAMS]: 1 } };
+  const renames = [{ from: "src/old.ts", to: "src/moved/new.ts" }];
+  const outcome = run(files, [finding("src/moved/new.ts", PARAMS)], { renames });
+  assert.equal(outcome.exitCode, 1);
+  assert.ok(outcome.lines.some((line) => line.includes("new violation")));
+  assert.ok(outcome.lines.some((line) => line.includes("baseline is stale")));
+});
+
+test("fails when the committed baseline is higher than the base's", () => {
+  const previous = baselineOf({ "src/a.ts": { [PARAMS]: 1 } }).files;
+  const now = [finding("src/a.ts", PARAMS, 1), finding("src/a.ts", PARAMS, 2)];
+  const raised = run({ "src/a.ts": { [PARAMS]: 2 } }, now, { previous });
+  assert.equal(raised.exitCode, 1);
+  assert.match(
+    raised.lines[0],
+    /src\/a\.ts: baseline was raised \[eslint\(max-params\)\] \(base 1, now 2\)/u,
   );
-  assert.equal(outcome.exitCode, 0);
+  const added = run(
+    { "src/a.ts": { [PARAMS]: 1 }, "src/n.ts": { [DEPTH]: 1 } },
+    [finding("src/a.ts", PARAMS), finding("src/n.ts", DEPTH)],
+    { previous },
+  );
+  assert.equal(added.exitCode, 1);
+  assert.equal(run({ "src/a.ts": { [PARAMS]: 2 } }, now).exitCode, 0);
+});
+
+test("a lowered or equal baseline passes against the base's, also across a rename", () => {
+  const previous = baselineOf({ "src/old.ts": { [PARAMS]: 2 }, "src/b.ts": { [DEPTH]: 1 } }).files;
+  const renames = [{ from: "src/old.ts", to: "src/new.ts" }];
+  const now = [finding("src/new.ts", PARAMS), finding("src/b.ts", DEPTH)];
+  const files = { "src/new.ts": { [PARAMS]: 1 }, "src/b.ts": { [DEPTH]: 1 } };
+  assert.equal(run(files, now, { previous, renames }).exitCode, 0);
+  const grown = run(
+    { ...files, "src/new.ts": { [PARAMS]: 3 } },
+    [...now, finding("src/new.ts", PARAMS, 5), finding("src/new.ts", PARAMS, 6)],
+    { previous, renames },
+  );
+  assert.equal(grown.exitCode, 1);
 });
 
 test("carrying a rename is a no-op once the baseline already uses the new path", () => {
