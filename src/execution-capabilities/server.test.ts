@@ -183,9 +183,6 @@ describe("execution capability MCP boundary", () => {
       requestInit: { headers: { authorization: "Bearer token" } },
     });
     try {
-      // The SDK's getter is typed `string | undefined` while its Transport interface uses an
-      // exact-optional `sessionId?: string`; the runtime class is the SDK's official transport.
-      // @ts-expect-error upstream SDK exactOptionalPropertyTypes mismatch
       await client.connect(transport);
       assert.deepEqual(
         (await client.listTools()).tools.map((tool) => tool.name),
@@ -270,7 +267,6 @@ describe("execution capability MCP boundary", () => {
       requestInit: { headers: { authorization: "Bearer token" } },
     });
     try {
-      // @ts-expect-error upstream SDK exactOptionalPropertyTypes mismatch
       await client.connect(transport);
       const exposedTools = await client.listTools();
       assert.deepEqual(
