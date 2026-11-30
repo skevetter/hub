@@ -166,6 +166,7 @@ async function slackJson<T>(
   try {
     response = await request(url, {
       headers: { authorization: `Bearer ${token}` },
+      redirect: "error",
       signal: transaction.signal,
     });
   } catch (error) {
