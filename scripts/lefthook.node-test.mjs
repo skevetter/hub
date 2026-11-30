@@ -6,19 +6,21 @@ import { join } from "node:path";
 import test from "node:test";
 import { parse, stringify } from "yaml";
 
-const lintJob = parse(readFileSync("lefthook.yml", "utf8"))["pre-commit"].jobs.find(
-  (job) => job.name === "lint",
-);
+const jobs = parse(readFileSync("lefthook.yml", "utf8"))["pre-commit"].jobs;
 
-function lintRuns(file) {
-  const dir = mkdtempSync(join(tmpdir(), "lefthook-lint-"));
+function jobNamed(name) {
+  return jobs.find((job) => job.name === name);
+}
+
+function jobRuns(name, file) {
+  const dir = mkdtempSync(join(tmpdir(), "lefthook-job-"));
   const config = join(dir, "lefthook.yml");
-  const probe = { ...lintJob, run: "echo MATCHED" };
+  const probe = { ...jobNamed(name), run: "echo MATCHED" };
   writeFileSync(config, stringify({ "pre-commit": { jobs: [probe] } }));
   try {
     const result = spawnSync(
       "node_modules/.bin/lefthook",
-      ["run", "pre-commit", "--job", "lint", "--file", file, "--no-auto-install", "--no-tty"],
+      ["run", "pre-commit", "--job", name, "--file", file, "--no-auto-install", "--no-tty"],
       { encoding: "utf8", env: { ...process.env, LEFTHOOK_CONFIG: config } },
     );
     assert.equal(result.status, 0, result.stderr);
@@ -28,21 +30,35 @@ function lintRuns(file) {
   }
 }
 
-test("runs the app lint for files the app lint covers", () => {
+test("pre-commit has no whole-tree lint job: the staged ratchet covers the rules", () => {
+  assert.deepEqual(
+    jobs.map((job) => job.name),
+    ["format", "lint-ratchet", "typecheck"],
+  );
+  assert.match(jobNamed("lint-ratchet").run, /--files \{staged_files\}/u);
+});
+
+test("the staged ratchet runs for every file type its scopes lint", () => {
   for (const file of [
     "src/index.ts",
-    "src/e2e/harness/index.ts",
     "src/router.tsx",
     "vite.config.ts",
+    "drizzle.config.ts",
+    "e2e/helpers/hub.ts",
+    "scripts/lint-ratchet.mjs",
   ])
-    assert.equal(lintRuns(file), true, file);
+    assert.equal(jobRuns("lint-ratchet", file), true, file);
 });
 
-test("skips the app lint for browser e2e files and other paths", () => {
-  for (const file of ["e2e/helpers/hub.ts", "playwright.config.ts", "scripts/lint-strict.mjs"])
-    assert.equal(lintRuns(file), false, file);
-});
-
-test("lints the configured scope instead of the staged file list", () => {
-  assert.doesNotMatch(lintJob.run, /staged_files/u);
+test("the typecheck runs when TypeScript changes and not for other files", () => {
+  for (const file of [
+    "src/index.ts",
+    "src/router.tsx",
+    "e2e/helpers/hub.ts",
+    "vite.config.ts",
+    "tsconfig.start.json",
+  ])
+    assert.equal(jobRuns("typecheck", file), true, file);
+  for (const file of ["README.md", "docs/design.md", "scripts/lint-ratchet.mjs", ".github/ci.yml"])
+    assert.equal(jobRuns("typecheck", file), false, file);
 });

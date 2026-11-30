@@ -197,8 +197,8 @@ function readPreviousBaseline(file, base) {
   return text === undefined ? undefined : parseBaseline(text).files;
 }
 
-async function readDiagnostics(file) {
-  if (file === undefined) return collectDiagnostics(root);
+async function readDiagnostics(file, files) {
+  if (file === undefined) return collectDiagnostics(root, undefined, files);
   return assertFindings(JSON.parse(readFileSync(path.resolve(root, file), "utf8")));
 }
 
@@ -209,12 +209,13 @@ function readBaseline(file) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+  const files = normalizeFiles(options.files, root, process.cwd());
   const outcome = evaluate({
     baseline: readBaseline(options.baseline),
     previous: readPreviousBaseline(options.baseline, options.base),
-    diagnostics: await readDiagnostics(options.diagnostics),
+    diagnostics: await readDiagnostics(options.diagnostics, files.length > 0 ? files : undefined),
     renames: readRenames(options.base),
-    files: normalizeFiles(options.files, root, process.cwd()),
+    files,
     update: options.update,
   });
   if (outcome.write !== undefined) {
