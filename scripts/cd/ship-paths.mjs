@@ -26,7 +26,7 @@ function readGitManifest(ref) {
 // every script count. A wrapper file that calls npm is invisible here and must not
 // run dev scripts for the release.
 const indirectRun =
-  /[*?{}$`\[\\'"]|run-s|run-p|npm-run-all|xargs|\beval\b|\b(?:sh|bash)\s+-c\b|\bnpm\s+(?:t|tst|test|it|cit)\b/u;
+  /[*?{}$`[\\'"]|run-s|run-p|npm-run-all|xargs|\beval\b|\b(?:sh|bash)\s+-c\b|\bnpm\s+(?:t|tst|test|it|cit)\b/u;
 
 // A dev script that a build or lifecycle script runs, directly or through another
 // dev script, still counts as a shipped input.
