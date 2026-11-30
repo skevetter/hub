@@ -133,6 +133,7 @@ export function DaemonDevice({
         id={daemon.id}
         status={status}
         lastSeenAt={daemon.lastSeenAt}
+        connectedAt={daemon.connectedAt}
         details={details}
         actions={actions}
       />
