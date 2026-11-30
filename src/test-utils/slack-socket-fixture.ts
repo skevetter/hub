@@ -30,13 +30,13 @@ export async function startSlackSocketFixture(
   const unfinished = new Set<Socket>();
   const authorizations: Array<string | undefined> = [];
   const acks: unknown[] = [];
-  const state = { openCount: 0 };
+  const state = { openCount: 0, pingCount: 0 };
   const server = createSlackApiServer(identity, pending, { unfinished, authorizations, state });
   server.on("connection", (socket) => {
     transports.add(socket);
     socket.once("close", () => transports.delete(socket));
   });
-  const sockets = attachSlackSockets(server, clients, acks);
+  const sockets = attachSlackSockets(server, clients, { acks, state });
   await listen(server);
   return {
     apiBaseUrl: `${base(server)}/api`,
@@ -48,6 +48,9 @@ export async function startSlackSocketFixture(
     },
     get openCount() {
       return state.openCount;
+    },
+    get pingCount() {
+      return state.pingCount;
     },
     get outstanding() {
       return unfinished.size + sockets.clients.size;
@@ -122,7 +125,11 @@ function respondToBotInfo(response: ServerResponse, identity: SlackFixtureIdenti
   );
 }
 
-function attachSlackSockets(server: Server, clients: WebSocket[], acks: unknown[]) {
+function attachSlackSockets(
+  server: Server,
+  clients: WebSocket[],
+  { acks, state }: { acks: unknown[]; state: { pingCount: number } },
+) {
   const sockets = new WebSocketServer({ noServer: true });
   server.on("upgrade", (request, socket, head) => {
     sockets.handleUpgrade(request, socket, head, (client) =>
@@ -132,6 +139,9 @@ function attachSlackSockets(server: Server, clients: WebSocket[], acks: unknown[
   sockets.on("connection", (socket, request) => {
     clients.push(socket);
     socket.on("message", (data) => acks.push(JSON.parse(rawDataText(data))));
+    socket.on("ping", () => {
+      state.pingCount += 1;
+    });
     const query = new URL(request.url ?? "/", "http://fixture").searchParams;
     socket.send(
       JSON.stringify({ type: "hello", connection_info: { app_id: query.get("app") } }),

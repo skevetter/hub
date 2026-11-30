@@ -131,11 +131,11 @@ describe("Slack Socket Mode source", () => {
     ]);
     closers.push(() => slack.close());
     const stream = new FailureLogStream();
-    const source = socketSource(slack, accepted, "xapp-fixture-secret", { heartbeatMs: 20 });
+    const source = socketSource(slack, accepted, "xapp-fixture-secret", { heartbeatMs: 50 });
 
     await runWithFailureTracking(() => source.start(ignoreTrigger), createLogger(stream));
     await waitFor(() => slack.openCount === 2 && source.status().state === "connected");
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitFor(() => slack.pingCount >= 3);
 
     assert.equal(slack.openCount, 2);
     assertSlackFailure(stream, {
@@ -150,11 +150,11 @@ describe("Slack Socket Mode source", () => {
     const slack = await startSlackSocketFixture();
     closers.push(() => slack.close());
     const stream = new FailureLogStream();
-    const source = socketSource(slack, accepted, "xapp-fixture-secret", { heartbeatMs: 20 });
+    const source = socketSource(slack, accepted, "xapp-fixture-secret", { heartbeatMs: 50 });
 
     await runWithFailureTracking(() => source.start(ignoreTrigger), createLogger(stream));
     await waitFor(() => source.status().state === "connected");
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await waitFor(() => slack.pingCount >= 4);
 
     assert.equal(slack.openCount, 1);
     assert.equal(source.status().state, "connected");
