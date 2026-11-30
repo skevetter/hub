@@ -178,7 +178,6 @@ describe("Linear connection client", () => {
     assert.match(request.query, /\$issueId: ID!/u);
     assert.match(request.query, /\$before: DateTimeOrDuration!/u);
     assert.match(request.query, /issue: \{ id: \{ eq: \$issueId \} \}/u);
-    assert.match(request.query, /createdAt: \{ lt: \$before \}/u);
     assert.match(request.query, /last: 49/u);
     assert.match(request.query, /orderBy: createdAt/u);
     assert.match(request.query, /createdAt: \{ lt: \$before \}/u);
