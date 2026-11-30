@@ -1379,6 +1379,10 @@ export class HubE2E {
       writeFile(this.completionGate, "ready\n"),
     ]);
     await initializeGitWorkspace(this.workspace);
+    // Docker publishes the database port from the same ephemeral range availablePort() draws
+    // from, so reserve ports only after the container holds its own.
+    this.postgres = await testPostgresContainer().start();
+    this.pool = await createPostgresQueryRuntime(this.postgres.getConnectionUri());
     const [hubPort, proxyPort, daemonPort] = await Promise.all([
       availablePort(),
       availablePort(),
@@ -1387,8 +1391,6 @@ export class HubE2E {
     this.hubPort = hubPort;
     this.hubOrigin = `http://127.0.0.1:${hubPort}`;
     this.daemonHost = `127.0.0.1:${daemonPort}`;
-    this.postgres = await testPostgresContainer().start();
-    this.pool = await createPostgresQueryRuntime(this.postgres.getConnectionUri());
     this.proxy = await HubFaultProxy.start(this.hubOrigin, proxyPort);
     this.hub = await this.startHub();
     if (this.options.realAgent !== true) {
@@ -1404,10 +1406,7 @@ export class HubE2E {
         },
       });
     }
-    await this.observe(
-      async () => (await fetch(`${this.proxy!.origin}/health`).catch(() => undefined))?.ok === true,
-      "Hub child to become healthy",
-    );
+    await this.observe(() => this.hubIsHealthy(), "Hub child to become healthy");
     MACHINE_KEY = (await readFile(this.machineKeyFile, "utf8")).trim();
     this.source = await SourcePaseo.start({
       root: this.root,
@@ -1445,10 +1444,7 @@ export class HubE2E {
   private async restartHub(crash = false): Promise<void> {
     await stopChild(this.hub, undefined, crash ? "SIGKILL" : "SIGTERM");
     this.hub = await this.startHub();
-    await this.observe(
-      async () => (await fetch(`${this.proxy!.origin}/health`).catch(() => undefined))?.ok === true,
-      "restarted Hub child to become healthy",
-    );
+    await this.observe(() => this.hubIsHealthy(), "restarted Hub child to become healthy");
     MACHINE_KEY = (await readFile(this.machineKeyFile, "utf8")).trim();
   }
 
@@ -1661,6 +1657,17 @@ export class HubE2E {
       }
       throw new Error(`Bundle provider readiness returned HTTP ${response.status}: ${body}`);
     }, "source daemon provider snapshot to include every named bundle agent");
+  }
+
+  private async hubIsHealthy(): Promise<boolean> {
+    const { exitCode, signalCode } = this.hub?.process ?? {};
+    if ((exitCode ?? null) !== null || (signalCode ?? null) !== null) {
+      throw new Error(
+        `Hub child exited (code ${exitCode}, signal ${signalCode}) before it became healthy\n${this.failureArtifacts()}`,
+      );
+    }
+    const response = await fetch(`${this.requireProxy().origin}/health`).catch(() => undefined);
+    return response?.ok === true;
   }
 
   private async observe(
