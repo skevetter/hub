@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
-import type { WebSocketManager } from "@discordjs/ws";
 import { afterEach, it, vi } from "vitest";
-import { createDiscordIdentifyThrottler } from "./gateway-strategy.js";
+import {
+  createDiscordIdentifyThrottler,
+  type GatewayInformationSource,
+} from "./gateway-strategy.js";
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-function managerWith(fetchGatewayInformation: () => Promise<unknown>): WebSocketManager {
-  // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion -- only the discovery call is used
-  return { fetchGatewayInformation } as unknown as WebSocketManager;
+function managerWith(
+  fetchGatewayInformation: GatewayInformationSource["fetchGatewayInformation"],
+): GatewayInformationSource {
+  return { fetchGatewayInformation };
 }
 
 function gatewayInformation(maxConcurrency: number) {
@@ -18,7 +21,7 @@ function gatewayInformation(maxConcurrency: number) {
 
 it("fetches gateway information again after a failed throttler build", async () => {
   const fetchGatewayInformation = vi
-    .fn<() => Promise<unknown>>()
+    .fn<GatewayInformationSource["fetchGatewayInformation"]>()
     .mockRejectedValueOnce(new Error("discovery failed"))
     .mockResolvedValue(gatewayInformation(1));
   const manager = managerWith(fetchGatewayInformation);

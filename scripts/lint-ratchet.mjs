@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Lint ratchet: findings may stay at the counts in lint-baseline.json but never grow, and a fix
-// must lower the baseline in the same change. Findings come from oxlint.ratchet.json over the
+// Lint ratchet: findings may stay at the counts in lint-baseline.json but never grow. A fix may
+// leave the baseline higher; --update lowers it in a separate change. Findings come from oxlint.ratchet.json over the
 // whole tree; --diagnostics reads them from a JSON file instead:
 // [{ "file", "rule", "line", "column", "message" }].
 import { spawnSync } from "node:child_process";
@@ -18,7 +18,7 @@ import {
   tally,
 } from "./lint-ratchet/baseline.mjs";
 import { collectDiagnostics } from "./lint-ratchet/collect.mjs";
-import { reportLines, summaryLine } from "./lint-ratchet/report.mjs";
+import { raisedLines, reportLines, summaryLine } from "./lint-ratchet/report.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const defaultBaselineFile = "lint-baseline.json";
@@ -80,11 +80,26 @@ function fail(lines) {
   return { exitCode: 1, lines };
 }
 
-function check(before, now, details) {
+// Only an increase fails. A moved file's new path must be in the baseline (a rename is carried by
+// --update only), so main never lacks a path that has findings. raised lists counts above the
+// comparison base's.
+function check(before, now, details, raised = []) {
   const result = compare(before, now);
-  const failed = result.added.length + result.stale.length > 0;
-  const lines = [...reportLines(result, details), summaryLine(result, sum(now))];
+  const failed = result.added.length + raised.length > 0;
+  const lines = [
+    ...reportLines(result, details),
+    ...raisedLines(raised),
+    summaryLine(result, sum(now), raised.length),
+  ];
   return { exitCode: failed ? 1 : 0, lines };
+}
+
+function raisedCounts(input) {
+  if (input.previous === undefined) return [];
+  const previous = carryRenames(input.previous, input.renames);
+  const submitted = input.baseline.files;
+  if (input.files.length === 0) return compare(previous, submitted).added;
+  return compare(pickFiles(previous, input.files), pickFiles(submitted, input.files)).added;
 }
 
 function update(before, now, details) {
@@ -101,9 +116,10 @@ function write(now) {
   return { exitCode: 0, lines, write: formatBaseline(now) };
 }
 
-// input: { baseline, diagnostics, renames, files, update }. files are repo paths. baseline is
-// undefined when the file does not exist; --update then creates it, which is how the first
-// baseline is cut.
+// input: { baseline, previous, diagnostics, renames, files, update }. files are repo paths.
+// baseline is undefined when the file does not exist; --update then creates it, which is how the
+// first baseline is cut. previous is the comparison base's baseline (undefined when it has none),
+// which the committed baseline may not exceed.
 export function evaluate(input) {
   if (input.update && input.files.length > 0) {
     return fail(["lint ratchet: --update cannot be combined with --files"]);
@@ -113,9 +129,21 @@ export function evaluate(input) {
     if (!input.update) return fail(["lint ratchet: baseline file is missing; run with --update"]);
     return write(counts);
   }
-  const carried = carryRenames(input.baseline.files, input.renames);
-  if (input.files.length === 0) return (input.update ? update : check)(carried, counts, details);
-  return check(pickFiles(carried, input.files), pickFiles(counts, input.files), details);
+  if (input.update) {
+    return update(carryRenames(input.baseline.files, input.renames), counts, details);
+  }
+  const raised = raisedCounts(input);
+  if (input.files.length === 0) return check(input.baseline.files, counts, details, raised);
+  const files = withRenameSources(input.files, input.renames);
+  const wanted = pickFiles(input.baseline.files, files);
+  return check(wanted, pickFiles(counts, files), details, raised);
+}
+
+// A moved file named by its new path also checks the old one, so the stale entry is reported
+// with the --update hint instead of the move showing up as a bare new violation.
+function withRenameSources(files, renames) {
+  const named = new Set(files);
+  return [...named, ...renames.filter((move) => named.has(move.to)).map((move) => move.from)];
 }
 
 function gitOutput(args, cwd) {
@@ -160,6 +188,15 @@ function readRenames(base) {
   return parseRenames(output);
 }
 
+// The baseline as the comparison base had it; undefined when it had none or the file is not
+// inside the repository.
+function readPreviousBaseline(file, base) {
+  const relative = path.relative(root, path.resolve(root, file)).split(path.sep).join("/");
+  if (relative === ".." || relative.startsWith("../")) return undefined;
+  const text = gitOutput(["show", `${resolveBase(base)}:${relative}`], root);
+  return text === undefined ? undefined : parseBaseline(text).files;
+}
+
 async function readDiagnostics(file) {
   if (file === undefined) return collectDiagnostics(root);
   return assertFindings(JSON.parse(readFileSync(path.resolve(root, file), "utf8")));
@@ -174,6 +211,7 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   const outcome = evaluate({
     baseline: readBaseline(options.baseline),
+    previous: readPreviousBaseline(options.baseline, options.base),
     diagnostics: await readDiagnostics(options.diagnostics),
     renames: readRenames(options.base),
     files: normalizeFiles(options.files, root, process.cwd()),

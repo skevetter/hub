@@ -95,9 +95,13 @@ function identifyAllowance(ids: number[], maxConcurrency: number): number {
   return Math.min((longest - 1) * IDENTIFY_SLOT_MS, MAX_IDENTIFY_ALLOWANCE_MS);
 }
 
+export interface GatewayInformationSource {
+  fetchGatewayInformation(): Promise<{ session_start_limit: { max_concurrency: number } }>;
+}
+
 export function createDiscordIdentifyThrottler(startup: AbortSignal) {
-  const throttlers = new WeakMap<WebSocketManager, Promise<IIdentifyThrottler>>();
-  return (manager: WebSocketManager) => {
+  const throttlers = new WeakMap<GatewayInformationSource, Promise<IIdentifyThrottler>>();
+  return (manager: GatewayInformationSource) => {
     const cached = throttlers.get(manager);
     if (cached !== undefined) return cached;
     const throttler = manager

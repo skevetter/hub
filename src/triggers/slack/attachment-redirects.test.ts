@@ -32,8 +32,10 @@ function downloadThrough(handler: (url: string) => Response) {
       return handler(url);
     },
   });
-  const download = () =>
-    client.downloadAttachment!({ organizationId: "org-1", teamId: "T1", fileId: "F1" });
+  const download = () => {
+    if (client.downloadAttachment === undefined) throw new Error("no downloadAttachment");
+    return client.downloadAttachment({ organizationId: "org-1", teamId: "T1", fileId: "F1" });
+  };
   return { requests, download };
 }
 

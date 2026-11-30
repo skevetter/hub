@@ -15,7 +15,7 @@ function addedLines(entry, details) {
 }
 
 function staleLine(entry) {
-  return `${entry.file}: baseline is stale [${entry.rule}] (baseline ${entry.was}, now ${entry.is})`;
+  return `${entry.file}: baseline can be lowered [${entry.rule}] (baseline ${entry.was}, now ${entry.is})`;
 }
 
 export function reportLines(result, details) {
@@ -24,15 +24,32 @@ export function reportLines(result, details) {
     .flatMap((entry) => addedLines(entry, details));
   lines.push(...[...result.stale].sort(byFileThenRule).map(staleLine));
   if (result.stale.length > 0) {
-    lines.push(`lint ratchet: a fix must lower the baseline, run ${UPDATE_COMMAND}`);
+    lines.push(
+      `lint ratchet: ${UPDATE_COMMAND} lowers the baseline and moves entries of renamed files`,
+    );
   }
   return lines;
 }
 
-export function summaryLine(result, total) {
-  if (result.added.length + result.stale.length === 0) {
-    return `lint ratchet: ok (${total} finding(s) held by the baseline)`;
+export function raisedLines(raised) {
+  const lines = [...raised]
+    .sort(byFileThenRule)
+    .map(
+      (entry) =>
+        `${entry.file}: baseline was raised [${entry.rule}] (base ${entry.was}, now ${entry.is})`,
+    );
+  if (raised.length > 0)
+    lines.push("lint ratchet: a baseline never goes up; fix the findings instead");
+  return lines;
+}
+
+// Only an increase fails. A fix that leaves the baseline higher is reported, and a separate
+// --update lowers it, so pull requests do not all edit the baseline.
+export function summaryLine(result, total, raised = 0) {
+  if (result.added.length + raised === 0) {
+    const lowerable =
+      result.stale.length === 0 ? "" : `, ${result.stale.length} entries can be lowered`;
+    return `lint ratchet: ok (${total} finding(s) held by the baseline${lowerable})`;
   }
-  const counts = `${result.added.length} rule(s) over the baseline, ${result.stale.length} stale`;
-  return `lint ratchet: failed, ${counts}`;
+  return `lint ratchet: failed, ${result.added.length} rule(s) over the baseline, ${raised} raised`;
 }

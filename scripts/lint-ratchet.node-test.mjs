@@ -100,15 +100,19 @@ test("fails on a new rule in a listed file and on a higher count", () => {
   assert.equal(higher.lines.filter((line) => line.includes("new violation")).length, 2);
 });
 
-test("fails as stale when a fix did not lower the baseline", () => {
+test("passes and reports when a fix did not lower the baseline", () => {
   const outcome = run({ "src/a.ts": { [PARAMS]: 2 } }, [finding("src/a.ts", PARAMS)]);
-  assert.equal(outcome.exitCode, 1);
+  assert.equal(outcome.exitCode, 0);
   assert.match(
     outcome.lines[0],
-    /src\/a\.ts: baseline is stale \[eslint\(max-params\)\] \(baseline 2, now 1\)/u,
+    /src\/a\.ts: baseline can be lowered \[eslint\(max-params\)\] \(baseline 2, now 1\)/u,
   );
-  assert.match(outcome.lines[1], /run node scripts\/lint-ratchet\.mjs --update/u);
-  assert.equal(run({ "src/gone.ts": { [PARAMS]: 1 } }, []).exitCode, 1);
+  assert.match(outcome.lines[1], /node scripts\/lint-ratchet\.mjs --update lowers the baseline/u);
+  assert.match(
+    outcome.lines.at(-1),
+    /ok \(1 finding\(s\) held by the baseline, 1 entries can be lowered\)/u,
+  );
+  assert.equal(run({ "src/gone.ts": { [PARAMS]: 1 } }, []).exitCode, 0);
 });
 
 test("update lowers the baseline and drops cleared entries", () => {
@@ -147,14 +151,60 @@ test("carries a baseline entry to the new path of a moved file", () => {
     "src/other.ts": { [DEPTH]: 1 },
     "src/moved/new.ts": { [PARAMS]: 1 },
   });
-  const outcome = run(
-    files,
-    [finding("src/moved/new.ts", PARAMS), finding("src/other.ts", DEPTH)],
-    {
-      renames,
-    },
+  const now = [finding("src/moved/new.ts", PARAMS), finding("src/other.ts", DEPTH)];
+  const updated = run(files, now, { renames, update: true });
+  assert.equal(updated.exitCode, 0);
+  assert.deepEqual(plain(parseBaseline(updated.write).files), carry(files, renames));
+});
+
+test("a check does not carry renames: the committed baseline must use current paths", () => {
+  const files = { "src/old.ts": { [PARAMS]: 1 } };
+  const renames = [{ from: "src/old.ts", to: "src/moved/new.ts" }];
+  const outcome = run(files, [finding("src/moved/new.ts", PARAMS)], { renames });
+  assert.equal(outcome.exitCode, 1);
+  assert.ok(outcome.lines.some((line) => line.includes("new violation")));
+  assert.ok(outcome.lines.some((line) => line.includes("baseline can be lowered")));
+});
+
+test("a moved file named by its new path also reports its stale old entry", () => {
+  const files = { "src/old.ts": { [PARAMS]: 1 } };
+  const renames = [{ from: "src/old.ts", to: "src/new.ts" }];
+  const outcome = run(files, [finding("src/new.ts", PARAMS)], { renames, files: ["src/new.ts"] });
+  assert.equal(outcome.exitCode, 1);
+  assert.ok(outcome.lines.some((line) => line.includes("src/old.ts: baseline can be lowered")));
+  assert.ok(outcome.lines.some((line) => line.includes("--update")));
+});
+
+test("fails when the committed baseline is higher than the base's", () => {
+  const previous = baselineOf({ "src/a.ts": { [PARAMS]: 1 } }).files;
+  const now = [finding("src/a.ts", PARAMS, 1), finding("src/a.ts", PARAMS, 2)];
+  const raised = run({ "src/a.ts": { [PARAMS]: 2 } }, now, { previous });
+  assert.equal(raised.exitCode, 1);
+  assert.match(
+    raised.lines[0],
+    /src\/a\.ts: baseline was raised \[eslint\(max-params\)\] \(base 1, now 2\)/u,
   );
-  assert.equal(outcome.exitCode, 0);
+  const added = run(
+    { "src/a.ts": { [PARAMS]: 1 }, "src/n.ts": { [DEPTH]: 1 } },
+    [finding("src/a.ts", PARAMS), finding("src/n.ts", DEPTH)],
+    { previous },
+  );
+  assert.equal(added.exitCode, 1);
+  assert.equal(run({ "src/a.ts": { [PARAMS]: 2 } }, now).exitCode, 0);
+});
+
+test("a lowered or equal baseline passes against the base's, also across a rename", () => {
+  const previous = baselineOf({ "src/old.ts": { [PARAMS]: 2 }, "src/b.ts": { [DEPTH]: 1 } }).files;
+  const renames = [{ from: "src/old.ts", to: "src/new.ts" }];
+  const now = [finding("src/new.ts", PARAMS), finding("src/b.ts", DEPTH)];
+  const files = { "src/new.ts": { [PARAMS]: 1 }, "src/b.ts": { [DEPTH]: 1 } };
+  assert.equal(run(files, now, { previous, renames }).exitCode, 0);
+  const grown = run(
+    { ...files, "src/new.ts": { [PARAMS]: 3 } },
+    [...now, finding("src/new.ts", PARAMS, 5), finding("src/new.ts", PARAMS, 6)],
+    { previous, renames },
+  );
+  assert.equal(grown.exitCode, 1);
 });
 
 test("carrying a rename is a no-op once the baseline already uses the new path", () => {
@@ -275,7 +325,7 @@ test("keeps findings in files named like object properties", () => {
     Object.keys(parseBaseline(formatBaseline(files)).files).sort(),
     [...names].sort(),
   );
-  assert.equal(run(files, []).exitCode, 1);
+  assert.equal(run(files, []).exitCode, 0);
 });
 
 test("overlapping renames do not depend on their order", () => {

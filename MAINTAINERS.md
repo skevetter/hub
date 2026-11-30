@@ -9,8 +9,13 @@ This guide covers repository operations for maintainers. Product usage belongs i
 1. Pull requests run [CI](.github/workflows/ci.yml): static checks, Docker smoke, and six
    unit shards. Static builds Hub, checks migrations and packaging, runs script tests and
    the built-only tests, and confirms the six shards and built-only tests cover every test
-   file exactly once. Static runs both regular lint and strict lint. Strict lint checks
-   applicable changed files against the comparison base.
+   file exactly once. Static runs regular lint and the lint ratchet. The ratchet lints the whole tree with
+   `oxlint.ratchet.json` and compares the findings with `lint-baseline.json`. Only an
+   increase fails: a count above the baseline's allowance for that path and rule, a moved file
+   that still has findings and whose new path is not in the baseline, or a baseline higher than
+   the comparison base's. A fix that leaves the baseline higher passes and is reported, and the
+   unused allowance stays until the baseline is lowered. Lower the baseline in its own change, and move the paths of
+   a rename or move, with `npm run lint:ratchet -- --update`, which never raises a count.
 2. On pull requests, UI paths also trigger five browser shards, Hub integration paths
    trigger Hub E2E, and workflow paths trigger workflow and shell lint. The required check
    checks the results for the jobs that apply.
@@ -21,7 +26,7 @@ This guide covers repository operations for maintainers. Product usage belongs i
 ```sh
 npm run typecheck
 npm run lint
-npm run lint:strict
+npm run lint:ratchet
 npm run format:check
 npm run test:parallel
 npm run db:check

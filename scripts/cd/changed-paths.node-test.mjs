@@ -16,6 +16,7 @@ const cases = [
       "src/receipt-retention/README.md",
       "src/daemons/lifecycle.test.ts.bak",
       "src/daemons/helper.test.json",
+      "src/lint-baseline.json",
       "src/e2e/harness/browser-child.ts",
       "drizzle/0070_x.sql",
       "Dockerfile",
@@ -40,6 +41,7 @@ const cases = [
       "package-lock.json",
       "brand-new-dir/file.txt",
       "mystery.bin",
+      "lint-baseline.json.bak",
     ],
   ],
   [
@@ -56,6 +58,8 @@ const cases = [
       "README.md",
       "scripts/lint-strict.node-test.mjs",
       "scripts/oxlint/hub-strict-plugin.node-test.mjs",
+      "oxlint.ratchet.json",
+      "lint-baseline.json",
     ],
   ],
 ];

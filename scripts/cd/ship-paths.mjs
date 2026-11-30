@@ -5,6 +5,7 @@ const uncertainPath = /(?:^|\/)\.{1,2}(?:\/|$)/u;
 const packageContent = /^(?:bin|drizzle|dist|\.output)\//u;
 const excluded = [
   /^(?:\.github|docs|e2e|examples|scripts)\//u,
+  /^lint-baseline\.json$/u,
   /(?:^|\/)(?:__tests__|__snapshots__|test-fixtures|test-utils)\//u,
   /^src\/(?:config\/fixtures\/current-project|triggers\/fixtures)\//u,
   /(?:^|[/-])test-fixtures?\.[^/]+$/u,
@@ -25,7 +26,7 @@ function readGitManifest(ref) {
 // every script count. A wrapper file that calls npm is invisible here and must not
 // run dev scripts for the release.
 const indirectRun =
-  /[*?{}$`\[\\'"]|run-s|run-p|npm-run-all|xargs|\beval\b|\b(?:sh|bash)\s+-c\b|\bnpm\s+(?:t|tst|test|it|cit)\b/u;
+  /[*?{}$`[\\'"]|run-s|run-p|npm-run-all|xargs|\beval\b|\b(?:sh|bash)\s+-c\b|\bnpm\s+(?:t|tst|test|it|cit)\b/u;
 
 // A dev script that a build or lifecycle script runs, directly or through another
 // dev script, still counts as a shipped input.

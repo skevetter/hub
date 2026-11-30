@@ -70,14 +70,14 @@ jobs:
       - run: docker build --check .
       - run: npm run typecheck
       - run: npm run lint
-      - name: Strict lint
+      - name: Lint ratchet
         env:
           BASE_SHA: ${{ inputs.base || github.event.pull_request.base.sha }}
         run: |
           if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BASE_SHA^{commit}"; then
-            npm run lint:strict -- --base "$BASE_SHA"
+            npm run lint:ratchet -- --base "$BASE_SHA"
           else
-            npm run lint:strict
+            npm run lint:ratchet
           fi
       - run: npm run format:check
       - run: npm run build

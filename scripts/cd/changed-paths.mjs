@@ -12,7 +12,7 @@ const rules = [
   [/^(?:docs|examples)\//u, none],
   [/^(?!src\/).*\.md$/u, none],
   [
-    /^(?:LICENSE|\.gitignore|lefthook\.yml|oxlint(?:\.strict)?\.json|\.oxfmtrc\.json|\.env\.example|hub\.yml\.example|fly\.example\.toml)$/u,
+    /^(?:LICENSE|\.gitignore|lefthook\.yml|oxlint(?:\.(?:strict|ratchet))?\.json|lint-baseline\.json|\.oxfmtrc\.json|\.env\.example|hub\.yml\.example|fly\.example\.toml)$/u,
     none,
   ],
   [/^scripts\/.*\.node-test\.mjs$/u, none],
