@@ -17,9 +17,7 @@ import type { SummaryRow } from "../components/app/summary-panel.js";
 import { Button } from "../components/ui/button.js";
 import { deviceStatus, type DeviceProfileName } from "./device-details.js";
 import type { BrowserDaemon } from "./functions.js";
-import { daemonLoginCommand, GRANT_EXECUTE_COMMAND } from "./handoff.js";
-
-const DAEMON_DOCS_URL = "https://paseo.sh/docs/hub/daemons";
+import { DAEMON_DOCS_URL, daemonLoginCommand, GRANT_EXECUTE_COMMAND } from "./handoff.js";
 
 interface DeviceProfiles {
   names: readonly DeviceProfileName[];

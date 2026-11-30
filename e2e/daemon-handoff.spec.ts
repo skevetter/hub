@@ -58,6 +58,8 @@ test("an operator with no daemon yet does it later and stays out of onboarding",
   try {
     const { page } = session;
     await session.surface.reachDaemonHandoff("Do this later");
+    await handoff.expectChecksAfterLongWait();
+    await handoff.accessible();
     // Skipping arrives where connecting does. Nothing about the daemon was needed to get here.
     await handoff.leave("Do this later");
     await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();

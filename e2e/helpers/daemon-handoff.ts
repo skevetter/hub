@@ -20,6 +20,17 @@ export class DaemonHandoffSurface {
     );
   }
 
+  /** After a while with no daemon, the screen lists what to check and links the setup guide. */
+  async expectChecksAfterLongWait(): Promise<void> {
+    await expect(this.page.getByText("Still waiting? Check that:")).toBeVisible({
+      timeout: 40_000,
+    });
+    await expect(this.page.getByRole("link", { name: "Daemon setup guide" })).toHaveAttribute(
+      "href",
+      "https://paseo.sh/docs/hub/daemons",
+    );
+  }
+
   /** The exact command the operator is told to paste, as it is rendered. */
   command(): Locator {
     return this.page.getByText(/^paseo hub login/u);

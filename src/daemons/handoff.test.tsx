@@ -31,9 +31,18 @@ function listing(daemons: readonly BrowserDaemon[]): BrowserDaemonList {
   return { daemons: [...daemons], canManage: true };
 }
 
-function markup(link: DaemonLink, command = "paseo hub login http://localhost:4173"): string {
+function markup(
+  link: DaemonLink,
+  { stalled = false, command = "paseo hub login http://localhost:4173" } = {},
+): string {
   return renderToStaticMarkup(
-    <DaemonHandoffView link={link} command={command} onRetry={NOOP} onContinue={NOOP} />,
+    <DaemonHandoffView
+      link={link}
+      stalled={stalled}
+      command={command}
+      onRetry={NOOP}
+      onContinue={NOOP}
+    />,
   );
 }
 
@@ -94,8 +103,25 @@ describe("what the operator is waiting on", () => {
     );
     assert.deepEqual(
       daemonLink({ status: "success", error: null, data: listing([daemon({ slug: "laptop" })]) }),
-      { state: "linked", slug: "laptop" },
+      { state: "linked", slug: "laptop", canRunAgents: true },
     );
+  });
+
+  it("prefers a connected daemon that can run agents, and says when none can", () => {
+    const bare = daemon({ slug: "bare", permissions: [] });
+    assert.deepEqual(
+      daemonLink({
+        status: "success",
+        error: null,
+        data: listing([bare, daemon({ slug: "capable" })]),
+      }),
+      { state: "linked", slug: "capable", canRunAgents: true },
+    );
+    assert.deepEqual(daemonLink({ status: "success", error: null, data: listing([bare]) }), {
+      state: "linked",
+      slug: "bare",
+      canRunAgents: false,
+    });
   });
 
   it("reports a refused check with the server's own words, and a lost one in its own", () => {
@@ -143,12 +169,43 @@ describe("the daemon handoff screen", () => {
   });
 
   it("names the daemon that connected and moves on", () => {
-    const screen = markup({ state: "linked", slug: "workshop" });
+    const screen = markup({ state: "linked", slug: "workshop", canRunAgents: true });
 
     assert.match(screen, /Daemon connected/u);
     assert.match(screen, /workshop is connected to this Hub/u);
     assert.match(screen, /Continue/u);
     // Nothing left to run: the command would only invite a second login.
     assert.ok(!screen.includes("paseo hub login"));
+    assert.doesNotMatch(screen, /can&#x27;t run agents|hub\.execute/u);
+  });
+
+  it("gives the grant command when the connected daemon cannot run agents yet", () => {
+    const screen = markup({ state: "linked", slug: "workshop", canRunAgents: false });
+
+    assert.match(screen, /workshop is connected, but it can&#x27;t run agents yet/u);
+    assert.ok(screen.includes("paseo hub permissions grant hub.execute"));
+    assert.match(screen, /Continue/u);
+  });
+
+  it("lists what to check only once the wait has run long", () => {
+    assert.doesNotMatch(markup({ state: "waiting" }), /Still waiting/u);
+    const screen = markup({ state: "waiting" }, { stalled: true });
+
+    assert.match(screen, /Still waiting\? Check that/u);
+    assert.match(screen, /CLI is installed/u);
+    assert.match(screen, /href="https:\/\/paseo\.sh\/docs\/hub\/daemons"/u);
+    assert.ok(screen.includes("paseo hub login http://localhost:4173"));
+    assert.match(screen, /Do this later/u);
+  });
+
+  it("keeps the checks off a failed check and a connected daemon", () => {
+    assert.doesNotMatch(
+      markup({ state: "failed", message: "Hub did not answer." }, { stalled: true }),
+      /Still waiting/u,
+    );
+    assert.doesNotMatch(
+      markup({ state: "linked", slug: "workshop", canRunAgents: true }, { stalled: true }),
+      /Still waiting/u,
+    );
   });
 });
