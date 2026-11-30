@@ -13,7 +13,11 @@ async function expectNoViolations(page: Page) {
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
-  expect(results.violations.map(({ id }) => id)).toEqual([]);
+  const found = results.violations.map(({ id, nodes }) => ({
+    id,
+    nodes: nodes.map(({ target, html }) => ({ target, html: html.slice(0, 160) })),
+  }));
+  expect(found).toEqual([]);
 }
 
 test("the page behind the account menu is inert while it is open and passes axe", async ({
