@@ -46,6 +46,9 @@ test("the staged ratchet runs for every file type its scopes lint", () => {
     "drizzle.config.ts",
     "e2e/helpers/hub.ts",
     "scripts/lint-ratchet.mjs",
+    "src/widget.jsx",
+    "src/worker.mts",
+    "src/worker.cts",
   ])
     assert.equal(jobRuns("lint-ratchet", file), true, file);
 });
@@ -57,6 +60,8 @@ test("the typecheck runs when TypeScript changes and not for other files", () =>
     "e2e/helpers/hub.ts",
     "vite.config.ts",
     "tsconfig.start.json",
+    "package.json",
+    "package-lock.json",
   ])
     assert.equal(jobRuns("typecheck", file), true, file);
   for (const file of ["README.md", "docs/design.md", "scripts/lint-ratchet.mjs", ".github/ci.yml"])

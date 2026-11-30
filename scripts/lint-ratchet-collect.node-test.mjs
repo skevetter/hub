@@ -196,6 +196,19 @@ test("named files go only to the scopes that own them", async () => {
   });
 });
 
+test("each scope owns the file kinds its whole-tree run lints", () => {
+  const owner = (file) => SCOPES.filter((scope) => scope.owns(file)).map((scope) => scope.name);
+  assert.deepEqual(owner("src/a.ts"), ["node", "start"]);
+  assert.deepEqual(owner("src/a.mts"), ["node", "start"]);
+  assert.deepEqual(owner("src/b.tsx"), ["start"]);
+  assert.deepEqual(owner("src/c.jsx"), ["node", "start"]);
+  assert.deepEqual(owner("drizzle.config.ts"), ["start"]);
+  assert.deepEqual(owner("playwright.config.ts"), ["e2e"]);
+  assert.deepEqual(owner("scripts/d.mjs"), ["javascript"]);
+  assert.deepEqual(owner("bin/tools/e.js"), ["javascript"]);
+  assert.deepEqual(owner("docs/x.ts"), []);
+});
+
 test("a scope with no named file does not run, and a deleted file is not linted", async () => {
   await inTempRepo(async (dir) => {
     write(dir, "src/a.ts", "export {};\n");

@@ -22,7 +22,7 @@ function ignoring(...patterns) {
 
 const PLAIN_SCRIPT = /\.(?:mjs|cjs)$/u;
 const LINTABLE = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
-const BIN_SCRIPT = /^bin\/[^/]*\.js$/u;
+const BIN_SCRIPT = /^bin\/.*\.js$/u;
 
 // owns() says which scope lints a file when only some files are named, as in a commit hook.
 export const SCOPES = [
