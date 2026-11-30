@@ -85,7 +85,7 @@ async function renderRoute(path: string, pending = false) {
   if (pending) {
     const matches = router.matchRoutes(path);
     const match = matches.at(-1);
-    const Pending = match && router.looseRoutesById[match.routeId]?.options.pendingComponent;
+    const Pending = match && router.routesById[match.routeId]?.options.pendingComponent;
     return Pending === undefined ? "" : renderToStaticMarkup(<Pending />);
   }
   await router.load();

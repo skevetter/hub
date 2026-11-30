@@ -1,6 +1,7 @@
 import { createMemoryHistory, defaultParseSearch, Outlet } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { getRouter } from "../router.js";
+import { loaderRedirect } from "../test-utils/router-redirect.js";
 import { Route as RootRoute } from "../routes/__root.js";
 import { Route as ShellRoute } from "../routes/_shell.js";
 
@@ -29,7 +30,7 @@ async function follow(start: string): Promise<string[]> {
       history: createMemoryHistory({ initialEntries: [path] }),
     });
     await router.load();
-    const next = router.state.redirect?.options.href;
+    const next = loaderRedirect(router)?.options.href;
     if (next === undefined) return visited;
     path = next;
     visited.push(path);
