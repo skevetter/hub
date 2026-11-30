@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { Pagination } from "./pagination.js";
+import { hasListControls, Pagination } from "./pagination.js";
 
 vi.mock("@tanstack/react-router", () => ({ useRouterState: () => false }));
 
@@ -25,5 +25,20 @@ describe("Pagination", () => {
     for (const size of [15, 50, 100]) {
       expect(html).toContain(`<option value="${size}">${size}</option>`);
     }
+  });
+});
+
+describe("hasListControls", () => {
+  const target = { to: "/", search: {}, params: {} } as const;
+
+  it("drops the controls over a list that is empty, unfiltered and on one page", () => {
+    expect(hasListControls({ rows: 0, filtered: false, newer: null, older: null })).toBe(false);
+  });
+
+  it("keeps them for rows, a filter in use, or another page", () => {
+    expect(hasListControls({ rows: 1, filtered: false, newer: null, older: null })).toBe(true);
+    expect(hasListControls({ rows: 0, filtered: true, newer: null, older: null })).toBe(true);
+    expect(hasListControls({ rows: 0, filtered: false, newer: target, older: null })).toBe(true);
+    expect(hasListControls({ rows: 0, filtered: false, newer: null, older: target })).toBe(true);
   });
 });

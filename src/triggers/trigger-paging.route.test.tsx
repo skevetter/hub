@@ -14,7 +14,13 @@ import type * as QueriesModule from "../queries/index.js";
 
 const state = vi.hoisted(() => ({
   failed: false,
-  data: { triggers: [], daemons: [], canManage: false, previousCursor: null, nextCursor: null },
+  data: {
+    triggers: [],
+    daemons: [],
+    canManage: false,
+    previousCursor: null as string | null,
+    nextCursor: null as string | null,
+  },
 }));
 
 vi.mock("@tanstack/react-start", async (original) => ({
@@ -79,6 +85,7 @@ describe("trigger list route", () => {
     RootRoute.options.component = Outlet;
     ShellRoute.options.component = Outlet;
     state.failed = false;
+    state.data = { ...state.data, canManage: false };
   });
   afterEach(() => {
     if (root === undefined) delete RootRoute.options.component;
@@ -106,6 +113,46 @@ describe("trigger list route", () => {
     assert.match(html, /Clear filters/u);
     assert.match(html, /<option value="25" selected="">25/u);
     assert.doesNotMatch(html, /<table/u);
+  });
+
+  it("shows an empty list with no daemon as its empty state alone, with no filters or pager", async () => {
+    state.data = { ...state.data, canManage: true };
+    const { html } = await render("/o/acme/triggers");
+    assert.match(html, /No triggers/u);
+    assert.match(html, /Triggers need a daemon that can run agents\./u);
+    assert.match(html, /Go to Daemons/u);
+    assert.doesNotMatch(html, /Add a daemon first|role="alert"/u);
+    assert.doesNotMatch(html, /Search triggers|Rows per page|Trigger pages/u);
+  });
+
+  it("keeps the no-daemon alert when filters hide every trigger", async () => {
+    state.data = { ...state.data, canManage: true };
+    const manager = await render("/o/acme/triggers?q=absent");
+    assert.match(manager.html, /Add a daemon first/u);
+    assert.match(manager.html, /Go to Daemons/u);
+    assert.match(manager.html, /Clear filters/u);
+    state.data = { ...state.data, canManage: false };
+    const reader = await render("/o/acme/triggers?q=absent");
+    assert.match(reader.html, /Add a daemon first/u);
+    assert.doesNotMatch(reader.html, /Go to Daemons/u);
+  });
+
+  it("tells a reader who cannot manage triggers nothing was created, without a Daemons link", async () => {
+    state.data = { ...state.data, canManage: false };
+    const { html } = await render("/o/acme/triggers");
+    assert.match(html, /No triggers have been created in this organization yet\./u);
+    assert.doesNotMatch(html, /Go to Daemons|Add a daemon first|Search triggers/u);
+  });
+
+  it("keeps the filters and pager when another page exists", async () => {
+    state.data = { ...state.data, previousCursor: "newer-cursor" };
+    try {
+      const { html } = await render("/o/acme/triggers?cursor=older-cursor");
+      assert.match(html, /Search triggers/u);
+      assert.match(html, /Trigger pages/u);
+    } finally {
+      state.data = { ...state.data, previousCursor: null };
+    }
   });
 
   it("distinguishes an unavailable list from a successful empty read", async () => {

@@ -32,12 +32,21 @@ test("requires daemon setup before trigger configuration", async ({ hub, page })
   const triggers = new OrganizationTriggers(page);
 
   await triggers.open();
-  await expect(page.getByRole("alert")).toContainText("Add a daemon first");
+  await expect(page.getByText("Triggers need a daemon that can run agents.")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByLabel("Search triggers")).toHaveCount(0);
+  await expect(page.getByLabel("Rows per page")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Go to Daemons" })).toHaveAttribute(
     "href",
     /\/o\/[^/]+\/daemons$/u,
   );
   await page.screenshot({ path: `${SHOTS}/00-no-daemon-callout.png`, fullPage: true });
+  await page.goto(`${page.url().split("?")[0]}?q=absent`);
+  await expect(page.getByRole("alert")).toContainText("Add a daemon first");
+  await page.getByRole("link", { name: "Clear filters" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Search triggers")).toHaveCount(0);
+  await expect(page.locator("#triggers-title")).toBeFocused();
   await triggers.startNew();
   await triggers.expectWaitingForDaemon();
   await triggers.exploreEventQualifiers();

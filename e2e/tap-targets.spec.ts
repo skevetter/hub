@@ -11,6 +11,7 @@ test("fields are 44 px on a phone and keep their desktop size above it", async (
   await hub.createOrganization("owner", "Acme");
   const daemon = await hub.connectProviderDaemon("owner", "Acme");
   await hub.seedSlackConnection("owner", "company-slack", "Acme Slack");
+  await hub.seedLegacyTrigger("owner", "existing", "name: existing\non: manual.run\n");
   const triggers = new OrganizationTriggers(page);
   await triggers.open();
 

@@ -7,7 +7,12 @@ import { FormField } from "../components/app/form-field.js";
 import { ClearListFilters, ListFilters, ListFilterSelect } from "../components/app/list-filters.js";
 import { LIST_RESULT_ACTION } from "../components/app/list-result-announcement.js";
 import { DEFAULT_PAGE_SIZE, type PageSize } from "../components/app/page-size.js";
-import { Pagination, type PaginationTarget } from "../components/app/pagination.js";
+import {
+  FocusWhenControlsLeave,
+  hasListControls,
+  Pagination,
+  type PaginationTarget,
+} from "../components/app/pagination.js";
 import { RelativeTime } from "../components/app/relative-time.js";
 import { usePageSizePreference } from "../components/app/use-page-size-preference.js";
 import { Button } from "../components/ui/button.js";
@@ -157,43 +162,57 @@ function DroppedActivityResults({
   const { sizeControl, changeFilter, changeSource } = controls;
   const filtered = hasDropFilters(search);
   const { clear, empty } = useDroppedEmpty(organizationSlug, size, filtered);
-  const { events, nextCursor, previousCursor, startOffset } = data;
-  const older = nextCursor === null ? null : pageTarget(organizationSlug, search, nextCursor);
-  const newer =
-    previousCursor === null ? null : pageTarget(organizationSlug, search, previousCursor);
+  const { events, startOffset } = data;
+  const { newer, older } = droppedPageTargets(data, organizationSlug, search);
   const { summary, announcement } = droppedPageFeedback(
     search,
     events.length,
     startOffset,
     filtered,
   );
-
+  const controlled = hasListControls({ rows: events.length, filtered, newer, older });
   return (
     <>
-      <DroppedActivityFilters
-        search={search}
-        changeFilter={changeFilter}
-        changeSource={changeSource}
-      >
-        {filtered && events.length > 0 ? clear : null}
-      </DroppedActivityFilters>
+      <FocusWhenControlsLeave controls={controlled} fallbackFocusId={headingId} />
+      {controlled ? (
+        <DroppedActivityFilters
+          search={search}
+          changeFilter={changeFilter}
+          changeSource={changeSource}
+        >
+          {filtered && events.length > 0 ? clear : null}
+        </DroppedActivityFilters>
+      ) : null}
       <DataTable label={LABEL} columns={COLUMNS} empty={empty} isEmpty={events.length === 0}>
         {events.map((event) => (
           <DroppedEvent key={event.id} event={event} organizationSlug={organizationSlug} />
         ))}
       </DataTable>
-      <Pagination
-        label="Dropped event pages"
-        position={cursor ?? ""}
-        fallbackFocusId={headingId}
-        summary={summary}
-        announcement={announcement}
-        newer={newer}
-        older={older}
-        pageSize={sizeControl}
-      />
+      {controlled ? (
+        <Pagination
+          label="Dropped event pages"
+          position={cursor ?? ""}
+          fallbackFocusId={headingId}
+          summary={summary}
+          announcement={announcement}
+          newer={newer}
+          older={older}
+          pageSize={sizeControl}
+        />
+      ) : null}
     </>
   );
+}
+
+function droppedPageTargets(
+  { previousCursor, nextCursor }: DroppedActivityPage,
+  organizationSlug: string,
+  search: ActivitySearch,
+) {
+  return {
+    newer: previousCursor === null ? null : pageTarget(organizationSlug, search, previousCursor),
+    older: nextCursor === null ? null : pageTarget(organizationSlug, search, nextCursor),
+  };
 }
 
 function useDroppedEmpty(

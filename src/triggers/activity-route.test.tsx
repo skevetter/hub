@@ -181,7 +181,9 @@ describe("organization activity routes", () => {
       assert.equal(state.intervals.at(-1), 5000);
 
       state.snapshot = { activity: [], nextCursor: null, previousCursor: null };
-      assert.match(await renderRoute("/o/acme%20team/activity"), /No activity/u);
+      const empty = await renderRoute("/o/acme%20team/activity");
+      assert.match(empty, /No activity/u);
+      assert.doesNotMatch(empty, /All statuses|Rows per page/u);
       const filtered = await renderRoute("/o/acme%20team/activity?status=did_not_finish&size=25");
       assert.match(filtered, /No runs match these filters/u);
       assert.match(filtered, /Clear filters/u);
@@ -195,7 +197,9 @@ describe("organization activity routes", () => {
 
       state.snapshot = { events: [], nextCursor: null, previousCursor: null };
       const droppedPath = "/o/acme%20team/activity?view=dropped";
-      assert.match(await renderRoute(droppedPath), /No dropped events/u);
+      const emptyDropped = await renderRoute(droppedPath);
+      assert.match(emptyDropped, /No dropped events/u);
+      assert.doesNotMatch(emptyDropped, /Rows per page/u);
       assert.equal(state.intervals.at(-1), 5000);
       const droppedFiltered = await renderRoute(
         `${droppedPath}&provider=linear&source=linear.comment&reason=unsupported_event&range=24h`,
