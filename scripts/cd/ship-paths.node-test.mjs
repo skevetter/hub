@@ -74,6 +74,8 @@ test("does not ship docs, tests, tooling, or deploy examples alone", () => {
     "src/triggers/fixtures/manual-smoke.json",
     "src/receipt-retention/README.md",
     "lefthook.yml",
+    ".nvmrc",
+    "renovate.json",
     ".oxfmtrc.json",
     "oxlint.strict.json",
     "playwright.config.ts",
@@ -99,9 +101,15 @@ test("does not ship the recent test, workflow, and changed-paths change sets", (
     [".github/workflows/main.yml"],
     ["scripts/cd/changed-paths.mjs", "scripts/cd/changed-paths.node-test.mjs"],
     ["vitest.config.ts", "src/db/runtime/internal/postgres-shutdown.test.ts"],
+    [".nvmrc", "renovate.json", ".github/workflows/ci.yml"],
   ]) {
     assert.equal(shouldShip(tag, paths), false, paths.join(", "));
   }
+});
+
+test("ships when a version file or bot config changes together with a package input", () => {
+  assert.equal(shouldShip(tag, [".nvmrc", "package.json"]), true);
+  assert.equal(shouldShip(tag, ["renovate.json", "Dockerfile"]), true);
 });
 
 function command(t, name, args) {
