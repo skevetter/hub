@@ -5,7 +5,6 @@ import type { Database } from "../../db/types.js";
 import type {
   Provider,
   ProviderApplicationConfiguration,
-  ProviderApplicationIdentity,
   ProviderApplicationStore,
   StoredProviderApplication,
 } from "../index.js";
@@ -386,7 +385,7 @@ function parseRow(row: ProviderConfigurationRow): StoredProviderApplication {
   return {
     provider,
     configuration,
-    identity: identity as ProviderApplicationIdentity,
+    identity,
     version: row.version,
     verifiedAt: new Date(row.verified_at),
     updatedAt: new Date(row.updated_at),

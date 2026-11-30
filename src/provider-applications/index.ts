@@ -822,7 +822,7 @@ function withoutExpectedVersion(
   input: ProviderApplicationConfiguration,
 ): ProviderApplicationConfiguration {
   const { expectedVersion: _expectedVersion, ...configuration } = input;
-  return configuration as ProviderApplicationConfiguration;
+  return configuration;
 }
 
 function sameExternalIdentity(
