@@ -22,7 +22,10 @@ it("does not follow a redirect from the notifications API", async () => {
 
   await assert.rejects(
     client.list({ since: new Date("2026-11-14T09:00:00.000Z"), lastModified: null }),
-    GitHubNotificationsError,
+    (error: unknown) =>
+      error instanceof GitHubNotificationsError &&
+      error.message.includes("fetch failed") &&
+      !error.message.includes("token-canary"),
   );
 
   assert.equal(github.requests.length, 1);

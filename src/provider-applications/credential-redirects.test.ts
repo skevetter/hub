@@ -88,7 +88,7 @@ describe("provider application verification redirects", () => {
   });
 
   it("does not follow a redirect from the best-effort Discord revoke", async () => {
-    const { verifier, trap } = await verifierWithRoutes((redirect) => ({
+    const { verifier, provider, trap } = await verifierWithRoutes((redirect) => ({
       "/api/v10/users/@me": bot,
       "/api/v10/oauth2/token": minted,
       "/api/v10/oauth2/token/revoke": redirect,
@@ -96,6 +96,7 @@ describe("provider application verification redirects", () => {
 
     await verifier.verify("discord", discord);
 
+    assert.ok(provider.requests.some((request) => request.url?.endsWith("/oauth2/token/revoke")));
     assert.equal(trap.requests.length, 0);
   });
 });
