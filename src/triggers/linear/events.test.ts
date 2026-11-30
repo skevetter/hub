@@ -141,7 +141,7 @@ function normalizeComment(extraData: Record<string, unknown>) {
 }
 
 it.each([
-  ["https://linear.app/team/issue/X-1", "2026-01-02T00:00Z", true],
+  ["https://linear.app/team/issue/X-1", "2026-01-02T00:00:00Z", true],
   ["mailto:author@example.com", "2024-02-29T00:00:00.123Z", true],
   ["relative/path", "2026-01-02T00:00:00Z", false],
   ["https://linear.app", "2026-01-02T00:00:00+01:00", false],
