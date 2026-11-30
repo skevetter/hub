@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["./oxlint.strict.json"],
+  "rules": {
+    "max-lines": ["error", { "max": 800, "skipBlankLines": true, "skipComments": true }]
+  },
+  "overrides": [
+    {
+      "files": ["src/db/pg.ts", "src/db/memory.ts", "src/run-timeline/postgres-store.ts"],
+      "rules": {
+        "max-params": ["error", { "max": 4 }],
+        "typescript/no-non-null-assertion": "error"
+      }
+    },
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.contract.ts",
+        "src/e2e/**",
+        "src/test-utils/**"
+      ],
+      "rules": {
+        "max-lines": "off",
+        "max-lines-per-function": "off",
+        "typescript/no-non-null-assertion": "error"
+      }
+    }
+  ]
+}

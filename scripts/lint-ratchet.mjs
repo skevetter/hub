@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Lint ratchet: findings may stay at the counts in lint-baseline.json but never grow, and a fix
-// must lower the baseline in the same change. --diagnostics reads findings from a JSON file:
+// must lower the baseline in the same change. Findings come from oxlint.ratchet.json over the
+// whole tree; --diagnostics reads them from a JSON file instead:
 // [{ "file", "rule", "line", "column", "message" }].
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -16,6 +17,7 @@ import {
   pickFiles,
   tally,
 } from "./lint-ratchet/baseline.mjs";
+import { collectDiagnostics } from "./lint-ratchet/collect.mjs";
 import { reportLines, summaryLine } from "./lint-ratchet/report.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -158,10 +160,8 @@ function readRenames(base) {
   return parseRenames(output);
 }
 
-function readDiagnostics(file) {
-  if (file === undefined) {
-    throw new Error("lint ratchet: pass --diagnostics <file>; the oxlint runner is not wired yet");
-  }
+async function readDiagnostics(file) {
+  if (file === undefined) return collectDiagnostics(root);
   return assertFindings(JSON.parse(readFileSync(path.resolve(root, file), "utf8")));
 }
 
@@ -170,11 +170,11 @@ function readBaseline(file) {
   return existsSync(resolved) ? parseBaseline(readFileSync(resolved, "utf8")) : undefined;
 }
 
-function main() {
+async function main() {
   const options = parseArgs(process.argv.slice(2));
   const outcome = evaluate({
     baseline: readBaseline(options.baseline),
-    diagnostics: readDiagnostics(options.diagnostics),
+    diagnostics: await readDiagnostics(options.diagnostics),
     renames: readRenames(options.base),
     files: normalizeFiles(options.files, root, process.cwd()),
     update: options.update,
@@ -188,7 +188,7 @@ function main() {
 
 if (import.meta.main) {
   try {
-    main();
+    await main();
   } catch (error) {
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 2;
