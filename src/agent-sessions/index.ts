@@ -205,7 +205,8 @@ export class AgentSessions {
     const agent = await input.connection.get(session.agentId);
     const ownsState = {
       created: action === "created",
-      oneShot: id === deriveSessionId(session.projectId, `execution:${input.executionId}`),
+      originatedSession:
+        id === deriveSessionId(session.projectId, `execution:${input.executionId}`),
       started: current.status === "running",
     };
     if (!agent.archivedAt && isInterrupted(agent.status, ownsState)) {
@@ -437,14 +438,15 @@ function fingerprint(value: unknown): string {
     .digest("hex");
 }
 
-// A closed agent left by an earlier turn is resumed by the daemon on send. Closed state
-// that this execution produced itself means the agent died while working for it.
+// A closed agent left by an earlier turn is resumed by the daemon on send. Closed state that
+// this execution may have caused (it created the agent or its session, or already started)
+// stays an interruption, because resuming would hide a death during its own work.
 function isInterrupted(
   status: string,
-  owns: { created: boolean; oneShot: boolean; started: boolean },
+  owns: { created: boolean; originatedSession: boolean; started: boolean },
 ): boolean {
   if (status === "error") return true;
-  return status === "closed" && (owns.created || owns.oneShot || owns.started);
+  return status === "closed" && (owns.created || owns.originatedSession || owns.started);
 }
 
 function isActive(execution: AgentExecutionRecord): boolean {
