@@ -6,6 +6,7 @@ import {
   ProductMark,
 } from "../components/app/auth-layout.js";
 import { AuthActions } from "../components/app/auth-form.js";
+import { PageHeader } from "../components/app/page.js";
 import { Alert } from "../components/ui/alert.js";
 import { Button } from "../components/ui/button.js";
 
@@ -77,6 +78,25 @@ export function FailedEntry({
         </AuthActions>
       </AuthCard>
     </AuthLayout>
+  );
+}
+
+/** The failed read as the page body, when the dashboard's frame is already on screen. */
+export function AccountReadFailure({
+  message,
+  retrying,
+  onRetry,
+}: {
+  message: string;
+  retrying: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <PageHeader title="Paseo Hub could not load your account" description={message}>
+      <Button type="button" disabled={retrying} onClick={onRetry}>
+        {retrying ? "Retrying..." : "Try again"}
+      </Button>
+    </PageHeader>
   );
 }
 

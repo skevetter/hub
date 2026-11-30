@@ -1,6 +1,8 @@
 import { useLocation } from "@tanstack/react-router";
+import type { ComponentProps } from "react";
 import { CircleQuestionMark, Ellipsis, Search, type LucideIcon } from "lucide-react";
 
+import { AccountReadFailure } from "../auth/account-states.js";
 import { Page } from "../components/app/page.js";
 import { Skeleton } from "../components/ui/skeleton.js";
 import {
@@ -61,6 +63,25 @@ export function useFramedRoute(): boolean {
 
 /** The first frame of a dashboard page while the account is unknown. */
 export function ShellFrameSkeleton() {
+  const frame = useFrame();
+  return (
+    <ShellFrame {...frame}>
+      <RoutePending label="Loading workspace" />
+    </ShellFrame>
+  );
+}
+
+/** The same frame once the account read has failed: the page's name stays, and so does the way to try again. */
+export function ShellFrameFailed(props: ComponentProps<typeof AccountReadFailure>) {
+  const frame = useFrame();
+  return (
+    <ShellFrame {...frame} loading={false}>
+      <AccountReadFailure {...props} />
+    </ShellFrame>
+  );
+}
+
+function useFrame() {
   const { breadcrumbs } = usePageContext();
   const scope = usePresentedTenantScope();
   const base = scope === undefined ? undefined : `/o/${scope.organizationSlug}`;
@@ -68,11 +89,7 @@ export function ShellFrameSkeleton() {
   const active = useActiveDestination(base === undefined ? [] : destinations(base, all));
   const activeSection =
     base === undefined || active === undefined ? undefined : active.slice(base.length + 1);
-  return (
-    <ShellFrame trail={breadcrumbs} activeSection={activeSection}>
-      <RoutePending label="Loading workspace" />
-    </ShellFrame>
-  );
+  return { trail: breadcrumbs, activeSection };
 }
 
 /**
@@ -83,11 +100,14 @@ export function ShellFrameSkeleton() {
 export function ShellFrame({
   trail,
   activeSection,
+  loading = true,
   children,
 }: {
   trail: readonly CrumbEntry[];
   /** The rail destination the URL is under, as its section path. */
   activeSection: string | undefined;
+  /** False once the frame holds an answer rather than a wait. */
+  loading?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -95,7 +115,11 @@ export function ShellFrame({
       <Sidebar collapsible="icon" aria-hidden="true">
         <FrameRail activeSection={activeSection} />
       </Sidebar>
-      <SidebarInset aria-label="Loading Paseo Hub" aria-busy="true" className={INSET_CLASS}>
+      <SidebarInset
+        aria-label={loading ? "Loading Paseo Hub" : "Paseo Hub"}
+        aria-busy={loading ? "true" : undefined}
+        className={INSET_CLASS}
+      >
         <FramePhoneHeader trail={trail} />
         <SiteHeaderFrame aria-hidden="true" inert>
           <DesktopTrail trail={trail} />
