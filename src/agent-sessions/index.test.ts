@@ -187,6 +187,59 @@ test("same-key arrivals share an agent; an earlier completion cannot archive new
   expect(f.connection.restorations).toBe(1);
 });
 
+function closeAgent(connection: TestAgents, agentId: string) {
+  const agent = connection.agents.get(agentId);
+  if (!agent) throw new Error("missing agent");
+  connection.agents.set(agentId, { ...agent, status: "closed" });
+}
+
+test("a follow-up resumes a continuation agent the daemon closed while idle", async () => {
+  const f = await fixture();
+  const first = await f.arrival();
+  const { agentId } = await first.dispatch();
+  await f.database.transitionAgentExecution(first.executionId, "succeeded");
+  closeAgent(f.connection, agentId);
+  const second = await f.arrival();
+  expect(await second.dispatch()).toMatchObject({ agentId, action: "continued" });
+  expect(f.connection.creates).toHaveLength(1);
+  expect(f.connection.deliveries.map((item) => item.agentId)).toEqual([agentId, agentId]);
+});
+
+test("a lost status read on a closed continuation agent is retried and still resumes", async () => {
+  const f = await fixture();
+  const first = await f.arrival();
+  const { agentId } = await first.dispatch();
+  await f.database.transitionAgentExecution(first.executionId, "succeeded");
+  closeAgent(f.connection, agentId);
+  const second = await f.arrival();
+  vi.spyOn(f.connection, "get").mockRejectedValueOnce(new Error("response lost"));
+  await expect(second.dispatch()).rejects.toThrow("response lost");
+  expect(await second.dispatch()).toMatchObject({ agentId });
+  expect(f.connection.deliveries).toHaveLength(2);
+});
+
+test("an agent created for this execution that is already closed stays interrupted", async () => {
+  const f = await fixture();
+  const request = await f.arrival();
+  vi.spyOn(f.connection, "create").mockImplementationOnce(async () => {
+    const agent = { id: randomUUID(), workspaceId: randomUUID(), status: "idle" as const };
+    f.connection.agents.set(agent.id, { ...agent, status: "closed" });
+    return agent;
+  });
+  await expect(request.dispatch()).rejects.toThrow("agent_interrupted");
+  expect(f.connection.deliveries).toEqual([]);
+});
+
+test("an execution that already started on an agent that then closed is not sent again", async () => {
+  const f = await fixture();
+  const request = await f.arrival();
+  const { agentId } = await request.dispatch();
+  await f.database.transitionAgentExecution(request.executionId, "running");
+  closeAgent(f.connection, agentId);
+  await expect(request.dispatch()).rejects.toThrow("agent_interrupted");
+  expect(f.connection.deliveries).toHaveLength(1);
+});
+
 test("session tools keep each arrival's destination and reject stale or foreign execution IDs", async () => {
   const f = await fixture();
   const first = await f.arrival();

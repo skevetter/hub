@@ -171,7 +171,7 @@ export class AgentSessions {
     scope: DispatchScope,
     options: DaemonCreateAgentOptions | undefined,
   ) {
-    await this.requireActiveExecution(input.executionId);
+    const current = await this.requireActiveExecution(input.executionId);
     const selection = await this.selectDispatchSession(input, scope, options);
     if (selection === undefined) return undefined;
     const { id } = selection;
@@ -203,7 +203,12 @@ export class AgentSessions {
       session.agentId,
     );
     const agent = await input.connection.get(session.agentId);
-    if (!agent.archivedAt && (agent.status === "closed" || agent.status === "error")) {
+    const ownsState = {
+      created: action === "created",
+      oneShot: id === deriveSessionId(session.projectId, `execution:${input.executionId}`),
+      started: current.status === "running",
+    };
+    if (!agent.archivedAt && isInterrupted(agent.status, ownsState)) {
       throw new AgentSessionError("agent_interrupted");
     }
     if (agent.archivedAt) {
@@ -430,6 +435,16 @@ function fingerprint(value: unknown): string {
       ),
     )
     .digest("hex");
+}
+
+// A closed agent left by an earlier turn is resumed by the daemon on send. Closed state
+// that this execution produced itself means the agent died while working for it.
+function isInterrupted(
+  status: string,
+  owns: { created: boolean; oneShot: boolean; started: boolean },
+): boolean {
+  if (status === "error") return true;
+  return status === "closed" && (owns.created || owns.oneShot || owns.started);
 }
 
 function isActive(execution: AgentExecutionRecord): boolean {
