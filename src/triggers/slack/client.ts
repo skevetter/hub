@@ -108,9 +108,9 @@ interface SlackBotClientOptions {
 
 export function createSlackBotClient(options: SlackBotClientOptions): SlackBotClient {
   const request = options.fetch ?? fetch;
-  const { call, callJson } = createPostCalls(options, request);
+  const { call } = createPostCalls(options, request);
   const queryJson = createQueryCall(options, request);
-  const { lookupUserName, downloadAttachment } = createResourceReaders(options, request, callJson);
+  const { lookupUserName, downloadAttachment } = createResourceReaders(options, request, queryJson);
 
   return {
     sendMessage: (input) =>
@@ -159,28 +159,7 @@ function createPostCalls(options: SlackBotClientOptions, request: typeof fetch) 
     assertSlackApiSuccess(result);
   }
 
-  async function callJson(
-    organizationId: string,
-    teamId: string,
-    method: string,
-    body: Record<string, string>,
-  ): Promise<unknown> {
-    const token = await options.tokenForWorkspace(organizationId, teamId);
-    if (token === undefined) throw new Error("Slack workspace is not connected");
-    const response = await request(`https://slack.com/api/${method}`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json; charset=utf-8",
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(options.requestTimeoutMs ?? SLACK_API_TIMEOUT_MS),
-    });
-    if (!response.ok) throw new Error(`Slack API HTTP ${response.status}`);
-    return response.json();
-  }
-
-  return { call, callJson };
+  return { call };
 }
 
 function createQueryCall(options: SlackBotClientOptions, request: typeof fetch) {
@@ -314,7 +293,7 @@ function threadPageCursor(result: ThreadPage): string | undefined {
 function createResourceReaders(
   options: SlackBotClientOptions,
   request: typeof fetch,
-  callJson: ReturnType<typeof createPostCalls>["callJson"],
+  queryJson: ReturnType<typeof createQueryCall>,
 ) {
   async function downloadAttachment(input: {
     organizationId: string;
@@ -324,7 +303,7 @@ function createResourceReaders(
     const token = await options.tokenForWorkspace(input.organizationId, input.teamId);
     if (token === undefined) throw new Error("Slack workspace is not connected");
     const result = SlackFileInfoSchema.parse(
-      await callJson(input.organizationId, input.teamId, "files.info", { file: input.fileId }),
+      await queryJson(input.organizationId, input.teamId, "files.info", { file: input.fileId }),
     );
     if (!result.ok || result.file?.id !== input.fileId) {
       throw new Error(`Slack file ${input.fileId} is unavailable`);
@@ -349,7 +328,7 @@ function createResourceReaders(
     userId: string;
   }): Promise<string | undefined> {
     const result = SlackUserInfoSchema.parse(
-      await callJson(input.organizationId, input.teamId, "users.info", { user: input.userId }),
+      await queryJson(input.organizationId, input.teamId, "users.info", { user: input.userId }),
     );
     if (!result.ok) throw new Error(`Slack API ${result.error ?? "unknown_error"}`);
     return result.user?.name;

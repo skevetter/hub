@@ -14,6 +14,9 @@ on:
       nightly:
         type: boolean
         default: false
+      node-version:
+        type: string
+        default: "24"
 
 permissions: {}
 
@@ -22,7 +25,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  PASEO_E2E_COMMIT: 2b3559b107243306986176b80beb0e779f9fe53e
+  PASEO_E2E_COMMIT: 57bdc689cc2db3b310e3588cf535137114a317d4
 
 jobs:
   changes:
@@ -42,7 +45,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24"
+          node-version: ${{ inputs.node-version || '24' }}
       - name: Classify paths
         id: paths
         env:
@@ -64,7 +67,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24"
+          node-version: ${{ inputs.node-version || '24' }}
           cache: "npm"
       - run: npm ci
       - run: docker build --check .
@@ -122,7 +125,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24"
+          node-version: ${{ inputs.node-version || '24' }}
       - run: npm run docker:smoke
 
   unit:
@@ -144,7 +147,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24"
+          node-version: ${{ inputs.node-version || '24' }}
           cache: "npm"
       - run: npm ci
       - name: Build
@@ -187,7 +190,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24"
+          node-version: ${{ inputs.node-version || '24' }}
           cache: "npm"
       - name: Require the exact Paseo companion commit
         run: |
@@ -209,7 +212,7 @@ jobs:
             paseo-source/node_modules
             paseo-source/packages/*/node_modules
             paseo-source/packages/*/dist
-          key: paseo-server-${{ runner.os }}-${{ runner.arch }}-node24-${{ env.PASEO_E2E_COMMIT }}
+          key: paseo-server-${{ runner.os }}-${{ runner.arch }}-node${{ inputs.node-version || '24' }}-${{ env.PASEO_E2E_COMMIT }}
       - name: Build exact Paseo source
         if: steps.paseo-cache.outputs.cache-hit != 'true'
         working-directory: paseo-source
@@ -239,7 +242,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24"
+          node-version: ${{ inputs.node-version || '24' }}
           cache: "npm"
       - name: Require the exact Paseo companion commit
         run: |
@@ -283,7 +286,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24"
+          node-version: ${{ inputs.node-version || '24' }}
       - name: Download pinned workflow linters
         working-directory: ${{ runner.temp }}
         run: |
@@ -317,7 +320,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24"
+          node-version: ${{ inputs.node-version || '24' }}
       - name: Check required results
         env:
           NEEDS: ${{ toJSON(needs) }}
