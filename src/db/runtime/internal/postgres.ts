@@ -10,13 +10,12 @@ import { DatabaseUnavailableError, toDatabaseError } from "../../errors.js";
 import type {
   DatabaseRuntime,
   DatabaseRuntimeBundle,
-  QueryHandle,
   DrizzleHandle,
   QueryResult,
   QueryRow,
   TransactionHandle,
 } from "../index.js";
-import { postgresLocks } from "../locks/index.js";
+import { postgresLocks, type LockConnection } from "../locks/index.js";
 import { runtimeFile } from "../../../runtime-files.js";
 import { TransactionRollback } from "./transaction-rollback.js";
 
@@ -131,13 +130,13 @@ class PostgresRuntime implements DatabaseRuntime {
     }
   }
 
-  async withConnection<T>(operation: (connection: QueryHandle) => Promise<T>): Promise<T> {
+  async withConnection<T>(operation: (connection: LockConnection) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     try {
       const result = await operation(new PostgresQueryHandle(client, this.pool));
       // Session state such as an advisory lock ended with the connection, so the operation ran
       // without what it asked for.
-      if (this.pool.hasFailed(client)) {
+      if (this.pool.wasDropped(client)) {
         throw new DatabaseUnavailableError("database connection was lost during the operation");
       }
       return result;
@@ -164,6 +163,10 @@ class PostgresQueryHandle implements TransactionHandle {
 
   rollback(result: unknown): never {
     throw new TransactionRollback(result);
+  }
+
+  discard() {
+    this.pool.discard(this.client);
   }
 }
 

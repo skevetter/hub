@@ -8,17 +8,17 @@ vi.mock("./pool.js", () => ({ createPool }));
 
 const client = { id: "client" };
 
-function fakePool(options: { failed: boolean; failOn?: string }) {
+function fakePool(options: { dropped: boolean; failOn?: string }) {
   const pool = {
     runQuery: vi.fn((_client: unknown, sql: string) =>
-      sql === options.failOn
+      options.failOn !== undefined && sql.includes(options.failOn)
         ? Promise.reject(new Error("connection lost"))
         : Promise.resolve({ rows: [], rowCount: 0 }),
     ),
     connect: vi.fn().mockResolvedValue(client),
     releaseClient: vi.fn(),
     discard: vi.fn(),
-    hasFailed: vi.fn().mockReturnValue(options.failed),
+    wasDropped: vi.fn().mockReturnValue(options.dropped),
     end: vi.fn().mockResolvedValue(undefined),
     options: {},
   };
@@ -32,7 +32,7 @@ describe("PostgreSQL runtime after a lost connection", () => {
   });
 
   it("fails an operation whose connection failed and still releases the client", async () => {
-    const pool = fakePool({ failed: true });
+    const pool = fakePool({ dropped: true });
     const { locks } = await createPostgresRuntime("postgresql://127.0.0.1/test");
 
     await assert.rejects(
@@ -44,14 +44,33 @@ describe("PostgreSQL runtime after a lost connection", () => {
   });
 
   it("returns the result of an operation on a healthy connection", async () => {
-    fakePool({ failed: false });
+    fakePool({ dropped: false });
     const { locks } = await createPostgresRuntime("postgresql://127.0.0.1/test");
 
     assert.equal(await locks.withLock("key", () => Promise.resolve("done")), "done");
   });
 
+  it("closes a connection whose advisory unlock failed and keeps the result", async () => {
+    const pool = fakePool({ dropped: false, failOn: "pg_advisory_unlock" });
+    const { locks } = await createPostgresRuntime("postgresql://127.0.0.1/test");
+
+    assert.equal(await locks.withLock("key", () => Promise.resolve("done")), "done");
+
+    assert.deepEqual(pool.discard.mock.calls, [[client]]);
+    assert.deepEqual(pool.releaseClient.mock.calls, [[client]]);
+  });
+
+  it("keeps a connection whose advisory unlock succeeded", async () => {
+    const pool = fakePool({ dropped: false });
+    const { locks } = await createPostgresRuntime("postgresql://127.0.0.1/test");
+
+    await locks.withLock("key", () => Promise.resolve("done"));
+
+    assert.deepEqual(pool.discard.mock.calls, []);
+  });
+
   it("closes a client whose rollback failed and keeps the original error", async () => {
-    const pool = fakePool({ failed: false, failOn: "rollback" });
+    const pool = fakePool({ dropped: false, failOn: "rollback" });
     const { runtime } = await createPostgresRuntime("postgresql://127.0.0.1/test");
     const original = new Error("operation failed");
 
