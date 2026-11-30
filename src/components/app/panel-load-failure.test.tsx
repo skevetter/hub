@@ -25,12 +25,14 @@ vi.mock("../../operator/functions.js", () => ({
 vi.mock("../../provider-applications/functions.js", () => ({
   providerApplicationsOverview: () => undefined,
 }));
+const failure = vi.hoisted(() => ({ message: null as string | null }));
+
 vi.mock("../../queries/index.js", async (importOriginal) => ({
   ...(await importOriginal<typeof Queries>()),
   useSnapshotQuery: () => ({
     status: "error",
     data: undefined,
-    error: null,
+    error: failure.message,
     refetch: () => undefined,
     isFetching: false,
     refreshFailure: null,
@@ -52,3 +54,16 @@ it.each(panels)(
     expect(html).not.toMatch(/reload the page/iu);
   },
 );
+
+it("keeps the server's own message and its reference beside Try again", () => {
+  failure.message =
+    "Hub couldn't load your apps. Try again. If it happens again, quote reference 12345678 when reporting it.";
+  try {
+    const html = renderToStaticMarkup(<AppsPanel organizationId="orbit-id" />);
+    expect(html).toContain("quote reference 12345678");
+    expect(html).toContain("Try again");
+    expect(html).not.toMatch(/reload the page/iu);
+  } finally {
+    failure.message = null;
+  }
+});

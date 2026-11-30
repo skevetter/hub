@@ -95,10 +95,10 @@ function operatorErrorMessage(error: unknown, operation: string): string {
     if (error.name === "OperatorOrganizationNotFoundError") return "Organization not found.";
   }
   if (operation === "operator.organizations") {
-    return "Hub couldn't load the operator organization list. Reload the page.";
+    return "Hub couldn't load the operator organization list. Try again.";
   }
   if (operation === "operator.snapshot") {
-    return "Hub couldn't load this organization's entitlement state. Reload the organization.";
+    return "Hub couldn't load this organization's entitlement state. Try again.";
   }
   if (operation === "operator.override") {
     return "Hub couldn't save the entitlement override. Reload its current state before submitting again.";
