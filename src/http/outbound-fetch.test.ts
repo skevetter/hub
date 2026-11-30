@@ -31,6 +31,16 @@ describe("outboundFetch", () => {
     assert.equal(inits[0]?.redirect, "error");
   });
 
+  it("keeps headers and a followed redirect mode the caller chose", async () => {
+    const { request, inits } = recordingFetch();
+    const headers = new Headers({ authorization: "Bearer token" });
+
+    await outboundFetch(request)("https://example.test/a", { headers, redirect: "follow" });
+
+    assert.equal(inits[0]?.headers, headers);
+    assert.equal(inits[0]?.redirect, "follow");
+  });
+
   it("keeps a redirect mode the caller chose", async () => {
     const { request, inits } = recordingFetch();
 
