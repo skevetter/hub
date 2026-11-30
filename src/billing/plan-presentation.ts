@@ -42,7 +42,7 @@ export const HUB_PLAN_PRESENTATIONS: BillingPlanPresentations = {
       { key: "daemon-location", label: "Daemons run on your machines", tooltip: null },
       {
         key: "shared-model",
-        label: "Same projects, workflows, and activity",
+        label: "Same triggers and activity",
         tooltip: null,
       },
     ],

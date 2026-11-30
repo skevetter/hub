@@ -385,11 +385,9 @@ function GetStarted({
       open={open}
       onOpenChange={setOpen}
       title="Getting started"
-      description={
-        snapshot.sessionStarted === null
-          ? "Connect an app and a daemon, create a trigger, and run it."
-          : "Connect a daemon, talk to an agent on it, then let events start one."
-      }
+      {...(snapshot.sessionStarted === null
+        ? { description: "Connect an app and a daemon, create a trigger, and run it." }
+        : {})}
       status={<StatusPill tone="neutral">{progress}</StatusPill>}
     >
       <div className="grid gap-4">
