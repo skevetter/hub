@@ -80,7 +80,10 @@ function useStalled(waiting: boolean): boolean {
   useEffect(() => {
     if (!waiting) return undefined;
     const timer = setTimeout(() => setStalled(true), STALLED_AFTER_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      setStalled(false);
+    };
   }, [waiting]);
   return stalled;
 }
@@ -211,7 +214,12 @@ function WaitingChecks() {
         <li>You approved the sign-in in the browser tab the command opened.</li>
       </ul>
       <p>
-        <a href={DAEMON_DOCS_URL} target="_blank" rel="noreferrer">
+        <a
+          href={DAEMON_DOCS_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="text-link underline underline-offset-2"
+        >
           Daemon setup guide
         </a>
       </p>

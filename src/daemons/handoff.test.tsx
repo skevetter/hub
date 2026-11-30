@@ -187,6 +187,22 @@ describe("the daemon handoff screen", () => {
     assert.match(screen, /Continue/u);
   });
 
+  it("drops the grant command on the poll after the grant is run", () => {
+    const screenFor = (permissions: string[]) =>
+      markup(
+        daemonLink({
+          status: "success",
+          error: null,
+          data: listing([daemon({ slug: "workshop", permissions })]),
+        }),
+      );
+
+    assert.ok(screenFor([]).includes("paseo hub permissions grant hub.execute"));
+    const granted = screenFor(["hub.execute"]);
+    assert.ok(!granted.includes("paseo hub permissions grant"));
+    assert.match(granted, /workshop is connected to this Hub/u);
+  });
+
   it("lists what to check only once the wait has run long", () => {
     assert.doesNotMatch(markup({ state: "waiting" }), /Still waiting/u);
     const screen = markup({ state: "waiting" }, { stalled: true });
