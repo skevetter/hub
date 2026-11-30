@@ -1,10 +1,8 @@
 import { useServerFn } from "@tanstack/react-start";
-import { Card } from "../components/app/card.js";
 import { CodeBlock } from "../components/app/copy-field.js";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine } from "../components/app/loading.js";
 import { Section } from "../components/app/section.js";
-import { Steps } from "../components/app/steps.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { triggerSteps } from "./functions.js";
 import type { TriggerReadScope } from "./read-runs.js";
@@ -14,7 +12,7 @@ export function TriggerReadSteps({ organizationSlug, triggerId }: TriggerReadSco
   const load = useServerFn(triggerSteps);
   const snapshot = useSnapshotQuery({
     queryKey: ["triggers", organizationSlug, "steps", triggerId],
-    queryFn: () => load({ data: { organizationSlug, triggerId } }),
+    queryFn: ({ signal }) => load({ data: { organizationSlug, triggerId }, signal }),
   });
   if (snapshot.status === "pending") {
     return (
@@ -41,12 +39,13 @@ export function TriggerReadSteps({ organizationSlug, triggerId }: TriggerReadSco
 export function TriggerStepsSection({ view }: { view: TriggerStepsView | null }) {
   if (view === null || view.status === "unavailable") return null;
   return (
-    <Section title="Steps" description={hostSentence(view)}>
-      <Steps>
-        {view.steps.map((step) => (
-          <StepCard key={step.id} step={step} />
+    <Section title="Steps">
+      <p className="text-sm wrap-anywhere text-muted-foreground">{hostSentence(view)}</p>
+      <ol aria-label="Steps" className="grid divide-y divide-border">
+        {view.steps.map((step, index) => (
+          <TriggerStep key={step.id} step={step} position={index + 1} />
         ))}
-      </Steps>
+      </ol>
     </Section>
   );
 }
@@ -56,17 +55,22 @@ function hostSentence({ daemon, cwd, steps }: { daemon: string; cwd: string; ste
   return `${lead} on ${daemon} in ${cwd}.`;
 }
 
-function StepCard({ step }: { step: TriggerStepView }) {
+function TriggerStep({ step, position }: { step: TriggerStepView; position: number }) {
   return (
-    <Card title={step.id} description={step.agent ?? "Script"}>
+    <li className="grid min-w-0 gap-2 py-4 first:pt-0 last:pb-0">
+      <h3 className="text-sm wrap-anywhere text-foreground">
+        <span className="text-muted-foreground">{position}. </span>
+        <span className="font-mono">{step.id}</span>
+      </h3>
+      <p className="text-sm text-muted-foreground">{step.agent ?? "Script"}</p>
       {step.condition === null ? null : (
-        <p className="text-sm break-words text-muted-foreground">
+        <p className="text-sm wrap-anywhere text-muted-foreground">
           Runs only if <span className="font-mono">{step.condition}</span>
         </p>
       )}
       <CodeBlock label={`${step.kind === "script" ? "Script" : "Prompt"} of step ${step.id}`}>
         {step.text}
       </CodeBlock>
-    </Card>
+    </li>
   );
 }
