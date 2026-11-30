@@ -60,6 +60,14 @@ describe("run timeline UI", () => {
     );
   });
 
+  it("names a failed or timed out run as the list does, with the exact status beside it", () => {
+    const status = (value: "failed" | "timed_out" | "succeeded") =>
+      render({ ...runDetailFixture, timeline: { ...runDetailFixture.timeline, status: value } });
+    assert.match(status("failed"), /Did not finish.*Failed/u);
+    assert.match(status("timed_out"), /Did not finish.*Timed out/u);
+    assert.doesNotMatch(status("succeeded"), /Did not finish/u);
+  });
+
   it("shows the stopping person's name and the current cleanup outcome", () => {
     const detail: RunDetailSnapshot = {
       ...runDetailFixture,
