@@ -1,17 +1,34 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { createServer, type ServerResponse } from "node:http";
+import { EventEmitter, once } from "node:events";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { afterEach, it, vi } from "vitest";
 import { WebSocketServer, type WebSocket } from "ws";
-import { createDiscordBotClient, DiscordLoginTimeoutError, type DiscordBotClient } from "./bot.js";
+import {
+  createDiscordBotClient,
+  DISCORD_LOGIN_TIMEOUT_MS,
+  DiscordLoginTimeoutError,
+  type DiscordBotClient,
+} from "./bot.js";
 
-const LOGIN_TIMEOUT_MS = 2_000;
+const FOUR_SHARD_BUDGET = DISCORD_LOGIN_TIMEOUT_MS + 3 * 6_500;
+const PACED_SLOT_MS = 5_750;
+type RateLimitHeader = "Retry-After" | "X-RateLimit-Reset-After";
+
+interface GatewayOptions {
+  stall?: "discovery" | "upgrade";
+  rateLimit?: { header: RateLimitHeader; seconds: string };
+  remaining?: number;
+  shards?: number;
+}
+
 let fixture: Awaited<ReturnType<typeof openGateway>> | undefined;
 let bot: DiscordBotClient | undefined;
 
 afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   try {
     await bot?.stop();
@@ -23,12 +40,12 @@ afterEach(async () => {
 });
 
 it("aborts delayed discovery and prevents dialing after timeout and stop", async () => {
-  const { gateway, client } = await setupGateway("discovery");
+  const { gateway, client } = await setupGateway({ stall: "discovery" });
   const timedOut = expectDeadline(client);
   const reply = await gateway.discovery;
   const closed = once(reply, "close", { signal: AbortSignal.timeout(2_000) });
 
-  await vi.advanceTimersByTimeAsync(LOGIN_TIMEOUT_MS);
+  await vi.advanceTimersByTimeAsync(DISCORD_LOGIN_TIMEOUT_MS);
   await timedOut;
   await client.stop();
   await closed;
@@ -46,7 +63,7 @@ it("terminates a socket that never sends HELLO without redialing after stop", as
   const socket = await gateway.connection;
   const closed = once(socket, "close", { signal: AbortSignal.timeout(2_000) });
 
-  await vi.advanceTimersByTimeAsync(LOGIN_TIMEOUT_MS);
+  await vi.advanceTimersByTimeAsync(DISCORD_LOGIN_TIMEOUT_MS);
   await timedOut;
   await client.stop();
   await closed;
@@ -56,12 +73,12 @@ it("terminates a socket that never sends HELLO without redialing after stop", as
 });
 
 it("terminates a pending WebSocket upgrade at the deadline", async () => {
-  const { gateway, client } = await setupGateway("upgrade");
+  const { gateway, client } = await setupGateway({ stall: "upgrade" });
   const timedOut = expectDeadline(client);
   const socket = await gateway.upgrade;
   const closed = once(socket, "end", { signal: AbortSignal.timeout(2_000) });
 
-  await vi.advanceTimersByTimeAsync(LOGIN_TIMEOUT_MS);
+  await vi.advanceTimersByTimeAsync(DISCORD_LOGIN_TIMEOUT_MS);
   await timedOut;
   await closed;
   assert.equal(gateway.upgrades, 1);
@@ -89,49 +106,154 @@ it("preserves classification for a real 4004 close", async () => {
   });
 });
 
-function expectDeadline(client: DiscordBotClient) {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  return assert.rejects(client.start(), DiscordLoginTimeoutError);
+it.each<RateLimitHeader>(["Retry-After", "X-RateLimit-Reset-After"])(
+  "retries discovery after a short %s and reaches READY",
+  async (header) => {
+    const { gateway, client } = await setupGateway({ rateLimit: { header, seconds: "0.1" } });
+    gateway.ws.on("connection", (socket) => answerIdentify(socket, gateway.url));
+    await client.start();
+    assert.equal(client.getSelfUserId(), "100");
+    assert.equal(gateway.discoveryRequests, 2);
+    assert.equal(gateway.upgrades, 1);
+  },
+);
+
+it("clears a long Retry-After wait and never dials after the deadline", async () => {
+  const { gateway, client } = await setupGateway({
+    rateLimit: { header: "Retry-After", seconds: "60" },
+  });
+  useFakeLoginClock();
+  const timedOut = assert.rejects(client.start(), {
+    name: "DiscordLoginTimeoutError",
+    timeoutMs: DISCORD_LOGIN_TIMEOUT_MS,
+  });
+  const reply = await gateway.discovery;
+  await once(reply, "close", { signal: AbortSignal.timeout(2_000) });
+  await waitForTimers(3);
+
+  await vi.advanceTimersByTimeAsync(DISCORD_LOGIN_TIMEOUT_MS);
+  await timedOut;
+  await client.stop();
+  assert.equal(reply.writableFinished, false);
+  assert.equal(vi.getTimerCount(), 0);
+  assert.equal(gateway.discoveryRequests, 1);
+  assert.equal(gateway.upgrades, 0);
+});
+
+it("allows four shards in a single identify bucket to reach READY", async () => {
+  const { gateway, client } = await setupGateway({ shards: 4 });
+  const identifies = new EventEmitter();
+  gateway.ws.on("connection", (socket) =>
+    answerIdentify(socket, gateway.url, () => identifies.emit("identify")),
+  );
+  useFakeLoginClock();
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  const firstIdentify = once(identifies, "identify");
+  const started = client.start();
+  await firstIdentify;
+  await waitForTimers(2);
+  for (let slot = 1; slot < 4; slot++) {
+    const identified = once(identifies, "identify");
+    await vi.advanceTimersByTimeAsync(PACED_SLOT_MS);
+    await identified;
+  }
+  await started;
+  assert.equal(client.getSelfUserId(), "100");
+  assert.equal(gateway.upgrades, 4);
+}, 5_000);
+
+it("expires at the extended budget and cancels queued identifies", async () => {
+  const { gateway, client } = await setupGateway({
+    stall: "discovery",
+    shards: 4,
+  });
+  useFakeLoginClock();
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  const timedOut = assert.rejects(client.start(), {
+    name: "DiscordLoginTimeoutError",
+    timeoutMs: FOUR_SHARD_BUDGET,
+  });
+  const reply = await gateway.discovery;
+  await vi.advanceTimersByTimeAsync(1_000);
+  const peers = await discoverPeers(gateway, reply);
+
+  await vi.advanceTimersByTimeAsync(FOUR_SHARD_BUDGET - 2_000);
+  let identified = 0;
+  const ready = () => {
+    identified += 1;
+  };
+  for (const socket of peers.slice(0, 3)) answerIdentify(socket, gateway.url, ready);
+  await waitForTimers(2);
+  const closed = Promise.all(peers.map((peer) => once(peer, "close")));
+  await vi.advanceTimersByTimeAsync(999);
+  assert.equal(gateway.ws.clients.size, 4);
+  await vi.advanceTimersByTimeAsync(1);
+  await timedOut;
+  await client.stop();
+  await closed;
+  assert.equal(vi.getTimerCount(), 0);
+  assert.equal(identified, 1);
+  assert.equal(gateway.upgrades, 4);
+}, 5_000);
+
+it("starts no identify waits when Discord reports no remaining sessions", async () => {
+  const { gateway, client } = await setupGateway({ remaining: 0, shards: 4 });
+  useFakeLoginClock();
+  await assert.rejects(client.start(), /Not enough sessions remaining/u);
+  await client.stop();
+  assert.equal(vi.getTimerCount(), 0);
+  assert.equal(gateway.discoveryRequests, 1);
+  assert.equal(gateway.upgrades, 0);
+});
+
+async function discoverPeers(
+  gateway: Awaited<ReturnType<typeof openGateway>>,
+  reply: ServerResponse,
+) {
+  const connected = Promise.withResolvers<WebSocket[]>();
+  gateway.ws.on("connection", () => {
+    if (gateway.ws.clients.size === 4) connected.resolve([...gateway.ws.clients]);
+  });
+  gateway.sendDiscovery(reply);
+  return connected.promise;
 }
 
-async function setupGateway(stall?: "discovery" | "upgrade") {
-  fixture = await openGateway(stall);
+function useFakeLoginClock() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+}
+
+async function waitForTimers(count: number) {
+  const signal = AbortSignal.timeout(2_000);
+  while (vi.getTimerCount() < count) await delay(1, undefined, { signal });
+}
+
+function expectDeadline(client: DiscordBotClient) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  return assert.rejects(
+    client.start(),
+    (error: unknown) =>
+      error instanceof DiscordLoginTimeoutError && error.timeoutMs === DISCORD_LOGIN_TIMEOUT_MS,
+  );
+}
+
+async function setupGateway(options: GatewayOptions = {}) {
+  vi.stubEnv("SHARDS", undefined);
+  vi.stubEnv("SHARD_COUNT", String(options.shards ?? 1));
+  fixture = await openGateway(options);
   bot = createDiscordBotClient({
     token: "test-token",
-    loginTimeoutMs: LOGIN_TIMEOUT_MS,
     restOptions: { api: fixture.api },
   });
   return { gateway: fixture, client: bot };
 }
 
-async function openGateway(stall?: "discovery" | "upgrade") {
+async function openGateway(options: GatewayOptions) {
   const discovery = Promise.withResolvers<ServerResponse>();
-  const upgrade = Promise.withResolvers<Duplex>();
   const connection = Promise.withResolvers<WebSocket>();
   const ws = new WebSocketServer({ noServer: true });
-  const sockets = new Set<Duplex>();
-  let discoveryRequests = 0;
-  let upgrades = 0;
-  const server = createServer((request, reply) => {
-    if (request.url !== "/v10/gateway/bot") {
-      reply.writeHead(404).end();
-      return;
-    }
-    discoveryRequests += 1;
-    discovery.resolve(reply);
-    if (stall !== "discovery") sendDiscovery(reply, url);
-  });
-  server.on("upgrade", (request, socket, head) => {
-    upgrades += 1;
-    sockets.add(socket);
-    socket.once("close", () => sockets.delete(socket));
-    upgrade.resolve(socket);
-    if (stall === "upgrade") {
-      socket.resume();
-      return;
-    }
-    ws.handleUpgrade(request, socket, head, (peer) => ws.emit("connection", peer));
-  });
+  const rest = createDiscoveryServer(options, discovery.resolve);
+  const { server } = rest;
+  const transport = attachGatewayUpgrade(server, ws, options.stall === "upgrade");
   ws.on("connection", connection.resolve);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -145,41 +267,106 @@ async function openGateway(stall?: "discovery" | "upgrade") {
     url,
     ws,
     discovery: discovery.promise,
-    upgrade: upgrade.promise,
+    upgrade: transport.upgrade,
     connection: connection.promise,
     get discoveryRequests() {
-      return discoveryRequests;
+      return rest.requests;
     },
     get upgrades() {
-      return upgrades;
+      return transport.upgrades;
     },
-    sendDiscovery: (reply: ServerResponse) => sendDiscovery(reply, url),
+    sendDiscovery: (reply: ServerResponse) => sendDiscovery(reply, url, options),
     async close() {
       const closed = Promise.all([once(server, "close"), once(ws, "close")]);
       server.close();
       server.closeAllConnections();
-      for (const socket of sockets) socket.destroy();
+      for (const socket of transport.sockets) socket.destroy();
       ws.close();
       await closed;
     },
   };
 }
 
-function sendDiscovery(reply: ServerResponse, url: string) {
+function createDiscoveryServer(
+  options: GatewayOptions,
+  onDiscovery: (reply: ServerResponse) => void,
+) {
+  let requests = 0;
+  const server = createServer((request, reply) => {
+    if (request.url !== "/v10/gateway/bot") {
+      reply.writeHead(404).end();
+      return;
+    }
+    requests += 1;
+    onDiscovery(reply);
+    if (requests === 1 && options.rateLimit !== undefined) {
+      reply.writeHead(429, {
+        [options.rateLimit.header]: options.rateLimit.seconds,
+        "X-RateLimit-Bucket": "discovery",
+        "X-RateLimit-Remaining": "0",
+      });
+      reply.write('{"message":');
+      return;
+    }
+    const address = server.address();
+    assert.ok(address !== null && typeof address === "object");
+    if (options.stall !== "discovery") {
+      sendDiscovery(reply, `ws://127.0.0.1:${address.port}`, options);
+    }
+  });
+  return {
+    server,
+    get requests() {
+      return requests;
+    },
+  };
+}
+
+function attachGatewayUpgrade(server: Server, ws: WebSocketServer, stall: boolean) {
+  const sockets = new Set<Duplex>();
+  const upgrade = Promise.withResolvers<Duplex>();
+  let upgrades = 0;
+  server.on("upgrade", (request, socket, head) => {
+    upgrades += 1;
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+    upgrade.resolve(socket);
+    if (stall) {
+      socket.resume();
+      return;
+    }
+    ws.handleUpgrade(request, socket, head, (peer) => ws.emit("connection", peer));
+  });
+  return {
+    sockets,
+    upgrade: upgrade.promise,
+    get upgrades() {
+      return upgrades;
+    },
+  };
+}
+
+function sendDiscovery(reply: ServerResponse, url: string, options: GatewayOptions) {
   reply.writeHead(200, { "content-type": "application/json" }).end(
     JSON.stringify({
       url,
-      shards: 1,
-      session_start_limit: { total: 100, remaining: 100, reset_after: 60_000, max_concurrency: 1 },
+      shards: options.shards ?? 1,
+      session_start_limit: {
+        total: 100,
+        remaining: options.remaining ?? 100,
+        reset_after: 900_000,
+        max_concurrency: 1,
+      },
     }),
   );
 }
 
-function answerIdentify(socket: WebSocket, url: string) {
+function answerIdentify(socket: WebSocket, url: string, onIdentify?: () => void) {
   socket.on("message", (data) => {
     assert.ok(Buffer.isBuffer(data));
     const packet: unknown = JSON.parse(data.toString("utf8"));
     if (typeof packet !== "object" || packet === null || Reflect.get(packet, "op") !== 2) return;
+    onIdentify?.();
     socket.send(
       JSON.stringify({
         op: 0,

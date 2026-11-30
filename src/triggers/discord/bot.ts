@@ -16,7 +16,11 @@ import { DiscordSnowflakeSchema } from "../../discord/snowflake.js";
 import { normalizeDiscordEmbeds } from "./embeds.js";
 import { NormalizedDiscordContextMessageSchema } from "./events.js";
 import type { NormalizedDiscordContextMessage } from "./events.js";
-import { createDiscordGatewayStrategy } from "./gateway-strategy.js";
+import {
+  createDiscordGatewayStrategy,
+  createDiscordIdentifyThrottler,
+  waitForDiscordGateway,
+} from "./gateway-strategy.js";
 
 type DiscordGatewayFailure =
   | "authenticationFailed"
@@ -64,27 +68,54 @@ export class DiscordLoginTimeoutError extends Error {
   }
 }
 
+interface LoginStartup {
+  cancellation: AbortController;
+  deadline: ReturnType<typeof createLoginDeadline> | undefined;
+}
+
+function createLoginDeadline(baseMs: number) {
+  const startedAt = performance.now();
+  const { promise, reject } = Promise.withResolvers<never>();
+  let timer: NodeJS.Timeout;
+  let budgetMs = baseMs;
+
+  function schedule(remainingMs: number) {
+    return setTimeout(() => reject(new DiscordLoginTimeoutError(budgetMs)), remainingMs);
+  }
+
+  function allow(extraMs: number) {
+    const elapsedMs = Math.floor(performance.now() - startedAt);
+    if (extraMs === 0 || elapsedMs >= budgetMs) return;
+    budgetMs = baseMs + extraMs;
+    clearTimeout(timer);
+    timer = schedule(budgetMs - elapsedMs);
+  }
+
+  timer = schedule(baseMs);
+  return { promise, allow, clear: () => clearTimeout(timer) };
+}
+
 async function loginWithDeadline(
   client: Client,
   options: CreateDiscordBotClientOptions,
-  cancellation: AbortController,
+  startup: LoginStartup,
 ) {
-  const timeoutMs = options.loginTimeoutMs ?? DISCORD_LOGIN_TIMEOUT_MS;
-  const login = client.login(options.token);
-  let timer: NodeJS.Timeout | undefined;
-  const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new DiscordLoginTimeoutError(timeoutMs)), timeoutMs);
-  });
+  const deadline = createLoginDeadline(options.loginTimeoutMs ?? DISCORD_LOGIN_TIMEOUT_MS);
+  startup.deadline = deadline;
   try {
-    await Promise.race([login, deadline]);
-  } catch (error) {
-    if (error instanceof DiscordLoginTimeoutError) {
-      cancellation.abort(error);
-      await abandonLogin(client, login);
+    const login = client.login(options.token);
+    try {
+      await Promise.race([login, deadline.promise]);
+    } catch (error) {
+      if (error instanceof DiscordLoginTimeoutError) {
+        startup.cancellation.abort(error);
+        await abandonLogin(client, login);
+      }
+      throw error;
     }
-    throw error;
   } finally {
-    clearTimeout(timer);
+    deadline.clear();
+    startup.deadline = undefined;
   }
 }
 
@@ -178,18 +209,24 @@ export interface CreateDiscordBotClientOptions {
 }
 
 export function createDiscordBotClient(options: CreateDiscordBotClientOptions): DiscordBotClient {
-  const cancellation = new AbortController();
+  const startup: LoginStartup = { cancellation: new AbortController(), deadline: undefined };
+  const signal = startup.cancellation.signal;
+  const api = options.restOptions?.api;
   const client =
     options.client ??
     new Client({
       rest: {
-        ...options.restOptions,
-        makeRequest: gatewayDiscoveryTransport(cancellation.signal),
+        ...(api === undefined ? {} : { api }),
+        makeRequest: gatewayDiscoveryTransport(signal),
         // The SDK's rate-limit wait does not observe the startup signal.
         rejectOnRateLimit: [Routes.gatewayBot()],
       },
       ws: {
-        buildStrategy: (manager) => createDiscordGatewayStrategy(manager, cancellation.signal),
+        buildStrategy: (manager) =>
+          createDiscordGatewayStrategy(manager, signal, (extraMs) => {
+            startup.deadline?.allow(extraMs);
+          }),
+        buildIdentifyThrottler: createDiscordIdentifyThrottler(signal),
       },
       intents: [
         GatewayIntentBits.Guilds,
@@ -198,9 +235,9 @@ export function createDiscordBotClient(options: CreateDiscordBotClientOptions): 
       ],
     });
   return {
-    ...discordLifecycle(client, options, cancellation),
+    ...discordLifecycle(client, options, startup),
     ...discordMessageOperations(client),
-    ...discordSubscriptions(client, options, cancellation.signal),
+    ...discordSubscriptions(client, options, signal),
   };
 }
 
@@ -210,26 +247,39 @@ function gatewayDiscoveryTransport(startup: AbortSignal): RESTOptions["makeReque
       return DefaultRestOptions.makeRequest(url, init);
     }
 
-    startup.throwIfAborted();
     const signal = init.signal == null ? startup : AbortSignal.any([startup, init.signal]);
     try {
-      const response = await DefaultRestOptions.makeRequest(url, { ...init, signal });
-      // REST may retry these statuses without consuming the body.
-      if (response.status === 429 || response.status >= 500) {
-        if (response.body instanceof Readable) {
-          response.body.once("error", () => {});
-          response.body.destroy();
-        } else {
-          await response.body?.cancel();
-        }
+      for (;;) {
+        startup.throwIfAborted();
+        const response = await DefaultRestOptions.makeRequest(url, { ...init, signal });
+        // REST may retry these statuses without consuming the body.
+        if (response.status === 429 || response.status >= 500) await cancelDiscoveryBody(response);
+        if (response.status !== 429) return response;
+        await waitForDiscordGateway(retryAfterMs(response.headers), startup);
       }
-      return response;
     } catch (error) {
       // REST retries AbortError. Return the deadline error instead.
       startup.throwIfAborted();
       throw error;
     }
   };
+}
+
+type DiscoveryResponse = Awaited<ReturnType<RESTOptions["makeRequest"]>>;
+
+async function cancelDiscoveryBody({ body }: DiscoveryResponse) {
+  if (body instanceof Readable) {
+    body.once("error", () => {});
+    body.destroy();
+  } else {
+    await body?.cancel();
+  }
+}
+
+function retryAfterMs(headers: DiscoveryResponse["headers"]): number {
+  const seconds = Number(headers.get("Retry-After") ?? headers.get("X-RateLimit-Reset-After"));
+  // Node treats overflowing timer durations as 1 ms.
+  return Number.isNaN(seconds) ? 0 : Math.min(Math.max(0, seconds * 1_000), 2_147_483_647);
 }
 
 function discordSubscriptions(
@@ -291,7 +341,7 @@ function discordSubscriptions(
 function discordLifecycle(
   client: Client,
   options: CreateDiscordBotClientOptions,
-  cancellation: AbortController,
+  loginStartup: LoginStartup,
 ): Pick<DiscordBotClient, "start" | "stop" | "getSelfUserId"> {
   let started = false;
   let startup: Promise<void> | undefined;
@@ -303,7 +353,7 @@ function discordLifecycle(
     };
     client.on("shardDisconnect", observeGatewayClose);
     try {
-      await loginWithDeadline(client, options, cancellation);
+      await loginWithDeadline(client, options, loginStartup);
       started = true;
     } catch (error) {
       if (error instanceof DiscordLoginTimeoutError) throw error;
@@ -317,7 +367,7 @@ function discordLifecycle(
 
   return {
     async start() {
-      cancellation.signal.throwIfAborted();
+      loginStartup.cancellation.signal.throwIfAborted();
       if (started) return;
       startup ??= startClient().finally(() => {
         startup = undefined;
