@@ -104,7 +104,7 @@ Scale (Tailwind names remapped in `@theme`; use the name for the role):
 1. **Grid.** 12 columns from 860 px with a 24 px gutter; one column with a 16 px gutter below. Rows align to the grid: state block in columns 1 and 2, the record in 3 to 7, where it runs in 8 and 9, time or actions in 10 to 12.
 2. **Measure.** Prose is at most 72 characters wide.
 3. **Spacing.** Steps of 4, 8, 12, 16, 24, 32, 40, 56 and 72 px. Sections are 56 px apart (40 px on phones). A section starts with a 2 px `foreground` rule and its heading 12 px below.
-4. **Density.** Controls are 36 px high on desktop and 44 px on phones. Table rows have 16 px vertical padding. State blocks are 28 px high.
+4. **Density.** Controls are 36 px high on desktop and 44 px on phones. A text link that acts on its own line, in a row or in a status message takes `PHONE_LINK` for the same 44 px box on phones. Table rows have 16 px vertical padding. State blocks are 28 px high.
 5. **Page column.** Up to 1240 px wide, 40 px inset on desktop, 16 px on phones. The shell owns it; screens never pad themselves.
 6. **Shell, desktop.** A 232 px ink rail: organization switcher, search (opens the command menu and shows the shortcut), the main group, the Setup group, Settings, then Help and the account menu with the theme choice at the foot. The content header holds the breadcrumb and route actions.
 7. **Shell, phone (under 860 px).** An ink top bar (mark, section name, search) and a fixed ink bottom bar: Home, Activity, Triggers, More. Content pads clear of it. A detail page's primary action sits in a sticky bar above it. Route actions move under the page title.

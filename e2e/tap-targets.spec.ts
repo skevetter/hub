@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./app.js";
 import { OrganizationTriggers } from "./helpers/triggers.js";
 import { expectNoSidewaysScroll, fieldSizes, hitExtent } from "./helpers/tap-targets.js";
@@ -158,4 +158,71 @@ test("a checkbox row is 44 px taller-hit on a phone and a tap at its edge toggle
     expect(await checkbox.isChecked()).toBe(!was);
   }
   await expectNoSidewaysScroll(page);
+});
+
+async function expectPhoneTarget(link: Locator, name: string) {
+  const box = await link.boundingBox();
+  expect(box?.height, name).toBeGreaterThanOrEqual(44);
+  expect(Math.round((await hitExtent(link)).height), name).toBeGreaterThanOrEqual(44);
+}
+
+test("sign-in links are 44 px tall at 320 px and keep their text size above a phone", async ({
+  hub,
+  page,
+}) => {
+  await hub.visitHome();
+  const create = page.getByRole("button", { name: "Create an account", exact: true });
+  const forgot = page.getByRole("button", { name: "Forgot password?", exact: true });
+  const links = [create, forgot];
+  await expect(create).toBeVisible();
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  for (const link of links) expect((await link.boundingBox())?.height).toBeLessThanOrEqual(24);
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  for (const [index, link] of links.entries())
+    await expectPhoneTarget(link, `link ${String(index + 1)}`);
+  await expectNoSidewaysScroll(page);
+});
+
+test("run links in Activity and the trigger view are 44 px tall at 320 px", async ({
+  hub,
+  page,
+}) => {
+  await hub.signUpAs("owner", owner);
+  await hub.createOrganization("owner", "Acme");
+  const daemon = await hub.connectProviderDaemon("owner", "Acme");
+  const triggers = new OrganizationTriggers(page);
+  await triggers.open();
+  await triggers.startNew();
+  await triggers.configureManual({
+    name: "tap-run",
+    daemon,
+    cwd: "/workspace/acme",
+    agent: AGENT,
+    mode: "full-access",
+    thinking: "low",
+    prompt: "Review the request.",
+  });
+  await triggers.save("tap-run");
+  await hub.seedTriggerRun("tap-run", { minutesAgo: 3, status: "succeeded" });
+  await page.setViewportSize({ width: 320, height: 800 });
+
+  await test.step("the trigger view's View run link", async () => {
+    await triggers.openReadView("tap-run");
+    const link = page.getByRole("link", { name: "View run", exact: true }).first();
+    await expect(link).toBeVisible();
+    await expectPhoneTarget(link, "View run");
+    await expectNoSidewaysScroll(page);
+  });
+
+  await test.step("the trigger name link on an Activity row", async () => {
+    const org = /\/o\/[^/]+\//u.exec(page.url())?.[0] ?? "/";
+    await page.goto(new URL(`${org}activity`, page.url()).toString());
+    await expect(page.getByRole("heading", { name: "Activity", level: 1 })).toBeVisible();
+    const link = page.getByRole("link", { name: "tap-run", exact: true }).first();
+    await expect(link).toBeVisible();
+    await expectPhoneTarget(link, "Activity row link");
+    await expectNoSidewaysScroll(page);
+  });
 });
