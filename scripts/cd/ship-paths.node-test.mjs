@@ -203,6 +203,102 @@ test("ships when a build script runs a dev script, directly or through another o
   assert.equal(shouldShip(tag, ["package.json"], unchanged), false);
 });
 
+test("does not ship a new script in any dev script family", () => {
+  for (const name of [
+    "test:watch",
+    "lint:fix",
+    "format",
+    "format:files",
+    "typecheck",
+    "typecheck:e2e",
+    "check",
+    "check:types",
+    "e2e",
+    "e2e:ui",
+  ]) {
+    assert.equal(
+      manifestShips((m) => (m.scripts[name] = "node tool.mjs")),
+      false,
+      name,
+    );
+  }
+});
+
+test("ships a new npm hook for any script, including hooks of dev scripts", () => {
+  for (const name of [
+    "prebuild",
+    "postbuild",
+    "pretest",
+    "posttest",
+    "pretest:build",
+    "posttest:build",
+    "prelint",
+    "preformat",
+    "pretypecheck",
+    "precheck",
+    "pree2e",
+    "preprepare",
+  ]) {
+    assert.equal(
+      manifestShips((m) => (m.scripts[name] = "node tool.mjs")),
+      true,
+      name,
+    );
+  }
+});
+
+test("ships a change in the order of conditional exports and imports", () => {
+  const swap = (conditions) => ({ default: conditions.default, node: conditions.node });
+  const withConditions = (m) => {
+    m.exports = { ".": { node: "./node.mjs", default: "./default.mjs" } };
+    m.imports = { "#db": { node: "./node-db.mjs", default: "./default-db.mjs" } };
+  };
+  for (const reorder of [
+    (m) => (m.exports["."] = swap(m.exports["."])),
+    (m) => (m.imports["#db"] = swap(m.imports["#db"])),
+  ]) {
+    const before = structuredClone(baseManifest);
+    withConditions(before);
+    const after = structuredClone(before);
+    reorder(after);
+    const read = (ref) => (ref === "HEAD" ? after : before);
+    assert.equal(shouldShip(tag, ["package.json"], read), true, reorder.toString());
+    const sameOrder = structuredClone(before);
+    sameOrder.scripts["test:new"] = "vitest run";
+    assert.equal(
+      shouldShip(tag, ["package.json"], (ref) => (ref === "HEAD" ? sameOrder : before)),
+      false,
+    );
+  }
+});
+
+test("ships when a retained script reaches dev scripts through a glob, variable or runner", () => {
+  for (const body of [
+    "run-s test:*",
+    "npm run 'te*'",
+    "npm run $SCRIPT",
+    "npm run `echo test`",
+    "echo test:scripts | xargs npm run",
+    "npm-run-all lint",
+  ]) {
+    const before = structuredClone(baseManifest);
+    before.scripts.prepack = body;
+    const after = structuredClone(before);
+    after.scripts["test:scripts"] = "node --test scripts/other.node-test.mjs";
+    const read = (ref) => (ref === "HEAD" ? after : before);
+    assert.equal(shouldShip(tag, ["package.json"], read), true, body);
+  }
+  const before = structuredClone(baseManifest);
+  before.scripts.prepack = "npm run check";
+  before.scripts.check = "run-s test:*";
+  const after = structuredClone(before);
+  after.scripts["test:scripts"] = "node --test scripts/other.node-test.mjs";
+  assert.equal(
+    shouldShip(tag, ["package.json"], (ref) => (ref === "HEAD" ? after : before)),
+    true,
+  );
+});
+
 test("ships package.json when a manifest cannot be read or is invalid", () => {
   assert.equal(shouldShip(tag, ["package.json"], unreadable), true);
   assert.equal(

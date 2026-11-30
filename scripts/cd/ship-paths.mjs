@@ -20,9 +20,13 @@ function readGitManifest(ref) {
   return JSON.parse(git("show", `${ref}:package.json`));
 }
 
+// A retained script may run dev scripts through a glob, a variable or a runner, which
+// a name search cannot follow, so any of these makes every script count.
+const indirectRun = /[*?{}$`]|\[|run-s|run-p|npm-run-all|xargs/u;
+
 // A dev script that a build or lifecycle script runs, directly or through another
 // dev script, still counts as a shipped input.
-function shippedScripts(scripts) {
+function reachedScripts(scripts) {
   const shipped = new Set(Object.keys(scripts).filter((name) => !devScript.test(name)));
   let grew = true;
   while (grew) {
@@ -31,11 +35,19 @@ function shippedScripts(scripts) {
     found.forEach((name) => shipped.add(name));
     grew = found.length > 0;
   }
+  return shipped;
+}
+
+function shippedScripts(scripts) {
+  const shipped = reachedScripts(scripts);
+  if ([...shipped].some((name) => indirectRun.test(scripts[name]))) return JSON.stringify(scripts);
   return Object.fromEntries([...shipped].map((name) => [name, scripts[name]]));
 }
 
+// Key order is part of the comparison: Node resolves the conditions in "exports" and
+// "imports" in the order they are written. Only the script list is order-insensitive.
 function shippedManifest({ scripts = {}, ...rest }) {
-  return { ...rest, scripts: shippedScripts(scripts) };
+  return { rest: JSON.stringify(rest), scripts: shippedScripts(scripts) };
 }
 
 function manifestShips(tag, readManifest) {
