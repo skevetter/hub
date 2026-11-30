@@ -130,7 +130,8 @@ class BuiltApplications {
       ...options,
     });
     const spawnServer = () =>
-      spawn(process.execPath, ["dist/e2e/harness/browser-child.js"], {
+      // Node 24 wasm code GC crash under PGlite: https://github.com/nodejs/node/issues/66366
+      spawn(process.execPath, ["--no-wasm-code-gc", "dist/e2e/harness/browser-child.js"], {
         cwd: process.cwd(),
         env: childEnvironment,
         stdio: ["pipe", "pipe", "pipe", "ipc"],
