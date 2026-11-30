@@ -11,6 +11,13 @@ const render = (detail: RunDetailSnapshot) =>
 
 const confirmStop = async () => undefined;
 
+/** The page up to the Technical details disclosure, and what is inside it. */
+function splitTechnicalDetails(markup: string) {
+  const at = markup.indexOf('data-provider="run-technical-details"');
+  assert.ok(at > 0, "Technical details disclosure is missing");
+  return { facts: markup.slice(0, at), technical: markup.slice(at) };
+}
+
 describe("run timeline UI", () => {
   it("shows the stored reply refusal even when the run timeline is off", () => {
     const detail = {
@@ -138,6 +145,37 @@ describe("run timeline UI", () => {
     assert.doesNotMatch(markup, /raw-sentinel-render-output/u);
   });
 
+  it("keeps the raw source and run ID in a closed Technical details section", () => {
+    const markup = render(runDetailFixture);
+    const { facts, technical } = splitTechnicalDetails(markup);
+    assert.match(technical, /<span class="font-mono">pull_request_opened<\/span>/u);
+    assert.match(
+      technical,
+      /<span class="font-mono">00000000-0000-4000-8000-000000000001<\/span>/u,
+    );
+    assert.doesNotMatch(facts, /pull_request_opened/u);
+    assert.match(markup, /aria-expanded="false"[^>]*>(?:(?!<\/button>)[\s\S])*Technical details/u);
+  });
+
+  it("names a webhook run by its summary headline in the facts", () => {
+    const markup = render({
+      ...runDetailFixture,
+      run: {
+        ...runDetailFixture.run,
+        webhookSummary: {
+          provider: "github",
+          headline: "Pull request opened by octo",
+          actor: "octo",
+          externalUrl: null,
+        },
+      },
+    });
+    const { facts } = splitTechnicalDetails(markup);
+    assert.match(facts, />Event<\/dt>/u);
+    assert.match(facts, /Pull request opened by octo/u);
+    assert.doesNotMatch(facts, /pull_request_opened/u);
+  });
+
   it("shows summary counts from merged tool calls and distinct steps", () => {
     const markup = render({
       ...runDetailFixture,
@@ -159,8 +197,13 @@ describe("run timeline UI", () => {
     assert.equal([...markup.matchAll(/>Bash - completed/gu)].length, 1);
     assert.match(markup, />Tool finished</u);
     assert.match(markup, />Tool running</u);
-    for (const label of ["Status", "Source", "Started", "Duration", "Activity", "Progress message"])
-      assert.ok(markup.includes(`>${label}</dt>`));
+    const { facts, technical } = splitTechnicalDetails(markup);
+    for (const label of ["Status", "Started", "Duration", "Progress message"])
+      assert.ok(facts.includes(`>${label}</dt>`));
+    for (const label of ["Source", "Run ID", "Activity"]) {
+      assert.ok(technical.includes(`>${label}</dt>`));
+      assert.ok(!facts.includes(`>${label}</dt>`));
+    }
     assert.match(markup, /Not posted: this Hub has progress messages off/u);
   });
 

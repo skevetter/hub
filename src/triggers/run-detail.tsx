@@ -13,7 +13,6 @@ import { Section } from "../components/app/section.js";
 import { pillTone, runState } from "../components/app/state-label.js";
 import { StatusPill } from "../components/app/status-pill.js";
 import { SummaryPanel } from "../components/app/summary-panel.js";
-import { ProviderGlyph } from "../connections/provider-glyph.js";
 import { useRouteTenant } from "../projects/context.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { runDetailSnapshot, stopRun } from "./functions.js";
@@ -21,13 +20,14 @@ import type { RunDaemonWait } from "./run-daemon-wait.js";
 import type { RunConnection, RunDetailSnapshot, RunEventPage } from "./run-events.js";
 import { RunPromptSection } from "./run-prompt.js";
 import { RunSteps } from "./run-steps.js";
+import { RunTechnicalDetails } from "./run-technical-details.js";
 import {
   stopCleanupNotes,
   stopCoalescedNote,
   type BrowserStopResult,
   type StopConfirmation,
 } from "./run-stop.js";
-import { activityCounts, timelineRows, type TimelineRow } from "./run-timeline-view.js";
+import { timelineRows, type TimelineRow } from "./run-timeline-view.js";
 import { pollRunDetail } from "./run-event-subscription.js";
 import { runDetailKey, useRunEvents } from "./use-run-events.js";
 import { runReadClock, runReadResult } from "./run-read.js";
@@ -205,8 +205,8 @@ export function RunDetailView({
   );
   const terminal = timeline.status !== "running";
   const summary = useMemo(
-    () => runSummaryRows(detail, timeline, connection, rows),
-    [detail, timeline, connection, rows],
+    () => runSummaryRows(detail, timeline, connection),
+    [detail, timeline, connection],
   );
   return (
     <>
@@ -236,6 +236,7 @@ export function RunDetailView({
       </Section>
       {renderRunTimeline(timeline, events, rows)}
       <RunSteps steps={detail.steps} events={events} terminal={terminal} />
+      <RunTechnicalDetails run={run} rows={rows} />
     </>
   );
 }
@@ -463,7 +464,6 @@ function runSummaryRows(
   detail: RunDetailSnapshot,
   timeline: RunEventPage,
   connection: RunConnection,
-  rows: readonly TimelineRow[],
 ) {
   const { run } = detail;
   const status = timeline.status;
@@ -478,15 +478,9 @@ function runSummaryRows(
         </span>
       ),
     },
-    {
-      label: "Source",
-      value: (
-        <span className="flex items-center gap-2">
-          <ProviderGlyph provider={run.provider} source={run.source} />
-          {run.webhookSummary?.headline ?? run.source}
-        </span>
-      ),
-    },
+    ...(run.webhookSummary?.headline === undefined
+      ? []
+      : [{ label: "Event", value: run.webhookSummary.headline }]),
     { label: "Started", value: <RelativeTime value={startedAt} /> },
     {
       label: "Duration",
@@ -499,7 +493,7 @@ function runSummaryRows(
         />
       ),
     },
-    ...runProviderRows(detail, rows),
+    ...runProviderRows(detail),
     { label: "Repository", value: run.repo ?? "-" },
     { label: "Received", value: <RelativeTime value={run.receivedAt} /> },
     ...(completedAt === null
@@ -524,16 +518,9 @@ function runTiming(detail: RunDetailSnapshot, timeline: RunEventPage) {
   return { startedAt, completedAt, durationMs };
 }
 
-function runProviderRows(detail: RunDetailSnapshot, rows: readonly TimelineRow[]) {
+function runProviderRows(detail: RunDetailSnapshot) {
   const { run } = detail;
   return [
-    {
-      label: "Activity",
-      value:
-        run.payloadSummary?.timelineCounts == null
-          ? activityCounts(rows)
-          : `${run.payloadSummary.timelineCounts.events} timeline events (${run.payloadSummary.timelineCounts.dropped} dropped)`,
-    },
     ...(run.payloadSummary?.providerLink == null
       ? []
       : [
