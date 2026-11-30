@@ -36,6 +36,19 @@ const SlackUserInfoSchema = SlackApiResponseSchema.extend({
   user: z.object({ name: z.string().min(1).max(255) }).optional(),
 });
 const SLACK_API_TIMEOUT_MS = 10_000;
+const SLACK_GONE_ERRORS = ["message_not_found", "channel_not_found"];
+const SLACK_ADD_REACTION_SETTLED = ["already_reacted", ...SLACK_GONE_ERRORS];
+const SLACK_REMOVE_REACTION_SETTLED = ["no_reaction", ...SLACK_GONE_ERRORS];
+
+export class SlackApiError extends Error {
+  readonly code: string;
+
+  constructor(code: string) {
+    super(`Slack API ${code}`);
+    this.name = "SlackApiError";
+    this.code = code;
+  }
+}
 const SLACK_THREAD_REPLIES_MAX_PAGES = 10;
 const SLACK_THREAD_CONTEXT_LIMIT = 50;
 
@@ -108,7 +121,9 @@ interface SlackBotClientOptions {
 
 export function createSlackBotClient(options: SlackBotClientOptions): SlackBotClient {
   const request = options.fetch ?? fetch;
-  const { call } = createPostCalls(options, request);
+  const { call, callSettling } = createPostCalls(options, request);
+  const addReactionCall = callSettling(SLACK_ADD_REACTION_SETTLED);
+  const removeReactionCall = callSettling(SLACK_REMOVE_REACTION_SETTLED);
   const queryJson = createQueryCall(options, request);
   const { lookupUserName, downloadAttachment } = createResourceReaders(options, request, queryJson);
 
@@ -120,13 +135,13 @@ export function createSlackBotClient(options: SlackBotClientOptions): SlackBotCl
         text: input.content,
       }),
     addReaction: (input) =>
-      call(input.organizationId, input.teamId, "reactions.add", {
+      addReactionCall(input.organizationId, input.teamId, "reactions.add", {
         channel: input.channelId,
         timestamp: input.messageTs,
         name: input.name,
       }),
     removeReaction: (input) =>
-      call(input.organizationId, input.teamId, "reactions.remove", {
+      removeReactionCall(input.organizationId, input.teamId, "reactions.remove", {
         channel: input.channelId,
         timestamp: input.messageTs,
         name: input.name,
@@ -137,13 +152,13 @@ export function createSlackBotClient(options: SlackBotClientOptions): SlackBotCl
   };
 }
 function createPostCalls(options: SlackBotClientOptions, request: typeof fetch) {
-  async function call(
-    organizationId: string,
-    teamId: string,
+  async function post(
+    settledErrors: readonly string[],
+    workspace: { organizationId: string; teamId: string },
     method: string,
     body: Record<string, string>,
   ): Promise<void> {
-    const token = await options.tokenForWorkspace(organizationId, teamId);
+    const token = await options.tokenForWorkspace(workspace.organizationId, workspace.teamId);
     if (token === undefined) throw new Error("Slack workspace is not connected");
     const response = await request(`https://slack.com/api/${method}`, {
       method: "POST",
@@ -156,10 +171,16 @@ function createPostCalls(options: SlackBotClientOptions, request: typeof fetch) 
     });
     if (!response.ok) throw new Error(`Slack API HTTP ${response.status}`);
     const result = SlackApiResponseSchema.parse(await response.json());
+    if (!result.ok && result.error !== undefined && settledErrors.includes(result.error)) return;
     assertSlackApiSuccess(result);
   }
 
-  return { call };
+  const callSettling =
+    (settledErrors: readonly string[]) =>
+    (organizationId: string, teamId: string, method: string, body: Record<string, string>) =>
+      post(settledErrors, { organizationId, teamId }, method, body);
+
+  return { call: callSettling([]), callSettling };
 }
 
 function createQueryCall(options: SlackBotClientOptions, request: typeof fetch) {
@@ -255,7 +276,7 @@ function threadQuery(input: ThreadInput, cursor: string | undefined): Record<str
 }
 
 function assertSlackApiSuccess(result: z.infer<typeof SlackApiResponseSchema>): void {
-  if (!result.ok) throw new Error(`Slack API ${result.error ?? "unknown_error"}`);
+  if (!result.ok) throw new SlackApiError(result.error ?? "unknown_error");
 }
 
 function reportThreadPageError(
@@ -330,7 +351,7 @@ function createResourceReaders(
     const result = SlackUserInfoSchema.parse(
       await queryJson(input.organizationId, input.teamId, "users.info", { user: input.userId }),
     );
-    if (!result.ok) throw new Error(`Slack API ${result.error ?? "unknown_error"}`);
+    if (!result.ok) throw new SlackApiError(result.error ?? "unknown_error");
     return result.user?.name;
   }
 
