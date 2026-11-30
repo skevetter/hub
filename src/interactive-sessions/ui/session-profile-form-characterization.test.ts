@@ -147,15 +147,9 @@ function submit(branch: boolean, base: string): void {
     fields.set("branch", "on");
     fields.set("base", base);
   }
-  vi.stubGlobal(
-    "FormData",
-    class extends FormData {
-      constructor() {
-        super();
-        return fields;
-      }
-    },
-  );
+  vi.stubGlobal("FormData", function FormDataStub() {
+    return fields;
+  });
   try {
     const preventDefault = vi.fn();
     catalog.onSubmit({ currentTarget: null, preventDefault });

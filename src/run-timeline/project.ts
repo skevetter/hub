@@ -38,6 +38,11 @@ function duration(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
+// Fails to compile when a union case is unhandled; events a newer daemon adds are dropped at runtime.
+function ignoreUnhandled(_value: never): undefined {
+  return undefined;
+}
+
 export function toolName(value: unknown, scrub: TimelineScrubber): string {
   if (typeof value !== "string") return "unnamed";
   const safe = scrub(value, 64);
@@ -117,9 +122,7 @@ function agentEvent(
     case "timeline":
       return toolEvent(event.item, scrub);
     default: {
-      const exhaustive: never = event;
-      void exhaustive;
-      return undefined;
+      return ignoreUnhandled(event);
     }
   }
 }
@@ -236,9 +239,7 @@ export function projectTimelineEvent(
     case "run_finished":
       return runFinished(input, scrub);
     default: {
-      const exhaustive: never = input;
-      void exhaustive;
-      return undefined;
+      return ignoreUnhandled(input);
     }
   }
 }
