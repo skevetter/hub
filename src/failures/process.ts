@@ -21,7 +21,7 @@ export function installProcessFailureHandlers(
   target: ProcessFailureTarget = process,
   logger: Pick<Logger, "warn" | "error"> = defaultLogger,
 ): () => void {
-  const existing = installations.get(target as object);
+  const existing = installations.get(target);
   if (existing !== undefined) return () => existing.remove();
 
   const onUnhandledRejection: ProcessFailureListener = (error) => {
@@ -46,9 +46,9 @@ export function installProcessFailureHandlers(
     removed = true;
     target.off("unhandledRejection", onUnhandledRejection);
     target.off("uncaughtException", onUncaughtException);
-    installations.delete(target as object);
+    installations.delete(target);
   };
-  installations.set(target as object, { remove });
+  installations.set(target, { remove });
   target.on("unhandledRejection", onUnhandledRejection);
   target.on("uncaughtException", onUncaughtException);
   return remove;

@@ -245,7 +245,7 @@ describe("RunTimeline capture", () => {
     observe(timeline, executionId, {
       ...tool("completed", "snapshot-field"),
       source: "snapshot",
-    } as DaemonAgentStreamEvent);
+    });
     observe(
       timeline,
       executionId,

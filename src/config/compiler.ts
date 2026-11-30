@@ -1910,7 +1910,7 @@ function cloneJsonValue(value: unknown): JsonValue {
 function cloneJsonObject(value: Record<string, JsonValue>): Record<string, JsonValue> {
   const cloned = cloneJsonValue(value);
   if (!isRecord(cloned)) throw new Error("value is not a JSON object");
-  return cloned as Record<string, JsonValue>;
+  return cloned;
 }
 
 function deepFreeze<T>(value: T): T {

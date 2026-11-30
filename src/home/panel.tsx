@@ -590,7 +590,7 @@ function appStep(
         ? {
             action: (
               <Button asChild variant="outline" size="sm">
-                <Link to={"/apps" as never}>Set up apps</Link>
+                <Link to="/apps">Set up apps</Link>
               </Button>
             ),
           }
