@@ -49,18 +49,19 @@
     {
       "description": "One weekly PR for action digests and patch or minor action updates",
       "matchManagers": ["github-actions"],
-      "matchUpdateTypes": ["digest", "pin", "patch", "minor"],
-      "groupName": "github actions"
+      "matchUpdateTypes": ["digest", "pin", "pinDigest", "patch", "minor"],
+      "groupName": "github actions",
+      "groupSlug": "github-actions"
     },
     {
-      "description": "Majors open only after a tick on the dependency dashboard, one PR each",
+      "description": "Majors open only after a tick on the dependency dashboard; related packages stay in their group",
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true,
       "labels": ["dependencies", "major"]
     },
     {
       "description": "The Node major is chosen by hand: .nvmrc, engines, Dockerfile, CI and the VPS role move together",
-      "matchPackageNames": ["node", "@types/node"],
+      "matchPackageNames": ["node", "actions/node-versions", "@types/node"],
       "matchUpdateTypes": ["major"],
       "enabled": false
     },
