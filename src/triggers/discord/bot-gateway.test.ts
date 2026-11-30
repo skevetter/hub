@@ -18,7 +18,7 @@ type RateLimitHeader = "Retry-After" | "X-RateLimit-Reset-After";
 
 interface GatewayOptions {
   stall?: "discovery" | "upgrade";
-  rateLimit?: { header?: RateLimitHeader; seconds?: string };
+  rateLimit?: { header?: RateLimitHeader; seconds?: string; times?: number };
   remaining?: number;
   shards?: number;
 }
@@ -155,6 +155,31 @@ it("waits before retrying a rate-limited discovery that names no delay", async (
 
   await vi.advanceTimersByTimeAsync(DISCORD_LOGIN_TIMEOUT_MS);
   await timedOut;
+});
+
+it("stops retrying a discovery rate limit after a bounded number of attempts", async () => {
+  const { gateway, client } = await setupGateway({
+    rateLimit: { header: "Retry-After", seconds: "0.1", times: 1_000 },
+  });
+  useFakeLoginClock();
+  const result: { error?: unknown; done: boolean } = { done: false };
+  const settled = (async () => {
+    try {
+      await client.start();
+    } catch (error) {
+      result.error = error;
+    }
+    result.done = true;
+  })();
+  for (let step = 0; step < 200 && !result.done; step += 1) {
+    await setImmediate();
+    await vi.advanceTimersByTimeAsync(100);
+  }
+  await settled;
+
+  assert.ok(result.error instanceof Error);
+  assert.match(result.error.name, /^RateLimitError/);
+  assert.equal(gateway.discoveryRequests, 31);
 });
 
 it("allows four shards in a single identify bucket to reach READY", async () => {
@@ -316,7 +341,7 @@ function createDiscoveryServer(
     }
     requests += 1;
     onDiscovery(reply);
-    if (requests === 1 && options.rateLimit !== undefined) {
+    if (options.rateLimit !== undefined && requests <= (options.rateLimit.times ?? 1)) {
       reply.writeHead(429, {
         ...(options.rateLimit.header === undefined
           ? {}

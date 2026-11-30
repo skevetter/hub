@@ -75,7 +75,15 @@ export function createDiscordGatewayStrategy(
   };
 }
 
-function identifyAllowance(ids: number[], concurrency: number): number {
+const MAX_IDENTIFY_ALLOWANCE_MS = 600_000;
+
+// A malformed Gateway answer must not weaken identify pacing or the startup budget.
+function bucketCount(value: number): number {
+  return Number.isSafeInteger(value) && value >= 1 ? value : 1;
+}
+
+function identifyAllowance(ids: number[], maxConcurrency: number): number {
+  const concurrency = bucketCount(maxConcurrency);
   const buckets = new Map<number, number>();
   let longest = 1;
   for (const id of ids) {
@@ -84,7 +92,7 @@ function identifyAllowance(ids: number[], concurrency: number): number {
     buckets.set(bucket, count);
     longest = Math.max(longest, count);
   }
-  return (longest - 1) * IDENTIFY_SLOT_MS;
+  return Math.min((longest - 1) * IDENTIFY_SLOT_MS, MAX_IDENTIFY_ALLOWANCE_MS);
 }
 
 export function createDiscordIdentifyThrottler(startup: AbortSignal) {
@@ -94,8 +102,14 @@ export function createDiscordIdentifyThrottler(startup: AbortSignal) {
     if (cached !== undefined) return cached;
     const throttler = manager
       .fetchGatewayInformation()
-      .then((info) => identifyThrottler(info.session_start_limit.max_concurrency, startup));
+      .then((info) =>
+        identifyThrottler(bucketCount(info.session_start_limit.max_concurrency), startup),
+      );
     throttlers.set(manager, throttler);
+    // A failed build must not stay cached: the next reconnect fetches again.
+    void throttler.catch(() => {
+      if (throttlers.get(manager) === throttler) throttlers.delete(manager);
+    });
     return throttler;
   };
 }

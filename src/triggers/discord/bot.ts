@@ -61,6 +61,8 @@ export const DISCORD_LOGIN_TIMEOUT_MS = 15_000;
 const DISCORD_DESTROY_GRACE_MS = 1_000;
 const DISCORD_DISCOVERY_RETRY_FLOOR_MS = 100;
 const DISCORD_DISCOVERY_RETRY_FALLBACK_MS = 1_000;
+const DISCORD_DISCOVERY_MAX_RETRIES = 30;
+const MAX_TIMER_MS = 2_147_483_647;
 
 export class DiscordLoginTimeoutError extends Error {
   override readonly name = "DiscordLoginTimeoutError";
@@ -88,7 +90,7 @@ function createLoginDeadline(baseMs: number) {
   function allow(extraMs: number) {
     const elapsedMs = Math.floor(performance.now() - startedAt);
     if (extraMs === 0 || elapsedMs >= budgetMs) return;
-    budgetMs = baseMs + extraMs;
+    budgetMs = Math.min(baseMs + extraMs, MAX_TIMER_MS);
     clearTimeout(timer);
     timer = schedule(budgetMs - elapsedMs);
   }
@@ -220,7 +222,7 @@ export function createDiscordBotClient(options: CreateDiscordBotClientOptions): 
       rest: {
         ...(api === undefined ? {} : { api }),
         makeRequest: gatewayDiscoveryTransport(signal),
-        // The SDK's rate-limit wait does not observe the startup signal.
+        // Backstop for a 429 the wrapper stops retrying: the SDK's own wait ignores the startup signal.
         rejectOnRateLimit: [Routes.gatewayBot()],
       },
       ws: {
@@ -251,12 +253,13 @@ function gatewayDiscoveryTransport(startup: AbortSignal): RESTOptions["makeReque
 
     const signal = init.signal == null ? startup : AbortSignal.any([startup, init.signal]);
     try {
-      for (;;) {
+      for (let retries = 0; ; retries += 1) {
         startup.throwIfAborted();
         const response = await DefaultRestOptions.makeRequest(url, { ...init, signal });
         // REST may retry these statuses without consuming the body.
         if (response.status === 429 || response.status >= 500) await cancelDiscoveryBody(response);
-        if (response.status !== 429) return response;
+        // The signal only aborts on a login timeout, so later refetches need their own bound.
+        if (response.status !== 429 || retries >= DISCORD_DISCOVERY_MAX_RETRIES) return response;
         await waitForDiscordGateway(retryAfterMs(response.headers), startup);
       }
     } catch (error) {
@@ -284,7 +287,7 @@ function retryAfterMs(headers: DiscoveryResponse["headers"]): number {
   // A response that names no usable delay must not turn into a request loop.
   if (Number.isNaN(seconds)) return DISCORD_DISCOVERY_RETRY_FALLBACK_MS;
   // Node treats overflowing timer durations as 1 ms.
-  return Math.min(Math.max(DISCORD_DISCOVERY_RETRY_FLOOR_MS, seconds * 1_000), 2_147_483_647);
+  return Math.min(Math.max(DISCORD_DISCOVERY_RETRY_FLOOR_MS, seconds * 1_000), MAX_TIMER_MS);
 }
 
 function discordSubscriptions(
