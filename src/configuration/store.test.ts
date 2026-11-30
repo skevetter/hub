@@ -9,7 +9,12 @@ import { dump } from "js-yaml";
 import { ProjectConfigurationStore, revisionBundleFiles } from "./store.js";
 import { createMemoryDatabase } from "../db/memory.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
-import type { DiscordConnectionRecord, LinearConnectionRecord } from "../db/types.js";
+import type {
+  DiscordConnectionRecord,
+  LinearConnectionRecord,
+  OrganizationConnectionUsage,
+  SlackConnectionRecord,
+} from "../db/types.js";
 import { configurationBundleFixture } from "../test-utils/configuration-bundle.js";
 
 const primary: DiscordConnectionRecord = {
@@ -27,6 +32,18 @@ const secondary: DiscordConnectionRecord = {
   guildId: "200",
   slug: "discord-secondary",
   guildName: "Secondary guild",
+};
+
+const slackPrimary: SlackConnectionRecord = {
+  id: "00000000-0000-4000-8000-000000000004",
+  organizationId: "org_1",
+  slug: "slack-primary",
+  teamId: "T100",
+  teamName: "Primary workspace",
+  botUserId: "U1",
+  botAccessToken: "xoxb-test",
+  scopes: [],
+  providerApplicationId: null,
 };
 
 const linear: LinearConnectionRecord = {
@@ -369,6 +386,112 @@ describe("ProjectConfigurationStore resource compilation", () => {
     });
   });
 
+  it("resolves a Discord server ID and keeps the resolved server ID in the filter", async () => {
+    const { revision, store } = await insertRevision({
+      usageFor: () => ({ discord: [primary, secondary] }),
+      configuration: discordConfiguration({ guild: "200" }),
+    });
+    assert.equal(revision.validationErrors, null);
+    const filters = (await store.activate(revision.id)).configuration.triggers[0]?.filters;
+    assert.equal(filters?.connectionId, secondary.id);
+    assert.equal(filters?.guild, "200");
+  });
+
+  it("resolves a Slack workspace ID and still accepts the connection slug", async () => {
+    for (const workspace of ["T100", "slack-primary"]) {
+      const { revision, store } = await insertRevision({
+        usageFor: () => ({ slack: [slackPrimary] }),
+        configuration: discordConfiguration({ workspace }, "slack.mention"),
+      });
+      assert.equal(revision.validationErrors, null);
+      const filters = (await store.activate(revision.id)).configuration.triggers[0]?.filters;
+      assert.equal(filters?.connectionId, slackPrimary.id);
+      assert.equal(filters?.workspace, "T100");
+    }
+  });
+
+  it("does not match a server ID that belongs to another organization", async () => {
+    const asked: string[] = [];
+    const elsewhere = { ...secondary, organizationId: "org_2", guildId: "300" };
+    const { revision } = await insertRevision({
+      usageFor: (organizationId) => {
+        asked.push(organizationId);
+        return { discord: organizationId === "org_2" ? [elsewhere] : [primary] };
+      },
+      configuration: discordConfiguration({ guild: "300" }),
+    });
+
+    assert.deepEqual(new Set(asked), new Set(["org_1"]));
+    assert.deepEqual(revision.validationErrors, {
+      formErrors: [],
+      issues: [
+        {
+          path: [".paseo/workflows/discord-mention.yml", "filters", "guild"],
+          message:
+            '"300" does not match any Discord connection (connected: discord-primary "Primary guild")',
+        },
+      ],
+    });
+  });
+
+  it("fails when a value is one connection's server ID and another's slug", async () => {
+    const slugged = { ...secondary, slug: "100" };
+    const { revision } = await insertRevision({
+      usageFor: () => ({ discord: [primary, slugged] }),
+      configuration: discordConfiguration({ guild: "100" }),
+    });
+
+    assert.deepEqual(revision.validationErrors, {
+      formErrors: [],
+      issues: [
+        {
+          path: [".paseo/workflows/discord-mention.yml", "filters", "guild"],
+          message:
+            '"100" is the server ID of Discord connection "discord-primary" and the slug of connection "100". Set filters.connection to choose one.',
+        },
+      ],
+    });
+  });
+
+  it("resolves an ambiguous value once filters.connection names one connection", async () => {
+    const slugged = { ...secondary, slug: "100" };
+    const { revision, store } = await insertRevision({
+      usageFor: () => ({ discord: [primary, slugged] }),
+      configuration: discordConfiguration({ guild: "100", connection: "100" }),
+    });
+    assert.equal(revision.validationErrors, null);
+    const filters = (await store.activate(revision.id)).configuration.triggers[0]?.filters;
+    assert.equal(filters?.connectionId, slugged.id);
+    assert.equal(filters?.guild, "200");
+  });
+
+  it("does not report a conflict when one connection's slug equals its own server ID", async () => {
+    const { revision } = await insertRevision({
+      usageFor: () => ({ discord: [{ ...primary, slug: "100" }] }),
+      configuration: discordConfiguration({ guild: "100" }),
+    });
+    assert.equal(revision.validationErrors, null);
+  });
+
+  it("fails when a Slack value is one workspace's ID and another's slug", async () => {
+    const slugged = { ...slackPrimary, id: "00000000-0000-4000-8000-000000000005", slug: "T200" };
+    const { revision } = await insertRevision({
+      usageFor: () => ({ slack: [{ ...slackPrimary, teamId: "T200" }, slugged] }),
+      configuration: discordConfiguration({ workspace: "T200" }, "slack.mention"),
+    });
+
+    assert.deepEqual(revision.validationErrors, {
+      formErrors: [],
+      issues: [
+        {
+          path: [".paseo/workflows/slack-mention.yml", "filters", "workspace"],
+          message:
+            '"T200" is the workspace ID of Slack connection "slack-primary" and the slug of connection "T200". Set filters.connection to choose one.',
+        },
+      ],
+    });
+  });
+
   it("records a missing daemon as an invalid revision instead of dereferencing it", async () => {
     const database = createMemoryDatabase();
     const project = await database.createProject({
@@ -502,13 +625,47 @@ describe("ProjectConfigurationStore resource compilation", () => {
   });
 });
 
-function discordConfiguration(filters: Record<string, string>) {
+async function insertRevision({
+  usageFor,
+  configuration,
+}: {
+  usageFor: (organizationId: string) => Partial<OrganizationConnectionUsage>;
+  configuration: ReturnType<typeof discordConfiguration>;
+}) {
+  const database = createMemoryDatabase();
+  await enrollTestDaemon(database);
+  database.organizationConnectionUsage = (organizationId) =>
+    Promise.resolve({
+      github: [],
+      slack: [],
+      discord: [],
+      linear: [],
+      ...usageFor(organizationId),
+    });
+  const project = await database.createProject({
+    organizationId: "org_1",
+    name: "Chat filter project",
+    slug: "chat-filter-project",
+    createdByUserId: "user-1",
+  });
+  const store = new ProjectConfigurationStore(database, project.id);
+  const revision = await store.insertManualBundleRevision({
+    files: configurationBundleFixture(dump(configuration)),
+    userId: "user-1",
+  });
+  return { store, revision };
+}
+
+function discordConfiguration(
+  filters: Record<string, string>,
+  on: "discord.mention" | "slack.mention" = "discord.mention",
+) {
   return {
     environments: [{ name: "runner", kind: "daemon", daemon: TEST_DAEMON_SLUG, cwd: "/repo" }],
     triggers: [
       {
-        name: "discord-mention",
-        on: "discord.mention",
+        name: on === "slack.mention" ? "slack-mention" : "discord-mention",
+        on,
         max_runtime: "1h",
         filters: { ...filters, from_users: ["user-1"] },
         steps: [

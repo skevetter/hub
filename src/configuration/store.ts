@@ -678,15 +678,17 @@ async function compileTriggers(
       resource: authored,
       allowedConnectionIds: new Set(candidates.map((connection) => connection.id)),
     });
-    if (resolved === undefined) {
+    if (resolved === undefined || "conflict" in resolved) {
       compilation.issues.push({
         path: triggerFilterPath(trigger, resourceField(provider)),
-        message: `"${authored}" does not match any ${resourceLabel(provider)} (${await formatResourceCandidates(
-          database,
-          organizationId,
-          provider,
-          candidates,
-        )})`,
+        message:
+          resolved?.conflict ??
+          `"${authored}" does not match any ${resourceLabel(provider)} (${await formatResourceCandidates(
+            database,
+            organizationId,
+            provider,
+            candidates,
+          )})`,
       });
       continue;
     }
@@ -828,7 +830,7 @@ async function resolveResource({
   provider,
   resource,
   allowedConnectionIds,
-}: ResourceResolutionInput): Promise<ResolvedResource | undefined> {
+}: ResourceResolutionInput): Promise<ResolvedResource | ResourceConflict | undefined> {
   if (provider === "github") {
     return resolveGitHubResource(
       await database.listGitHubRepositories(organizationId),
@@ -862,24 +864,52 @@ function resolveGitHubResource(
     : { connectionId: repository.connectionId, resourceId: String(repository.repositoryId) };
 }
 
+interface ResourceConflict {
+  conflict: string;
+}
+
+interface ChatConnection {
+  connectionId: string;
+  slug: string;
+  resourceId: string;
+}
+
+function chatConnections(
+  usage: ConnectionUsage,
+  provider: "slack" | "discord",
+  allowedConnectionIds: ReadonlySet<string>,
+): ChatConnection[] {
+  const connections =
+    provider === "slack"
+      ? usage.slack.map(({ id, slug, teamId }) => ({ connectionId: id, slug, resourceId: teamId }))
+      : usage.discord.map(({ id, slug, guildId }) => ({
+          connectionId: id,
+          slug,
+          resourceId: guildId,
+        }));
+  return connections.filter(({ connectionId }) => allowedConnectionIds.has(connectionId));
+}
+
+/** A workspace or server ID is matched first. The connection slug stays accepted for older files. */
 function resolveChatResource(
   usage: ConnectionUsage,
   provider: "slack" | "discord",
   resource: string,
   allowedConnectionIds: ReadonlySet<string>,
-): ResolvedResource | undefined {
-  const matches = ({ id, slug }: { id: string; slug: string }) =>
-    slug === resource && allowedConnectionIds.has(id);
-  if (provider === "slack") {
-    const connection = usage.slack.find(matches);
-    return connection === undefined
-      ? undefined
-      : { connectionId: connection.id, resourceId: connection.teamId };
+): ResolvedResource | ResourceConflict | undefined {
+  const connections = chatConnections(usage, provider, allowedConnectionIds);
+  const byId = connections.find(({ resourceId }) => resourceId === resource);
+  const bySlug = connections.find(({ slug }) => slug === resource);
+  if (byId !== undefined && bySlug !== undefined && byId.connectionId !== bySlug.connectionId) {
+    const idName = provider === "slack" ? "workspace ID" : "server ID";
+    return {
+      conflict: `"${resource}" is the ${idName} of ${providerLabel(provider)} connection "${byId.slug}" and the slug of connection "${bySlug.slug}". Set filters.connection to choose one.`,
+    };
   }
-  const connection = usage.discord.find(matches);
-  return connection === undefined
+  const match = byId ?? bySlug;
+  return match === undefined
     ? undefined
-    : { connectionId: connection.id, resourceId: connection.guildId };
+    : { connectionId: match.connectionId, resourceId: match.resourceId };
 }
 
 function triggerFilterPath(trigger: CompiledTrigger, field: string): readonly (string | number)[] {
