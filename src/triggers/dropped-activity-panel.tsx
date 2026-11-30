@@ -162,17 +162,14 @@ function DroppedActivityResults({
   const { sizeControl, changeFilter, changeSource } = controls;
   const filtered = hasDropFilters(search);
   const { clear, empty } = useDroppedEmpty(organizationSlug, size, filtered);
-  const { events, nextCursor, previousCursor, startOffset } = data;
-  const older = nextCursor === null ? null : pageTarget(organizationSlug, search, nextCursor);
-  const newer =
-    previousCursor === null ? null : pageTarget(organizationSlug, search, previousCursor);
+  const { events, startOffset } = data;
+  const { newer, older } = droppedPageTargets(data, organizationSlug, search);
   const { summary, announcement } = droppedPageFeedback(
     search,
     events.length,
     startOffset,
     filtered,
   );
-
   const controlled = hasListControls({ rows: events.length, filtered, newer, older });
   return (
     <>
@@ -205,6 +202,17 @@ function DroppedActivityResults({
       ) : null}
     </>
   );
+}
+
+function droppedPageTargets(
+  { previousCursor, nextCursor }: DroppedActivityPage,
+  organizationSlug: string,
+  search: ActivitySearch,
+) {
+  return {
+    newer: previousCursor === null ? null : pageTarget(organizationSlug, search, previousCursor),
+    older: nextCursor === null ? null : pageTarget(organizationSlug, search, nextCursor),
+  };
 }
 
 function useDroppedEmpty(

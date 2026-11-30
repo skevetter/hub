@@ -286,11 +286,13 @@ function TriggerListNotices({
         <WarningAlert
           title="Add a daemon first"
           action={
-            <Button asChild variant="outline" size="sm">
-              <Link to="/o/$organizationSlug/daemons" params={{ organizationSlug }}>
-                Go to Daemons
-              </Link>
-            </Button>
+            data.canManage ? (
+              <Button asChild variant="outline" size="sm">
+                <Link to="/o/$organizationSlug/daemons" params={{ organizationSlug }}>
+                  Go to Daemons
+                </Link>
+              </Button>
+            ) : undefined
           }
         >
           <p>Triggers need a daemon that can run agents.</p>

@@ -126,9 +126,15 @@ describe("trigger list route", () => {
   });
 
   it("keeps the no-daemon alert when filters hide every trigger", async () => {
-    const { html } = await render("/o/acme/triggers?q=absent");
-    assert.match(html, /Add a daemon first/u);
-    assert.match(html, /Clear filters/u);
+    state.data = { ...state.data, canManage: true };
+    const manager = await render("/o/acme/triggers?q=absent");
+    assert.match(manager.html, /Add a daemon first/u);
+    assert.match(manager.html, /Go to Daemons/u);
+    assert.match(manager.html, /Clear filters/u);
+    state.data = { ...state.data, canManage: false };
+    const reader = await render("/o/acme/triggers?q=absent");
+    assert.match(reader.html, /Add a daemon first/u);
+    assert.doesNotMatch(reader.html, /Go to Daemons/u);
   });
 
   it("tells a reader who cannot manage triggers nothing was created, without a Daemons link", async () => {
