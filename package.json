@@ -25,7 +25,7 @@
     "dev": "vite dev --port 3000",
     "build": "npm run build:node && npm run build:start",
     "prepack": "npm run build",
-    "build:node": "tsgo -p tsconfig.json",
+    "build:node": "tsgo -p tsconfig.build.json",
     "build:start": "vite build",
     "typecheck": "npm run typecheck:node && npm run typecheck:start && npm run typecheck:e2e",
     "typecheck:node": "tsgo --noEmit -p tsconfig.json",
@@ -33,7 +33,7 @@
     "typecheck:e2e": "tsgo --noEmit -p tsconfig.e2e.json",
     "start": "node dist/index.js",
     "test": "npm run test:scripts && vitest run",
-    "test:scripts": "node --test scripts/cd/*.node-test.mjs scripts/paseo-workspace.node-test.mjs scripts/lint-ratchet.node-test.mjs scripts/lint-ratchet-collect.node-test.mjs scripts/lint-ratchet-directives.node-test.mjs scripts/lefthook.node-test.mjs scripts/oxlint/hub-strict-plugin.node-test.mjs scripts/test-parallel.node-test.mjs scripts/test-shard.node-test.mjs scripts/test-changed.node-test.mjs scripts/test-receipt.node-test.mjs",
+    "test:scripts": "node --test scripts/cd/*.node-test.mjs scripts/paseo-workspace.node-test.mjs scripts/check-package-contents.node-test.mjs scripts/lint-ratchet.node-test.mjs scripts/lint-ratchet-collect.node-test.mjs scripts/lint-ratchet-directives.node-test.mjs scripts/lefthook.node-test.mjs scripts/oxlint/hub-strict-plugin.node-test.mjs scripts/test-parallel.node-test.mjs scripts/test-shard.node-test.mjs scripts/test-changed.node-test.mjs scripts/test-receipt.node-test.mjs",
     "test:public-api:built": "RUN_BUILT_PUBLIC_API_TESTS=1 vitest run src/public-api/built-server.integration.test.ts",
     "test:replies:fuzz": "HUB_REPLY_FUZZ=1 HUB_REPLY_PERF=1 vitest run --maxWorkers=1 src/run-replies/format.test.ts src/run-replies/format.fuzz.test.ts src/run-replies/format.perf.test.ts",
     "test:parallel": "node scripts/test-parallel.mjs",
@@ -54,6 +54,7 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:generate": "drizzle-kit generate",
     "db:check": "scripts/check-drizzle.sh",
+    "check:package": "node scripts/check-package-contents.mjs",
     "docker:smoke": "scripts/docker-smoke.sh"
   },
   "dependencies": {

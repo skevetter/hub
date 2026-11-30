@@ -90,6 +90,7 @@ jobs:
         run: node scripts/cd/check-migrations.mjs
       - run: npm run test:scripts
       - run: npm pack --dry-run
+      - run: npm run check:package
       - name: Run built-only tests
         env:
           TEST_SHARD_REPORT_DIR: ${{ runner.temp }}/built-only

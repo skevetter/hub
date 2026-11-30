@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.ts"],
+  "files": ["src/e2e/harness/browser-child.ts"],
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/test-utils/**",
+    "src/**/test-utils.ts",
+    "src/**/__tests__/**",
+    "src/**/__snapshots__/**",
+    "src/**/*test-fixture*",
+    "src/**/test-daemon.ts",
+    "src/e2e/**"
+  ]
+}
