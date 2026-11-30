@@ -167,6 +167,7 @@ function createPostCalls(options: SlackBotClientOptions, request: typeof fetch) 
         "content-type": "application/json; charset=utf-8",
       },
       body: JSON.stringify(body),
+      redirect: "error",
       signal: AbortSignal.timeout(options.requestTimeoutMs ?? SLACK_API_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`Slack API HTTP ${response.status}`);
@@ -197,6 +198,7 @@ function createQueryCall(options: SlackBotClientOptions, request: typeof fetch) 
     const response = await request(url, {
       method: "GET",
       headers: { authorization: `Bearer ${token}` },
+      redirect: "error",
       signal: AbortSignal.timeout(options.requestTimeoutMs ?? SLACK_API_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`Slack API HTTP ${response.status}`);
