@@ -467,8 +467,12 @@ describe("daemon socket protocol negotiation", () => {
       client.on("message", (data: RawData) => {
         messages.push(rawDataToText(data));
       });
-      const receivedHello = () =>
-        messages.some((message) => HubDaemonHelloSchema.safeParse(JSON.parse(message)).success);
+      const hellos = () =>
+        messages.flatMap((message) => {
+          const parsed = HubDaemonHelloSchema.safeParse(JSON.parse(message));
+          return parsed.success ? [parsed.data] : [];
+        });
+      const receivedHello = () => hellos().length > 0;
       try {
         await new Promise<void>((resolve, reject) => {
           client.once("open", resolve);
@@ -477,6 +481,13 @@ describe("daemon socket protocol negotiation", () => {
         if (expectsHello)
           await vi.waitFor(() => assert.equal(receivedHello(), true), { timeout: 1_000 });
         assert.equal(negotiatedProtocol, expectedProtocol);
+        if (expectsHello) {
+          assert.deepEqual(hellos()[0]?.capabilities, {
+            all_providers: true,
+            selective_agent_timeline: true,
+            background_agents: true,
+          });
+        }
         assert.equal(registry.connection(daemon.id) !== undefined, expectsReady);
       } finally {
         if (client.readyState !== WebSocket.CLOSED) {

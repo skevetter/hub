@@ -609,7 +609,11 @@ function sendHello(daemon: DaemonRecord, socket: WebSocket): void {
         type: "hello",
         clientId: `hub:${daemon.id}`,
         clientType: "hub",
-        capabilities: { all_providers: true, selective_agent_timeline: true },
+        capabilities: {
+          all_providers: true,
+          selective_agent_timeline: true,
+          background_agents: true,
+        },
         protocolVersion: 1,
       }),
     ),
