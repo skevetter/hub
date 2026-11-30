@@ -25,6 +25,19 @@ export function RouteState({ title, description, home, retry }: RouteStateProps)
   );
 }
 
+/** Someone who is signed in and not allowed here. Trying again cannot change that, so no Retry. */
+export function RefusedPage({
+  title,
+  description,
+  home,
+}: {
+  title: string;
+  description: string;
+  home: string;
+}) {
+  return <RouteState title={title} description={description} home={home} />;
+}
+
 export function NotFoundPage({ home = "/" }: { home?: string }) {
   return (
     <RouteState

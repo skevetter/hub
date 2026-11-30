@@ -65,7 +65,8 @@ function ProviderApplications({
       <FailureAlert
         title="Your apps couldn't be loaded"
         error={query.error}
-        fallback="Hub did not answer. Check your connection, then reload the page."
+        fallback="Hub did not answer. Check your connection, then try again."
+        onRetry={query.refetch}
       />
     );
   }

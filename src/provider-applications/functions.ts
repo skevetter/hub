@@ -76,11 +76,11 @@ export const providerApplicationsOverview = createServerFn({ method: "GET" }).ha
         error,
         { operation: "provider_application.overview", component: "provider_applications" },
         {
-          fallback: "Hub couldn't load your apps. Reload the page.",
+          fallback: "Hub couldn't load your apps. Try again.",
           forbidden: "Only an instance operator can view app setup.",
           authentication: "Your session has expired. Sign in again to view app setup.",
-          network: "Hub couldn't reach its own data to read your apps. Reload the page.",
-          timeout: "Reading your apps took too long. Reload the page.",
+          network: "Hub couldn't reach its own data to read your apps. Try again.",
+          timeout: "Reading your apps took too long. Try again.",
         },
       );
     }

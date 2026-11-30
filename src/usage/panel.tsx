@@ -61,7 +61,8 @@ export function OrganizationUsagePanel() {
       <FailureAlert
         title="Usage unavailable"
         error={query.error}
-        fallback="Hub did not receive the usage snapshot. Check your connection and reload the page."
+        fallback="Hub did not receive the usage snapshot. Check your connection and try again."
+        onRetry={query.refetch}
       />
     );
   }

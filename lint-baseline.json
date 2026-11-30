@@ -528,9 +528,6 @@
     "src/provider-applications/internal/runtime-owner.test.ts": {
       "typescript(no-non-null-assertion)": 50
     },
-    "src/provider-applications/panel.test.tsx": {
-      "typescript(no-non-null-assertion)": 2
-    },
     "src/provider-applications/panel.tsx": {
       "hub-ratchet(oxlint-disable)": 1
     },

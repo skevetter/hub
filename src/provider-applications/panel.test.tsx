@@ -33,9 +33,15 @@ vi.mock("./provider-section.js", () => ({
   ProviderSectionLoading: () => null,
 }));
 
+function routeComponent<T>(route: { options: { component?: T | undefined } }): T {
+  const { component } = route.options;
+  if (component === undefined) throw new Error("the route declares no component");
+  return component;
+}
+
 it("gives provider sections the route tenant, not the default organization", async () => {
-  const InstanceApps = InstanceAppsRoute.options.component!;
-  const LegacyApps = LegacyAppsRoute.options.component!;
+  const InstanceApps = routeComponent(InstanceAppsRoute);
+  const LegacyApps = routeComponent(LegacyAppsRoute);
   for (const component of [InstanceApps, LegacyApps]) {
     if ("preload" in component && typeof component.preload === "function") {
       await component.preload();
@@ -43,5 +49,17 @@ it("gives provider sections the route tenant, not the default organization", asy
   }
 
   expect(renderToStaticMarkup(<InstanceApps />)).toContain('data-organization-id="orbit-id"');
-  expect(renderToStaticMarkup(<LegacyApps />)).toContain('data-organization-id="acme-id"');
+});
+
+it("tells a member on the legacy Apps address they cannot use it, with a way home and no alert", async () => {
+  const LegacyApps = routeComponent(LegacyAppsRoute);
+  if ("preload" in LegacyApps && typeof LegacyApps.preload === "function") {
+    await LegacyApps.preload();
+  }
+
+  const html = renderToStaticMarkup(<LegacyApps />);
+  expect(html).toContain("Only an instance operator can view app setup.");
+  expect(html).toContain('href="/o/acme/home"');
+  expect(html).not.toContain("Connect");
+  expect(html).not.toContain('role="alert"');
 });

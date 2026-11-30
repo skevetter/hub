@@ -849,14 +849,19 @@ test("a member has no Apps surface at all", async ({ hub }) => {
       const settings = member.page.getByRole("navigation", { name: "Organization settings" });
       await expect(settings.getByRole("link", { name: "Instance", exact: true })).toHaveCount(0);
       await member.page.goto(`${session.origin}${organization}/settings/instance/apps`);
-      await expect(member.page.getByRole("alert")).toContainText(
-        "Only an instance operator can view app setup.",
-      );
+      await expect(
+        member.page.getByRole("heading", { name: "Instance operators only" }),
+      ).toBeVisible();
+      await expect(
+        member.page.getByText("Only an instance operator can view app setup."),
+      ).toBeVisible();
+      await expect(member.page.getByRole("alert")).toHaveCount(0);
       await member.page.goto(`${session.origin}/apps`);
       await expect(member.page).toHaveURL(`${session.origin}/apps`);
       await expect(
         member.page.getByText("Only an instance operator can view app setup."),
       ).toBeVisible();
+      await expect(member.page.getByRole("alert")).toHaveCount(0);
       await expect(member.page.getByRole("form", { name: "Set up GitHub" })).toHaveCount(0);
       await expect(member.page.getByText("Not set up")).toHaveCount(0);
     } finally {
