@@ -188,11 +188,13 @@ export class AgentSessions {
     if (Number.isFinite(deadline))
       await this.database.limitAgentExecutionDeadline(input.executionId, new Date(deadline));
     await this.database.attachExecutionToSession(input.executionId, id);
-    let action: "created" | "continued" | "restored" = "continued";
+    let action = recordedAction(current);
     if (session.agentId === null) {
       const agent = await input.connection.create(id, bootstrapOptions(session), startupTimeoutMs);
       session = { ...session, agentId: agent.id, workspaceId: agent.workspaceId };
       await this.database.saveAgentSession(session);
+      // Kept now so a repeat of this dispatch still reports the agent as created.
+      await this.database.attachExecutionToSession(input.executionId, id, "created");
       action = "created";
     }
     if (session.agentId === null || session.workspaceId === null)
@@ -447,6 +449,10 @@ function isInterrupted(
 ): boolean {
   if (status === "error") return true;
   return status === "closed" && (owns.created || owns.originatedSession || owns.started);
+}
+
+function recordedAction(execution: AgentExecutionRecord): "created" | "continued" | "restored" {
+  return execution.agentSessionAction ?? "continued";
 }
 
 function isActive(execution: AgentExecutionRecord): boolean {

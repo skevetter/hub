@@ -166,6 +166,7 @@ test("dispatch prepares outside the lock and saves, attaches and delivers in ord
     ["attachSession", f.execution.id, id],
     ["create", id, { provider: "codex", cwd: "/repo", env: {} }, DEFAULT_STARTUP_TIMEOUT_MS],
     ["save", sessionKeys, "agent", null],
+    ["attachSession", f.execution.id, id, "created"],
     ["attachAgent", f.execution.id, "daemon", "agent"],
     ["get", "agent"],
     ["attachSession", f.execution.id, id, "created"],
@@ -244,7 +245,7 @@ test("dispatch releases the lock before retrying preparation after a session dis
   assert.deepEqual(await f.dispatch({ continuation }), {
     agentId: "agent",
     unsubscribe: f.unsubscribe,
-    action: "continued",
+    action: "created",
   });
   assert.deepEqual(
     f.events.map(([kind]) => kind),

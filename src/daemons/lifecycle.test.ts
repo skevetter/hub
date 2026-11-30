@@ -850,7 +850,7 @@ function toolCall(
   } as DaemonEvent;
 }
 
-describe("dispatch retries transient database failures", () => {
+describe("dispatch retries transient failures", () => {
   const poolTimeout = () => new Error("timeout exceeded when trying to connect");
 
   async function dispatchFixture() {
@@ -925,10 +925,11 @@ describe("dispatch retries transient database failures", () => {
     };
     const sleeps: number[] = [];
     const stream = new FailureLogStream();
+    let currentAgents = agents;
     const lifecycle = createDaemonDispatchLifecycle({
       database,
       connectionForDaemon: () => ({
-        agents,
+        agents: currentAgents,
         getProviderSnapshot: async () => {
           throw new Error("not used");
         },
@@ -947,7 +948,10 @@ describe("dispatch retries transient database failures", () => {
         },
       },
     });
-    return { database, intent, lifecycle, calls, sleeps, stream };
+    const replaceConnection = () => {
+      currentAgents = { ...agents };
+    };
+    return { database, intent, lifecycle, calls, sleeps, stream, agents, replaceConnection };
   }
 
   async function standaloneBillingFixture(
@@ -1225,6 +1229,73 @@ describe("dispatch retries transient database failures", () => {
         .filter((record) => record["operation"] === "daemon.dispatch");
       assert.equal(failures.length, 1);
       assert.match(JSON.stringify(failures[0]), /"attempts":6/u);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
+  it("repeats a dispatch whose daemon response was lost on the same connection", async () => {
+    const { database, intent, lifecycle, calls, sleeps, agents } = await dispatchFixture();
+    vi.spyOn(agents, "get")
+      .mockRejectedValueOnce(new DaemonResponseLostError())
+      .mockResolvedValue({ id: AGENT_ID, workspaceId: "workspace-dispatch", status: "idle" });
+    try {
+      const result = await lifecycle.dispatchLaunchMachineIntent(intent);
+      assert.deepEqual(sleeps, [250]);
+      assert.equal(calls.creates.length, 1);
+      assert.deepEqual(calls.sends, [result.execution.id]);
+      const stored = await database.findAgentExecutionById(result.execution.id);
+      assert.equal(stored?.status, "running");
+      assert.equal(stored?.agentSessionAction, "created");
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
+  it("leaves a lost response alone once the connection was replaced", async () => {
+    const { database, intent, lifecycle, calls, sleeps, agents, replaceConnection } =
+      await dispatchFixture();
+    vi.spyOn(agents, "get").mockImplementationOnce(async () => {
+      replaceConnection();
+      throw new DaemonResponseLostError();
+    });
+    try {
+      await assert.rejects(lifecycle.dispatchLaunchMachineIntent(intent), DaemonResponseLostError);
+      assert.deepEqual(sleeps, []);
+      assert.equal(calls.sends.length, 0);
+      const [pending] = await database.findPendingAgentExecutions();
+      assert.equal(pending?.status, "spawning");
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
+  it("does not repeat a prompt send whose response was lost", async () => {
+    const { database, intent, lifecycle, calls, sleeps, agents } = await dispatchFixture();
+    vi.spyOn(agents, "send").mockImplementationOnce(async (_agentId, messageId) => {
+      calls.sends.push(messageId);
+      throw new DaemonResponseLostError();
+    });
+    try {
+      await assert.rejects(lifecycle.dispatchLaunchMachineIntent(intent), DaemonResponseLostError);
+      assert.deepEqual(sleeps, []);
+      assert.equal(calls.sends.length, 1);
+      const [pending] = await database.findPendingAgentExecutions();
+      assert.equal(pending?.status, "spawning");
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
+  it("keeps the execution pending when every attempt loses its response", async () => {
+    const { database, intent, lifecycle, calls, sleeps, agents } = await dispatchFixture();
+    vi.spyOn(agents, "get").mockRejectedValue(new DaemonResponseLostError());
+    try {
+      await assert.rejects(lifecycle.dispatchLaunchMachineIntent(intent), DaemonResponseLostError);
+      assert.equal(sleeps.length, 5);
+      assert.equal(calls.sends.length, 0);
+      const [pending] = await database.findPendingAgentExecutions();
+      assert.equal(pending?.status, "spawning");
     } finally {
       await lifecycle.stop();
     }

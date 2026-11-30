@@ -4,9 +4,9 @@ import {
   type StopInterruptState,
 } from "../db/stop-interrupt.js";
 import type { RunTimeline } from "../run-timeline/index.js";
-import { DaemonAgentError } from "./agents/index.js";
+import { DaemonAgentError, DaemonFrameNotSentError } from "./agents/index.js";
 import { AgentSessions, AgentSessionError } from "../agent-sessions/index.js";
-import type { AgentEvent } from "./agents/index.js";
+import type { AgentConnection, AgentEvent } from "./agents/index.js";
 import {
   buildExecutionCapabilityMcpServer,
   deriveAgentExecutionCompletionToken,
@@ -33,7 +33,12 @@ import {
 } from "../dispatcher/launch-machine-intent.js";
 import { logger as defaultLogger } from "../logger.js";
 import { isTransientDatabaseError } from "../db/errors.js";
-import { retryDiagnostic, retryWithBackoff, type RetryRuntime } from "../db/retry.js";
+import {
+  retryDiagnostic,
+  retryWithBackoff,
+  RetryExhaustedError,
+  type RetryRuntime,
+} from "../db/retry.js";
 import { MAX_EXPLICIT_AGENT_TITLE_CHARS } from "@getpaseo/protocol/agent-title-limits";
 import { reportFailure } from "../failures/index.js";
 import type { TriggerProvider, TriggerProviderReactionState } from "../triggers/index.js";
@@ -1687,9 +1692,11 @@ export class DaemonDispatchLifecycle {
     intent: LaunchMachineIntent;
     hubExecutionEnv: HubExecutionEnv;
     beforePromptSend?: () => void;
+    onConnection?: (agents: AgentConnection) => void;
   }): Promise<string> {
     const connection = this.options.connectionForDaemon(input.daemonId);
     if (!connection) throw new DaemonDispatchFailure("daemon_unreachable");
+    input.onConnection?.(connection.agents);
     const dispatched = await this.sessionOwner()
       .dispatch({
         executionId: input.executionId,
@@ -1783,11 +1790,13 @@ export class DaemonDispatchLifecycle {
   }
 
   /**
-   * Retries a transient database failure only while nothing irreversible has happened. Creating
-   * the agent is safe to repeat because its idempotency key is the session id. Sending the prompt
-   * is not known to be, so once the send has started a failure is final.
+   * Retries a transient database failure, or a daemon response that was lost on a connection that
+   * is still current, only while nothing irreversible has happened. Creating the agent is safe to
+   * repeat because its idempotency key is the session id. Sending the prompt is not known to be,
+   * so once the send has started a failure is final. A lost response that outlasts the attempts
+   * is rethrown as it is, so the execution stays pending for reconnect recovery.
    */
-  private dispatchSessionWithRetry(
+  private async dispatchSessionWithRetry(
     input: {
       daemonId: string;
       executionId: string;
@@ -1797,26 +1806,46 @@ export class DaemonDispatchLifecycle {
     isCanceled: () => boolean,
   ): Promise<string> {
     let promptSendStarted = false;
-    return retryWithBackoff(
-      () =>
-        this.dispatchSession({
-          ...input,
-          beforePromptSend: () => {
-            promptSendStarted = true;
+    let attemptAgents: AgentConnection | undefined;
+    const responseLostOnCurrentConnection = (error: unknown) =>
+      error instanceof DaemonResponseLostError &&
+      !(error instanceof DaemonFrameNotSentError) &&
+      attemptAgents !== undefined &&
+      this.options.connectionForDaemon(input.daemonId)?.agents === attemptAgents;
+    try {
+      return await retryWithBackoff(
+        () =>
+          this.dispatchSession({
+            ...input,
+            beforePromptSend: () => {
+              promptSendStarted = true;
+            },
+            onConnection: (agents) => {
+              attemptAgents = agents;
+            },
+          }),
+        {
+          ...this.options.test?.retry,
+          isRetryable: (error) =>
+            !promptSendStarted &&
+            !isCanceled() &&
+            !this.stopping &&
+            (isTransientDatabaseError(error) || responseLostOnCurrentConnection(error)),
+          onRetry: ({ attempt, delayMs, error }) => {
+            this.logger.warn(
+              { executionId: input.executionId, attempt, delayMs: Math.round(delayMs) },
+              error instanceof DaemonResponseLostError
+                ? "agent dispatch lost a daemon response and will be repeated"
+                : "agent dispatch hit a transient database error and will be retried",
+            );
           },
-        }),
-      {
-        ...this.options.test?.retry,
-        isRetryable: (error) =>
-          !promptSendStarted && !isCanceled() && !this.stopping && isTransientDatabaseError(error),
-        onRetry: ({ attempt, delayMs }) => {
-          this.logger.warn(
-            { executionId: input.executionId, attempt, delayMs: Math.round(delayMs) },
-            "agent dispatch hit a transient database error and will be retried",
-          );
         },
-      },
-    );
+      );
+    } catch (error) {
+      if (error instanceof RetryExhaustedError && error.cause instanceof DaemonResponseLostError)
+        throw error.cause;
+      throw error;
+    }
   }
 
   /** Starts following turn ends for an opted-in execution; events before this are not counted. */
