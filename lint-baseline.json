@@ -1,0 +1,856 @@
+{
+  "version": 1,
+  "files": {
+    "e2e/api-reference.spec.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "e2e/app.ts": {
+      "eslint(complexity)": 2,
+      "eslint(max-lines-per-function)": 1,
+      "eslint(no-nested-ternary)": 1,
+      "eslint(no-unused-expressions)": 1,
+      "import(no-duplicates)": 1,
+      "promise(no-multiple-resolved)": 1,
+      "typescript(no-deprecated)": 1,
+      "typescript(no-unsafe-type-assertion)": 3,
+      "typescript(return-await)": 1,
+      "typescript(use-unknown-in-catch-callback-variable)": 1,
+      "unicorn(no-array-reverse)": 2
+    },
+    "e2e/apps-mobile.spec.ts": {
+      "unicorn(no-array-fill-with-reference-type)": 2
+    },
+    "e2e/apps.spec.ts": {
+      "eslint(no-nested-ternary)": 2,
+      "typescript(no-non-null-assertion)": 1,
+      "typescript(return-await)": 1,
+      "unicorn(no-array-fill-with-reference-type)": 9
+    },
+    "e2e/data-tables.spec.ts": {
+      "typescript(no-unsafe-type-assertion)": 1
+    },
+    "e2e/entitlements.spec.ts": {
+      "eslint(max-nested-callbacks)": 1
+    },
+    "e2e/helpers/apps.ts": {
+      "eslint(no-nested-ternary)": 1,
+      "eslint(no-unused-vars)": 1,
+      "import(no-named-as-default)": 1,
+      "typescript(no-non-null-assertion)": 8,
+      "typescript(return-await)": 6
+    },
+    "e2e/helpers/daemon-handoff.ts": {
+      "import(no-named-as-default)": 1,
+      "typescript(return-await)": 1
+    },
+    "e2e/helpers/home.ts": {
+      "import(no-named-as-default)": 1
+    },
+    "e2e/helpers/hub.ts": {
+      "eslint(max-lines)": 1,
+      "typescript(no-non-null-assertion)": 1
+    },
+    "e2e/helpers/logs.ts": {
+      "eslint(no-control-regex)": 1,
+      "typescript(no-base-to-string)": 1,
+      "typescript(no-non-null-assertion)": 14,
+      "typescript(no-unsafe-type-assertion)": 2
+    },
+    "e2e/helpers/projects/assertions.ts": {
+      "import(no-named-as-default)": 1,
+      "typescript(no-non-null-assertion)": 1
+    },
+    "e2e/helpers/projects/navigation.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "e2e/helpers/snapshot-recovery.ts": {
+      "typescript(no-non-null-assertion)": 6
+    },
+    "e2e/helpers/trigger-steps.ts": {
+      "eslint(complexity)": 1,
+      "import(no-named-as-default)": 1
+    },
+    "e2e/helpers/triggers.ts": {
+      "typescript(return-await)": 1
+    },
+    "e2e/hx-overview.spec.ts": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "e2e/hx-screens.spec.ts": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "e2e/hx-sessions.spec.ts": {
+      "typescript(no-non-null-assertion)": 3
+    },
+    "e2e/page-alert.spec.ts": {
+      "import(no-named-as-default)": 1,
+      "typescript(no-non-null-assertion)": 3
+    },
+    "e2e/prebuilt-source.spec.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "e2e/reader-cache.spec.ts": {
+      "typescript(no-deprecated)": 1
+    },
+    "e2e/sessions.spec.ts": {
+      "eslint(no-shadow)": 1,
+      "eslint(no-unused-vars)": 1
+    },
+    "e2e/stale-tab.spec.ts": {
+      "typescript(no-unsafe-return)": 2
+    },
+    "e2e/state-rows.spec.ts": {
+      "import(no-named-as-default)": 1
+    },
+    "e2e/trigger-view.spec.ts": {
+      "typescript(no-unsafe-return)": 1
+    },
+    "scripts/cd/changed-paths.mjs": {
+      "eslint(no-console)": 1,
+      "eslint(no-nested-ternary)": 1
+    },
+    "scripts/cd/check-migrations.mjs": {
+      "eslint(no-console)": 3
+    },
+    "scripts/cd/git.mjs": {
+      "eslint(no-console)": 4
+    },
+    "scripts/cd/next-version.mjs": {
+      "eslint(no-console)": 1
+    },
+    "scripts/cd/release-notes.mjs": {
+      "eslint(no-console)": 1,
+      "eslint(no-useless-escape)": 1
+    },
+    "scripts/cd/required-checks.mjs": {
+      "eslint(no-console)": 1
+    },
+    "scripts/cd/verify-install.mjs": {
+      "eslint(complexity)": 1,
+      "eslint(no-console)": 1
+    },
+    "scripts/generate-test-runtime-files.mjs": {
+      "eslint(complexity)": 4,
+      "eslint(max-depth)": 4,
+      "eslint(max-params)": 1,
+      "eslint(no-console)": 1,
+      "sonarjs(cognitive-complexity)": 3
+    },
+    "scripts/generate-test-timings.mjs": {
+      "eslint(complexity)": 1,
+      "eslint(no-shadow)": 1
+    },
+    "scripts/test-changed.mjs": {
+      "eslint(complexity)": 3,
+      "eslint(max-lines-per-function)": 2,
+      "eslint(max-params)": 3,
+      "eslint(no-console)": 11,
+      "promise(always-return)": 1,
+      "sonarjs(cognitive-complexity)": 2
+    },
+    "scripts/test-changed.node-test.mjs": {
+      "eslint(complexity)": 2,
+      "eslint(max-depth)": 4,
+      "eslint(no-unsafe-finally)": 2,
+      "sonarjs(cognitive-complexity)": 2
+    },
+    "scripts/test-context.mjs": {
+      "eslint(complexity)": 1,
+      "eslint(no-console)": 6
+    },
+    "scripts/test-parallel.mjs": {
+      "eslint(no-console)": 15,
+      "promise(always-return)": 1,
+      "react-hooks(rules-of-hooks)": 1
+    },
+    "scripts/test-parallel.node-test.mjs": {
+      "eslint(max-depth)": 2,
+      "eslint(no-shadow)": 3,
+      "eslint(no-unsafe-finally)": 1,
+      "promise(always-return)": 1
+    },
+    "scripts/test-receipt.mjs": {
+      "eslint(complexity)": 6,
+      "eslint(max-lines-per-function)": 1,
+      "eslint(max-params)": 2,
+      "eslint(no-console)": 9,
+      "promise(always-return)": 1,
+      "sonarjs(cognitive-complexity)": 2
+    },
+    "scripts/test-receipt.node-test.mjs": {
+      "eslint(complexity)": 2,
+      "eslint(max-depth)": 5,
+      "eslint(no-shadow)": 1,
+      "eslint(no-unsafe-finally)": 3
+    },
+    "scripts/test-shard.mjs": {
+      "eslint(no-console)": 1,
+      "eslint(no-control-regex)": 1,
+      "eslint(no-shadow)": 1,
+      "unicorn(prefer-set-has)": 1
+    },
+    "scripts/test-shard.node-test.mjs": {
+      "unicorn(no-array-reverse)": 1
+    },
+    "scripts/test-worker-group.mjs": {
+      "eslint(complexity)": 2,
+      "eslint(no-console)": 2
+    },
+    "src/agent-sessions/index.test.ts": {
+      "typescript(no-non-null-assertion)": 7
+    },
+    "src/application-runtime.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/application-runtime.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/auth/account-emails.test.ts": {
+      "typescript(no-non-null-assertion)": 7
+    },
+    "src/auth/account-recovery.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 10
+    },
+    "src/auth/api-key-panel.tsx": {
+      "eslint(max-lines)": 1
+    },
+    "src/auth/api-keys.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 33
+    },
+    "src/auth/functions.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/auth/github-revoke.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/auth/organization-access.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/auth/registration-admission.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 4
+    },
+    "src/auth/server.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 13
+    },
+    "src/auth/webhook-keys.test.ts": {
+      "typescript(no-non-null-assertion)": 49
+    },
+    "src/billing/public-catalog.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/billing/ui/panel.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/cli-authorizations/cli-authorizations.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/cli-authorizations/cli-authorizations.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/components/app/checklist.test.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/components/app/data-table.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/components/app/tab-nav.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/components/ui/table.tsx": {
+      "hub-ratchet(eslint-disable)": 1
+    },
+    "src/config/bundle.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/config/compiler.test.ts": {
+      "typescript(no-non-null-assertion)": 57
+    },
+    "src/config/compiler.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/config/current-project-fixture.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/configuration/store.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/configuration/store.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/connections/connections.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 14
+    },
+    "src/connections/shared.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/daemons/agents/index.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/daemons/daemons.test.ts": {
+      "typescript(no-non-null-assertion)": 3
+    },
+    "src/daemons/handoff.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/daemons/lifecycle.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/daemons/lifecycle.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/daemons/provider-read-limiter.test.ts": {
+      "typescript(no-non-null-assertion)": 3
+    },
+    "src/daemons/run-reply.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/daemons/test-utils/daemon-registry-harness.ts": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/daemons/test-utils/hub-harness.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/db/activity-page-plan.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 3
+    },
+    "src/db/activity-page.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 12
+    },
+    "src/db/activity-paging.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/db/agent-executions.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 31
+    },
+    "src/db/connections.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/db/memory.ts": {
+      "eslint(max-lines)": 1,
+      "eslint(max-params)": 2,
+      "typescript(no-non-null-assertion)": 20
+    },
+    "src/db/migrations.integration.test.ts": {
+      "hub-ratchet(oxlint-disable)": 1,
+      "typescript(no-non-null-assertion)": 8
+    },
+    "src/db/pg.ts": {
+      "eslint(max-lines)": 1,
+      "eslint(max-params)": 2,
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/db/run-replies.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 4
+    },
+    "src/db/run-timeline-concurrency.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/db/run-timeline.contract.test.ts": {
+      "typescript(no-non-null-assertion)": 11
+    },
+    "src/db/runtime/embedded.smoke.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/db/runtime/internal/embedded.ts": {
+      "hub-ratchet(oxlint-disable)": 3
+    },
+    "src/db/runtime/internal/pool.ts": {
+      "hub-ratchet(oxlint-disable)": 3
+    },
+    "src/db/runtime/internal/postgres.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/db/runtime/internal/postgres.ts": {
+      "hub-ratchet(oxlint-disable)": 3
+    },
+    "src/db/schema.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/db/script-steps.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/db/stop-run.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 4
+    },
+    "src/db/trigger-acceptance.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/db/types.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/e2e/harness/acp-agent.mjs": {
+      "eslint(complexity)": 1
+    },
+    "src/e2e/harness/browser-providers.ts": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/e2e/harness/command.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/e2e/harness/completion-helper.mjs": {
+      "eslint(max-depth)": 1
+    },
+    "src/e2e/harness/hub-child.ts": {
+      "typescript(no-non-null-assertion)": 4
+    },
+    "src/e2e/harness/index.ts": {
+      "typescript(no-non-null-assertion)": 5
+    },
+    "src/e2e/harness/source-paseo.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/entitlements/denial.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/entitlements/ui/execution-meter.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/entitlements/ui/limits.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/execution-authority/index.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/execution-capabilities/server.ts": {
+      "typescript(no-deprecated)": 1
+    },
+    "src/home/needs-you-figures.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/home/panel.tsx": {
+      "hub-ratchet(oxlint-disable)": 2
+    },
+    "src/home/queries.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 5
+    },
+    "src/http/node-server-methods.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/index.bootstrap.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/index.embedded.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 10
+    },
+    "src/instance-setup/browser-claim.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 13
+    },
+    "src/instance-setup/embedded.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/instance-setup/environment-bootstrap.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 14
+    },
+    "src/instance-setup/instance-setup.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/interactive-sessions/coordinator.test.ts": {
+      "typescript(no-non-null-assertion)": 6
+    },
+    "src/interactive-sessions/coordinator.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/interactive-sessions/normalize.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/interactive-sessions/postgres-store.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/interactive-sessions/runtime.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 4
+    },
+    "src/interactive-sessions/service.test.ts": {
+      "typescript(no-non-null-assertion)": 4
+    },
+    "src/interactive-sessions/store.contract.ts": {
+      "typescript(no-non-null-assertion)": 11
+    },
+    "src/interactive-sessions/store.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/interactive-sessions/store.memory.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/interactive-sessions/store.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/interactive-sessions/stream.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 4
+    },
+    "src/interactive-sessions/stream.test.ts": {
+      "typescript(no-non-null-assertion)": 7
+    },
+    "src/linear-pilot/activities.test.ts": {
+      "typescript(no-non-null-assertion)": 3
+    },
+    "src/linear-pilot/binding.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/linear-pilot/binding.test.ts": {
+      "typescript(no-non-null-assertion)": 4
+    },
+    "src/linear-pilot/follow-up.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/linear-pilot/follow-up.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/linear-pilot/history.test.ts": {
+      "typescript(no-non-null-assertion)": 16
+    },
+    "src/linear-pilot/manual-close.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 7
+    },
+    "src/linear-pilot/registered.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/linear-pilot/runtime.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/linear-pilot/session.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/mcp-route-method-guard.test.ts": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/operator/console.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/provider-applications/evidence-contract.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/provider-applications/guides.test.ts": {
+      "typescript(no-non-null-assertion)": 10
+    },
+    "src/provider-applications/index.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/provider-applications/internal/runtime-owner.test.ts": {
+      "typescript(no-non-null-assertion)": 50
+    },
+    "src/provider-applications/panel.test.tsx": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/provider-applications/panel.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/provider-applications/provider-applications.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/provider-applications/provider-section.tsx": {
+      "eslint(max-lines)": 1,
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/providers/discord/client.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/providers/discord/registration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/providers/github/lifecycle-receipt-replay.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/providers/github/lifecycle.test.ts": {
+      "typescript(no-non-null-assertion)": 9
+    },
+    "src/providers/github/registration.test.ts": {
+      "typescript(no-non-null-assertion)": 5
+    },
+    "src/providers/linear/agent.test.ts": {
+      "typescript(no-non-null-assertion)": 5
+    },
+    "src/providers/linear/agent.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/providers/linear/client.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/providers/linear/client.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/providers/linear/registration.test.ts": {
+      "typescript(no-non-null-assertion)": 7
+    },
+    "src/providers/slack/registration.test.ts": {
+      "typescript(no-non-null-assertion)": 11
+    },
+    "src/public-api/built-server.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/public-api/index.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/public-api/problem.ts": {
+      "eslint(max-params)": 1
+    },
+    "src/public-api/receipt-expiry.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/public-api/receipt-proof.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/public-api/reference.tsx": {
+      "hub-ratchet(@ts-expect-error)": 1
+    },
+    "src/public-api/webhook-retention.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/public-api/webhook-signatures.test.ts": {
+      "typescript(no-non-null-assertion)": 3
+    },
+    "src/public-operations/install-configuration.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/receipt-retention/retention.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/root-head.test.tsx": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/routes/_shell/connections.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/routes/_shell/index.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/routes/_shell/o/$organizationSlug/settings/index.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/routes/_shell/triggers.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/routes/api/v1/interactive-sessions/$sessionId/events.ts": {
+      "hub-ratchet(@ts-ignore)": 1
+    },
+    "src/run-payload-retention/expiry.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 3
+    },
+    "src/run-payload-retention/fanout.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/run-payload-retention/launch-sessions.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 6
+    },
+    "src/run-progress/backoff.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/run-progress/composition.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/run-progress/github.test.ts": {
+      "typescript(no-non-null-assertion)": 10
+    },
+    "src/run-progress/github.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/run-progress/render.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/run-progress/reporter.test.ts": {
+      "typescript(no-non-null-assertion)": 12
+    },
+    "src/run-progress/writer.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/run-replies/format.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/run-replies/linear.test.ts": {
+      "typescript(no-non-null-assertion)": 12
+    },
+    "src/run-replies/reporter.test.ts": {
+      "typescript(no-non-null-assertion)": 3
+    },
+    "src/run-stream/authorization.test.ts": {
+      "typescript(no-non-null-assertion)": 21
+    },
+    "src/run-stream/built-server.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 4
+    },
+    "src/run-stream/bundle-lifecycle.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/run-stream/delivery.test.ts": {
+      "typescript(no-non-null-assertion)": 3
+    },
+    "src/run-stream/failure-correlation.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/run-stream/limits.test.ts": {
+      "typescript(no-non-null-assertion)": 5
+    },
+    "src/run-stream/logging.test.ts": {
+      "typescript(no-non-null-assertion)": 3
+    },
+    "src/run-timeline/ambiguous-accounting.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 4
+    },
+    "src/run-timeline/bus.test.ts": {
+      "typescript(no-non-null-assertion)": 6
+    },
+    "src/run-timeline/capture.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/run-timeline/composition-capture.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/run-timeline/drop-accounting.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 9
+    },
+    "src/run-timeline/index.test.ts": {
+      "typescript(no-non-null-assertion)": 23
+    },
+    "src/run-timeline/postgres-store.ts": {
+      "eslint(max-params)": 1
+    },
+    "src/run-timeline/reconcile-postgres.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/run-timeline/reconcile.test.ts": {
+      "typescript(no-non-null-assertion)": 12
+    },
+    "src/run-timeline/scrub.test.ts": {
+      "typescript(no-non-null-assertion)": 3
+    },
+    "src/run-timeline/secrets.test.ts": {
+      "typescript(no-non-null-assertion)": 8
+    },
+    "src/runtime-configuration/runtime-configuration.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 3
+    },
+    "src/shell/dashboard-shell.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/shell/navigation-group.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/surfaces/store.contract.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/surfaces/store.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/theme/preference.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/triggers/activity-page.test.ts": {
+      "typescript(no-non-null-assertion)": 10
+    },
+    "src/triggers/activity-paging.route.test.tsx": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/triggers/configuration/editor-steps.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/triggers/configuration/legacy-migration.matrix.test.ts": {
+      "typescript(no-non-null-assertion)": 5
+    },
+    "src/triggers/dashboard.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/triggers/dashboard.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/triggers/discord/bot.test.ts": {
+      "hub-ratchet(oxlint-disable)": 4
+    },
+    "src/triggers/discord/gateway.test.ts": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/triggers/discord/provider.test.ts": {
+      "typescript(no-non-null-assertion)": 14
+    },
+    "src/triggers/event-fields.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/triggers/github-notifications/client.test.ts": {
+      "typescript(no-non-null-assertion)": 9
+    },
+    "src/triggers/github-notifications/configuration.test.ts": {
+      "typescript(no-non-null-assertion)": 5
+    },
+    "src/triggers/github-notifications/github-notifications.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 21
+    },
+    "src/triggers/github-notifications/poller.test.ts": {
+      "typescript(no-non-null-assertion)": 6
+    },
+    "src/triggers/github-notifications/source.test.ts": {
+      "typescript(no-non-null-assertion)": 6
+    },
+    "src/triggers/github/match.test.ts": {
+      "typescript(no-non-null-assertion)": 7
+    },
+    "src/triggers/github/provider.test.ts": {
+      "typescript(no-non-null-assertion)": 15
+    },
+    "src/triggers/github/webhook.test.ts": {
+      "typescript(no-non-null-assertion)": 9
+    },
+    "src/triggers/last-triggered.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/triggers/linear/provider.test.ts": {
+      "typescript(no-non-null-assertion)": 6
+    },
+    "src/triggers/linear/receipt-replay.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/triggers/manual/provider.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/triggers/migration.test.ts": {
+      "hub-ratchet(oxlint-disable)": 1,
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/triggers/panel.tsx": {
+      "eslint(max-lines)": 1,
+      "hub-ratchet(oxlint-disable)": 2
+    },
+    "src/triggers/run-detail.test.tsx": {
+      "typescript(no-non-null-assertion)": 3
+    },
+    "src/triggers/run-now.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/triggers/schedule/clock.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/triggers/schedule/fields.tsx": {
+      "hub-ratchet(oxlint-disable)": 2
+    },
+    "src/triggers/schedule/schedule.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 24
+    },
+    "src/triggers/slack/client.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/triggers/slack/provider.test.ts": {
+      "typescript(no-non-null-assertion)": 17
+    },
+    "src/triggers/slack/source/internal/connection.ts": {
+      "hub-ratchet(eslint-disable)": 1
+    },
+    "src/triggers/step-fields.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/triggers/steps-section.tsx": {
+      "hub-ratchet(oxlint-disable)": 1
+    },
+    "src/triggers/use-run-events.test.tsx": {
+      "typescript(no-non-null-assertion)": 19
+    },
+    "src/workflows/engine.test.ts": {
+      "typescript(no-non-null-assertion)": 77
+    },
+    "src/workflows/engine.ts": {
+      "eslint(max-lines)": 1
+    },
+    "src/workflows/reactions.test.ts": {
+      "typescript(no-non-null-assertion)": 2
+    },
+    "src/workflows/script-step.test.ts": {
+      "typescript(no-non-null-assertion)": 3
+    }
+  }
+}

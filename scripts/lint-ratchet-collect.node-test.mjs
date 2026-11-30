@@ -27,7 +27,7 @@ const oxlintOutput = {
     },
     {
       message: "Unsafe call",
-      code: "typescript-eslint(no-unsafe-call)",
+      code: "typescript(no-unsafe-call)",
       filename: "scripts/b.mjs",
       labels: [{ span: { line: 2, column: 1 } }],
     },
@@ -74,7 +74,7 @@ test("turns oxlint JSON into findings", () => {
     },
     {
       file: "scripts/b.mjs",
-      rule: "typescript-eslint(no-unsafe-call)",
+      rule: "typescript(no-unsafe-call)",
       line: 2,
       column: 1,
       message: "Unsafe call",
@@ -154,7 +154,7 @@ test("collects findings from every scope and the inline scan", async () => {
       "hub-ratchet(@ts-ignore)",
       "oxlint(unknown)",
       "oxlint(unknown)",
-      "typescript-eslint(no-unsafe-call)",
+      "typescript(no-unsafe-call)",
     ]);
   });
 });

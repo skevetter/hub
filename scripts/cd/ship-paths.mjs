@@ -4,6 +4,7 @@ const uncertainPath = /(?:^|\/)\.{1,2}(?:\/|$)/u;
 const packageContent = /^(?:bin|drizzle|dist|\.output)\//u;
 const excluded = [
   /^(?:\.github|docs|e2e|examples|scripts)\//u,
+  /^lint-baseline\.json$/u,
   /(?:^|\/)(?:__tests__|__snapshots__|test-fixtures|test-utils)\//u,
   /^src\/(?:config\/fixtures\/current-project|triggers\/fixtures)\//u,
   /(?:^|[/-])test-fixtures?\.[^/]+$/u,

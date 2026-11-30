@@ -56,6 +56,8 @@ const cases = [
       "README.md",
       "scripts/lint-strict.node-test.mjs",
       "scripts/oxlint/hub-strict-plugin.node-test.mjs",
+      "oxlint.ratchet.json",
+      "lint-baseline.json",
     ],
   ],
 ];

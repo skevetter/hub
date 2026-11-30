@@ -7,12 +7,12 @@ import { directiveFindings } from "./directives.mjs";
 
 export const RATCHET_CONFIG = "oxlint.ratchet.json";
 
-const TYPED_RULE_PREFIX = "typescript-eslint(";
+const TYPED_RULE_PREFIX = "typescript(";
 const SOURCE_FILE = /\.(?:ts|tsx|mjs|cjs)$/u;
 const SOURCE_ROOTS = ["src/", "e2e/", "scripts/", "bin/"];
 const GENERATED_FILES = new Set(["src/routeTree.gen.ts"]);
 
-// Type-aware rules need a TypeScript program. Plain JavaScript has none, so typescript-eslint
+// Type-aware rules need a TypeScript program. Plain JavaScript has none, so typescript
 // rules there only report untyped values (about 6,500 false positives), and they are dropped.
 const SCRIPT_FILES = ["**/*.mjs", "**/*.cjs"];
 

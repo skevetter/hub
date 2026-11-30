@@ -13,8 +13,8 @@ pre-commit:
         - "vite.config.ts"
         - "drizzle.config.ts"
       run: npm run lint
-    - name: lint-strict
-      glob: "*.{ts,tsx}"
-      run: npm run lint:strict -- --staged {staged_files}
+    - name: lint-ratchet
+      glob: "*.{ts,tsx,mjs,cjs,js}"
+      run: npm run lint:ratchet -- --files {staged_files}
     - name: typecheck
       run: npm run typecheck
