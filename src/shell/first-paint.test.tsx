@@ -31,6 +31,16 @@ describe("first paint before the account is known", () => {
     expect(html).not.toContain("@");
   });
 
+  it("names only the rail rows every member sees", async () => {
+    const html = await firstPaint("/o/acme/home");
+    for (const label of ["Home", "Activity", "Triggers", "Daemons", "Connections", "Settings"]) {
+      expect(html).toContain(`<span>${label}</span>`);
+    }
+    for (const label of ["Sessions", "Profiles", "Operator", "Billing", "Team"]) {
+      expect(html).not.toContain(label);
+    }
+  });
+
   it("keeps the frame's toggle out of the tab order", async () => {
     const html = await firstPaint("/o/acme/home");
     expect(html).toMatch(/<header[^>]*inert=""/u);
