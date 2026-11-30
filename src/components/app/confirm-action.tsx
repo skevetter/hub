@@ -86,8 +86,8 @@ export function ConfirmMenuItem({
 }
 
 /**
- * A standalone confirmed action. The button on the page is outline; the destructive
- * button is the one inside the dialog.
+ * A standalone confirmed action. The button on the page is outline, or ghost when `quiet`;
+ * the destructive button is the one inside the dialog.
  */
 export function ConfirmAction({
   label,
