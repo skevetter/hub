@@ -53,11 +53,28 @@ export function LoadingEntry() {
   );
 }
 
-export function FailedEntry({ message }: { message: string }) {
+/**
+ * The account read failed, so Hub does not know whether anyone is signed in. It says so and
+ * offers the read again; a sign-in heading here would claim an answer the read never gave.
+ */
+export function FailedEntry({
+  message,
+  retrying,
+  onRetry,
+}: {
+  message: string;
+  retrying: boolean;
+  onRetry: () => void;
+}) {
   return (
     <AuthLayout>
-      <AuthCard titleId="account-failed-heading" title="Sign in to Paseo Hub">
+      <AuthCard titleId="account-failed-heading" title="Paseo Hub could not load your account">
         <Alert variant="destructive">{message}</Alert>
+        <AuthActions>
+          <Button type="button" size="lg" disabled={retrying} onClick={onRetry}>
+            {retrying ? "Retrying..." : "Try again"}
+          </Button>
+        </AuthActions>
       </AuthCard>
     </AuthLayout>
   );

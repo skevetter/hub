@@ -34,18 +34,24 @@ function AccountApplication() {
     queryKey: ["account", invitation],
     queryFn: () => loadAccount({ data: invitation === undefined ? {} : { invitation } }),
   });
-  if (account.status === "pending") return <LoadingEntry />;
+  // A retry from the error state reads as pending until it answers. Keep the card on screen
+  // meanwhile so the button the user pressed does not vanish under their focus.
+  const [failure, setFailure] = useState<string | null>(null);
+  const { refetch } = account;
+  // The click event must not reach refetch as its options.
+  const retry = useCallback(() => refetch(), [refetch]);
   if (account.status === "error") {
-    return (
-      <FailedEntry
-        message={
-          account.error ??
-          "Hub did not receive your account state. Check your connection and reload the page."
-        }
-      />
-    );
+    const message =
+      account.error ??
+      "Hub did not receive your account state. Check your connection and try again.";
+    if (failure !== message) setFailure(message);
   }
-  return <ResolvedAccount state={account.data} />;
+  if (account.status === "success") {
+    if (failure !== null) setFailure(null);
+    return <ResolvedAccount state={account.data} />;
+  }
+  if (failure === null) return <LoadingEntry />;
+  return <FailedEntry message={failure} retrying={account.isFetching} onRetry={retry} />;
 }
 
 function ResolvedAccount({ state }: { state: AccountState }) {
