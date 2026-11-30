@@ -40,7 +40,7 @@ export function TriggerStepsSection({ view }: { view: TriggerStepsView | null })
   if (view === null || view.status === "unavailable") return null;
   return (
     <Section title="Steps">
-      <p className="text-sm wrap-anywhere text-muted-foreground">{hostSentence(view)}</p>
+      <HostSentence view={view} />
       <ol aria-label="Steps" className="grid divide-y divide-border">
         {view.steps.map((step, index) => (
           <TriggerStep key={step.id} step={step} position={index + 1} />
@@ -50,19 +50,24 @@ export function TriggerStepsSection({ view }: { view: TriggerStepsView | null })
   );
 }
 
-function hostSentence({ daemon, cwd, steps }: { daemon: string; cwd: string; steps: unknown[] }) {
-  const lead = steps.length === 1 ? "Runs" : "Run in order";
-  return `${lead} on ${daemon} in ${cwd}.`;
+function HostSentence({ view }: { view: { daemon: string; cwd: string; steps: unknown[] } }) {
+  const lead = view.steps.length === 1 ? "Runs" : "Run in order";
+  return (
+    <p className="text-base text-pretty wrap-anywhere text-muted-foreground">
+      {lead} on <span className="font-mono">{view.daemon}</span> in{" "}
+      <span className="font-mono">{view.cwd}</span>.
+    </p>
+  );
 }
 
 function TriggerStep({ step, position }: { step: TriggerStepView; position: number }) {
   return (
     <li className="grid min-w-0 gap-2 py-4 first:pt-0 last:pb-0">
-      <h3 className="text-sm wrap-anywhere text-foreground">
+      <h3 className="wrap-anywhere">
         <span className="text-muted-foreground">{position}. </span>
         <span className="font-mono">{step.id}</span>
       </h3>
-      <p className="text-sm text-muted-foreground">{step.agent ?? "Script"}</p>
+      <p className="text-sm wrap-anywhere text-muted-foreground">{step.agent ?? "Script"}</p>
       {step.condition === null ? null : (
         <p className="text-sm wrap-anywhere text-muted-foreground">
           Runs only if <span className="font-mono">{step.condition}</span>

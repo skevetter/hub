@@ -11,7 +11,7 @@ const query = vi.hoisted(() => ({
   options: undefined as
     | { queryKey: unknown[]; queryFn: (context: { signal: AbortSignal }) => unknown }
     | undefined,
-  load: vi.fn(),
+  load: vi.fn<(input: { data: unknown; signal: AbortSignal }) => unknown>(),
 }));
 
 vi.mock("@tanstack/react-start", async (importOriginal) => ({
@@ -43,12 +43,14 @@ const three: TriggerStepsView = {
   ],
 };
 
+const plainText = (html: string) => html.replace(/<[^>]*>/gu, "");
+
 const single: TriggerStepsView = { ...three, steps: three.steps.slice(0, 1) };
 
 describe("trigger steps section", () => {
   it("lists every step in order with its host, condition and text", () => {
     const html = renderToStaticMarkup(<TriggerStepsSection view={three} />);
-    assert.match(html, /Run in order on build-box in \/work\./u);
+    assert.equal(plainText(html).includes("Run in order on build-box in /work."), true);
     const order = ["plan", "build", "check"].map((id) => html.indexOf(`>${id}<`));
     assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > (order[index - 1] ?? 0))));
     assert.match(html, /Runs only if <span class="font-mono">steps\.plan\.outputs\.ready<\/span>/u);
@@ -65,7 +67,7 @@ describe("trigger steps section", () => {
 
   it("says Runs, not Run in order, for one step", () => {
     const html = renderToStaticMarkup(<TriggerStepsSection view={single} />);
-    assert.match(html, /Runs on build-box in \/work\./u);
+    assert.equal(plainText(html).includes("Runs on build-box in /work."), true);
   });
 
   it.each([null, { status: "unavailable" } as const])("renders nothing for %j", (view) => {
@@ -75,9 +77,14 @@ describe("trigger steps section", () => {
   it("shows a retry in its own section when the steps read fails", () => {
     query.result = { status: "error", error: "Hub is down", refetch: () => {} };
     const html = renderToStaticMarkup(<TriggerReadSteps organizationSlug="acme" triggerId="t1" />);
-    assert.match(html, /Steps unavailable/u);
-    assert.match(html, /Hub is down/u);
-    assert.match(html, />Try again</u);
+    const positions = [
+      html.indexOf(">Steps</h2>"),
+      html.indexOf("Steps unavailable"),
+      html.indexOf("Hub is down"),
+      html.indexOf(">Try again<"),
+      html.indexOf("</section>"),
+    ];
+    assert.ok(positions.every((at, index) => at > 0 && at > (positions[index - 1] ?? -1)));
   });
 
   it("passes the query's abort signal to the read so a stale request is cancelled", () => {
@@ -86,8 +93,8 @@ describe("trigger steps section", () => {
     assert.deepEqual(query.options?.queryKey, ["triggers", "acme", "steps", "t1"]);
     const signal = new AbortController().signal;
     void query.options?.queryFn({ signal });
-    assert.deepEqual(query.load.mock.calls.at(-1), [
-      { data: { organizationSlug: "acme", triggerId: "t1" }, signal },
-    ]);
+    const [call] = query.load.mock.calls.at(-1) ?? [];
+    assert.deepEqual(call?.data, { organizationSlug: "acme", triggerId: "t1" });
+    assert.strictEqual(call?.signal, signal);
   });
 });
