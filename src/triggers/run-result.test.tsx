@@ -208,15 +208,18 @@ describe("run result", () => {
     );
   });
 
-  it("sits above the run facts on the run page", () => {
+  it("sits between the prompt and the run facts on the run page", () => {
     const finished = {
       ...detail([step(0, { output: "All checks passed" })]),
       timeline: { ...emptyTimeline, status: "succeeded" as const },
     };
     const markup = renderToStaticMarkup(createElement(RunDetailView, { detail: finished }));
-    const at = markup.indexOf("All checks passed");
-    assert.ok(at > 0);
-    assert.ok(at < markup.indexOf(">Source<"));
+    const prompt = markup.indexOf(">Prompt<");
+    const result = markup.indexOf("All checks passed");
+    const facts = markup.indexOf('data-summary="Run"');
+    assert.ok(prompt >= 0);
+    assert.ok(prompt < result);
+    assert.ok(result < facts);
   });
 
   it("does not show an earlier agent's answer while the run snapshot is still running", () => {
