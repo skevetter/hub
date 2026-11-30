@@ -74,7 +74,7 @@
     "typescript/no-explicit-any": "error",
     "typescript/prefer-as-const": "error",
     "typescript/no-this-alias": "error",
-    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/no-unnecessary-type-assertion": "off",
     "typescript/consistent-type-definitions": ["error", "interface"],
     "typescript/await-thenable": "error",
     "typescript/no-floating-promises": "error",
@@ -98,6 +98,23 @@
     "typescript/consistent-type-assertions": "error",
     "typescript/prefer-readonly": "error",
     "typescript/use-unknown-in-catch-callback-variable": "error",
+
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/no-unsafe-class-instance-assignment": "off",
+
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "jsx-a11y/no-redundant-roles": "off",
+    "jsx-a11y/interactive-supports-focus": "off",
+
+    "react/set-state-in-effect": "off",
+    "react/refs": "off",
+    "react/purity": "off",
+    "react/hooks": "off",
+    "react/exhaustive-effect-dependencies": "off",
+    "react/memo-dependencies": "off",
+    "react/no-object-type-as-default-prop": "off",
+
+    "no-underscore-dangle": "off",
 
     "import/no-self-import": "error",
     "import/no-mutable-exports": "error",

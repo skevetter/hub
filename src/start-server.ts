@@ -6,7 +6,7 @@ import {
   startProductionRuntime as startHubProductionRuntime,
   stopProductionRuntime,
 } from "./index.js";
-import { hasApplication, startApplication } from "./server/runtime.js";
+import { hasApplication } from "./server/runtime.js";
 export { startApplication } from "./server/runtime.js";
 export { beginProductionShutdown as beginShutdown } from "./index.js";
 

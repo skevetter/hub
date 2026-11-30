@@ -12,11 +12,7 @@ import {
   type DaemonDispatchResult,
   type ExecutionDeadlineClock,
 } from "./lifecycle.js";
-import type {
-  DaemonAgentStreamEvent,
-  DaemonConnection,
-  DaemonCreateAgentOptions,
-} from "./protocol.js";
+import type { DaemonConnection } from "./protocol.js";
 import type { Logger } from "pino";
 import type { OutputExecutorRegistry } from "../execution-capabilities/outputs.js";
 import type { OnRunReplyAnswer } from "./reply-capture.js";
