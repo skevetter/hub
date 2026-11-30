@@ -146,3 +146,28 @@ test("counts a directive after a JSX attribute and inside braces next to text", 
     ["hub-ratchet(oxlint-disable)", 6],
   ]);
 });
+
+test("counts a directive after JSX type arguments but not in the text after the tag", () => {
+  const source = [
+    "const a = (",
+    "  <X<number> // eslint-disable-line no-console",
+    '    id="x">',
+    "    hello // oxlint-disable-line",
+    "  </X>",
+    ");",
+  ].join("\n");
+  assert.deepEqual(found("src/view.tsx", source), [["hub-ratchet(eslint-disable)", 2]]);
+});
+
+test("does not count text inside a JSDoc block as a separate comment", () => {
+  const source = [
+    "/** @type {string} // oxlint-disable no-console */",
+    "export const a = 1;",
+    "/**",
+    " * Notes.",
+    " * eslint-disable no-console",
+    " */",
+    "export const b = 2;",
+  ].join("\n");
+  assert.deepEqual(found("scripts/a.mjs", source), [["hub-ratchet(eslint-disable)", 5]]);
+});

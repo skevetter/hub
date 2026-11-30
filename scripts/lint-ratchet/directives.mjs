@@ -28,7 +28,8 @@ function scriptKind(file) {
 
 function endsInJsxText(node, parent) {
   if (JSX_ENDS.has(node.kind)) return true;
-  return JSX_END_TOKENS.has(node.kind) && parent !== undefined && JSX_ENDS.has(parent.kind);
+  if (!JSX_END_TOKENS.has(node.kind) || parent === undefined) return false;
+  return JSX_ENDS.has(parent.kind) && node.end === parent.end;
 }
 
 // Trivia before a token belongs to that token's start, but a comment on the same line as the
@@ -38,7 +39,7 @@ function commentRanges(sourceFile) {
   const text = sourceFile.text;
   const ranges = new Map();
   const visit = (node, parent) => {
-    if (node.kind === SyntaxKind.JsxText) return;
+    if (node.kind === SyntaxKind.JsxText || ts.isJSDoc(node)) return;
     const found = ts.getLeadingCommentRanges(text, node.pos) ?? [];
     if (!endsInJsxText(node, parent))
       found.push(...(ts.getTrailingCommentRanges(text, node.end) ?? []));
