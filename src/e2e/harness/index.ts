@@ -915,11 +915,13 @@ export class HubE2E {
     const trigger = configuration.triggers.find(
       (item) => item.name === (realAgent ? "finalize" : "e2e-discord"),
     )!;
-    for (const step of trigger.steps)
-      if (!isScriptStep(step))
-        step.continuation = realAgent
-          ? { mode: "key", key: "real-agent-continuation" }
-          : { mode: "conversation" };
+    for (const step of trigger.steps) {
+      if (isScriptStep(step)) continue;
+      step.continuation = realAgent
+        ? { mode: "key", key: "real-agent-continuation" }
+        : { mode: "conversation" };
+      if (!realAgent) step.background = true;
+    }
     await this.requirePool().query(
       "update project_configuration_revisions set normalized_configuration = $2 where id = $1",
       [row.id, configuration],
@@ -946,6 +948,29 @@ export class HubE2E {
       );
       return result.rows[0]?.done === true;
     }, "session workspace archival");
+  }
+
+  async launchWasBackground(executionId: string): Promise<void> {
+    const session = await this.requirePool().query<{ agent_session_id: string | null }>(
+      "select agent_session_id from agent_executions where id = $1",
+      [executionId],
+    );
+    const sessionId = requiredString({ sessionId: session.rows[0]?.agent_session_id }, "sessionId");
+    await this.observe(
+      async () => this.requireProxy().createWasBackground(sessionId),
+      "background agent creation request",
+    );
+  }
+
+  async sessionIdleWasAcknowledged(executionId: string): Promise<void> {
+    await this.observe(async () => {
+      const result = await this.requirePool().query<{ idle: boolean }>(
+        `select hub_action_acknowledgements->>'idle_at' is not null as idle
+         from agent_executions where id = $1`,
+        [executionId],
+      );
+      return result.rows[0]?.idle === true;
+    }, "background session idle acknowledgement");
   }
 
   async completedCapabilityRun(executionId: string) {
