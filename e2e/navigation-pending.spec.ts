@@ -169,7 +169,7 @@ test("shows a loading cue only after 300 ms of a slow read, and keeps the old pa
 });
 
 function navigationStatus(page: Page) {
-  return page.getByRole("status", { name: "Navigation", exact: true });
+  return page.locator('[data-slot="navigation-pending"]');
 }
 
 async function openOrganization(hub: PaseoHub, page: Page) {

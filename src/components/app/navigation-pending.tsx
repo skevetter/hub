@@ -22,7 +22,8 @@ function useDelayed(active: boolean, ms: number): boolean {
  * a short delay, without replacing what the reader is looking at. The sighted cue is fixed under
  * the headers so it moves nothing and covers neither the pager nor the sticky actions. A live
  * region that stays mounted carries the same words, since one that mounts already full is not
- * announced. A route skeleton already says it, so the cue stands down while one is showing.
+ * announced. It has no status role, because other code reads the status role as the one in view.
+ * A route skeleton already says it, so the cue stands down while one is showing.
  */
 export function NavigationPending() {
   const waiting = useRouterState({
@@ -32,7 +33,7 @@ export function NavigationPending() {
   const visible = useDelayed(waiting, PENDING_CUE_DELAY_MS);
   return (
     <>
-      <p role="status" aria-label="Navigation" className="sr-only">
+      <p aria-live="polite" data-slot="navigation-pending" className="sr-only">
         {visible ? "Loading" : ""}
       </p>
       {visible ? (
