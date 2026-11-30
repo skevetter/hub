@@ -9,6 +9,7 @@ import {
   SlackEventIntakeValidationError,
   type SlackEventIntakeOptions,
 } from "./intake.js";
+import { DEFAULT_SLACK_HEARTBEAT_MS, monitorSlackSocket } from "./heartbeat.js";
 import {
   openSlackSocket,
   SlackSocketConnectionError,
@@ -42,6 +43,7 @@ export interface SlackSocketSourceOptions extends SlackEventIntakeOptions {
   apiUrl?: string;
   random?: () => number;
   timeoutMs?: number;
+  heartbeatMs?: number;
 }
 
 export function createSlackSocketSource(options: SlackSocketSourceOptions): SlackSocketSource {
@@ -164,6 +166,7 @@ class SlackSocketSupervisor {
       { provider: "slack", operation: "slack.socket.connect", appId: this.options.appId },
       "Slack Socket Mode connected",
     );
+    monitorSlackSocket(connection.socket, this.options.heartbeatMs ?? DEFAULT_SLACK_HEARTBEAT_MS);
     connection.socket.on("message", (data, binary) => {
       this.frames = this.frames
         .then(() => this.handleFrame(connection, data, binary))
