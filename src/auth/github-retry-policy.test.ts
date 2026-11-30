@@ -283,5 +283,5 @@ describe("GitHub installation token mint retry", () => {
 
 function testPrivateKey(): string {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  return privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+  return privateKey.export({ format: "pem", type: "pkcs8" });
 }

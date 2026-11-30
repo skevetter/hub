@@ -53,7 +53,7 @@ jobs:
           path: hub-package-source
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24"
+          node-version-file: hub-package-source/.nvmrc
       - name: Plan release
         id: plan
         env:
@@ -95,7 +95,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: hub-tarball
@@ -141,7 +141,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
       - name: Verify the existing release and CI results
         id: dispatch
         env:
@@ -180,7 +180,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
       - name: Write SSH credentials
         env:
           VPS2_SSH_PRIVATE_KEY: ${{ secrets.VPS2_SSH_PRIVATE_KEY }}
@@ -231,7 +231,7 @@ jobs:
     steps:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24"
+          node-version: "26"
       - name: Mark the deployed release as latest
         env:
           VERSION: ${{ needs.dispatch-guard.outputs.version || needs.package.outputs.version }}
@@ -263,7 +263,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
       - name: Open or update the deployment alert
         env:
           OUTCOME: ${{ (needs.check.result == 'failure' && 'check-failed') || (needs.publish.result == 'success' && needs.package.outputs.held == 'true' && 'held') || needs.deploy.outputs.outcome || (needs.deploy.result == 'cancelled' && 'interrupted') || '' }}
