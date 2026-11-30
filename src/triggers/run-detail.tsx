@@ -19,6 +19,7 @@ import { runDetailSnapshot, stopRun } from "./functions.js";
 import type { RunDaemonWait } from "./run-daemon-wait.js";
 import type { RunConnection, RunDetailSnapshot, RunEventPage } from "./run-events.js";
 import { RunPromptSection } from "./run-prompt.js";
+import { RunResultSection, runResult } from "./run-result.js";
 import { RunSteps } from "./run-steps.js";
 import { RunTechnicalDetails } from "./run-technical-details.js";
 import {
@@ -208,6 +209,7 @@ export function RunDetailView({
     () => runSummaryRows(detail, timeline, connection),
     [detail, timeline, connection],
   );
+  const result = useMemo(() => runResult(detail, terminal), [detail, terminal]);
   return (
     <>
       <div className="min-w-0 max-w-full overflow-hidden [&_p]:break-words">
@@ -231,6 +233,7 @@ export function RunDetailView({
       {timeline.status === "canceled" ? <CanceledRunNotice details={detail.stopDetails} /> : null}
       {renderPayloadNotice(run.payloadExpiredAt)}
       <RunPromptSection run={run} />
+      <RunResultSection view={result} />
       <Section>
         <SummaryPanel label="Run" rows={summary} />
       </Section>
