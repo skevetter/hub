@@ -241,12 +241,10 @@ function resolveEnvironment(
   };
   const resolver = cacheConnectionValues(options.connectionsForProject(input.projectId));
   return Promise.all(
-    Object.entries(input.env ?? {}).map(
-      async ([key, value]): Promise<[string, string]> => [
-        key,
-        await resolveConnectionTemplate(value, resolver, context, `step env.${key}`),
-      ],
-    ),
+    Object.entries(input.env ?? {}).map(async ([key, value]): Promise<[string, string]> => [
+      key,
+      await resolveConnectionTemplate(value, resolver, context, `step env.${key}`),
+    ]),
   );
 }
 

@@ -55,9 +55,8 @@ export const activitySearchSchema = activityFiltersSchema
     cursor: z.string().min(1).optional().catch(undefined),
     size: z.unknown().optional().transform(parsePageSize),
   })
-  .transform(
-    ({ view, reason, source, status, trigger, ...search }): ActivitySearch =>
-      view === "dropped" ? { ...search, view, reason, source } : { ...search, status, trigger },
+  .transform(({ view, reason, source, status, trigger, ...search }): ActivitySearch =>
+    view === "dropped" ? { ...search, view, reason, source } : { ...search, status, trigger },
   );
 
 export type ActivityFilters = z.output<typeof activityFiltersSchema>;

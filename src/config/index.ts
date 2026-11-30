@@ -1,4 +1,3 @@
-import type { ConfigRef } from "./schema.js";
 import type { InstanceAuthPolicy } from "../auth/instance-policy.js";
 import {
   ConfigInvalid,
