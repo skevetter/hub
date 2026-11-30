@@ -291,17 +291,21 @@ test("Home gets the profile step from one fetch", async ({ hub, page }) => {
   const heldProfiles = new Promise<void>((resolve) => {
     releaseProfiles = resolve;
   });
-  let profileRequests = 0;
+  // A read the earlier page still had in flight must not reach the counter, so start from a blank
+  // document and load Home once.
+  const homeUrl = page.url();
+  await page.goto("about:blank");
+  const profileReads: string[] = [];
   await page.route("**/_serverFn/**", async (route) => {
     const response = await route.fetch();
     const body = await response.text();
     if (body.includes("Shared Home profile")) {
-      profileRequests += 1;
+      profileReads.push(`${route.request().method()} ${route.request().url()}`);
       await heldProfiles;
     }
     await route.fulfill({ response, body });
   });
-  await page.reload();
+  await page.goto(homeUrl);
   const row = page.getByRole("listitem").filter({ hasText: "Create a session profile" });
   try {
     await expect(row).toContainText("Checking profiles");
@@ -310,7 +314,7 @@ test("Home gets the profile step from one fetch", async ({ hub, page }) => {
     releaseProfiles();
   }
   await expect(row).toContainText("Done");
-  expect(profileRequests).toBe(1);
+  expect(profileReads, "profile reads while loading Home").toHaveLength(1);
 });
 
 test("reads Home as needs-you figures, run counts, a checklist the member can put away, and prompts to try", async ({
