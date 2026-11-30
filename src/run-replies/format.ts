@@ -561,7 +561,7 @@ function removeUnsafeUrls(value: string): string {
 
 function neutralizeMentions(value: string): string {
   let stripped = value;
-  for (let previous = ""; previous !== stripped; ) {
+  for (let previous = ""; previous !== stripped;) {
     previous = stripped;
     stripped = stripped.replace(USER_TAG, "");
   }

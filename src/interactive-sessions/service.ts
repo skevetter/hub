@@ -550,13 +550,11 @@ export class InteractiveSessionService {
   private accessView({ rights, participants }: SessionAccess, names: Map<string, string>) {
     const { view: _view, ...visible } = rights;
     return {
-      participants: participants.map(
-        ({ userId, role }): ParticipantView => ({
-          userId,
-          role,
-          name: names.get(userId) ?? "Unknown user",
-        }),
-      ),
+      participants: participants.map(({ userId, role }): ParticipantView => ({
+        userId,
+        role,
+        name: names.get(userId) ?? "Unknown user",
+      })),
       capabilities: visible,
     };
   }

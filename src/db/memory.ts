@@ -6115,14 +6115,12 @@ class MemoryDatabase implements Database {
       }
       const routes = legacyRoutes
         .filter((route) => route.triggerName === candidate.name)
-        .map(
-          (route): OrganizationTriggerRoute => ({
-            provider: route.provider,
-            connectionId: route.connectionId,
-            resourceId: route.resourceId,
-            configuredEventName,
-          }),
-        );
+        .map((route): OrganizationTriggerRoute => ({
+          provider: route.provider,
+          connectionId: route.connectionId,
+          resourceId: route.resourceId,
+          configuredEventName,
+        }));
       return { candidate, configuration, routes };
     });
     if (plans.reduce((total, { routes }) => total + routes.length, 0) !== legacyRoutes.length) {

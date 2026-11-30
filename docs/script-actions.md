@@ -177,7 +177,7 @@ What Hub guarantees about that stop, and what is best effort:
 - **Time limit.** The daemon has no timeout. Hub stops the terminal at `max_runtime`, or earlier if
   the whole trigger deadline comes first, and marks the run timed out. The message says which
   deadline ended it, for example `script timed out after 1m, when the trigger's deadline came
-first (the step allows 10m)`.
+  first (the step allows 10m)`.
 - **Script size.** The script text is at most 64 KiB and has no NUL bytes. Hub refuses to save
   anything else.
 - **Visibility.** While it runs, the terminal is named `hub-script-` followed by the id of the step

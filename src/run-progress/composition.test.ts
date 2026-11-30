@@ -184,11 +184,11 @@ describe("reporter admission", () => {
   it("keeps the progress token out of serialized reporter and writer state", async () => {
     const token = "test-progress-credential-for-state-check";
     let serialized: string | undefined;
-    const start = vi
-      .spyOn(ProgressReporter.prototype, "start")
-      .mockImplementation(function (this: ProgressReporter) {
-        serialized = JSON.stringify(this);
-      });
+    const start = vi.spyOn(ProgressReporter.prototype, "start").mockImplementation(function (
+      this: ProgressReporter,
+    ) {
+      serialized = JSON.stringify(this);
+    });
     let runtime: ApplicationRuntime | undefined;
     try {
       runtime = await createApplicationRuntime({
