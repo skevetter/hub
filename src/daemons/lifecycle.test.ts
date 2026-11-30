@@ -924,6 +924,7 @@ describe("dispatch retries transient failures", () => {
       },
     };
     const sleeps: number[] = [];
+    const sleepHooks: (() => void)[] = [];
     const stream = new FailureLogStream();
     let currentAgents = agents;
     const lifecycle = createDaemonDispatchLifecycle({
@@ -943,6 +944,7 @@ describe("dispatch retries transient failures", () => {
         retry: {
           sleep: async (milliseconds) => {
             sleeps.push(milliseconds);
+            sleepHooks.shift()?.();
           },
           random: () => 1,
         },
@@ -951,7 +953,18 @@ describe("dispatch retries transient failures", () => {
     const replaceConnection = () => {
       currentAgents = { ...agents };
     };
-    return { database, intent, lifecycle, calls, sleeps, stream, agents, replaceConnection };
+    const replaceConnectionDuringNextSleep = () => sleepHooks.push(replaceConnection);
+    return {
+      database,
+      intent,
+      lifecycle,
+      calls,
+      sleeps,
+      stream,
+      agents,
+      replaceConnection,
+      replaceConnectionDuringNextSleep,
+    };
   }
 
   async function standaloneBillingFixture(
@@ -1265,6 +1278,46 @@ describe("dispatch retries transient failures", () => {
       assert.equal(calls.sends.length, 0);
       const [pending] = await database.findPendingAgentExecutions();
       assert.equal(pending?.status, "spawning");
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
+  it("does not repeat once the connection was replaced while waiting to repeat", async () => {
+    const { database, intent, lifecycle, calls, sleeps, agents, replaceConnectionDuringNextSleep } =
+      await dispatchFixture();
+    const get = vi.spyOn(agents, "get").mockRejectedValue(new DaemonResponseLostError());
+    replaceConnectionDuringNextSleep();
+    try {
+      await assert.rejects(lifecycle.dispatchLaunchMachineIntent(intent), DaemonResponseLostError);
+      assert.deepEqual(sleeps, [250]);
+      assert.equal(get.mock.calls.length, 1);
+      assert.equal(calls.sends.length, 0);
+      const [pending] = await database.findPendingAgentExecutions();
+      assert.equal(pending?.status, "spawning");
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
+  it("still reports the agent as created when recording that fails once", async () => {
+    const { database, intent, lifecycle, calls } = await dispatchFixture();
+    const attach = database.attachExecutionToSession.bind(database);
+    let failed = false;
+    vi.spyOn(database, "attachExecutionToSession").mockImplementation(
+      async (executionId, sessionId, action) => {
+        if (action === "created" && !failed) {
+          failed = true;
+          throw poolTimeout();
+        }
+        return attach(executionId, sessionId, action);
+      },
+    );
+    try {
+      const result = await lifecycle.dispatchLaunchMachineIntent(intent);
+      const stored = await database.findAgentExecutionById(result.execution.id);
+      assert.equal(stored?.agentSessionAction, "created");
+      assert.deepEqual(calls.sends, [result.execution.id]);
     } finally {
       await lifecycle.stop();
     }

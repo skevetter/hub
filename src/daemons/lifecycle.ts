@@ -1807,15 +1807,21 @@ export class DaemonDispatchLifecycle {
   ): Promise<string> {
     let promptSendStarted = false;
     let attemptAgents: AgentConnection | undefined;
+    let lostResponse: DaemonResponseLostError | undefined;
+    const connectionUnchanged = () =>
+      attemptAgents !== undefined &&
+      this.options.connectionForDaemon(input.daemonId)?.agents === attemptAgents;
     const responseLostOnCurrentConnection = (error: unknown) =>
       error instanceof DaemonResponseLostError &&
       !(error instanceof DaemonFrameNotSentError) &&
-      attemptAgents !== undefined &&
-      this.options.connectionForDaemon(input.daemonId)?.agents === attemptAgents;
+      connectionUnchanged();
     try {
       return await retryWithBackoff(
-        () =>
-          this.dispatchSession({
+        () => {
+          // The socket can close or be replaced while waiting; leave that to reconnect recovery.
+          if (lostResponse !== undefined && (this.stopping || !connectionUnchanged()))
+            throw lostResponse;
+          return this.dispatchSession({
             ...input,
             beforePromptSend: () => {
               promptSendStarted = true;
@@ -1823,22 +1829,20 @@ export class DaemonDispatchLifecycle {
             onConnection: (agents) => {
               attemptAgents = agents;
             },
-          }),
+          });
+        },
         {
           ...this.options.test?.retry,
-          isRetryable: (error) =>
-            !promptSendStarted &&
-            !isCanceled() &&
-            !this.stopping &&
-            (isTransientDatabaseError(error) || responseLostOnCurrentConnection(error)),
-          onRetry: ({ attempt, delayMs, error }) => {
-            this.logger.warn(
-              { executionId: input.executionId, attempt, delayMs: Math.round(delayMs) },
-              error instanceof DaemonResponseLostError
-                ? "agent dispatch lost a daemon response and will be repeated"
-                : "agent dispatch hit a transient database error and will be retried",
+          isRetryable: (error) => {
+            lostResponse = error instanceof DaemonResponseLostError ? error : undefined;
+            return (
+              !promptSendStarted &&
+              !isCanceled() &&
+              !this.stopping &&
+              (isTransientDatabaseError(error) || responseLostOnCurrentConnection(error))
             );
           },
+          onRetry: (retry) => this.logDispatchRepeat(input.executionId, retry),
         },
       );
     } catch (error) {
@@ -1846,6 +1850,18 @@ export class DaemonDispatchLifecycle {
         throw error.cause;
       throw error;
     }
+  }
+
+  private logDispatchRepeat(
+    executionId: string,
+    retry: { attempt: number; delayMs: number; error: unknown },
+  ): void {
+    this.logger.warn(
+      { executionId, attempt: retry.attempt, delayMs: Math.round(retry.delayMs) },
+      retry.error instanceof DaemonResponseLostError
+        ? "agent dispatch lost a daemon response and will be repeated"
+        : "agent dispatch hit a transient database error and will be retried",
+    );
   }
 
   /** Starts following turn ends for an opted-in execution; events before this are not counted. */

@@ -191,10 +191,11 @@ export class AgentSessions {
     let action = recordedAction(current);
     if (session.agentId === null) {
       const agent = await input.connection.create(id, bootstrapOptions(session), startupTimeoutMs);
+      // Recorded before the agent is saved: a repeat then either finds no agent and creates it
+      // again under the same key, or finds both facts, never an agent with no creator action.
+      await this.database.attachExecutionToSession(input.executionId, id, "created");
       session = { ...session, agentId: agent.id, workspaceId: agent.workspaceId };
       await this.database.saveAgentSession(session);
-      // Kept now so a repeat of this dispatch still reports the agent as created.
-      await this.database.attachExecutionToSession(input.executionId, id, "created");
       action = "created";
     }
     if (session.agentId === null || session.workspaceId === null)
