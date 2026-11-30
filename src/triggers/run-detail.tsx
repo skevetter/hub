@@ -19,6 +19,7 @@ import { runDetailSnapshot, stopRun } from "./functions.js";
 import type { RunDaemonWait } from "./run-daemon-wait.js";
 import type { RunConnection, RunDetailSnapshot, RunEventPage } from "./run-events.js";
 import { RunPromptSection } from "./run-prompt.js";
+import { RunResultSection, runResult } from "./run-result.js";
 import { RunSteps } from "./run-steps.js";
 import { RunTechnicalDetails } from "./run-technical-details.js";
 import {
@@ -208,6 +209,7 @@ export function RunDetailView({
     () => runSummaryRows(detail, timeline, connection),
     [detail, timeline, connection],
   );
+  const result = useMemo(() => runResult(detail), [detail]);
   return (
     <>
       <div className="min-w-0 max-w-full overflow-hidden [&_p]:break-words">
@@ -224,19 +226,37 @@ export function RunDetailView({
           />
         </PageHeader>
       </div>
-      {renderStopFailure(stopError)}
-      {terminal || detail.daemonWait === undefined ? null : (
-        <DaemonWaitNotice wait={detail.daemonWait} />
-      )}
-      {timeline.status === "canceled" ? <CanceledRunNotice details={detail.stopDetails} /> : null}
-      {renderPayloadNotice(run.payloadExpiredAt)}
+      <RunNotices detail={detail} timeline={timeline} stopError={stopError} />
       <RunPromptSection run={run} />
+      <RunResultSection view={result} />
       <Section>
         <SummaryPanel label="Run" rows={summary} />
       </Section>
       {renderRunTimeline(timeline, events, rows)}
       <RunSteps steps={detail.steps} events={events} terminal={terminal} />
       <RunTechnicalDetails run={run} rows={rows} />
+    </>
+  );
+}
+
+function RunNotices({
+  detail,
+  timeline,
+  stopError,
+}: {
+  detail: RunDetailSnapshot;
+  timeline: RunEventPage;
+  stopError: Failure | undefined;
+}) {
+  const terminal = timeline.status !== "running";
+  return (
+    <>
+      {renderStopFailure(stopError)}
+      {terminal || detail.daemonWait === undefined ? null : (
+        <DaemonWaitNotice wait={detail.daemonWait} />
+      )}
+      {timeline.status === "canceled" ? <CanceledRunNotice details={detail.stopDetails} /> : null}
+      {renderPayloadNotice(detail.run.payloadExpiredAt)}
     </>
   );
 }

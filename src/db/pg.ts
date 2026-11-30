@@ -2694,8 +2694,10 @@ class PgDatabase implements Database {
   private async toProjectActivityRun(
     row: ProjectActivityRunRow,
   ): Promise<ProjectActivityRunRecord> {
-    const steps = await this.listWorkflowStepRunsForTriggerRun(row.id);
+    // The run only moves forward. Reading it first means the steps are never older than the
+    // status beside them, so a finished run is never paired with a step that still looks running.
     const current = await this.findTriggerRunById(row.id);
+    const steps = await this.listWorkflowStepRunsForTriggerRun(row.id);
     const hidden = current?.payloadExpiredAt != null;
     return {
       run: current ?? toTriggerRunRecord(row),

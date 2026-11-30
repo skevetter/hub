@@ -115,7 +115,7 @@ function StepOutput({ step, status }: { step: RunDetail["steps"][number]; status
   );
 }
 
-function unwrappedOutput(
+export function unwrappedOutput(
   output: RunDetail["steps"][number]["output"],
   completion: RunDetail["steps"][number]["completion"],
 ) {
