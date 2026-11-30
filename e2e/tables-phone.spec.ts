@@ -28,7 +28,9 @@ test("a table without a state block stacks on a phone, so no value is cut or cli
     await openSettings(page, "usage");
     const table = page.getByRole("table", { name: "History" });
     const card = await boxOf(table.locator("xpath=ancestor::*[@data-slot='table-container']"));
-    const cells = table.getByRole("row").nth(1).getByRole("cell");
+    const row = table.getByRole("row").filter({ hasText: "Provisioned" });
+    await expect(row).toHaveCount(1);
+    const cells = row.getByRole("cell");
     await expect(cells).toHaveCount(4);
     for (let index = 0; index < 4; index += 1) {
       const cell = await boxOf(cells.nth(index));

@@ -200,8 +200,9 @@ export function DataRow({ children, onSelect }: { children: ReactNode; onSelect?
 }
 
 /**
- * Under 640 px every row is a column, so no value is squeezed beside another or clipped by the
- * card: a state block, then the record, then each remaining value under its name. Chrome drops
+ * Under 640 px every row is a column, so no value sits squeezed beside another or runs past the
+ * card: a state block, then the record, then each remaining value under its name. A filling cell
+ * still truncates a value longer than the row. Chrome drops
  * the row and cell roles once `display` leaves the table model, so the cells carry them again.
  */
 const STACKED_ROW =
