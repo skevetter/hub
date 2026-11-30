@@ -46,11 +46,7 @@ until curl --fail --silent "http://127.0.0.1:$port/health" | grep --quiet '"ok":
   sleep 1
 done
 
-if [ "$(docker exec "$container" id -u)" = "0" ]; then
-  echo "The image runs Hub as root" >&2
-  exit 1
-fi
-if docker exec "$container" test -w /app; then
-  echo "The image lets Hub write to /app" >&2
+if ! docker exec "$container" sh -ec 'test "$(id -u)" -ne 0 && test -d /app && test ! -w /app'; then
+  echo "Hub must run as a non-root user that cannot write to /app" >&2
   exit 1
 fi
