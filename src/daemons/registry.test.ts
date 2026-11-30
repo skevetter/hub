@@ -307,6 +307,7 @@ describe("daemon socket deadlines", () => {
     const { connection, requestId, receive } = setupProviderRead();
     const verdict = connection.validateAgentConfiguration(validationAgent);
     await vi.advanceTimersByTimeAsync(19_999);
+    assert.equal(vi.getTimerCount(), 1);
     receive({
       type: "hub.execution.agent.validate.response",
       payload: { requestId: requestId(), valid: true, issues: [], error: null },
