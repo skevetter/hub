@@ -4,11 +4,11 @@ import { createSlackBotClient } from "./client.js";
 
 describe("Slack Web API client", () => {
   it("looks up an authored username with the workspace bot token", async () => {
-    let request: { url: string; method: string | undefined } | undefined;
+    let request: RecordedRequest | undefined;
     const client = createSlackBotClient({
       tokenForWorkspace: () => Promise.resolve("xoxb-secret"),
       fetch: async (input, init) => {
-        request = { url: requestUrl(input), method: init?.method };
+        request = recordRequest(input, init);
         return Response.json({ ok: true, user: { name: "operator" } });
       },
     });
@@ -18,8 +18,11 @@ describe("Slack Web API client", () => {
       "operator",
     );
     assert.deepEqual(request, {
-      url: "https://slack.com/api/users.info",
-      method: "POST",
+      url: "https://slack.com/api/users.info?user=U1",
+      method: "GET",
+      authorization: "Bearer xoxb-secret",
+      contentType: null,
+      body: undefined,
     });
   });
 
@@ -258,15 +261,12 @@ describe("Slack Web API client", () => {
   });
 
   it("keeps Slack file credentials and private URLs inside the client", async () => {
-    const requests: Array<{ url: string; authorization: string | null }> = [];
+    const requests: RecordedRequest[] = [];
     const client = createSlackBotClient({
       tokenForWorkspace: () => Promise.resolve("xoxb-secret"),
       fetch: async (input, init) => {
-        requests.push({
-          url: requestUrl(input),
-          authorization: new Headers(init?.headers).get("authorization"),
-        });
-        if (requestUrl(input).endsWith("files.info")) {
+        requests.push(recordRequest(input, init));
+        if (requestUrl(input).startsWith("https://slack.com/api/files.info?")) {
           return Response.json({
             ok: true,
             file: {
@@ -289,10 +289,19 @@ describe("Slack Web API client", () => {
 
     assert.equal(await response?.text(), "slack-image-bytes");
     assert.deepEqual(requests, [
-      { url: "https://slack.com/api/files.info", authorization: "Bearer xoxb-secret" },
+      {
+        url: "https://slack.com/api/files.info?file=F1",
+        method: "GET",
+        authorization: "Bearer xoxb-secret",
+        contentType: null,
+        body: undefined,
+      },
       {
         url: "https://files.slack.com/files-pri/T1-F1/download/image.png",
+        method: "GET",
         authorization: "Bearer xoxb-secret",
+        contentType: null,
+        body: undefined,
       },
     ]);
   });
@@ -301,6 +310,25 @@ describe("Slack Web API client", () => {
 function requestUrl(input: RequestInfo | URL): string {
   if (typeof input === "string") return input;
   return input instanceof URL ? input.toString() : input.url;
+}
+
+interface RecordedRequest {
+  url: string;
+  method: string | undefined;
+  authorization: string | null;
+  contentType: string | null;
+  body: unknown;
+}
+
+function recordRequest(input: RequestInfo | URL, init: RequestInit | undefined): RecordedRequest {
+  const headers = new Headers(init?.headers);
+  return {
+    url: requestUrl(input),
+    method: init?.method,
+    authorization: headers.get("authorization"),
+    contentType: headers.get("content-type"),
+    body: init?.body ?? undefined,
+  };
 }
 
 it("accepts Slack extension fields and stops on a repeated replies cursor", async () => {
