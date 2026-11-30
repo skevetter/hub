@@ -55,7 +55,7 @@ describe("provider application verification redirects", () => {
         appSlug: "paseo",
         clientId: "client",
         clientSecret: "secret",
-        privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+        privateKey: privateKey.export({ type: "pkcs8", format: "pem" }),
         webhookSecret: "webhook",
       }),
       isNetworkFailure,
