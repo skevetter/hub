@@ -150,7 +150,7 @@ async function deleteGitHubReaction(
 
 function reactionRequestOptions(fullName: string) {
   const [owner, repo] = splitRepo(fullName);
-  return { owner, repo, request: { retries: 0 } };
+  return { owner, repo };
 }
 
 function isUnavailableReactionTarget(error: unknown): boolean {

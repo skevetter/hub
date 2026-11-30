@@ -669,7 +669,7 @@ run:
   );
 
   it.each(["POST", "DELETE"] as const)(
-    "gives the workflow the first over-cap GitHub %s reaction failure with default Octokit",
+    "abandons an over-cap GitHub %s reaction once the client's single retry also fails",
     async (method) => {
       const now = new Date();
       const database = createMemoryDatabase({
@@ -708,7 +708,7 @@ run:
         await engine.processAvailable();
         await vi.waitFor(() => assert.equal(reports.records().length, 1), { timeout: 8_000 });
         await assertTerminalNotificationAbandoned(database, id);
-        assert.deepEqual(requests, [method]);
+        assert.deepEqual(requests, [method, method]);
         assert.equal(reports.records()[0]?.["operation"], "workflow.notification.terminal.abandon");
       } finally {
         await engine.stop();
