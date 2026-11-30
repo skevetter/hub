@@ -39,7 +39,7 @@ test("runs the app lint for files the app lint covers", () => {
 });
 
 test("skips the app lint for browser e2e files and other paths", () => {
-  for (const file of ["e2e/helpers/hub.ts", "playwright.config.ts", "scripts/lint-strict.mjs"])
+  for (const file of ["e2e/helpers/hub.ts", "playwright.config.ts", "scripts/lint-ratchet.mjs"])
     assert.equal(lintRuns(file), false, file);
 });
 
