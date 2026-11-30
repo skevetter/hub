@@ -504,7 +504,7 @@ function runSummaryRows(
     {
       label: "Status",
       value: (
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2">
           <RunStatus status={status} />
           <ConnectionPill connection={connection} />
         </span>

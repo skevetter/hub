@@ -68,6 +68,14 @@ describe("run timeline UI", () => {
     assert.doesNotMatch(status("succeeded"), /Did not finish/u);
   });
 
+  it("writes the finished event's status as a sentence, not the machine value", () => {
+    const [row] = timelineRows(
+      [runEvent(1, "run_finished", { status: "timed_out", failure: "deadline" })],
+      0,
+    );
+    assert.equal(row?.detail, "Timed out - deadline");
+  });
+
   it("shows the stopping person's name and the current cleanup outcome", () => {
     const detail: RunDetailSnapshot = {
       ...runDetailFixture,
