@@ -311,6 +311,46 @@ function threadPageCursor(result: ThreadPage): string | undefined {
   return next === undefined || next.length === 0 ? undefined : next;
 }
 
+const SLACK_FILE_HOSTS = new Set(["files.slack.com", "slack.com"]);
+const SLACK_FILE_MAX_REDIRECTS = 3;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+function slackFileUrl(value: string | URL): URL {
+  const url = new URL(value);
+  if (url.protocol !== "https:" || url.port !== "" || !SLACK_FILE_HOSTS.has(url.hostname)) {
+    throw new Error("Slack returned an invalid attachment URL");
+  }
+  return url;
+}
+
+// The bearer token must only ever reach Slack hosts, so each redirect hop is checked
+// here instead of being left to fetch.
+async function fetchSlackFile(input: {
+  url: URL;
+  token: string;
+  request: typeof fetch;
+  timeoutMs: number;
+}): Promise<Response> {
+  const signal = AbortSignal.timeout(input.timeoutMs);
+  let url = input.url;
+  for (let redirects = 0; ; redirects += 1) {
+    const response = await input.request(url, {
+      method: "GET",
+      headers: { authorization: `Bearer ${input.token}` },
+      redirect: "manual",
+      signal,
+    });
+    if (!REDIRECT_STATUSES.has(response.status)) return response;
+    await response.body?.cancel();
+    const location = response.headers.get("location");
+    if (location === null) throw new Error("Slack attachment redirect has no location");
+    if (redirects >= SLACK_FILE_MAX_REDIRECTS) {
+      throw new Error("Slack attachment redirected too many times");
+    }
+    url = slackFileUrl(new URL(location, url));
+  }
+}
+
 function createResourceReaders(
   options: SlackBotClientOptions,
   request: typeof fetch,
@@ -329,17 +369,11 @@ function createResourceReaders(
     if (!result.ok || result.file?.id !== input.fileId) {
       throw new Error(`Slack file ${input.fileId} is unavailable`);
     }
-    const downloadUrl = new URL(result.file.url_private_download);
-    if (
-      downloadUrl.protocol !== "https:" ||
-      !["files.slack.com", "slack.com"].includes(downloadUrl.hostname)
-    ) {
-      throw new Error("Slack returned an invalid attachment URL");
-    }
-    return request(downloadUrl, {
-      method: "GET",
-      headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(options.requestTimeoutMs ?? SLACK_API_TIMEOUT_MS),
+    return fetchSlackFile({
+      url: slackFileUrl(result.file.url_private_download),
+      token,
+      request,
+      timeoutMs: options.requestTimeoutMs ?? SLACK_API_TIMEOUT_MS,
     });
   }
 
