@@ -1,10 +1,13 @@
+import { Readable } from "node:stream";
 import {
   Client,
+  DefaultRestOptions,
   DiscordAPIError,
   GatewayIntentBits,
   RESTJSONErrorCodes,
   type GuildBasedChannel,
   type Message,
+  type RESTOptions,
   type TextBasedChannel,
 } from "discord.js";
 import { Routes } from "discord-api-types/v10";
@@ -13,6 +16,7 @@ import { DiscordSnowflakeSchema } from "../../discord/snowflake.js";
 import { normalizeDiscordEmbeds } from "./embeds.js";
 import { NormalizedDiscordContextMessageSchema } from "./events.js";
 import type { NormalizedDiscordContextMessage } from "./events.js";
+import { createDiscordGatewayStrategy } from "./gateway-strategy.js";
 
 type DiscordGatewayFailure =
   | "authenticationFailed"
@@ -60,7 +64,11 @@ export class DiscordLoginTimeoutError extends Error {
   }
 }
 
-async function loginWithDeadline(client: Client, options: CreateDiscordBotClientOptions) {
+async function loginWithDeadline(
+  client: Client,
+  options: CreateDiscordBotClientOptions,
+  cancellation: AbortController,
+) {
   const timeoutMs = options.loginTimeoutMs ?? DISCORD_LOGIN_TIMEOUT_MS;
   const login = client.login(options.token);
   let timer: NodeJS.Timeout | undefined;
@@ -70,7 +78,10 @@ async function loginWithDeadline(client: Client, options: CreateDiscordBotClient
   try {
     await Promise.race([login, deadline]);
   } catch (error) {
-    if (error instanceof DiscordLoginTimeoutError) await abandonLogin(client, login);
+    if (error instanceof DiscordLoginTimeoutError) {
+      cancellation.abort(error);
+      await abandonLogin(client, login);
+    }
     throw error;
   } finally {
     clearTimeout(timer);
@@ -87,10 +98,15 @@ async function abandonLogin(client: Client, login: Promise<unknown>): Promise<vo
   };
   // A login that completes after the deadline must not revive the abandoned client.
   void login.then(destroy, () => undefined);
-  await Promise.race([
-    destroy(),
-    new Promise<void>((resolve) => setTimeout(resolve, DISCORD_DESTROY_GRACE_MS).unref()),
-  ]);
+  let timer: NodeJS.Timeout | undefined;
+  const grace = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, DISCORD_DESTROY_GRACE_MS).unref();
+  });
+  try {
+    await Promise.race([destroy(), grace]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function discordGatewayError(closeCode: number, cause: unknown): DiscordGatewayError | undefined {
@@ -158,33 +174,73 @@ export interface CreateDiscordBotClientOptions {
   clientId?: string;
   client?: Client;
   loginTimeoutMs?: number;
+  restOptions?: Pick<RESTOptions, "api">;
 }
 
 export function createDiscordBotClient(options: CreateDiscordBotClientOptions): DiscordBotClient {
+  const cancellation = new AbortController();
   const client =
     options.client ??
     new Client({
+      rest: {
+        ...options.restOptions,
+        makeRequest: gatewayDiscoveryTransport(cancellation.signal),
+        // The SDK's rate-limit wait does not observe the startup signal.
+        rejectOnRateLimit: [Routes.gatewayBot()],
+      },
+      ws: {
+        buildStrategy: (manager) => createDiscordGatewayStrategy(manager, cancellation.signal),
+      },
       intents: [
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMessages,
         GatewayIntentBits.MessageContent,
       ],
     });
-  const subscriptions = discordSubscriptions(client, options);
   return {
-    ...discordLifecycle(client, options),
+    ...discordLifecycle(client, options, cancellation),
     ...discordMessageOperations(client),
-    ...subscriptions,
+    ...discordSubscriptions(client, options, cancellation.signal),
+  };
+}
+
+function gatewayDiscoveryTransport(startup: AbortSignal): RESTOptions["makeRequest"] {
+  return async (url, init) => {
+    if (!new URL(url).pathname.endsWith(Routes.gatewayBot())) {
+      return DefaultRestOptions.makeRequest(url, init);
+    }
+
+    startup.throwIfAborted();
+    const signal = init.signal == null ? startup : AbortSignal.any([startup, init.signal]);
+    try {
+      const response = await DefaultRestOptions.makeRequest(url, { ...init, signal });
+      // REST may retry these statuses without consuming the body.
+      if (response.status === 429 || response.status >= 500) {
+        if (response.body instanceof Readable) {
+          response.body.once("error", () => {});
+          response.body.destroy();
+        } else {
+          await response.body?.cancel();
+        }
+      }
+      return response;
+    } catch (error) {
+      // REST retries AbortError. Return the deadline error instead.
+      startup.throwIfAborted();
+      throw error;
+    }
   };
 }
 
 function discordSubscriptions(
   client: Client,
   options: CreateDiscordBotClientOptions,
+  startup: AbortSignal,
 ): Pick<DiscordBotClient, "onMessageCreate" | "onGuildDelete"> {
   const handlers = new Set<DiscordRawMessageHandler>();
   const guildDeleteHandlers = new Set<DiscordGuildDeleteHandler>();
   client.on("messageCreate", (message: Message) => {
+    if (startup.aborted) return;
     void Promise.all(Array.from(handlers, (handler) => handler(message))).catch(
       (error: unknown) => {
         reportFailure(
@@ -203,6 +259,7 @@ function discordSubscriptions(
     );
   });
   client.on("guildDelete", (guild) => {
+    if (startup.aborted) return;
     const guildId = DiscordSnowflakeSchema.parse(guild.id);
     void Promise.all(
       Array.from(guildDeleteHandlers, (handler) =>
@@ -234,28 +291,38 @@ function discordSubscriptions(
 function discordLifecycle(
   client: Client,
   options: CreateDiscordBotClientOptions,
+  cancellation: AbortController,
 ): Pick<DiscordBotClient, "start" | "stop" | "getSelfUserId"> {
   let started = false;
+  let startup: Promise<void> | undefined;
+
+  async function startClient() {
+    let gatewayCloseCode: number | undefined;
+    const observeGatewayClose = (event: { code: number }) => {
+      gatewayCloseCode = event.code;
+    };
+    client.on("shardDisconnect", observeGatewayClose);
+    try {
+      await loginWithDeadline(client, options, cancellation);
+      started = true;
+    } catch (error) {
+      if (error instanceof DiscordLoginTimeoutError) throw error;
+      const classified =
+        gatewayCloseCode === undefined ? undefined : discordGatewayError(gatewayCloseCode, error);
+      throw classified ?? error;
+    } finally {
+      client.off("shardDisconnect", observeGatewayClose);
+    }
+  }
+
   return {
     async start() {
-      if (started) {
-        return;
-      }
-      let gatewayCloseCode: number | undefined;
-      const observeGatewayClose = (event: { code: number }) => {
-        gatewayCloseCode = event.code;
-      };
-      client.on("shardDisconnect", observeGatewayClose);
-      try {
-        await loginWithDeadline(client, options);
-        started = true;
-      } catch (error) {
-        const classified =
-          gatewayCloseCode === undefined ? undefined : discordGatewayError(gatewayCloseCode, error);
-        throw classified ?? error;
-      } finally {
-        client.off("shardDisconnect", observeGatewayClose);
-      }
+      cancellation.signal.throwIfAborted();
+      if (started) return;
+      startup ??= startClient().finally(() => {
+        startup = undefined;
+      });
+      await startup;
     },
     async stop() {
       if (!started) {

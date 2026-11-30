@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
-import type { Client } from "discord.js";
-import { describe, it, vi } from "vitest";
+import { Client } from "discord.js";
+import { afterEach, describe, it, vi } from "vitest";
 import type { ProviderEventAcceptance } from "../../db/types.js";
 import type { ExternalTrigger } from "../index.js";
 import { NormalizedDiscordMessageEventSchema } from "./events.js";
@@ -16,34 +15,37 @@ const idleAccept = async (): Promise<ProviderEventAcceptance> => ({
 });
 
 describe("Discord gateway source", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("stays unavailable instead of failing startup when the gateway login times out", async () => {
     const bot = new MemoryDiscordBotClient({ selfUserId: "900" });
-    bot.start = () => Promise.reject(new DiscordLoginTimeoutError(15_000));
+    const start = vi
+      .spyOn(bot, "start")
+      .mockRejectedValueOnce(new DiscordLoginTimeoutError(15_000));
     const source = createDiscordGatewaySource({
       bot,
       accept: idleAccept,
       applyGuildDelete: async () => undefined,
     });
 
-    const subscribe = vi.spyOn(bot, "onMessageCreate");
+    const subscribeMessage = vi.spyOn(bot, "onMessageCreate");
+    const subscribeGuildDelete = vi.spyOn(bot, "onGuildDelete");
 
     await source.start(async () => undefined);
-
-    assert.equal(subscribe.mock.calls.length, 0);
+    await source.start(async () => undefined);
+    assert.equal(start.mock.calls.length, 1);
+    assert.equal(subscribeMessage.mock.calls.length, 0);
+    assert.equal(subscribeGuildDelete.mock.calls.length, 0);
     await source.stop();
   });
 
-  it("does not hold back other sources when a real bot client never finishes login", async () => {
-    const silent = Object.assign(new EventEmitter(), {
-      login: () => new Promise<string>(() => undefined),
-      destroy: () => undefined,
-    });
-    const bot = createDiscordBotClient({
-      token: "token",
-      // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion -- focused event-compatible client double
-      client: silent as unknown as Client,
-      loginTimeoutMs: 20,
-    });
+  it("does not hold back other sources when Discord never finishes login", async () => {
+    vi.useFakeTimers();
+    const client = new Client({ intents: [] });
+    client.login = () => new Promise<string>(() => undefined);
+    const bot = createDiscordBotClient({ token: "token", client });
     const gateway = createDiscordGatewaySource({
       bot,
       accept: idleAccept,
@@ -54,9 +56,11 @@ describe("Discord gateway source", () => {
       otherStarted = true;
     };
 
-    await Promise.all([gateway.start(async () => undefined), otherSource()]);
-
+    const started = Promise.all([gateway.start(async () => undefined), otherSource()]);
     assert.equal(otherStarted, true);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await started;
+    await gateway.stop();
   });
 
   it("still fails startup for other gateway start errors", async () => {

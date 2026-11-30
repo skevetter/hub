@@ -28,14 +28,20 @@ export function createDiscordGatewaySource(
   const handlers = new Set<TriggerHandler>();
   let unsubscribe: (() => void) | undefined;
   let unsubscribeGuildDelete: (() => void) | undefined;
+  let unavailable = false;
 
   return {
     async start(handler) {
+      if (unavailable) return;
       handlers.add(handler);
       if (unsubscribe !== undefined) {
         return;
       }
-      if (!(await startBot(options.bot))) return;
+      if (!(await startBot(options.bot))) {
+        unavailable = true;
+        handlers.clear();
+        return;
+      }
       unsubscribe = options.bot.onMessageCreate(async (message) => {
         await dispatchMessage(message, handlers, options.bot.getSelfUserId(), options);
       });
