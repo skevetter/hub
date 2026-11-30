@@ -73,7 +73,7 @@ class PostgresRuntime implements DatabaseRuntime {
         throw error;
       }
     } finally {
-      client.release();
+      this.pool.releaseClient(client);
     }
   }
 
@@ -135,7 +135,7 @@ class PostgresRuntime implements DatabaseRuntime {
     try {
       return await operation(new PostgresQueryHandle(client, this.pool));
     } finally {
-      client.release();
+      this.pool.releaseClient(client);
     }
   }
 }

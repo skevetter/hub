@@ -28,6 +28,8 @@ export function createPool(
 export class PostgresPool extends Pool {
   private readonly scrubValues: string[];
   private readonly queryPhase = new AsyncLocalStorage<{ value: "acquire" | "query" }>();
+  /** Clients whose connection failed or whose query is still pending; never reused. */
+  private readonly unusableClients = new WeakSet<PoolClient>();
 
   constructor(connectionString: string, options: PostgresPoolOptions = {}) {
     super({
@@ -37,7 +39,6 @@ export class PostgresPool extends Pool {
       query_timeout: QUERY_DEADLINE_MS,
       statement_timeout: QUERY_DEADLINE_MS,
     });
-    const idleSince = new WeakMap<PoolClient, number>();
     const url = new URL(connectionString);
     this.scrubValues = [connectionString, url.password, decodeURIComponent(url.password)];
 
@@ -53,23 +54,52 @@ export class PostgresPool extends Pool {
     this.on("connect", (client) => {
       // oxlint-disable-next-line typescript-eslint/unbound-method
       client.query = observe(client.query, (started, args) => (error) => {
-        if (error) this.failure(error, "query", started, queryScrubValues(args));
+        if (!error) return;
+        if (isReadTimeout(error)) this.unusableClients.add(client);
+        this.failure(error, "query", started, queryScrubValues(args));
       });
     });
-    this.on("release", (_error, client) => idleSince.set(client, performance.now()));
-    this.on("acquire", (client) => idleSince.delete(client));
-    this.on("error", (error, client) => {
-      this.failure(error, "idle", idleSince.get(client) ?? performance.now());
-      reportFailure(error, { operation: "database.postgres.pool", component: "database" });
-    });
+    this.trackClientErrors();
     // Release async context tracking when the owning pool finishes closing.
     // oxlint-disable-next-line typescript-eslint/unbound-method
     this.end = observe(this.end, () => () => this.queryPhase.disable());
   }
 
+  /**
+   * pg-pool listens for client errors only while a client is idle. A connection that drops while
+   * a client is checked out would emit an unhandled 'error' and end the process, so every client
+   * keeps a listener of its own for that time.
+   */
+  private trackClientErrors() {
+    const idleSince = new WeakMap<PoolClient, number>();
+    const acquiredAt = new WeakMap<PoolClient, number>();
+    this.on("connect", (client) => {
+      client.on("error", (error) => {
+        if (idleSince.has(client)) return;
+        this.unusableClients.add(client);
+        this.failure(error, "checkedOut", acquiredAt.get(client) ?? performance.now());
+        reportFailure(error, { operation: "database.postgres.client", component: "database" });
+      });
+    });
+    this.on("release", (_error, client) => idleSince.set(client, performance.now()));
+    this.on("acquire", (client) => {
+      idleSince.delete(client);
+      acquiredAt.set(client, performance.now());
+    });
+    this.on("error", (error, client) => {
+      this.failure(error, "idle", idleSince.get(client) ?? performance.now());
+      reportFailure(error, { operation: "database.postgres.pool", component: "database" });
+    });
+  }
+
+  /** Return a checked-out client, closing it instead when it can no longer be trusted. */
+  releaseClient(client: PoolClient): void {
+    client.release(this.unusableClients.has(client));
+  }
+
   private failure(
     error: unknown,
-    phase: "acquire" | "query" | "idle",
+    phase: "acquire" | "query" | "idle" | "checkedOut",
     started: number,
     scrubValues: readonly string[] = [],
   ) {
@@ -110,6 +140,8 @@ export class PostgresPool extends Pool {
         new Promise<never>((_, reject) => {
           timeout = setTimeout(() => {
             const error = new DatabaseUnavailableError("database query timed out");
+            // The statement may still be running on this connection.
+            if (client !== undefined) this.unusableClients.add(client);
             this.failure(error, phase.value, started);
             reject(error);
           }, QUERY_DEADLINE_MS);
@@ -158,6 +190,11 @@ function observe<T extends (...args: never[]) => unknown>(
       }
     },
   });
+}
+
+/** pg gives up waiting but leaves the statement running on the connection. */
+function isReadTimeout(error: unknown): boolean {
+  return error instanceof Error && error.message === "Query read timeout";
 }
 
 function queryScrubValues(args: unknown[]): string[] {
