@@ -80,11 +80,12 @@ function fail(lines) {
   return { exitCode: 1, lines };
 }
 
-// The committed baseline must name current paths: a rename is carried only by --update, so main
-// never keeps an entry for a path that no longer exists. raised lists counts above the base's.
+// Only an increase fails. A moved file's new path must be in the baseline (a rename is carried by
+// --update only), so main never lacks a path that has findings. raised lists counts above the
+// comparison base's.
 function check(before, now, details, raised = []) {
   const result = compare(before, now);
-  const failed = result.added.length + result.stale.length + raised.length > 0;
+  const failed = result.added.length + raised.length > 0;
   const lines = [
     ...reportLines(result, details),
     ...raisedLines(raised),

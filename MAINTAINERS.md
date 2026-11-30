@@ -10,11 +10,11 @@ This guide covers repository operations for maintainers. Product usage belongs i
    unit shards. Static builds Hub, checks migrations and packaging, runs script tests and
    the built-only tests, and confirms the six shards and built-only tests cover every test
    file exactly once. Static runs regular lint and the lint ratchet. The ratchet lints the whole tree with
-   `oxlint.ratchet.json` and compares the findings with `lint-baseline.json`. A new finding
-   fails, and so does a fixed one the baseline still counts, or a path the baseline
-   names that was renamed. Lower it or move its paths with
-   `npm run lint:ratchet -- --update`, which never raises a count. CI also fails a baseline
-   that is higher than the comparison base's.
+   `oxlint.ratchet.json` and compares the findings with `lint-baseline.json`. Only an
+   increase fails: a new finding, a higher count, a moved file whose new path is not in the
+   baseline, or a baseline higher than the comparison base's. A fix that leaves the baseline
+   higher passes and is reported. Lower the baseline in its own change, and move the paths of
+   a rename or move, with `npm run lint:ratchet -- --update`, which never raises a count.
 2. On pull requests, UI paths also trigger five browser shards, Hub integration paths
    trigger Hub E2E, and workflow paths trigger workflow and shell lint. The required check
    checks the results for the jobs that apply.
