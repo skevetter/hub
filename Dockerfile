@@ -1,4 +1,4 @@
-FROM node:22-slim AS build
+FROM node:26-slim AS build
 
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
@@ -8,7 +8,7 @@ COPY drizzle/ drizzle/
 COPY src/ src/
 RUN npm run build
 
-FROM node:22-slim
+FROM node:26-slim
 
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
