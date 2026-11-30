@@ -82,8 +82,9 @@ describe("Slack API redirects", () => {
   });
 
   it("does not follow a redirect on a query call", async () => {
-    await assertRefusedWithoutFollowing((client) =>
-      client.lookupUserName!({ organizationId: "org-1", teamId: "T1", userId: "U1" }),
-    );
+    await assertRefusedWithoutFollowing((client) => {
+      if (client.lookupUserName === undefined) throw new Error("no lookupUserName");
+      return client.lookupUserName({ organizationId: "org-1", teamId: "T1", userId: "U1" });
+    });
   });
 });
