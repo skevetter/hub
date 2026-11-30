@@ -1,6 +1,21 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { createSlackBotClient } from "./client.js";
+import { createSlackBotClient, SlackApiError } from "./client.js";
+
+const REACTION = {
+  organizationId: "org-1",
+  teamId: "T1",
+  channelId: "C1",
+  messageTs: "1.1",
+  name: "eyes",
+};
+
+function slackErrorClient(error: string) {
+  return createSlackBotClient({
+    tokenForWorkspace: async () => "xoxb-secret",
+    fetch: async () => Response.json({ ok: false, error }),
+  });
+}
 
 describe("Slack Web API client", () => {
   it("looks up an authored username with the workspace bot token", async () => {
@@ -75,6 +90,60 @@ describe("Slack Web API client", () => {
           name: "eyes",
         }),
       /Slack API ratelimited/u,
+    );
+  });
+
+  it("settles a reaction Slack reports as already in the wanted state", async () => {
+    for (const error of ["already_reacted", "message_not_found", "channel_not_found"]) {
+      await slackErrorClient(error).addReaction(REACTION);
+    }
+    for (const error of ["no_reaction", "message_not_found", "channel_not_found"]) {
+      await slackErrorClient(error).removeReaction(REACTION);
+    }
+  });
+
+  it("keeps failing on a Slack answer that does not match the reaction call", async () => {
+    await assert.rejects(
+      () => slackErrorClient("no_reaction").addReaction(REACTION),
+      /no_reaction/u,
+    );
+    await assert.rejects(
+      () => slackErrorClient("already_reacted").removeReaction(REACTION),
+      /already_reacted/u,
+    );
+    await assert.rejects(
+      () => slackErrorClient("not_in_channel").addReaction(REACTION),
+      /not_in_channel/u,
+    );
+    await assert.rejects(
+      () =>
+        slackErrorClient("already_reacted").sendMessage({
+          organizationId: "org-1",
+          teamId: "T1",
+          channelId: "C1",
+          threadTs: "1.1",
+          content: "Hi",
+        }),
+      /already_reacted/u,
+    );
+  });
+
+  it("carries Slack's error string as the code of a failed call", async () => {
+    const client = createSlackBotClient({
+      tokenForWorkspace: () => Promise.resolve("xoxb-secret"),
+      fetch: () => Promise.resolve(Response.json({ ok: false, error: "not_in_channel" })),
+    });
+
+    await assert.rejects(
+      () =>
+        client.addReaction({
+          organizationId: "org-1",
+          teamId: "T1",
+          channelId: "C1",
+          messageTs: "1.1",
+          name: "eyes",
+        }),
+      (error) => error instanceof SlackApiError && error.code === "not_in_channel",
     );
   });
 
