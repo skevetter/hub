@@ -53,12 +53,14 @@ describe("daemon enrollment and execution", () => {
         status: daemon.status,
         presence: daemon.presence,
         connected: daemon.connectedAt !== null,
+        version: daemon.daemonVersion,
       },
       {
         id: daemonId,
         status: "active",
         presence: "connected",
         connected: true,
+        version: "0.18.1",
       },
     );
   });

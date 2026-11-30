@@ -49,6 +49,7 @@ function daemon(slug: string, presence: BrowserDaemon["presence"]): BrowserDaemo
     status: "active",
     presence,
     connectedAt: null,
+    daemonVersion: null,
     lastSeenAt: "2026-11-20T18:00:00.000Z",
     registeredAt: "2026-11-20T18:00:00.000Z",
     permissions: [],

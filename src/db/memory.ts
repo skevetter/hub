@@ -5100,6 +5100,7 @@ class MemoryDatabase implements Database {
       presence: "offline",
       connectedAt: null,
       disconnectedAt: null,
+      daemonVersion: null,
       lastSeenAt: input.now,
       createdAt: input.now,
     };
@@ -5157,6 +5158,12 @@ class MemoryDatabase implements Database {
         connectedAt: presence === "connected" ? new Date() : value.connectedAt,
         disconnectedAt: presence === "offline" ? new Date() : value.disconnectedAt,
       });
+    });
+  }
+  async setDaemonVersion(id: string, version: string | null) {
+    return this.withAdvisoryLock(interactiveSessionLock, async () => {
+      const value = this.daemons.get(id);
+      if (value) this.daemons.set(id, { ...value, daemonVersion: version });
     });
   }
   async setDaemonPermissions(id: string, permissions: string[]) {

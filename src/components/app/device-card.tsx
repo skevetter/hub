@@ -18,6 +18,7 @@ export function DeviceCard({
   status,
   lastSeenAt,
   connectedAt = null,
+  version = null,
   details,
   actions,
 }: {
@@ -26,6 +27,7 @@ export function DeviceCard({
   status: DaemonState;
   lastSeenAt: string;
   connectedAt?: string | null;
+  version?: string | null;
   details: readonly SummaryRow[];
   actions?: ReactNode;
 }) {
@@ -58,6 +60,7 @@ export function DeviceCard({
             </>
           )}
         </span>
+        {version === null ? null : <span>Paseo {version}</span>}
       </div>
       <SummaryPanel label={name} rows={details} inline />
     </Card>
