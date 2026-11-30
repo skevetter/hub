@@ -8,6 +8,7 @@ import {
   droppedActivityPageRequest,
 } from "../../../../../triggers/activity-query.js";
 import { droppedActivityPage, triggerActivityPage } from "../../../../../triggers/functions.js";
+import { readForLoader } from "../../../../../triggers/loader-read.js";
 
 export const Route = createFileRoute("/_shell/o/$organizationSlug/activity/")({
   validateSearch: activitySearchSchema,
@@ -34,9 +35,13 @@ export const Route = createFileRoute("/_shell/o/$organizationSlug/activity/")({
     const { organizationSlug } = params;
     const dropped = deps.view === "dropped";
     const result = dropped
-      ? await droppedActivityPage({ data: droppedActivityPageRequest(organizationSlug, deps) })
-      : await triggerActivityPage({ data: activityPageRequest(organizationSlug, deps) });
-    if (result.status !== "ok") return;
+      ? await readForLoader(() =>
+          droppedActivityPage({ data: droppedActivityPageRequest(organizationSlug, deps) }),
+        )
+      : await readForLoader(() =>
+          triggerActivityPage({ data: activityPageRequest(organizationSlug, deps) }),
+        );
+    if (result?.status !== "ok") return;
     const key = dropped
       ? droppedActivityPageKey(organizationSlug, deps)
       : activityPageKey(organizationSlug, deps);

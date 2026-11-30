@@ -36,7 +36,7 @@ vi.mock("../queries/index.js", async (original) => ({
   ...(await original<typeof QueriesModule>()),
   useSnapshotQuery: () =>
     state.failed
-      ? { status: "error", error: "Fixture unavailable" }
+      ? { status: "error", error: "Fixture unavailable", refetch: () => {} }
       : { status: "success", data: state.data, refreshFailure: null },
 }));
 
@@ -109,6 +109,8 @@ describe("trigger list route", () => {
     state.failed = true;
     const { html } = await render("/o/acme/triggers?state=disabled");
     assert.match(html, /Triggers unavailable/u);
+    assert.match(html, /Try again/u);
+    assert.match(html, /<h1[^>]*>Triggers/u);
     assert.doesNotMatch(html, /No triggers match these filters/u);
   });
 });

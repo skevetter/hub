@@ -40,11 +40,13 @@ for (const width of [390, 1280]) {
 
     await page.route("**/_serverFn/**", (route) => route.abort());
     await page.getByRole("link", { name: "Triggers", exact: true }).first().click();
-    await expect(page.getByRole("heading", { name: "Page unavailable", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Triggers", level: 1 })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Triggers unavailable" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Page unavailable" })).toHaveCount(0);
     await expectShell(page, width);
     await capture(page, "error", width);
     await page.unrouteAll({ behavior: "wait" });
-    await page.getByRole("button", { name: "Retry" }).click();
+    await page.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByRole("heading", { name: "Triggers", level: 1 })).toBeVisible();
   });
 }
