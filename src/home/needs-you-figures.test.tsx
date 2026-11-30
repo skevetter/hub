@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import { QueryClient } from "@tanstack/react-query";
-import { createMemoryHistory, createRouter } from "@tanstack/react-router";
 import { renderToStaticMarkup } from "react-dom/server";
 import type * as Router from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import type * as ReactStart from "@tanstack/react-start";
 import { describe, it, vi } from "vitest";
-import { routeTree } from "../routeTree.gen.js";
+import { loadRoute } from "../test-utils/load-route.js";
 import type * as Functions from "../triggers/functions.js";
 import type { HomeSnapshot } from "./dashboard.js";
 import { HomeNeedsYou } from "./needs-you-figures.js";
@@ -69,16 +67,14 @@ describe("Home Review runs link on the real router", () => {
     assert.equal(review?.to, "/o/acme/activity");
     assert.deepEqual(review?.search, { status: "unsuccessful" });
 
-    const router = createRouter({
-      routeTree,
-      history: createMemoryHistory({ initialEntries: ["/o/acme"] }),
-      context: { queryClient: new QueryClient() },
-    });
-    await router.navigate({
+    // A server router does not navigate, so the link target is built here and requested as a page.
+    const { router: home } = await loadRoute("/o/acme");
+    const { href } = home.buildLocation({
       to: "/o/$organizationSlug/activity",
       params: { organizationSlug: "acme" },
       search: { status: "unsuccessful" },
     });
+    const { router } = await loadRoute(href);
 
     assert.equal(router.state.location.pathname, "/o/acme/activity");
     assert.equal(router.state.location.href, "/o/acme/activity?status=unsuccessful");
