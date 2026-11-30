@@ -16,6 +16,8 @@ const cases = [
       "src/receipt-retention/README.md",
       "src/daemons/lifecycle.test.ts.bak",
       "src/daemons/helper.test.json",
+      "src/lint-baseline.json",
+      "lint-baseline.json.bak",
       "src/e2e/harness/browser-child.ts",
       "drizzle/0070_x.sql",
       "Dockerfile",
