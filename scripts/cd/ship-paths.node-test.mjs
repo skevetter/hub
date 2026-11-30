@@ -280,6 +280,15 @@ test("ships when a retained script reaches dev scripts through a glob, variable 
     "npm run `echo test`",
     "echo test:scripts | xargs npm run",
     "npm-run-all lint",
+    "npm run te''st",
+    'npm run "test"',
+    "sh -c 'npm run test'",
+    "bash -c npm_run_test",
+    "eval npm run test",
+    "npm t",
+    "npm tst",
+    "npm test",
+    "npm run test\\:scripts",
   ]) {
     const before = structuredClone(baseManifest);
     before.scripts.prepack = body;

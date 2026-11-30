@@ -20,9 +20,12 @@ function readGitManifest(ref) {
   return JSON.parse(git("show", `${ref}:package.json`));
 }
 
-// A retained script may run dev scripts through a glob, a variable or a runner, which
-// a name search cannot follow, so any of these makes every script count.
-const indirectRun = /[*?{}$`]|\[|run-s|run-p|npm-run-all|xargs/u;
+// A retained script may run dev scripts through a glob, a variable, quoting, a shell
+// string or an npm alias, which a name search cannot follow, so any of these makes
+// every script count. A wrapper file that calls npm is invisible here and must not
+// run dev scripts for the release.
+const indirectRun =
+  /[*?{}$`\[\\'"]|run-s|run-p|npm-run-all|xargs|\beval\b|\b(?:sh|bash)\s+-c\b|\bnpm\s+(?:t|tst|test|it|cit)\b/u;
 
 // A dev script that a build or lifecycle script runs, directly or through another
 // dev script, still counts as a shipped input.
