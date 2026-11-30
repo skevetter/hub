@@ -497,3 +497,78 @@ function accountAuth(): AuthServer {
     close: () => Promise.resolve(),
   };
 }
+
+describe("trigger steps read", () => {
+  const stepsRequest = new Request("https://hub.test/o/acme/triggers");
+  async function setup() {
+    const database = createMemoryDatabase({
+      memberships: [
+        MEMBERSHIP,
+        {
+          ...MEMBERSHIP,
+          organizationId: "org-2",
+          organizationSlug: "other",
+        },
+      ],
+    });
+    await enrollTestDaemon(database, "org-1");
+    const validator = acceptingAgentValidator();
+    const trigger = await new OrganizationTriggerStore(database, "org-1", validator).save({
+      yaml: stepsYaml,
+      userId: "user-1",
+    });
+    return {
+      dashboard: new TriggerDashboard(database, accountAuth(), validator),
+      trigger,
+    };
+  }
+
+  it("returns the normalized steps of a trigger in the organization", async () => {
+    const { dashboard, trigger } = await setup();
+    const view = await dashboard.triggerSteps(stepsRequest, "acme", trigger.id);
+    assert.equal(view?.status, "ready");
+    assert.deepEqual(view?.status === "ready" ? view.steps.map(({ id, kind }) => [id, kind]) : [], [
+      ["plan", "agent"],
+      ["build", "agent"],
+      ["check", "script"],
+    ]);
+  });
+
+  it("finds nothing for a trigger of another organization or an invalid id", async () => {
+    const { dashboard, trigger } = await setup();
+    assert.equal(await dashboard.triggerSteps(stepsRequest, "other", trigger.id), null);
+    assert.equal(await dashboard.triggerSteps(stepsRequest, "acme", "not-an-id"), null);
+    assert.equal(
+      await dashboard.triggerSteps(stepsRequest, "acme", "00000000-0000-4000-8000-000000000000"),
+      null,
+    );
+  });
+
+  it("refuses a caller with no membership in the organization", async () => {
+    const { dashboard, trigger } = await setup();
+    await assert.rejects(dashboard.triggerSteps(stepsRequest, "unknown", trigger.id));
+  });
+});
+
+const stepsYaml = `name: three-steps
+enabled: true
+on:
+  manual.run:
+    filters: { from_users: [user-1] }
+target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+steps:
+  - id: plan
+    agent: { provider: codex, mode: full-access }
+    prompt: Plan it
+    output:
+      schema:
+        type: object
+        properties: { ready: { type: boolean } }
+        required: [ready]
+  - id: build
+    if: steps.plan.outputs.ready
+    agent: { provider: codex, mode: full-access }
+    prompt: Build it
+  - id: check
+    script: npm test
+`;

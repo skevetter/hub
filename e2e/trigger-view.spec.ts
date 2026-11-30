@@ -133,7 +133,7 @@ test("wraps a long refusal inside the bar without covering the navigation", asyn
     await expectBarFlushAboveNavigation(page);
     await expectBarContained(page, bar);
   }
-  const lastFact = page.getByText("/workspace", { exact: true });
+  const lastFact = page.getByLabel("Facts").getByText("/workspace", { exact: true });
   const [fact, barBox] = await Promise.all([lastFact.boundingBox(), bar.boundingBox()]);
   if (fact === null || barBox === null) throw new Error("layout not measurable");
   expect(fact.y + fact.height).toBeLessThanOrEqual(barBox.y);
