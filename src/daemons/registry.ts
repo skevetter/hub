@@ -131,7 +131,7 @@ export class ActiveDaemonRegistry {
       this.report(error, "daemon.socket.error", daemon.id, "network");
     });
     socket.on("close", (code: number, reason: Buffer) => this.closed(active, code, reason));
-    if (sessionProtocol === "legacy") this.markReady(active);
+    if (sessionProtocol === "legacy") this.markReady(active, { version: null });
     else sendHello(daemon, socket);
   }
 

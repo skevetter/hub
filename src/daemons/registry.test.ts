@@ -85,6 +85,41 @@ describe("daemon socket deadlines", () => {
     };
   }
 
+  it("writes the version once per connection and clears it when a legacy socket replaces it", async () => {
+    const { registry, daemon, socket, setDaemonVersion } = setup(true);
+    const frame = Buffer.from(
+      JSON.stringify({
+        type: "session",
+        message: {
+          type: "status",
+          payload: {
+            status: "server_info",
+            serverId: daemon.serverId,
+            permissions: daemon.permissions,
+            version: "0.18.1",
+          },
+        },
+      }),
+    );
+    socket.emit("message", frame);
+    socket.emit("message", frame);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(setDaemonVersion.mock.calls, [[daemon.id, "0.18.1"]]);
+
+    const legacy = unopenedSocket();
+    vi.spyOn(legacy, "close").mockImplementation(() => {
+      legacy.emit("close", 1001, Buffer.alloc(0));
+    });
+    registry.accept(daemon, legacy, "legacy");
+    socket.emit("message", frame);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(setDaemonVersion.mock.calls, [
+      [daemon.id, "0.18.1"],
+      [daemon.id, null],
+    ]);
+    await registry.stop();
+  });
+
   it.each([
     { reported: "0.18.1", stored: "0.18.1" },
     { reported: "0.18.1 <script>", stored: null },
