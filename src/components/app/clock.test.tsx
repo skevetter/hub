@@ -53,6 +53,19 @@ describe("clock", () => {
     assert.equal(notify.mock.calls.length, settled);
   });
 
+  it("does not re-arm when notify unsubscribes", async () => {
+    vi.useFakeTimers({ now: new Date("2026-11-16T12:00:00.000Z") });
+    const days = 30 * 86_400_000;
+    const calls: number[] = [];
+    const stop = subscribeUntil(Date.now() + days, () => {
+      calls.push(Date.now());
+      stop();
+    });
+    await vi.advanceTimersByTimeAsync(days * 2);
+    assert.equal(calls.length, 1);
+    assert.equal(vi.getTimerCount(), 0);
+  });
+
   it("stops the timer when unsubscribed", async () => {
     vi.useFakeTimers({ now: new Date("2026-11-16T12:00:00.000Z") });
     const notify = vi.fn();

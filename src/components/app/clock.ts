@@ -4,9 +4,10 @@ const MAX_TIMER_DELAY = 2 ** 31 - 1;
 
 export function subscribeUntil(deadline: number, notify: () => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let active = true;
   const arm = () => {
     const remaining = deadline - Date.now();
-    if (!(remaining > 0)) return;
+    if (!active || !(remaining > 0)) return;
     timer = setTimeout(
       () => {
         notify();
@@ -16,7 +17,10 @@ export function subscribeUntil(deadline: number, notify: () => void): () => void
     );
   };
   arm();
-  return () => clearTimeout(timer);
+  return () => {
+    active = false;
+    clearTimeout(timer);
+  };
 }
 
 /** True until the deadline passes, then re-renders once. A NaN deadline is already past. */
