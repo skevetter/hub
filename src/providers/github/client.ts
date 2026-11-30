@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { GitHubAuth } from "../../auth/github.js";
+import { outboundFetch } from "../../http/outbound-fetch.js";
 
 export interface GitHubInstallationIdentity {
   installationId: number;
@@ -48,7 +49,7 @@ export function createGitHubConnectionClient(input: {
   appAuth: GitHubAuth;
   fetch?: typeof fetch;
 }): GitHubConnectionClient {
-  const request = input.fetch ?? fetch;
+  const request = outboundFetch(input.fetch ?? fetch);
   const webBaseUrl = "https://github.com";
   const apiBaseUrl = "https://api.github.com";
   const callback = new URL("/api/integrations/github/callback", input.publicBaseUrl).toString();

@@ -245,7 +245,7 @@ test("keeps named manual callers when saving and previews the audience dropped b
   });
   await page.getByRole("radio", { name: "Specific people" }).check();
   await page.getByLabel("Caller names").fill("alice, bob");
-  const summary = `When a manual or webhook request arrives from alice or bob, run opencode/gateway/vendor/model-v1 on host ${daemon}.`;
+  const summary = `When a manual or webhook request arrives from alice or bob, run opencode/gateway/vendor/model-v1 on daemon ${daemon}.`;
   await expect(page.getByText(summary, { exact: true })).toBeVisible();
   await triggers.save("manual-release");
   await expect(page.getByRole("row").filter({ hasText: "manual-release" })).toContainText(summary);

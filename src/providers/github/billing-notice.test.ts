@@ -206,7 +206,7 @@ function billingNoticeFixture(list: ListComments) {
     appSlug: "paseo",
     clientId: "client",
     clientSecret: "test",
-    privateKey: privateKey.export({ format: "pem", type: "pkcs8" }).toString(),
+    privateKey: privateKey.export({ format: "pem", type: "pkcs8" }),
   };
   const database = createMemoryDatabase();
   vi.spyOn(database, "findOrganizationSlugById").mockResolvedValue("org");

@@ -56,7 +56,7 @@ const cases = [
       "src/daemons/test-fixtures/input.json",
       "docs/foo.md",
       "README.md",
-      "scripts/lint-strict.node-test.mjs",
+      "scripts/lint-ratchet.node-test.mjs",
       "scripts/oxlint/hub-strict-plugin.node-test.mjs",
       "oxlint.ratchet.json",
       "lint-baseline.json",

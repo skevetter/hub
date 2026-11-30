@@ -119,9 +119,27 @@ function capture(command, args, cwd) {
   });
 }
 
+const AMBIENT = /^\s*declare (?:global|module)\b/mu;
+
+// tsgolint builds its program from the listed files only, so the module augmentations that
+// give routes and history their types (the router Register, history state) must be listed
+// too, or those types collapse to any and the named files get false errors.
+function ambientFiles(root, scope) {
+  return gitFiles(root, ["src/*.ts", "src/*.tsx"]).filter(
+    (file) =>
+      scope.owns(file) &&
+      !GENERATED_FILES.has(file) &&
+      existsSync(path.join(root, file)) &&
+      AMBIENT.test(readFileSync(path.join(root, file), "utf8")),
+  );
+}
+
 function scopeTargets(root, scope, files) {
-  const named = files === undefined ? scope.targets(root) : files.filter(scope.owns);
-  return named.filter((target) => existsSync(path.join(root, target)));
+  if (files === undefined) {
+    return scope.targets(root).filter((target) => existsSync(path.join(root, target)));
+  }
+  const named = files.filter((file) => scope.owns(file) && existsSync(path.join(root, file)));
+  return named.length === 0 ? [] : [...new Set([...named, ...ambientFiles(root, scope)])];
 }
 
 // oxlint exits 1 when it reports errors, which is the normal case here.

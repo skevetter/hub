@@ -196,6 +196,29 @@ test("named files go only to the scopes that own them", async () => {
   });
 });
 
+test("module augmentations join the named files so route types resolve", async () => {
+  await inTempRepo(async (dir) => {
+    write(dir, "src/a.ts", "export {};\n");
+    write(dir, "src/b.tsx", "export {};\n");
+    write(dir, "src/aug.ts", 'declare module "x" {}\n');
+    write(dir, "src/router.tsx", 'declare module "@tanstack/react-router" {}\n');
+    write(dir, "src/routeTree.gen.ts", "declare module 'x' {}\n");
+    write(dir, "src/plain.ts", "export {};\n");
+    fakeOxlint(dir, { exit: 0, stdout: JSON.stringify({ diagnostics: [] }) });
+    await collectDiagnostics(dir, SCOPES, ["src/a.ts"]);
+    const calls = oxlintCalls(dir).map((line) => line.split(" -f json ")[1]);
+    assert.deepEqual(calls.toSorted(), [
+      "src/a.ts src/aug.ts",
+      "src/a.ts src/aug.ts src/router.tsx",
+    ]);
+    await collectDiagnostics(dir, SCOPES, ["src/b.tsx"]);
+    const tsxCall = oxlintCalls(dir)
+      .slice(2)
+      .map((line) => line.split(" -f json ")[1]);
+    assert.deepEqual(tsxCall, ["src/b.tsx src/aug.ts src/router.tsx"]);
+  });
+});
+
 test("each scope owns the file kinds its whole-tree run lints", () => {
   const owner = (file) => SCOPES.filter((scope) => scope.owns(file)).map((scope) => scope.name);
   assert.deepEqual(owner("src/a.ts"), ["node", "start"]);
@@ -240,6 +263,36 @@ test("an oxlint crash is an error, not an empty result", async () => {
       /oxlint failed in the node scope \(exit 2\)\nbad config/u,
     );
   });
+});
+
+function runOxlint(args) {
+  const result = spawnSync("node_modules/.bin/oxlint", ["-c", RATCHET_CONFIG, ...args], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  return `${result.stdout}${result.stderr}`;
+}
+
+test("keeps the base billing boundary and its composition root exemption", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ratchet-billing-"));
+  const probe = join(dir, "probe.ts");
+  writeFileSync(probe, 'import { x } from "./billing/index.js";\nexport const y = x;\n');
+  try {
+    const outside = runOxlint([probe]);
+    assert.match(outside, /on 1 file/u);
+    assert.match(outside, /no-restricted-imports/u);
+    const roots = runOxlint([
+      "--tsconfig",
+      "tsconfig.json",
+      "src/index.ts",
+      "src/application-runtime.ts",
+      "src/server/runtime.ts",
+    ]);
+    assert.match(roots, /on 3 files/u);
+    assert.doesNotMatch(roots, /no-restricted-imports/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the length rules are off for every kind of test file", () => {

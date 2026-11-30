@@ -881,7 +881,7 @@ function toolCall(
       provider: "test",
       item: { type: "tool_call", callId, name, status },
     },
-  } as DaemonEvent;
+  };
 }
 
 describe("dispatch retries transient failures", () => {

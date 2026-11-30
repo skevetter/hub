@@ -31,7 +31,7 @@ Paseo Hub is the self-hosted automation layer for [Paseo](https://paseo.sh). Con
 
 ## Quick start
 
-You need Node.js and [Paseo installed and running](https://paseo.sh/docs).
+You need Node.js 26 and [Paseo installed and running](https://paseo.sh/docs).
 
 ```sh
 npx @getpaseo/hub
@@ -51,7 +51,7 @@ See the [Hub documentation](https://paseo.sh/docs/hub) for PostgreSQL, Docker, p
 
 ## Develop locally
 
-You need Node.js and npm. A fresh checkout runs with an embedded database and no external services:
+You need Node.js 26 and npm. A fresh checkout runs with an embedded database and no external services:
 
 ```sh
 npm install

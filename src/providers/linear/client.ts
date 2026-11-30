@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { outboundFetch } from "../../http/outbound-fetch.js";
 import type { Database, LinearConnectionRecord } from "../../db/types.js";
 
 export const LINEAR_REQUIRED_SCOPES = [
@@ -345,7 +346,7 @@ export function createLinearConnectionClient(options: {
   fetch?: typeof fetch;
   now?: () => Date;
 }): LinearConnectionClient {
-  const request = options.fetch ?? fetch;
+  const request = outboundFetch(options.fetch ?? fetch);
   const redirectUri = new URL(
     "/api/integrations/linear/callback",
     options.publicBaseUrl,

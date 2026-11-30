@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 
+import { PHONE_LINK } from "../components/app/phone-link.js";
 import type { ToastInput } from "../components/app/toast-store.js";
 
 function ViewTriggerLink({
@@ -15,7 +16,7 @@ function ViewTriggerLink({
     <Link
       to="/o/$organizationSlug/triggers/$triggerId"
       params={params}
-      className="text-link underline underline-offset-4 max-md:inline-flex max-md:min-h-11 max-md:items-center"
+      className={`text-link underline underline-offset-4 ${PHONE_LINK}`}
     >
       View trigger
     </Link>

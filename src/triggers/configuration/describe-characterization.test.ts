@@ -30,7 +30,7 @@ test("checks filter literalness before excluding blocked events", () => {
   });
   assert.equal(
     summary,
-    "When a configured event arrives, run codex/example on host office, while for manual and webhook requests, no callers can run this trigger, for Slack mentions, no channels can match, for Discord mentions, no channels can match, or a named sender filter cannot match because push events carry no sender.",
+    "When a configured event arrives, run codex/example on daemon office, while for manual and webhook requests, no callers can run this trigger, for Slack mentions, no channels can match, for Discord mentions, no channels can match, or a named sender filter cannot match because push events carry no sender.",
   );
   assert.deepEqual(paths, [
     "on/manual.run",
@@ -67,16 +67,16 @@ test("prefers the original command pattern even when it is opaque", () => {
   });
   assert.equal(
     describeTrigger(input, (path) => path.at(-1) !== "pattern"),
-    "When the app is mentioned in Slack with additional configured filters, run codex/example on host office.",
+    "When the app is mentioned in Slack with additional configured filters, run codex/example on daemon office.",
   );
   assert.equal(
     describeTrigger(input),
-    'When the app is mentioned in Slack with command prefix "private", run codex/example on host office.',
+    'When the app is mentioned in Slack with command prefix "private", run codex/example on daemon office.',
   );
   input.on["slack.mention"] = { filters: { contains: "fallback" } };
   assert.equal(
     describeTrigger(input),
-    'When the app is mentioned in Slack with command prefix "fallback", run codex/example on host office.',
+    'When the app is mentioned in Slack with command prefix "fallback", run codex/example on daemon office.',
   );
 });
 
@@ -97,7 +97,7 @@ test("formats list, text and object qualifiers and omits empty and unknown filte
   });
   assert.equal(
     describeTrigger(input),
-    'When a Linear issue enters the configured scope from alice or bob in project ops with workflow states open or active with required labels required and urgent without labels quiet or done with matching inputs, when a GitHub issue event arrives with added label "triage", or when a custom.signal event arrives, run codex/example on host office.',
+    'When a Linear issue enters the configured scope from alice or bob in project ops with workflow states open or active with required labels required and urgent without labels quiet or done with matching inputs, when a GitHub issue event arrives with added label "triage", or when a custom.signal event arrives, run codex/example on daemon office.',
   );
 });
 
@@ -108,14 +108,14 @@ test("respects opacity for schedule and reply fields", () => {
       schedule,
       (path) => !["recurrence", "daemon", "provider"].includes(String(path.at(-1))),
     ),
-    "On the configured schedule, run the selected agent on the configured host.",
+    "On the configured schedule, run the selected agent on the configured daemon.",
   );
   const linear = document({
     "linear.comment_created": { filters: { from_users: ["alice"] } },
   });
   linear.reply_message = true;
   const clause =
-    "When a comment is added to a Linear issue from alice, run codex/example on host office.";
+    "When a comment is added to a Linear issue from alice, run codex/example on daemon office.";
   assert.equal(
     describeTrigger(linear),
     `${clause} Post the agent's final reply on the source Linear issue after a successful run.`,

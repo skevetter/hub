@@ -2,13 +2,13 @@
 
 ## Run the suite
 
-Install dependencies and build the server with Node 24.22.0. The stream integration tests use the
+Install dependencies and build the server with Node 26.13.1. The stream integration tests use the
 compiled server in `.output`. PostgreSQL integration tests start containers in local Docker.
 
 ```sh
-mise exec node@24.22.0 -- npm ci
-mise exec node@24.22.0 -- npm run build
-mise exec node@24.22.0 -- npm test
+mise exec node@26.13.1 -- npm ci
+mise exec node@26.13.1 -- npm run build
+mise exec node@26.13.1 -- npm test
 ```
 
 `npm test` runs the Node script tests and then the serial Vitest suite without taking the lock.
@@ -26,7 +26,7 @@ run saves timings when every shard reports a result for every selected file, eve
 Interruptions, crashes, and reports with missing, pending, or empty results leave the cache alone.
 
 To refresh the baseline from complete shard JSON reports, run
-`mise exec node@24.22.0 -- node scripts/generate-test-timings.mjs <run-directory>`.
+`mise exec node@26.13.1 -- node scripts/generate-test-timings.mjs <run-directory>`.
 The generator accepts live `shard-N/results.json` files or archived `shard-N.json` files.
 
 The parallel runner divides available cores by three, rounds to the nearest integer, and clamps
@@ -38,8 +38,8 @@ hook, and teardown timeouts. The timeout banner shows which load was used. Seria
 usual timeouts.
 
 ```sh
-mise exec node@24.22.0 -- npm run test:scripts
-mise exec node@24.22.0 -- npm run test:parallel
+mise exec node@26.13.1 -- npm run test:scripts
+mise exec node@26.13.1 -- npm run test:parallel
 ```
 
 Each shard gets its own temporary directory, application data and Vite cache. Mise shims keep
@@ -116,8 +116,8 @@ worktree's dependencies and Vitest configuration.
 ## Run tests affected by a change
 
 ```sh
-mise exec node@24.22.0 -- npm run test:changed
-mise exec node@24.22.0 -- npm run test:changed -- --base origin/main --safe
+mise exec node@26.13.1 -- npm run test:changed
+mise exec node@26.13.1 -- npm run test:changed -- --base origin/main --safe
 ```
 
 The command compares the merge bases of HEAD with each local or remote release branch, the
@@ -141,9 +141,9 @@ selected worktree with the same base-selection rules. Pass a command explicitly 
 different test or check.
 
 ```sh
-mise exec node@24.22.0 -- npm run test:receipt
-mise exec node@24.22.0 -- npm run test:receipt -- -- npm run typecheck
-mise exec node@24.22.0 -- npm run test:receipt -- --verify "$(git rev-parse HEAD)"
+mise exec node@26.13.1 -- npm run test:receipt
+mise exec node@26.13.1 -- npm run test:receipt -- -- npm run typecheck
+mise exec node@26.13.1 -- npm run test:receipt -- --verify "$(git rev-parse HEAD)"
 ```
 
 The ignored `.test-receipts/<sha>.json` file records commands, their outcomes, worktree roots,

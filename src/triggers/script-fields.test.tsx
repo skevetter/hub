@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it } from "vitest";
 import { newStepFormValue, type TriggerFormValue } from "./configuration/editor.js";
-import { ProgressMessageField } from "./panel.js";
+import { describeUnprojectedEditor, ProgressMessageField } from "./panel.js";
 import { StepActionField, StepScriptFields } from "./step-fields.js";
 import { triggerSecondaryLine } from "./script-fields.js";
 
@@ -155,5 +155,15 @@ describe("trigger list line", () => {
     );
     assert.equal(triggerSecondaryLine({ draft: null }), "Advanced YAML");
     assert.equal(triggerSecondaryLine({ format: "legacy_multistep", draft: null }), "Legacy YAML");
+  });
+});
+
+describe("the summary of a form that has no YAML yet", () => {
+  it("names the daemon, not a host", () => {
+    assert.match(describeUnprojectedEditor(form, ""), /run a script on daemon devbox\.$/u);
+    assert.match(
+      describeUnprojectedEditor({ ...promptForm, daemon: "" }, ""),
+      /on the selected daemon\.$/u,
+    );
   });
 });

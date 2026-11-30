@@ -33,7 +33,7 @@
     "typecheck:e2e": "tsgo --noEmit -p tsconfig.e2e.json",
     "start": "node dist/index.js",
     "test": "npm run test:scripts && vitest run",
-    "test:scripts": "node --test scripts/cd/*.node-test.mjs scripts/paseo-workspace.node-test.mjs scripts/lint-strict.node-test.mjs scripts/lint-ratchet.node-test.mjs scripts/lint-ratchet-collect.node-test.mjs scripts/lint-ratchet-directives.node-test.mjs scripts/lefthook.node-test.mjs scripts/oxlint/hub-strict-plugin.node-test.mjs scripts/test-parallel.node-test.mjs scripts/test-shard.node-test.mjs scripts/test-changed.node-test.mjs scripts/test-receipt.node-test.mjs",
+    "test:scripts": "node --test scripts/cd/*.node-test.mjs scripts/paseo-workspace.node-test.mjs scripts/lint-ratchet.node-test.mjs scripts/lint-ratchet-collect.node-test.mjs scripts/lint-ratchet-directives.node-test.mjs scripts/lefthook.node-test.mjs scripts/oxlint/hub-strict-plugin.node-test.mjs scripts/test-parallel.node-test.mjs scripts/test-shard.node-test.mjs scripts/test-changed.node-test.mjs scripts/test-receipt.node-test.mjs",
     "test:public-api:built": "RUN_BUILT_PUBLIC_API_TESTS=1 vitest run src/public-api/built-server.integration.test.ts",
     "test:replies:fuzz": "HUB_REPLY_FUZZ=1 HUB_REPLY_PERF=1 vitest run --maxWorkers=1 src/run-replies/format.test.ts src/run-replies/format.fuzz.test.ts src/run-replies/format.perf.test.ts",
     "test:parallel": "node scripts/test-parallel.mjs",
@@ -49,7 +49,6 @@
     "lint": "npm run lint:node && npm run lint:start",
     "lint:node": "oxlint --config oxlint.json --tsconfig tsconfig.json --ignore-pattern '**/*.tsx' --ignore-pattern '**/*.mjs' src",
     "lint:start": "oxlint --config oxlint.json --tsconfig tsconfig.start.json --ignore-pattern '**/*.mjs' src vite.config.ts drizzle.config.ts",
-    "lint:strict": "node scripts/lint-strict.mjs",
     "lint:ratchet": "node scripts/lint-ratchet.mjs",
     "lint:fix": "npm run lint:node -- --fix && npm run lint:start -- --fix",
     "db:migrate": "tsx src/db/migrate.ts",
@@ -116,7 +115,7 @@
     "@types/chai": "5.0.1",
     "@types/js-yaml": "^4.0.9",
     "@types/jsonwebtoken": "^9.0.9",
-    "@types/node": "^22.13.10",
+    "@types/node": "^26.6.11",
     "@types/pg": "^8.20.0",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
@@ -137,5 +136,8 @@
   },
   "overrides": {
     "@types/chai": "5.0.1"
+  },
+  "engines": {
+    "node": "^26"
   }
 }

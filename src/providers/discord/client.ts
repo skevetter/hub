@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { outboundFetch } from "../../http/outbound-fetch.js";
 import { reportFailure } from "../../failures/index.js";
 import { DiscordSnowflakeSchema } from "../../discord/snowflake.js";
 
@@ -65,7 +66,7 @@ export function createDiscordConnectionClient(input: {
   botToken: string;
   fetch?: typeof fetch;
 }): DiscordConnectionClient {
-  const request = input.fetch ?? fetch;
+  const request = outboundFetch(input.fetch ?? fetch);
   const baseUrl = DISCORD_BASE_URL;
   const callback = new URL("/api/integrations/discord/callback", input.publicBaseUrl).toString();
   return {

@@ -71,7 +71,7 @@ describe("provider application verification", () => {
         appSlug: "paseo",
         clientId: "client",
         clientSecret: "secret",
-        privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+        privateKey: privateKey.export({ type: "pkcs8", format: "pem" }),
         webhookSecret: "webhook",
       }),
       { provider: "github", id: "42", name: "Paseo Hub", ownerLogin: "acme" },
@@ -93,7 +93,7 @@ describe("provider application verification", () => {
         appSlug: "paseo",
         clientId: "client",
         clientSecret: "secret",
-        privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+        privateKey: privateKey.export({ type: "pkcs8", format: "pem" }),
       }),
       (error: unknown) =>
         error instanceof ProviderVerificationError && error.subject === "identityMismatch",

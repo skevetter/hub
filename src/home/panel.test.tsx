@@ -338,7 +338,7 @@ describe("Home needs you", () => {
     assert.match(markup, /<a href="\/o\/acme\/connections"[^>]*>Open connections<\/a>/u);
   });
 
-  it("counts offline daemons and daemons that cannot run agents, each daemon once", () => {
+  it("splits down daemons from connected ones that cannot run agents, so the parts add up", () => {
     const markup = renderHome({
       ...ready,
       daemons: [
@@ -350,9 +350,25 @@ describe("Home needs you", () => {
     });
     assert.equal(
       figure(markup, "daemons to check"),
-      "3 daemons to check 2 offline, 2 cannot run agents. View daemons",
+      "3 daemons to check 2 offline, 1 connected but cannot run agents. View daemons",
     );
     assert.match(markup, /<a href="\/o\/acme\/daemons"[^>]*>View daemons<\/a>/u);
+  });
+
+  it("names only the problems that exist", () => {
+    const down = renderHome({
+      ...ready,
+      daemons: [{ id: "a", slug: "a", presence: "offline", canExecute: false }],
+    });
+    assert.equal(figure(down, "daemon to check"), "1 daemon to check 1 offline. View daemons");
+    const bare = renderHome({
+      ...ready,
+      daemons: [{ id: "b", slug: "b", presence: "connected", canExecute: false }],
+    });
+    assert.equal(
+      figure(bare, "daemon to check"),
+      "1 daemon to check 1 connected but cannot run agents. View daemons",
+    );
   });
 
   it("names a single stopped trigger and links to it", () => {
