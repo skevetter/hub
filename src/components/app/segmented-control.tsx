@@ -51,7 +51,7 @@ export function SegmentedControl({
   const items = useRef(new Map<string, HTMLButtonElement>());
   const descriptionId = useId();
   const move = useCallback(
-    (event: KeyboardEvent<HTMLDivElement>) => {
+    (event: KeyboardEvent<HTMLButtonElement>) => {
       const next = nextSegmentValue(options, value, event.key);
       if (next === undefined) return;
       event.preventDefault();
@@ -79,7 +79,6 @@ export function SegmentedControl({
         {...(description === undefined || description === label
           ? {}
           : { "aria-describedby": descriptionId })}
-        onKeyDown={move}
         className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-sm bg-muted p-0.5"
       >
         {options.map((option) => (
@@ -89,6 +88,7 @@ export function SegmentedControl({
             active={option.value === value}
             items={items.current}
             onChange={onChange}
+            onKeyDown={move}
           />
         ))}
       </div>
@@ -102,11 +102,13 @@ function Segment({
   active,
   items,
   onChange,
+  onKeyDown,
 }: {
   option: SegmentedOption;
   active: boolean;
   items: Map<string, HTMLButtonElement>;
   onChange: (value: string) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
   const { value } = option;
   const register = useCallback(
@@ -126,6 +128,7 @@ function Segment({
       tabIndex={active ? 0 : -1}
       disabled={option.disabled === true}
       onClick={select}
+      onKeyDown={onKeyDown}
       className={cn(
         "inline-flex h-7 items-center gap-1.5 max-md:min-h-11 max-md:min-w-11 rounded-sm px-2.5 text-xs whitespace-nowrap transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5",
         active ? "bg-background text-foreground" : "text-muted-foreground hover:text-foreground",
