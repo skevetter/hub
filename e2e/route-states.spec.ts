@@ -49,6 +49,24 @@ for (const width of [390, 1280]) {
   });
 }
 
+test("a failed account read on a hard load offers a retry instead of a sign-in card", async ({
+  hub,
+  page,
+}) => {
+  await hub.signUpAs("owner", { ...owner, email: "alice-account-retry@example.com" });
+  await hub.createOrganization("owner", "Acme");
+  const home = page.url();
+  await page.route("**/_serverFn/**", (route) => route.abort());
+  await page.goto(home);
+  await expect(
+    page.getByRole("heading", { name: "Paseo Hub could not load your account", level: 1 }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Sign in to Paseo Hub")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "wait" });
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+});
+
 test("unknown signed-out paths use the root not found page", async ({ hub, page }) => {
   await page.goto(`${hub.primaryApplication().origin}/unknown-route`);
   await expect(page.getByRole("heading", { name: "Page not found", level: 1 })).toBeVisible();

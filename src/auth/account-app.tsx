@@ -40,8 +40,10 @@ function AccountApplication() {
       <FailedEntry
         message={
           account.error ??
-          "Hub did not receive your account state. Check your connection and reload the page."
+          "Hub did not receive your account state. Check your connection and try again."
         }
+        retrying={account.isFetching}
+        onRetry={account.refetch}
       />
     );
   }
