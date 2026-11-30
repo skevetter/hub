@@ -224,7 +224,12 @@ class TestSocket extends EventEmitter {
   ackError?: Error;
 
   readonly send = vi.fn((_data: string, done: SendCallback) => done(this.ackError));
-  readonly close = vi.fn((code: number = 1000, _reason?: string) => this.closed.resolve(code));
+  readonly ping = vi.fn();
+  readonly terminate = vi.fn(() => this.emit("close", 1006));
+  readonly close = vi.fn((code: number = 1000, _reason?: string) => {
+    this.closed.resolve(code);
+    this.emit("close", code);
+  });
 
   connection() {
     return {
