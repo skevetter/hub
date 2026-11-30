@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { DiscordAPIError, RESTJSONErrorCodes, Client } from "discord.js";
 import { describe, it } from "vitest";
 import { createDiscordBotClient } from "./bot.js";
+import type { DiscordEmbedSource } from "./embeds.js";
 
 describe("Discord bot client", () => {
   it("classifies a disallowed-intents gateway close from its structured code", async () => {
@@ -227,6 +228,43 @@ describe("Discord bot client", () => {
     assert.equal(thread.starterReads, 1);
   });
 
+  it("keeps embeds on the thread starter and on replies", async () => {
+    const embed: DiscordEmbedSource = {
+      title: "Deploy failed",
+      description: "The production deploy exited with code 1",
+      url: "https://ci.example.test/runs/42",
+      author: { name: "CI" },
+      fields: [{ name: "Branch", value: "main" }],
+      footer: { text: "Run 42" },
+    };
+    const starter = { ...contextMessage("200", "100", "", 0), embeds: [embed] };
+    const embedReply = { ...contextMessage("250", "207", "", 1), embeds: [embed] };
+    const plainReply = contextMessage("251", "207", "thanks", 2);
+    const bot = createDiscordBotClient({
+      token: "token",
+      clientId: "900",
+      client: createFakeClient(
+        new FakeSendableChannel(),
+        new FakeReadableThread(starter, [embedReply, plainReply]),
+      ),
+    });
+
+    const messages = await bot.readThreadMessages({ channelId: "207", beforeMessageId: "300" });
+
+    const expected = {
+      title: "Deploy failed",
+      description: "The production deploy exited with code 1",
+      url: "https://ci.example.test/runs/42",
+      author: "CI",
+      fields: [{ name: "Branch", value: "main" }],
+      footer: "Run 42",
+    };
+    assert.deepEqual(
+      messages.map((message) => message.embeds),
+      [[expected], [expected], undefined],
+    );
+  });
+
   it("rejects thread context when Discord cannot provide its starter", async () => {
     const bot = createDiscordBotClient({
       token: "token",
@@ -359,6 +397,7 @@ interface FakeContextMessage {
   author: { id: string; username: string; bot: boolean };
   createdAt: Date;
   attachments: Map<string, never>;
+  embeds: readonly DiscordEmbedSource[];
   reference: null;
 }
 
@@ -375,6 +414,7 @@ function contextMessage(
     author: { id: "400", username: "maintainer", bot: false },
     createdAt: new Date(1_700_000_000_000 + seconds * 1_000),
     attachments: new Map<string, never>(),
+    embeds: [],
     reference: null,
   };
 }

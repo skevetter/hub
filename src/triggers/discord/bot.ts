@@ -10,6 +10,7 @@ import {
 import { Routes } from "discord-api-types/v10";
 import { reportFailure } from "../../failures/index.js";
 import { DiscordSnowflakeSchema } from "../../discord/snowflake.js";
+import { normalizeDiscordEmbeds } from "./embeds.js";
 import { NormalizedDiscordContextMessageSchema } from "./events.js";
 import type { NormalizedDiscordContextMessage } from "./events.js";
 
@@ -407,6 +408,7 @@ function createThreadName(content: string): string {
 }
 
 function normalizeContextMessage(message: Message): NormalizedDiscordContextMessage {
+  const embeds = normalizeDiscordEmbeds(message.embeds);
   return NormalizedDiscordContextMessageSchema.parse({
     id: message.id,
     channelId: message.channelId,
@@ -424,6 +426,7 @@ function normalizeContextMessage(message: Message): NormalizedDiscordContextMess
       contentType: attachment.contentType,
       size: attachment.size,
     })),
+    ...(embeds.length === 0 ? {} : { embeds }),
     referencedMessage:
       message.reference === null || message.reference.messageId === undefined
         ? null

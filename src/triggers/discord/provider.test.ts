@@ -5,7 +5,7 @@ import { createAttachmentCapabilityRegistry } from "../../attachments/capabiliti
 import { createActiveProjectConfiguration } from "../../test-utils/project-configuration.js";
 import { MemoryDiscordBotClient } from "./memory-bot.js";
 import { matchDiscordTriggers, readDiscordInvocationParserMessage } from "./match.js";
-import { createDiscordTriggerProvider } from "./provider.js";
+import { createDiscordTriggerProvider, type DiscordMaterializedContext } from "./provider.js";
 import type { NormalizedDiscordMessageEvent } from "./events.js";
 import { isAcceptedTriggerProviderMatch } from "../index.js";
 
@@ -468,6 +468,149 @@ describe("Discord Phase 1 trigger provider", () => {
     });
   });
 
+  it("carries embeds of referenced messages and thread messages into the context", async () => {
+    const { project, revision, store } = await activeConfiguration();
+    const embeds = [
+      {
+        title: "Deploy failed",
+        description: "The production deploy exited with code 1",
+        fields: [{ name: "Branch", value: "main" }],
+      },
+    ];
+    const bot = new MemoryDiscordBotClient({
+      selfUserId: "900",
+      messages: [
+        {
+          id: "298",
+          channelId: "200",
+          content: "",
+          author: { id: "401", username: "ci-bot", bot: true },
+          createdAt: "2026-05-18T23:59:00.000Z",
+          attachments: [],
+          embeds,
+          referencedMessage: null,
+        },
+      ],
+      threadMessages: [
+        {
+          id: "299",
+          channelId: "207",
+          content: "",
+          author: { id: "401", username: "ci-bot", bot: true },
+          createdAt: "2026-05-18T23:59:00.000Z",
+          attachments: [],
+          embeds,
+          referencedMessage: null,
+        },
+      ],
+    });
+    const provider = createDiscordTriggerProvider({
+      configurationStoreForProject: () => store,
+      bot,
+    });
+    const referenced = (
+      await provider.match(
+        external(
+          project.id,
+          revision.id,
+          event({ referencedMessage: { id: "298", channelId: "200", guildId: "100" } }),
+        ),
+      )
+    )[0];
+    const threaded = (
+      await provider.match(external(project.id, revision.id, event({ threadId: "207" })))
+    )[0];
+    if (!isAcceptedTriggerProviderMatch(referenced) || !isAcceptedTriggerProviderMatch(threaded)) {
+      throw new Error("expected accepted matches");
+    }
+    const launch = {
+      executionId: "execution-discord-embeds",
+      organizationId: "org_1",
+      projectId: project.id,
+      providerEventReceiptId: "11111111-1111-4111-8111-111111111118",
+    };
+
+    const fromReference = await provider.materializeContext!({
+      ...launch,
+      triggerContext: referenced.triggerContext,
+    });
+    const fromThread = await provider.materializeContext!({
+      ...launch,
+      triggerContext: threaded.triggerContext,
+    });
+
+    assert.deepEqual(fromReference?.discord.referenced_message?.embeds, embeds);
+    assert.deepEqual(fromThread?.discord.thread?.messages[0]?.embeds, embeds);
+    assert.equal("embeds" in referenced.triggerContext.event.discord.trigger_message, false);
+  });
+
+  it("keeps the context JSON inside the budget when a long thread is full of embeds", async () => {
+    const { project, revision, store } = await activeConfiguration();
+    const author = { id: "401", username: "ci-bot", bot: true };
+    const heavy = [{ description: "x".repeat(4_096), fields: [] }];
+    const threadMessages = Array.from({ length: 30 }, (_, index) => ({
+      id: String(2000 + index),
+      channelId: "207",
+      content: `update ${index}`,
+      author,
+      createdAt: "2026-05-18T23:59:00.000Z",
+      attachments: [],
+      embeds: heavy,
+      referencedMessage: null,
+    }));
+    const bot = new MemoryDiscordBotClient({
+      selfUserId: "900",
+      threadMessages,
+      messages: [
+        {
+          id: "298",
+          channelId: "200",
+          content: "original",
+          author,
+          createdAt: "2026-05-18T23:59:00.000Z",
+          attachments: [],
+          embeds: [{ title: "referenced", fields: [] }],
+          referencedMessage: null,
+        },
+      ],
+    });
+    const provider = createDiscordTriggerProvider({
+      configurationStoreForProject: () => store,
+      bot,
+    });
+    const match = (
+      await provider.match(
+        external(
+          project.id,
+          revision.id,
+          event({
+            threadId: "207",
+            referencedMessage: { id: "298", channelId: "200", guildId: "100" },
+          }),
+        ),
+      )
+    )[0];
+    if (!isAcceptedTriggerProviderMatch(match)) throw new Error("expected accepted match");
+
+    const materialized = await provider.materializeContext!({
+      executionId: "execution-discord-embed-budget",
+      organizationId: "org_1",
+      projectId: project.id,
+      providerEventReceiptId: "11111111-1111-4111-8111-111111111118",
+      triggerContext: match.triggerContext,
+    });
+
+    const summary = summarizeEmbedContext(materialized);
+    assert.ok(summary.bytes <= 60_000);
+    assert.deepEqual(
+      summary.contents,
+      threadMessages.map((message) => message.content),
+    );
+    assert.equal(summary.oldestHasEmbeds, false);
+    assert.equal(summary.newestHasEmbeds, true);
+    assert.equal(summary.referencedTitle, "referenced");
+  });
+
   it("does not require attachment capability during Discord ingestion", async () => {
     const { project, revision, store } = await activeConfiguration();
     const provider = createDiscordTriggerProvider({
@@ -789,5 +932,16 @@ function event(
     createdAt: "2026-05-19T00:00:00.000Z",
     attachments: overrides.attachments ?? [],
     referencedMessage: overrides.referencedMessage ?? null,
+  };
+}
+
+function summarizeEmbedContext(materialized: DiscordMaterializedContext | undefined) {
+  const messages = materialized?.discord.thread?.messages ?? [];
+  return {
+    bytes: Buffer.byteLength(JSON.stringify(materialized)),
+    contents: messages.map((message) => message.content),
+    oldestHasEmbeds: messages[0]?.embeds !== undefined,
+    newestHasEmbeds: messages.at(-1)?.embeds !== undefined,
+    referencedTitle: materialized?.discord.referenced_message?.embeds?.[0]?.title,
   };
 }
