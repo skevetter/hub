@@ -81,8 +81,12 @@ for (const width of [390, 1280])
     let loadingHeights: number[];
     try {
       await expect(loading).toBeVisible();
-      loadingHeights = await dimensions(loading.locator("div.grid-cols-2 > div"));
-      expect(loadingHeights).toHaveLength(4);
+      const cells = loading.locator("div.grid-cols-2 > div");
+      // The group is visible a frame before its cells have a box, and a cell without one reads 0.
+      await expect
+        .poll(async () => (await dimensions(cells)).filter((height) => height > 0))
+        .toHaveLength(4);
+      loadingHeights = await dimensions(cells);
     } finally {
       releaseSnapshot();
     }
