@@ -9,6 +9,7 @@ import { CrumbLabelsProvider } from "../navigation/crumb-label-context.js";
 import { Page } from "../components/app/page.js";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { PanelSkeleton } from "../components/app/loading.js";
+import { NavigationPending } from "../components/app/navigation-pending.js";
 import { Toaster } from "../components/app/toaster.js";
 import {
   Sidebar,
@@ -276,6 +277,7 @@ function PageContent({
       <div key={tenant?.project?.id ?? "organization"}>
         <Outlet />
       </div>
+      <NavigationPending />
     </ActiveAccountProvider>
   );
 }
