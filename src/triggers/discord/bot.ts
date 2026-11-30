@@ -1,10 +1,14 @@
+import { Readable } from "node:stream";
 import {
   Client,
+  DefaultRestOptions,
   DiscordAPIError,
   GatewayIntentBits,
+  RateLimitError,
   RESTJSONErrorCodes,
   type GuildBasedChannel,
   type Message,
+  type RESTOptions,
   type TextBasedChannel,
 } from "discord.js";
 import { Routes } from "discord-api-types/v10";
@@ -13,6 +17,11 @@ import { DiscordSnowflakeSchema } from "../../discord/snowflake.js";
 import { normalizeDiscordEmbeds } from "./embeds.js";
 import { NormalizedDiscordContextMessageSchema } from "./events.js";
 import type { NormalizedDiscordContextMessage } from "./events.js";
+import {
+  createDiscordGatewayStrategy,
+  createDiscordIdentifyThrottler,
+  waitForDiscordGateway,
+} from "./gateway-strategy.js";
 
 type DiscordGatewayFailure =
   | "authenticationFailed"
@@ -46,6 +55,101 @@ class DiscordGatewayError extends Error {
     options?: ErrorOptions,
   ) {
     super("Discord gateway rejected the connection", options);
+  }
+}
+
+export const DISCORD_LOGIN_TIMEOUT_MS = 15_000;
+const DISCORD_DESTROY_GRACE_MS = 1_000;
+const DISCORD_DISCOVERY_RETRY_FLOOR_MS = 100;
+const DISCORD_DISCOVERY_RETRY_FALLBACK_MS = 1_000;
+const DISCORD_DISCOVERY_MAX_RETRIES = 30;
+const MAX_TIMER_MS = 2_147_483_647;
+
+export class DiscordLoginTimeoutError extends Error {
+  override readonly name = "DiscordLoginTimeoutError";
+
+  constructor(readonly timeoutMs: number) {
+    super(`Discord gateway did not finish login within ${timeoutMs} ms`);
+  }
+}
+
+// Failures that mean Discord is slow or throttling, not misconfigured: they leave only
+// Discord unavailable instead of stopping Hub.
+export function isDiscordStartupUnavailable(error: unknown): boolean {
+  return error instanceof DiscordLoginTimeoutError || error instanceof RateLimitError;
+}
+
+interface LoginStartup {
+  cancellation: AbortController;
+  deadline: ReturnType<typeof createLoginDeadline> | undefined;
+}
+
+function createLoginDeadline(baseMs: number) {
+  const startedAt = performance.now();
+  const { promise, reject } = Promise.withResolvers<never>();
+  let timer: NodeJS.Timeout;
+  let budgetMs = baseMs;
+
+  function schedule(remainingMs: number) {
+    return setTimeout(() => reject(new DiscordLoginTimeoutError(budgetMs)), remainingMs);
+  }
+
+  function allow(extraMs: number) {
+    const elapsedMs = Math.floor(performance.now() - startedAt);
+    if (extraMs === 0 || elapsedMs >= budgetMs) return;
+    budgetMs = Math.min(baseMs + extraMs, MAX_TIMER_MS);
+    clearTimeout(timer);
+    timer = schedule(budgetMs - elapsedMs);
+  }
+
+  timer = schedule(baseMs);
+  return { promise, allow, clear: () => clearTimeout(timer) };
+}
+
+async function loginWithDeadline(
+  client: Client,
+  options: CreateDiscordBotClientOptions,
+  startup: LoginStartup,
+) {
+  const deadline = createLoginDeadline(
+    Math.min(options.loginTimeoutMs ?? DISCORD_LOGIN_TIMEOUT_MS, MAX_TIMER_MS),
+  );
+  startup.deadline = deadline;
+  try {
+    const login = client.login(options.token);
+    try {
+      await Promise.race([login, deadline.promise]);
+    } catch (error) {
+      if (error instanceof DiscordLoginTimeoutError) {
+        startup.cancellation.abort(error);
+        await abandonLogin(client, login);
+      }
+      throw error;
+    }
+  } finally {
+    deadline.clear();
+    startup.deadline = undefined;
+  }
+}
+
+async function abandonLogin(client: Client, login: Promise<unknown>): Promise<void> {
+  const destroy = async () => {
+    try {
+      await client.destroy();
+    } catch {
+      // The client is being discarded; a failed teardown changes nothing.
+    }
+  };
+  // A login that completes after the deadline must not revive the abandoned client.
+  void login.then(destroy, () => undefined);
+  let timer: NodeJS.Timeout | undefined;
+  const grace = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, DISCORD_DESTROY_GRACE_MS).unref();
+  });
+  try {
+    await Promise.race([destroy(), grace]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -113,33 +217,97 @@ export interface CreateDiscordBotClientOptions {
   token: string;
   clientId?: string;
   client?: Client;
+  loginTimeoutMs?: number;
+  restOptions?: Pick<RESTOptions, "api">;
 }
 
 export function createDiscordBotClient(options: CreateDiscordBotClientOptions): DiscordBotClient {
+  const startup: LoginStartup = { cancellation: new AbortController(), deadline: undefined };
+  const signal = startup.cancellation.signal;
+  const api = options.restOptions?.api;
   const client =
     options.client ??
     new Client({
+      rest: {
+        ...(api === undefined ? {} : { api }),
+        makeRequest: gatewayDiscoveryTransport(signal),
+        // Backstop for a 429 the wrapper stops retrying: the SDK's own wait ignores the startup signal.
+        rejectOnRateLimit: [Routes.gatewayBot()],
+      },
+      ws: {
+        buildStrategy: (manager) =>
+          createDiscordGatewayStrategy(manager, signal, (extraMs) => {
+            startup.deadline?.allow(extraMs);
+          }),
+        buildIdentifyThrottler: createDiscordIdentifyThrottler(signal),
+      },
       intents: [
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMessages,
         GatewayIntentBits.MessageContent,
       ],
     });
-  const subscriptions = discordSubscriptions(client, options);
   return {
-    ...discordLifecycle(client, options),
+    ...discordLifecycle(client, options, startup),
     ...discordMessageOperations(client),
-    ...subscriptions,
+    ...discordSubscriptions(client, options, signal),
   };
+}
+
+function gatewayDiscoveryTransport(startup: AbortSignal): RESTOptions["makeRequest"] {
+  return async (url, init) => {
+    if (!new URL(url).pathname.endsWith(Routes.gatewayBot())) {
+      return DefaultRestOptions.makeRequest(url, init);
+    }
+
+    const signal = init.signal == null ? startup : AbortSignal.any([startup, init.signal]);
+    try {
+      for (let retries = 0; ; retries += 1) {
+        startup.throwIfAborted();
+        const response = await DefaultRestOptions.makeRequest(url, { ...init, signal });
+        // REST may retry these statuses without consuming the body.
+        if (response.status === 429 || response.status >= 500) await cancelDiscoveryBody(response);
+        // The signal only aborts on a login timeout, so later refetches need their own bound.
+        if (response.status !== 429 || retries >= DISCORD_DISCOVERY_MAX_RETRIES) return response;
+        await waitForDiscordGateway(retryAfterMs(response.headers), startup);
+      }
+    } catch (error) {
+      // REST retries AbortError. Return the deadline error instead.
+      startup.throwIfAborted();
+      throw error;
+    }
+  };
+}
+
+type DiscoveryResponse = Awaited<ReturnType<RESTOptions["makeRequest"]>>;
+
+async function cancelDiscoveryBody({ body }: DiscoveryResponse) {
+  if (body instanceof Readable) {
+    body.once("error", () => {});
+    body.destroy();
+  } else {
+    await body?.cancel();
+  }
+}
+
+function retryAfterMs(headers: DiscoveryResponse["headers"]): number {
+  const header = headers.get("Retry-After") ?? headers.get("X-RateLimit-Reset-After");
+  const seconds = header === null ? Number.NaN : Number(header);
+  // A response that names no usable delay must not turn into a request loop.
+  if (Number.isNaN(seconds)) return DISCORD_DISCOVERY_RETRY_FALLBACK_MS;
+  // Node treats overflowing timer durations as 1 ms.
+  return Math.min(Math.max(DISCORD_DISCOVERY_RETRY_FLOOR_MS, seconds * 1_000), MAX_TIMER_MS);
 }
 
 function discordSubscriptions(
   client: Client,
   options: CreateDiscordBotClientOptions,
+  startup: AbortSignal,
 ): Pick<DiscordBotClient, "onMessageCreate" | "onGuildDelete"> {
   const handlers = new Set<DiscordRawMessageHandler>();
   const guildDeleteHandlers = new Set<DiscordGuildDeleteHandler>();
   client.on("messageCreate", (message: Message) => {
+    if (startup.aborted) return;
     void Promise.all(Array.from(handlers, (handler) => handler(message))).catch(
       (error: unknown) => {
         reportFailure(
@@ -158,6 +326,7 @@ function discordSubscriptions(
     );
   });
   client.on("guildDelete", (guild) => {
+    if (startup.aborted) return;
     const guildId = DiscordSnowflakeSchema.parse(guild.id);
     void Promise.all(
       Array.from(guildDeleteHandlers, (handler) =>
@@ -189,28 +358,38 @@ function discordSubscriptions(
 function discordLifecycle(
   client: Client,
   options: CreateDiscordBotClientOptions,
+  loginStartup: LoginStartup,
 ): Pick<DiscordBotClient, "start" | "stop" | "getSelfUserId"> {
   let started = false;
+  let startup: Promise<void> | undefined;
+
+  async function startClient() {
+    let gatewayCloseCode: number | undefined;
+    const observeGatewayClose = (event: { code: number }) => {
+      gatewayCloseCode = event.code;
+    };
+    client.on("shardDisconnect", observeGatewayClose);
+    try {
+      await loginWithDeadline(client, options, loginStartup);
+      started = true;
+    } catch (error) {
+      if (error instanceof DiscordLoginTimeoutError) throw error;
+      const classified =
+        gatewayCloseCode === undefined ? undefined : discordGatewayError(gatewayCloseCode, error);
+      throw classified ?? error;
+    } finally {
+      client.off("shardDisconnect", observeGatewayClose);
+    }
+  }
+
   return {
     async start() {
-      if (started) {
-        return;
-      }
-      let gatewayCloseCode: number | undefined;
-      const observeGatewayClose = (event: { code: number }) => {
-        gatewayCloseCode = event.code;
-      };
-      client.on("shardDisconnect", observeGatewayClose);
-      try {
-        await client.login(options.token);
-        started = true;
-      } catch (error) {
-        const classified =
-          gatewayCloseCode === undefined ? undefined : discordGatewayError(gatewayCloseCode, error);
-        throw classified ?? error;
-      } finally {
-        client.off("shardDisconnect", observeGatewayClose);
-      }
+      loginStartup.cancellation.signal.throwIfAborted();
+      if (started) return;
+      startup ??= startClient().finally(() => {
+        startup = undefined;
+      });
+      await startup;
     },
     async stop() {
       if (!started) {

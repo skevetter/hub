@@ -1,11 +1,113 @@
 import assert from "node:assert/strict";
-import { describe, it } from "vitest";
+import { Client, RateLimitError } from "discord.js";
+import { afterEach, describe, it, vi } from "vitest";
+import type { ProviderEventAcceptance } from "../../db/types.js";
 import type { ExternalTrigger } from "../index.js";
 import { NormalizedDiscordMessageEventSchema } from "./events.js";
+import { DiscordLoginTimeoutError, createDiscordBotClient } from "./bot.js";
 import { createDiscordGatewaySource, normalizeMessage } from "./gateway.js";
 import { MemoryDiscordBotClient } from "./memory-bot.js";
 
+const idleAccept = async (): Promise<ProviderEventAcceptance> => ({
+  status: "accepted",
+  events: [],
+  receiptId: "receipt",
+});
+
 describe("Discord gateway source", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("stays unavailable instead of failing startup when the gateway login times out", async () => {
+    const bot = new MemoryDiscordBotClient({ selfUserId: "900" });
+    const start = vi
+      .spyOn(bot, "start")
+      .mockRejectedValueOnce(new DiscordLoginTimeoutError(15_000));
+    const source = createDiscordGatewaySource({
+      bot,
+      accept: idleAccept,
+      applyGuildDelete: async () => undefined,
+    });
+
+    const subscribeMessage = vi.spyOn(bot, "onMessageCreate");
+    const subscribeGuildDelete = vi.spyOn(bot, "onGuildDelete");
+
+    await source.start(async () => undefined);
+    await source.start(async () => undefined);
+    assert.equal(start.mock.calls.length, 1);
+    assert.equal(subscribeMessage.mock.calls.length, 0);
+    assert.equal(subscribeGuildDelete.mock.calls.length, 0);
+    await source.stop();
+  });
+
+  it("stays unavailable instead of failing startup when discovery stays rate limited", async () => {
+    const bot = new MemoryDiscordBotClient({ selfUserId: "900" });
+    const limited = new RateLimitError({
+      timeToReset: 100,
+      limit: 1,
+      method: "GET",
+      hash: "discovery",
+      url: "https://discord.test/api/v10/gateway/bot",
+      route: "/gateway/bot",
+      majorParameter: "global",
+      global: false,
+      retryAfter: 100,
+      sublimitTimeout: 0,
+      scope: "user",
+    });
+    vi.spyOn(bot, "start").mockRejectedValueOnce(limited);
+    const subscribeMessage = vi.spyOn(bot, "onMessageCreate");
+    const source = createDiscordGatewaySource({
+      bot,
+      accept: idleAccept,
+      applyGuildDelete: async () => undefined,
+    });
+
+    await source.start(async () => undefined);
+
+    assert.equal(subscribeMessage.mock.calls.length, 0);
+    await source.stop();
+  });
+
+  it("does not hold back other sources when Discord never finishes login", async () => {
+    vi.useFakeTimers();
+    const client = new Client({ intents: [] });
+    client.login = () => new Promise<string>(() => undefined);
+    const bot = createDiscordBotClient({ token: "token", client });
+    const gateway = createDiscordGatewaySource({
+      bot,
+      accept: idleAccept,
+      applyGuildDelete: async () => undefined,
+    });
+    let otherStarted = false;
+    const otherSource = async () => {
+      otherStarted = true;
+    };
+
+    const started = Promise.all([gateway.start(async () => undefined), otherSource()]);
+    assert.equal(otherStarted, true);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await started;
+    await gateway.stop();
+  });
+
+  it("still fails startup for other gateway start errors", async () => {
+    const bot = new MemoryDiscordBotClient({ selfUserId: "900" });
+    const failure = new Error("invalid token");
+    bot.start = () => Promise.reject(failure);
+    const source = createDiscordGatewaySource({
+      bot,
+      accept: idleAccept,
+      applyGuildDelete: async () => undefined,
+    });
+
+    await assert.rejects(
+      source.start(async () => undefined),
+      (error: unknown) => error === failure,
+    );
+  });
+
   it("requires a top-level event id in the normalized event schema", () => {
     const parsed = NormalizedDiscordMessageEventSchema.safeParse({
       type: "mention",
