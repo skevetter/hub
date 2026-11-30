@@ -27,8 +27,11 @@ export default defineConfig(({ command, isPreview }) => {
   if (command === "serve" && !isPreview) loadDotenv();
 
   return {
-    build: { outDir: ".output" },
-    define: { __HUB_BUILD_ID__: JSON.stringify(command === "build" ? buildId() : "dev") },
+    build: { outDir: ".output", minify: false },
+    define: {
+      __HUB_BUILD_ID__: JSON.stringify(command === "build" ? buildId() : "dev"),
+      "process.env.NODE_ENV": JSON.stringify("development"),
+    },
     envDir: false,
     resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
     plugins: [tanstackStart({ server: { entry: "./start-server.ts" } }), tailwindcss(), react()],
