@@ -80,7 +80,7 @@ function TriggerReadView({
   const canRun = manual && state.label === "On";
   const description =
     describeTriggerYaml(trigger.yaml) ??
-    `When ${triggerEventClause(trigger.event)}, run the configured action on the configured host.`;
+    `When ${triggerEventClause(trigger.event)}, run the configured action on the configured daemon.`;
   return (
     <>
       <TriggerReadHeader
