@@ -36,6 +36,23 @@ describe("run timeline UI", () => {
     );
   });
 
+  it("says when a running run is waiting for an offline daemon, and only then", () => {
+    const wait = { daemonSlug: "build-studio", since: "2026-11-20T18:00:00.000Z" };
+    const markup = render({ ...runDetailFixture, daemonWait: wait });
+    assert.match(markup, /Waiting for daemon build-studio/u);
+    assert.match(markup, /It went offline <time dateTime="2026-11-20T18:00:00.000Z"/u);
+    assert.match(markup, /The run continues when it reconnects/u);
+    assert.doesNotMatch(render(runDetailFixture), /Waiting for daemon/u);
+    assert.doesNotMatch(
+      render({
+        ...runDetailFixture,
+        daemonWait: wait,
+        timeline: { ...runDetailFixture.timeline, status: "failed" },
+      }),
+      /Waiting for daemon/u,
+    );
+  });
+
   it("shows the stopping person's name and the current cleanup outcome", () => {
     const detail: RunDetailSnapshot = {
       ...runDetailFixture,

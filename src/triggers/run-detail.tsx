@@ -17,6 +17,7 @@ import { ProviderGlyph } from "../connections/provider-glyph.js";
 import { useRouteTenant } from "../projects/context.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { runDetailSnapshot, stopRun } from "./functions.js";
+import type { RunDaemonWait } from "./run-daemon-wait.js";
 import type { RunConnection, RunDetailSnapshot, RunEventPage } from "./run-events.js";
 import { RunSteps } from "./run-steps.js";
 import {
@@ -223,6 +224,9 @@ export function RunDetailView({
         </PageHeader>
       </div>
       {renderStopFailure(stopError)}
+      {terminal || detail.daemonWait === undefined ? null : (
+        <DaemonWaitNotice wait={detail.daemonWait} />
+      )}
       {timeline.status === "canceled" ? <CanceledRunNotice details={detail.stopDetails} /> : null}
       {renderPayloadNotice(run.payloadExpiredAt)}
       <Section>
@@ -429,6 +433,14 @@ function stopDescription(
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+function DaemonWaitNotice({ wait }: { wait: RunDaemonWait }) {
+  return (
+    <PageAlert role="status" tone="neutral" title={`Waiting for daemon ${wait.daemonSlug}`}>
+      It went offline <RelativeTime value={wait.since} />. The run continues when it reconnects.
+    </PageAlert>
+  );
 }
 
 function CanceledRunNotice({ details }: { details: RunDetailSnapshot["stopDetails"] }) {

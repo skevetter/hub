@@ -4,6 +4,7 @@ import { AgentSessions } from "../agent-sessions/index.js";
 import { DaemonResponseLostError } from "./protocol.js";
 import type { AgentConnection } from "./agents/index.js";
 import assert from "node:assert/strict";
+import { z } from "zod";
 import { describe, it, vi } from "vitest";
 import { createMemoryDatabase } from "../db/memory.js";
 import type { DaemonEvent, DaemonConnection } from "./protocol.js";
@@ -351,6 +352,61 @@ describe("durable Hub action acknowledgement state", () => {
       component: "daemons",
       canary,
     });
+    await lifecycle.stop();
+  });
+
+  const logLine = z.object({
+    msg: z.string(),
+    executionId: z.string().optional(),
+    waitedMs: z.number().optional(),
+  });
+
+  it.each([
+    { name: "after more than 10 minutes offline", presence: "offline", waitMs: 10 * 60_000 + 1 },
+    { name: "never at exactly 10 minutes", presence: "offline", waitMs: 10 * 60_000 },
+    { name: "never when a connected socket is replaced", presence: "connected", waitMs: 3_600_000 },
+    { name: "once per outage across repeated recovery", presence: "offline", waitMs: 3_600_000 },
+  ] as const)("warns on reconnect $name", async (input) => {
+    const database = createMemoryDatabase();
+    const daemon = daemonRecord();
+    const executionId = "00000000-0000-4000-8000-0000000000f2";
+    await database.insertAgentExecution({
+      id: executionId,
+      organizationId: "organization-lifecycle-wait",
+      projectId: "project-lifecycle-wait",
+      machineId: null,
+      daemonId: daemon.id,
+      triggerContext: {},
+      outputContext: {},
+      configurationRevisionId: "revision-lifecycle-wait",
+    });
+    const lines: string[] = [];
+    const disconnectedAt = new Date("2026-01-01T00:00:00.000Z");
+    const lifecycle = createDaemonDispatchLifecycle({
+      database,
+      connectionForDaemon: () => new AcknowledgementConnection(),
+      publicBaseUrl: "http://hub.test",
+      test: {
+        logger: createLogger({ write: (line: string) => void lines.push(line) }),
+        deadlineClock: {
+          now: () => disconnectedAt.getTime() + input.waitMs,
+          schedule: () => () => {},
+        },
+      },
+    });
+
+    const reconnecting = { ...daemon, presence: input.presence, disconnectedAt };
+    await lifecycle.recoverDaemon(reconnecting);
+    await lifecycle.recoverDaemon(reconnecting);
+
+    const warnings = lines
+      .map((line) => logLine.parse(JSON.parse(line)))
+      .filter(({ msg }) => msg === "run waited more than 10 minutes for its daemon");
+    const expected = input.presence === "offline" && input.waitMs > 10 * 60_000;
+    assert.deepEqual(
+      warnings.map(({ executionId: id, waitedMs }) => ({ id, waitedMs })),
+      expected ? [{ id: executionId, waitedMs: input.waitMs }] : [],
+    );
     await lifecycle.stop();
   });
 
