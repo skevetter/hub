@@ -357,7 +357,8 @@ test("reads Home as needs-you figures, run counts, a checklist the member can pu
 
   await test.step("things to try switches surface with the arrow keys and names what is missing", async () => {
     const surfaces = page.getByRole("radiogroup", { name: "Where to try it" });
-    await surfaces.getByRole("radio", { name: "Linear" }).focus();
+    await expect(surfaces.getByRole("radio", { name: "Sessions" })).toBeChecked();
+    await surfaces.getByRole("radio", { name: "Linear" }).click();
     await expect(
       page.getByRole("list", { name: "Linear examples" }).getByRole("listitem"),
     ).toHaveCount(3);

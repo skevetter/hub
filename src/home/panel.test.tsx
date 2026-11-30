@@ -239,6 +239,21 @@ describe("Home checklist", () => {
     assert.match(markup, /Start a session<span class="sr-only"> To do<\/span>/u);
   });
 
+  it("shows the figures before Getting started", () => {
+    const markup = renderHome(fresh);
+    const figures = markup.indexOf('aria-label="Needs you"');
+    assert.ok(figures > 0);
+    assert.ok(figures < markup.indexOf("Getting started"));
+  });
+
+  it("gives a member no setup card while steps remain, since only an operator can act on it", () => {
+    const data = { ...ready, sessionStarted: false };
+    const member = renderHome(data, false);
+    assert.doesNotMatch(member, /Organization setup|An instance operator can finish setup/u);
+    assert.match(member, /Start a session<span class="sr-only"> To do<\/span>/u);
+    assert.match(renderHome(data, true), /Organization setup/u);
+  });
+
   it("hides the checklist for members even when a derived step regresses", () => {
     const markup = renderHome(
       {
@@ -446,8 +461,17 @@ describe("Home getting started", () => {
         { provider: "slack", slug: "expired", label: "Expired", needsAuthorization: true },
       ],
     });
-    assert.match(markup, /Connect an app<span class="sr-only"> Done<\/span>/u);
+    assert.match(
+      markup,
+      /Connect an app<span class="text-warning"> \S+ Needs authorization<\/span>/u,
+    );
     assert.match(markup, /Expired needs authorization\./u);
+    const row = markup.slice(markup.indexOf("Connect an app<"));
+    assert.match(
+      row.slice(0, row.indexOf("</li>")),
+      /<a href="\/o\/acme\/connections">Open connections<\/a>/u,
+    );
+    assert.match(markup, /1 of 4 done/u);
   });
 });
 
@@ -459,6 +483,15 @@ describe("Home things to try", () => {
     assert.match(markup, /<ul aria-label="Linear examples"/u);
     assert.equal([...markup.matchAll(/Copy the prompt: /gu)].length, 3);
     assert.match(markup, /<a href="\/o\/acme\/connections">Connect Linear<\/a>/u);
+  });
+
+  it("opens on a connected surface instead of an app this Hub never had", () => {
+    const markup = renderHome({
+      ...fresh,
+      connections: [{ provider: "github", slug: "gh", label: "Acme", needsAuthorization: false }],
+    });
+    assert.match(markup, /role="radio" aria-checked="true"[^>]*>(?:<svg.*?<\/svg>)?GitHub/u);
+    assert.match(markup, /<ul aria-label="GitHub examples"|New trigger/u);
   });
 
   it("offers a Sessions tab only while sessions are on", () => {
