@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { describe, it, vi } from "vitest";
 import { resolveLinearPilotInstallation } from "../linear-pilot/installation.js";
 import { createLinearAgentClient, LinearAgentError } from "../providers/linear/agent.js";
@@ -30,7 +30,7 @@ const LINEAR_EXTERNAL_LOCK_KEY = JSON.stringify([
 
 describe("Linear token refresh persistence", () => {
   it("serializes an expired refresh with OAuth rebind on the canonical transaction lock", async () => {
-    const postgres = await new PostgreSqlContainer("postgres:17-alpine").start();
+    const postgres = await testPostgresContainer().start();
     const bundle = await postgresDatabaseRuntime(postgres.getConnectionUri());
     try {
       await seedAuthority(bundle);
@@ -120,7 +120,7 @@ describe("Linear token refresh persistence", () => {
   }, 120_000);
 
   it("refuses pilot OAuth refresh after owner demotion while waiting for the workspace lock", async () => {
-    const postgres = await new PostgreSqlContainer("postgres:17-alpine").start();
+    const postgres = await testPostgresContainer().start();
     const bundle = await postgresDatabaseRuntime(postgres.getConnectionUri());
     const waiter = await postgresDatabaseRuntime(postgres.getConnectionUri(), { max: 1 });
     try {

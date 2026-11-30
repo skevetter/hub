@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import type { QueryRow } from "../db/runtime/index.js";
 import { z } from "zod";
 import {
@@ -21,7 +22,7 @@ describe("CLI authorization PostgreSQL state machine", () => {
   let databaseUrl: string;
 
   beforeAll(async () => {
-    postgres = await new PostgreSqlContainer("postgres:17-alpine").start();
+    postgres = await testPostgresContainer().start();
     databaseUrl = postgres.getConnectionUri();
     database = await createDatabase(databaseUrl);
     await sql(

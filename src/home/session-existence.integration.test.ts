@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { it, vi } from "vitest";
 import { createMemoryDatabase } from "../db/memory.js";
 import { createPostgresTestRuntime } from "../db/test-utils/runtime.js";
@@ -242,7 +242,7 @@ async function withStores(
     runtime: Awaited<ReturnType<typeof createPostgresTestRuntime>>["runtime"];
   }) => Promise<void>,
 ) {
-  const container = await new PostgreSqlContainer("postgres:17-alpine").start();
+  const container = await testPostgresContainer().start();
   try {
     const { runtime, database: pg } = await createPostgresTestRuntime(container.getConnectionUri());
     try {

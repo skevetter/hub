@@ -3,15 +3,15 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterAll, beforeAll, describe } from "vitest";
 import { clonedPostgresDatabase } from "../db/test-utils/isolated-postgres.js";
 import { createDatabase, createPostgresQueryRuntime } from "../db/test-utils/runtime.js";
-import { startDaemonTestPostgres } from "./test-utils/postgres-container.js";
 import { registerTurnEndScenarios } from "./test-utils/turn-end-scenarios.js";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 
 describe("daemon lifecycle with PostgreSQL", () => {
   let postgres: StartedPostgreSqlContainer;
   const opened: Array<{ close(): Promise<void> }> = [];
 
   beforeAll(async () => {
-    postgres = await startDaemonTestPostgres();
+    postgres = await testPostgresContainer({ asyncCommit: true }).start();
   }, 120_000);
 
   afterAll(async () => {

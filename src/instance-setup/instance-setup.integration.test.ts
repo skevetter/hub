@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { postgresDatabaseRuntime, type DatabaseRuntime } from "../db/runtime/index.js";
 import type { Locks } from "../db/runtime/locks/index.js";
 import { createDatabase, createPostgresPool } from "../db/test-utils/runtime.js";
@@ -23,7 +24,7 @@ describe("interactive instance setup", () => {
   let postgres: StartedPostgreSqlContainer;
 
   beforeAll(async () => {
-    postgres = await new PostgreSqlContainer("postgres:17-alpine").start();
+    postgres = await testPostgresContainer().start();
   }, 120_000);
 
   afterAll(async () => {

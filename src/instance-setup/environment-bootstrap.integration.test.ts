@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import {
   createPostgresQueryRuntime,
   createDatabase,
@@ -30,7 +31,7 @@ describe("instance bootstrap and first-login boundary", () => {
   let databaseUrl: string;
 
   beforeAll(async () => {
-    postgres = await new PostgreSqlContainer("postgres:17-alpine").start();
+    postgres = await testPostgresContainer().start();
     databaseUrl = postgres.getConnectionUri();
   }, 120_000);
 

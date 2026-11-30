@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { EXPIRED_CURSOR_DIAGNOSTIC } from "../run-payload-retention/auxiliary-receipt-proof.js";
 import { createMemoryDatabase } from "./memory.js";
@@ -256,7 +257,7 @@ async function verifyDiagnostic(database: Database, runtime?: QueryHandle) {
 describe("auxiliary receipt expiry", () => {
   let postgres: StartedPostgreSqlContainer;
   beforeAll(async () => {
-    postgres = await new PostgreSqlContainer("postgres:17-alpine").start();
+    postgres = await testPostgresContainer().start();
   }, 120_000);
   afterAll(async () => {
     await postgres?.stop();

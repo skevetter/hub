@@ -23,7 +23,6 @@ import {
   hashAgentExecutionCompletionToken,
 } from "../../agent-executions/completion-token.js";
 import { createDatabase, testDatabaseRuntime } from "../../db/test-utils/runtime.js";
-import { startDaemonTestPostgres } from "./postgres-container.js";
 import { clonedPostgresDatabase } from "../../db/test-utils/isolated-postgres.js";
 import type { ApiKeyScope } from "../../auth/api-key-contract.js";
 import type { OperationAuthenticator } from "../../auth/operation-auth.js";
@@ -63,6 +62,7 @@ import { configurationBundleFixture } from "../../test-utils/configuration-bundl
 import type { HubBundleFile } from "../../config/bundle.js";
 import { RunStream } from "../../run-stream/index.js";
 import { readRunProgressSettings } from "../../run-progress/settings.js";
+import { testPostgresContainer } from "../../test-utils/postgres-container.js";
 
 // Connection setup to a shared container stalls for seconds when parallel suites saturate the
 // machine; production keeps its own acquire limit.
@@ -275,7 +275,7 @@ export class HubHarness {
     const harness = new HubHarness();
     const interrupted = new Error("startup interrupted");
     try {
-      harness.postgres = await startDaemonTestPostgres();
+      harness.postgres = await testPostgresContainer({ asyncCommit: true }).start();
       harness.database = await createDatabase(
         harness.postgres.getConnectionUri(),
         HARNESS_POOL_OPTIONS,
@@ -1734,7 +1734,7 @@ export class HubHarness {
       this.isolatedDatabase = await clonedPostgresDatabase(postgres);
       databaseUrl = this.isolatedDatabase.url;
     } else {
-      this.postgres = await startDaemonTestPostgres();
+      this.postgres = await testPostgresContainer({ asyncCommit: true }).start();
       databaseUrl = this.postgres.getConnectionUri();
     }
     this.database = await createDatabase(databaseUrl, HARNESS_POOL_OPTIONS);

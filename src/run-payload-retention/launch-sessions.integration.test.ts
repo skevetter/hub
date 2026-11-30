@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterAll, beforeAll, describe, it, vi } from "vitest";
 import { AgentSessions } from "../agent-sessions/index.js";
 import {
@@ -376,7 +377,7 @@ async function verifyRedactedLaunch(
 describe("launch and session expiry in PostgreSQL", () => {
   let postgres: StartedPostgreSqlContainer;
   beforeAll(async () => {
-    postgres = await new PostgreSqlContainer("postgres:17-alpine").start();
+    postgres = await testPostgresContainer().start();
   }, 120_000);
   afterAll(async () => {
     await postgres?.stop();

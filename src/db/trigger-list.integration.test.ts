@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { PAGE_SIZES } from "../components/app/page-size.js";
 import { compileTriggerDocument } from "../triggers/configuration/index.js";
@@ -54,7 +54,7 @@ describe.each(["postgres", "pglite", "memory"] as const)("trigger list pages on 
 
   beforeAll(async () => {
     if (engine === "postgres") {
-      const container = await new PostgreSqlContainer("postgres:17")
+      const container = await testPostgresContainer({ image: "postgres:17" })
         .withEnvironment({ POSTGRES_INITDB_ARGS: "--locale=en_US.utf8" })
         .start();
       cleanup = async () => {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterAll, beforeAll, describe, it, vi } from "vitest";
 import { PAGE_SIZES } from "../components/app/page-size.js";
 import { ACTIVITY_STATUSES } from "../triggers/activity-query.js";
@@ -24,7 +24,7 @@ describe.each(["postgres", "pglite"] as const)("activity page SQL on %s", (engin
 
   beforeAll(async () => {
     if (engine === "postgres") {
-      const container = await new PostgreSqlContainer("postgres:17-alpine").start();
+      const container = await testPostgresContainer().start();
       close = async () => {
         await container.stop();
       };

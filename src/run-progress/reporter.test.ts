@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterEach, describe, it, vi } from "vitest";
 import { createDaemonDispatchLifecycle } from "../daemons/lifecycle.js";
 import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
@@ -1369,7 +1369,7 @@ describe("progress scheduling", () => {
 });
 
 it("shares leases and credential cooldowns with a separate Hub process", async () => {
-  const container = await new PostgreSqlContainer("postgres:17-alpine").start();
+  const container = await testPostgresContainer().start();
   cleanup.push(async () => {
     await container.stop();
   });

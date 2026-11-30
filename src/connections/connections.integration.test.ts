@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import type { DatabaseRuntime, QueryHandle } from "../db/runtime/index.js";
 import {
@@ -51,7 +52,7 @@ describe("provider connection facades PostgreSQL authority", () => {
   let githubRepositories: TestGitHubRepositories;
 
   beforeAll(async () => {
-    postgres = await new PostgreSqlContainer("postgres:17-alpine").start();
+    postgres = await testPostgresContainer().start();
   }, 120_000);
 
   afterAll(async () => {

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterAll, afterEach, beforeAll, describe, it } from "vitest";
 import { postgresDatabaseRuntime, type DatabaseRuntime } from "../db/runtime/index.js";
 import { createPostgresTestRuntime } from "../db/test-utils/runtime.js";
@@ -28,7 +29,7 @@ let root: Awaited<ReturnType<typeof createPostgresTestRuntime>>;
 const tenants: SurfaceTenant[] = [];
 
 beforeAll(async () => {
-  container = await new PostgreSqlContainer("postgres:17-alpine").start();
+  container = await testPostgresContainer().start();
   root = await createPostgresTestRuntime(container.getConnectionUri());
 }, 120_000);
 
