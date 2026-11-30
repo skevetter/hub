@@ -414,6 +414,33 @@ describe("workflow compiler", () => {
     assert.doesNotThrow(() => compile("linear.issue_entered_scope", ["operator"]));
   });
 
+  it("keeps loading a stored revision whose Linear trigger holds a wildcard audience", () => {
+    const raw = configuration();
+    const trigger = raw.triggers[0]!;
+    const stored = compileHubConfig(
+      {
+        ...raw,
+        triggers: [
+          trigger,
+          {
+            ...trigger,
+            name: "everyone",
+            on: "linear.comment_created",
+            filters: { project: "linear-project-id", from_users: ["*"] },
+          },
+        ],
+      },
+      { allowStoredLinearWildcard: true },
+    );
+
+    const loaded = parseCompiledHubConfig(structuredClone(stored));
+
+    assert.deepEqual(
+      loaded.triggers.map(({ name }) => name),
+      [trigger.name, "everyone"],
+    );
+  });
+
   it("requires explicit repositories for non-GitHub authority", () => {
     const raw = configuration();
     const step = raw.triggers[0]!.steps[0]!;

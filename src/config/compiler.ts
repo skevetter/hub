@@ -398,6 +398,8 @@ export interface CompileHubConfigOptions {
   resolvedPromptPartials?: ResolvedPromptPartials;
   namedAgents?: Readonly<Record<string, CompiledAgent>>;
   sourceFiles?: Readonly<Record<string, string>>;
+  /** Legacy migration recompiles workflows that were stored before the Linear audience rule. */
+  allowStoredLinearWildcard?: boolean;
 }
 
 /** A compiler failure located in the conceptual authored configuration tree. */
@@ -578,6 +580,7 @@ export function compileHubConfig(
   );
   const compiled = { environments: authored.environments, triggers } satisfies CompiledHubConfig;
   validateCompiledContract(compiled);
+  if (options.allowStoredLinearWildcard !== true) validateLinearAudiences(triggers);
   return deepFreeze(compiled);
 }
 
@@ -638,9 +641,17 @@ interface TriggerCompilationOptions extends StepCompilationOptions {
   sourceFile: string | undefined;
 }
 
-function validateLinearAudience(trigger: CompiledTrigger): void {
-  const error = linearAudienceError(trigger.on, trigger.filters?.from_users);
-  if (error !== undefined) throw new Error(error);
+/** Authoring rule only: stored revisions that already hold a wildcard must keep loading. */
+function validateLinearAudiences(triggers: readonly CompiledTrigger[]): void {
+  for (const trigger of triggers) {
+    const error = linearAudienceError(trigger.on, trigger.filters?.from_users);
+    if (error !== undefined) {
+      throw new HubConfigurationCompilationError(
+        ["triggers", trigger.name, "filters", "from_users"],
+        error,
+      );
+    }
+  }
 }
 
 function compileTrigger(
@@ -1552,7 +1563,6 @@ function validateCompiledTrigger(
   }
   validateExpressionContract(trigger.name, trigger, environments);
   validateTriggerLaunchSecurity(trigger);
-  validateLinearAudience(trigger);
 }
 
 function validateCompiledSteps(
