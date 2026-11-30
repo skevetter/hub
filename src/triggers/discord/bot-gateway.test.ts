@@ -18,7 +18,7 @@ type RateLimitHeader = "Retry-After" | "X-RateLimit-Reset-After";
 
 interface GatewayOptions {
   stall?: "discovery" | "upgrade";
-  rateLimit?: { header: RateLimitHeader; seconds: string };
+  rateLimit?: { header?: RateLimitHeader; seconds?: string };
   remaining?: number;
   shards?: number;
 }
@@ -138,6 +138,23 @@ it("clears a long Retry-After wait and never dials after the deadline", async ()
   assert.equal(vi.getTimerCount(), 0);
   assert.equal(gateway.discoveryRequests, 1);
   assert.equal(gateway.upgrades, 0);
+});
+
+it("waits before retrying a rate-limited discovery that names no delay", async () => {
+  const { gateway, client } = await setupGateway({ rateLimit: {} });
+  useFakeLoginClock();
+  const timedOut = assert.rejects(client.start(), { name: "DiscordLoginTimeoutError" });
+  const reply = await gateway.discovery;
+  await once(reply, "close", { signal: AbortSignal.timeout(2_000) });
+  await waitForTimers(3);
+
+  await vi.advanceTimersByTimeAsync(999);
+  assert.equal(gateway.discoveryRequests, 1);
+  await vi.advanceTimersByTimeAsync(1);
+  await vi.waitFor(() => assert.equal(gateway.discoveryRequests, 2));
+
+  await vi.advanceTimersByTimeAsync(DISCORD_LOGIN_TIMEOUT_MS);
+  await timedOut;
 });
 
 it("allows four shards in a single identify bucket to reach READY", async () => {
@@ -301,7 +318,9 @@ function createDiscoveryServer(
     onDiscovery(reply);
     if (requests === 1 && options.rateLimit !== undefined) {
       reply.writeHead(429, {
-        [options.rateLimit.header]: options.rateLimit.seconds,
+        ...(options.rateLimit.header === undefined
+          ? {}
+          : { [options.rateLimit.header]: options.rateLimit.seconds ?? "0" }),
         "X-RateLimit-Bucket": "discovery",
         "X-RateLimit-Remaining": "0",
       });

@@ -59,6 +59,8 @@ class DiscordGatewayError extends Error {
 
 export const DISCORD_LOGIN_TIMEOUT_MS = 15_000;
 const DISCORD_DESTROY_GRACE_MS = 1_000;
+const DISCORD_DISCOVERY_RETRY_FLOOR_MS = 100;
+const DISCORD_DISCOVERY_RETRY_FALLBACK_MS = 1_000;
 
 export class DiscordLoginTimeoutError extends Error {
   override readonly name = "DiscordLoginTimeoutError";
@@ -277,9 +279,12 @@ async function cancelDiscoveryBody({ body }: DiscoveryResponse) {
 }
 
 function retryAfterMs(headers: DiscoveryResponse["headers"]): number {
-  const seconds = Number(headers.get("Retry-After") ?? headers.get("X-RateLimit-Reset-After"));
+  const header = headers.get("Retry-After") ?? headers.get("X-RateLimit-Reset-After");
+  const seconds = header === null ? Number.NaN : Number(header);
+  // A response that names no usable delay must not turn into a request loop.
+  if (Number.isNaN(seconds)) return DISCORD_DISCOVERY_RETRY_FALLBACK_MS;
   // Node treats overflowing timer durations as 1 ms.
-  return Number.isNaN(seconds) ? 0 : Math.min(Math.max(0, seconds * 1_000), 2_147_483_647);
+  return Math.min(Math.max(DISCORD_DISCOVERY_RETRY_FLOOR_MS, seconds * 1_000), 2_147_483_647);
 }
 
 function discordSubscriptions(
