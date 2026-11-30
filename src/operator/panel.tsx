@@ -103,7 +103,8 @@ function OrganizationPicker({
       <FailureAlert
         title="Operator console unavailable"
         error={query.error}
-        fallback="Hub did not receive the organization list. Check your connection and reload the page."
+        fallback="Hub did not receive the organization list. Check your connection and try again."
+        onRetry={query.refetch}
       />
     );
   }
@@ -138,7 +139,8 @@ function OperatorOrganization({ slug }: { slug: string }) {
       <FailureAlert
         title="Entitlements unavailable"
         error={query.error}
-        fallback="Hub did not receive this organization's entitlements. Check your connection and reload the page."
+        fallback="Hub did not receive this organization's entitlements. Check your connection and try again."
+        onRetry={query.refetch}
       />
     );
   }

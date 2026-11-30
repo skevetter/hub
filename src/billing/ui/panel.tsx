@@ -40,7 +40,8 @@ export function BillingPanel({ openPlans }: { openPlans: boolean }) {
       <FailureAlert
         title="Billing unavailable"
         error={query.error}
-        fallback="Hub did not receive the billing state. Check your connection and reload the page."
+        fallback="Hub did not receive the billing state. Check your connection and try again."
+        onRetry={query.refetch}
       />
     );
   }

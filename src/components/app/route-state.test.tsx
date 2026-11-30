@@ -5,6 +5,7 @@ import {
   ErrorPage,
   homeFor,
   NotFoundPage,
+  RefusedPage,
   RouteErrorBoundary,
   RouteNotFound,
 } from "./route-state.js";
@@ -15,6 +16,21 @@ describe("route states", () => {
     expect(html).toContain("Page not found");
     expect(html).toContain('href="/o/acme/home"');
     expect(html).toContain("Go home");
+  });
+
+  it("renders a refusal with a home action, no retry and no alert", () => {
+    const html = renderToStaticMarkup(
+      <RefusedPage
+        title="Instance operators only"
+        description="Ask the operator."
+        home="/o/acme/home"
+      />,
+    );
+    expect(html).toContain("Instance operators only");
+    expect(html).toContain("Ask the operator.");
+    expect(html).toContain('href="/o/acme/home"');
+    expect(html).not.toContain("Retry");
+    expect(html).not.toContain('role="alert"');
   });
 
   it("uses the safe error page for every route without its own", () => {

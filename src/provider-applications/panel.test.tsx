@@ -43,5 +43,17 @@ it("gives provider sections the route tenant, not the default organization", asy
   }
 
   expect(renderToStaticMarkup(<InstanceApps />)).toContain('data-organization-id="orbit-id"');
-  expect(renderToStaticMarkup(<LegacyApps />)).toContain('data-organization-id="acme-id"');
+});
+
+it("tells a member on the legacy Apps address they cannot use it, with a way home and no alert", async () => {
+  const LegacyApps = LegacyAppsRoute.options.component!;
+  if ("preload" in LegacyApps && typeof LegacyApps.preload === "function") {
+    await LegacyApps.preload();
+  }
+
+  const html = renderToStaticMarkup(<LegacyApps />);
+  expect(html).toContain("Only an instance operator can view app setup.");
+  expect(html).toContain('href="/o/acme/home"');
+  expect(html).not.toContain("Connect");
+  expect(html).not.toContain('role="alert"');
 });
