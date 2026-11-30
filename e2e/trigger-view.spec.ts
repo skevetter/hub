@@ -350,7 +350,7 @@ async function expectReadView(page: Page, daemon: string): Promise<void> {
   await expect(page.getByText("On", { exact: true })).toBeVisible();
   await expect(
     page.getByText(
-      `When a manual or webhook request arrives from ${owner.email}, run codex/gpt-5.4 on host ${daemon}.`,
+      `When a manual or webhook request arrives from ${owner.email}, run codex/gpt-5.4 on daemon ${daemon}.`,
     ),
   ).toBeVisible();
   await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveAttribute(

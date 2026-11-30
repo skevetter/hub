@@ -76,6 +76,15 @@ function AppsFigure({ found: { unauthorizedApps }, base }: FigureProps) {
   );
 }
 
+function daemonProblems({ offline, cannotExecute }: NeedsYou["daemons"]): string {
+  return [
+    offline > 0 ? `${String(offline)} offline` : null,
+    cannotExecute > 0 ? `${String(cannotExecute)} connected but cannot run agents` : null,
+  ]
+    .filter((part) => part !== null)
+    .join(", ");
+}
+
 function DaemonsFigure({ found: { daemons }, base }: FigureProps) {
   return (
     <Figure
@@ -87,7 +96,7 @@ function DaemonsFigure({ found: { daemons }, base }: FigureProps) {
         "All daemons ready."
       ) : (
         <>
-          {String(daemons.offline)} offline, {String(daemons.cannotExecute)} cannot run agents.{" "}
+          {daemonProblems(daemons)}.{" "}
           <Link to={`${base}/daemons` as never} className={LINK}>
             View daemons
           </Link>

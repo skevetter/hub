@@ -22,7 +22,7 @@ test.each([
         },
       },
     },
-    'When a comment is added to a GitHub issue from alice in repository acme/web and the comment starts with "/run" and the comment excludes "skip", run codex/example on host office.',
+    'When a comment is added to a GitHub issue from alice in repository acme/web and the comment starts with "/run" and the comment excludes "skip", run codex/example on daemon office.',
   ],
   [
     "Linear",
@@ -36,22 +36,22 @@ test.each([
         },
       },
     },
-    'When a comment is added to a Linear issue from alice or bob in project project-x without labels blocked and the comment contains "run", run codex/example on host office.',
+    'When a comment is added to a Linear issue from alice or bob in project project-x without labels blocked and the comment contains "run", run codex/example on daemon office.',
   ],
   [
     "schedule",
     { "schedule.tick": { recurrence: DEFAULT_RECURRENCE } },
-    "Every day at 09:00 (UTC), run codex/example on host office.",
+    "Every day at 09:00 (UTC), run codex/example on daemon office.",
   ],
   [
     "manual",
     { "manual.run": { filters: { from_users: ["hook-ci"] } } },
-    "When a manual or webhook request arrives from hook-ci, run codex/example on host office.",
+    "When a manual or webhook request arrives from hook-ci, run codex/example on daemon office.",
   ],
   [
     "notification",
     { "github.notification": { filters: { repo: "acme/web", reason: "review_requested" } } },
-    'When a GitHub notification arrives in repository acme/web with reason "review_requested", run codex/example on host office.',
+    'When a GitHub notification arrives in repository acme/web with reason "review_requested", run codex/example on daemon office.',
   ],
 ])("describes a %s trigger without including its prompt", (_kind, on, expected) => {
   expect(describeTrigger(TriggerDocumentSchema.parse({ name: "example", on, run: agent }))).toBe(
@@ -66,7 +66,7 @@ test("describes multiple events and the script action without including script t
   };
   const run = { target: agent.target, script: "printf 'PRIVATE SCRIPT'" };
   expect(describeTrigger(TriggerDocumentSchema.parse({ name: "example", on, run }))).toBe(
-    "Every day at 09:00 (UTC) or when a manual or webhook request arrives from hook-ci, run a script on host office.",
+    "Every day at 09:00 (UTC) or when a manual or webhook request arrives from hook-ci, run a script on daemon office.",
   );
 });
 
@@ -91,7 +91,7 @@ on:
 `;
   const summary = describeTriggerYaml(yaml);
   expect(summary).toContain("a GitHub notification arrives");
-  expect(summary).toContain("on host office");
+  expect(summary).toContain("on daemon office");
   expect(summary).not.toContain("SYNTHETIC-");
 });
 
@@ -139,6 +139,6 @@ on:
       from_users: [*private, alice]
 `);
   expect(summary).toContain("with additional configured filters");
-  expect(summary).toContain("run codex on the configured host");
+  expect(summary).toContain("run codex on the configured daemon");
   expect(summary).not.toContain("SYNTHETIC-");
 });

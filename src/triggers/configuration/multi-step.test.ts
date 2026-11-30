@@ -274,7 +274,7 @@ describe("a document with steps", () => {
 describe("tools that read a document with steps", () => {
   it("summarizes the steps by id", () => {
     expect(describeTriggerYaml(MIXED)).toContain("3 steps (build, review, and fix)");
-    expect(describeTriggerYaml(SHORTHAND)).toContain("run codex on host devbox");
+    expect(describeTriggerYaml(SHORTHAND)).toContain("run codex on daemon devbox");
   });
 
   it("opens a step list in the form", () => {

@@ -65,16 +65,16 @@ export function describeTrigger(document: TriggerDocument, literal: Literal = ()
   }
   if (eligible.length === 0) return `${joinClauses(blocked)}.`;
   const { target, steps, shorthand } = normalizeSteps(document);
-  const host = literal([...(shorthand ? ["run"] : []), "target", "daemon"])
-    ? `host ${target.daemon}`
-    : "the configured host";
+  const daemon = literal([...(shorthand ? ["run"] : []), "target", "daemon"])
+    ? `daemon ${target.daemon}`
+    : "the configured daemon";
   const action = describeSteps(steps, literal, shorthand);
   const excluded = blocked.length === 0 ? "" : `, while ${lowerFirst(joinClauses(blocked))}`;
   const reply =
     document.reply_message === true && literal(["reply_message"])
       ? " Post the agent's final reply on the source Linear issue after a successful run."
       : "";
-  return `${joinClauses(eligible)}, run ${action} on ${host}${excluded}.${reply}`;
+  return `${joinClauses(eligible)}, run ${action} on ${daemon}${excluded}.${reply}`;
 }
 
 function describeEvent(
