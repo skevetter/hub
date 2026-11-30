@@ -270,6 +270,21 @@ test("a later execution that creates the agent for an existing session stays int
   expect(f.connection.deliveries).toEqual([]);
 });
 
+test("a retry stays interrupted when its earlier attempt created the agent for an existing session", async () => {
+  const f = await fixture();
+  const first = await f.arrival();
+  vi.spyOn(f.connection, "create").mockRejectedValueOnce(new Error("creation failed"));
+  await expect(first.dispatch()).rejects.toThrow("creation failed");
+  await f.database.transitionAgentExecution(first.executionId, "failed");
+  const second = await f.arrival();
+  vi.spyOn(f.connection, "get").mockRejectedValueOnce(new Error("response lost"));
+  await expect(second.dispatch()).rejects.toThrow("response lost");
+  const [agentId] = [...f.connection.agents.keys()];
+  closeAgent(f.connection, agentId!);
+  await expect(second.dispatch()).rejects.toThrow("agent_interrupted");
+  expect(f.connection.deliveries).toEqual([]);
+});
+
 test("session tools keep each arrival's destination and reject stale or foreign execution IDs", async () => {
   const f = await fixture();
   const first = await f.arrival();
