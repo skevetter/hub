@@ -1,9 +1,8 @@
 import {
   createContext,
   useContext,
-  useEffect,
   useRef,
-  useState,
+  useSyncExternalStore,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -28,9 +27,16 @@ export function SiteHeaderActionsTarget() {
   return <div ref={target} className="ml-auto hidden shrink-0 items-center gap-2 sm:flex" />;
 }
 
+function subscribeNever() {
+  return () => {};
+}
+
 export function SiteHeaderActions({ children }: { children: ReactNode }) {
   const target = useContext(SiteHeaderActionsContext);
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const mounted = useSyncExternalStore(
+    subscribeNever,
+    () => true,
+    () => false,
+  );
   return mounted && target?.current != null ? createPortal(children, target.current) : null;
 }

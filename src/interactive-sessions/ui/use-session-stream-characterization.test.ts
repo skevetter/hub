@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionSnapshot } from "../functions.js";
-import type { useSessionStream as useStream } from "./use-session-stream.js";
+import { useSessionStream } from "./use-session-stream.js";
 
-type StreamHook = typeof useStream;
-type LiveView = ReturnType<StreamHook>["view"];
+type LiveView = ReturnType<typeof useSessionStream>["view"];
 
 const hooks = vi.hoisted(() => ({
   order: [] as string[],
@@ -106,8 +105,7 @@ async function setup() {
     },
   });
   vi.stubGlobal("EventSource", FakeSource);
-  const { useSessionStream } = await import("./use-session-stream.js");
-  const rendered = RenderStream({ useSessionStream });
+  const rendered = RenderStream();
   expect(hooks.order).toEqual(["state", "effect", "store", "memo"]);
   stop = hooks.effects[0]?.();
   const source = FakeSource.opened[0];
@@ -115,7 +113,7 @@ async function setup() {
   return { ...rendered, source, view: currentView };
 }
 
-function RenderStream({ useSessionStream }: { useSessionStream: StreamHook }) {
+function RenderStream() {
   return useSessionStream("org", initial);
 }
 
