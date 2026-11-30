@@ -19,8 +19,8 @@ export interface DataColumn {
   /** Responsive visibility for the column, header and cells alike. */
   className?: string;
   /**
-   * The column holds the row's `StateBlock`. A table that opens with one stacks each row on a
-   * phone: the block above the record, at its own width, never a column squeezed beside it.
+   * The column holds the row's `StateBlock`. A table that opens with one puts it above the record
+   * on a phone, at its own width, and leaves the record unlabelled.
    */
   lead?: boolean;
 }
@@ -117,26 +117,18 @@ function TableShell({
   children: ReactNode;
 }) {
   const firstFill = columns.findIndex((column) => column.fill === true);
-  const stacked = columns[0]?.lead === true;
   return (
     // Every table is `tabular-nums`. A count, a limit, and a duration all sit in columns here,
     // and figuring out which cells hold digits is not a decision a caller should be making one
     // screen at a time. Proportional digits cost nothing on prose and misalign every column.
     <div className="min-w-0 overflow-hidden rounded-sm border bg-card">
-      <Table
-        aria-label={label}
-        className={cn("tabular-nums", stacked && "max-sm:block")}
-        {...(stacked ? { role: "table" } : {})}
-      >
-        <TableHeader
-          {...(stacked ? { role: "rowgroup" } : {})}
-          className={cn(stacked && "max-sm:sr-only")}
-        >
-          <TableRow {...(stacked ? { role: "row" } : {})}>
+      <Table aria-label={label} className="tabular-nums max-sm:block" role="table">
+        <TableHeader role="rowgroup" className="max-sm:sr-only">
+          <TableRow role="row">
             {columns.map((column, index) => (
               <TableHead
                 key={columnKey(column, index)}
-                {...(stacked ? { role: "columnheader" } : {})}
+                role="columnheader"
                 className={cn(
                   // A fitted column is a 1px request the browser widens to its widest value and
                   // never past it, so fitted columns stay next to each other on a wide screen.
@@ -157,10 +149,7 @@ function TableShell({
             ))}
           </TableRow>
         </TableHeader>
-        <TableBody
-          {...(stacked ? { role: "rowgroup" } : {})}
-          className={cn(stacked && "max-sm:block")}
-        >
+        <TableBody role="rowgroup" className="max-sm:block">
           <TableColumns.Provider value={columns}>{children}</TableColumns.Provider>
         </TableBody>
       </Table>
@@ -184,8 +173,6 @@ function columnKey(column: DataColumn, index: number): string {
  * `onSelect` requires one.
  */
 export function DataRow({ children, onSelect }: { children: ReactNode; onSelect?: () => void }) {
-  const stacked = useContext(TableColumns)[0]?.lead === true;
-  const stackedRow = stacked ? { role: "row", className: STACKED_ROW } : { className: undefined };
   // Each cell learns its column from its position, so a cell never restates how its column
   // reads. A cell left out with `cond ? <DataCell /> : null` drops out here too.
   const cells = Children.toArray(children).map((cell, index) => (
@@ -193,12 +180,18 @@ export function DataRow({ children, onSelect }: { children: ReactNode; onSelect?
       {cell}
     </CellIndex.Provider>
   ));
-  if (onSelect === undefined) return <TableRow {...stackedRow}>{cells}</TableRow>;
+  if (onSelect === undefined) {
+    return (
+      <TableRow role="row" className={STACKED_ROW}>
+        {cells}
+      </TableRow>
+    );
+  }
   return (
     <TableRow
       data-navigates="true"
-      {...stackedRow}
-      className={cn("cursor-pointer", stackedRow.className)}
+      role="row"
+      className={cn("cursor-pointer", STACKED_ROW)}
       onClick={onSelect}
     >
       {cells}
@@ -207,33 +200,35 @@ export function DataRow({ children, onSelect }: { children: ReactNode; onSelect?
 }
 
 /**
- * Under 640 px a row that opens with a state block is a column: block, then record. Chrome drops
+ * Under 640 px every row is a column, so no value is squeezed beside another or clipped by the
+ * card: a state block, then the record, then each remaining value under its name. Chrome drops
  * the row and cell roles once `display` leaves the table model, so the cells carry them again.
  */
 const STACKED_ROW =
   "max-sm:flex max-sm:flex-col max-sm:items-stretch max-sm:gap-1 max-sm:px-4 max-sm:py-3";
 
 /**
- * A stacked row has no header over its values, so each one but the state block and the record
- * names itself. Hidden from 640 px, where the header row is back.
+ * A stacked row has no header over its values, so each one but the opening value names itself:
+ * the opening value is the state block, or the record itself when the table has no block, and a
+ * block's table also leaves its first filling column, the record, unnamed. Hidden from 640 px,
+ * where the header row is back.
  */
 function StackedLabel({ columns, index }: { columns: readonly DataColumn[]; index: number }) {
   const header = columns[index]?.header ?? "";
-  const record = columns.findIndex((column) => column.fill === true);
-  if (columns[0]?.lead !== true || index === 0 || index === record || header === "") return null;
+  const leads = columns[0]?.lead === true;
+  const record = leads ? columns.findIndex((column) => column.fill === true) : 0;
+  if (index === 0 || index === record || header === "") return null;
   return <span className="block text-xs text-muted-foreground sm:hidden">{header}</span>;
 }
 
-function cellAttributes(columns: readonly DataColumn[], column: DataColumn, muted: boolean) {
-  const stacked = columns[0]?.lead === true;
+function cellAttributes(column: DataColumn, muted: boolean) {
   const className = cn(
-    stacked &&
-      "max-sm:h-auto max-sm:min-w-0 max-sm:px-0 max-sm:whitespace-normal max-sm:wrap-anywhere",
+    "max-sm:h-auto max-sm:min-w-0 max-sm:px-0 max-sm:whitespace-normal max-sm:wrap-anywhere",
     column.align === "end" && "text-right max-sm:self-end",
     muted && "text-muted-foreground",
     column.className,
   );
-  return stacked ? { role: "cell", className } : { className };
+  return { role: "cell", className };
 }
 
 /** A value in a row. Its alignment, visibility, and whether it truncates are its column's. */
@@ -245,7 +240,7 @@ export function DataCell({ children, muted = false }: { children: ReactNode; mut
     throw new Error(`DataCell ${String(index)} has no column: a row holds one cell per column.`);
   }
   return (
-    <TableCell {...cellAttributes(columns, column, muted)}>
+    <TableCell {...cellAttributes(column, muted)}>
       <StackedLabel columns={columns} index={index} />
       {column.fill === true ? (
         // A grid item that clips has no minimum width, so the column can give way, while its
