@@ -54,7 +54,7 @@ describe.each(["postgres", "pglite", "memory"] as const)("trigger list pages on 
 
   beforeAll(async () => {
     if (engine === "postgres") {
-      const container = await testPostgresContainer("postgres:17")
+      const container = await testPostgresContainer({ image: "postgres:17" })
         .withEnvironment({ POSTGRES_INITDB_ARGS: "--locale=en_US.utf8" })
         .start();
       cleanup = async () => {

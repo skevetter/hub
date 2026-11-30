@@ -11,7 +11,7 @@ describe("daemon lifecycle with PostgreSQL", () => {
   const opened: Array<{ close(): Promise<void> }> = [];
 
   beforeAll(async () => {
-    postgres = await testPostgresContainer().start();
+    postgres = await testPostgresContainer({ asyncCommit: true }).start();
   }, 120_000);
 
   afterAll(async () => {

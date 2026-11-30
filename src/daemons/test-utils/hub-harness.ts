@@ -275,7 +275,7 @@ export class HubHarness {
     const harness = new HubHarness();
     const interrupted = new Error("startup interrupted");
     try {
-      harness.postgres = await testPostgresContainer().start();
+      harness.postgres = await testPostgresContainer({ asyncCommit: true }).start();
       harness.database = await createDatabase(
         harness.postgres.getConnectionUri(),
         HARNESS_POOL_OPTIONS,
@@ -1734,7 +1734,7 @@ export class HubHarness {
       this.isolatedDatabase = await clonedPostgresDatabase(postgres);
       databaseUrl = this.isolatedDatabase.url;
     } else {
-      this.postgres = await testPostgresContainer().start();
+      this.postgres = await testPostgresContainer({ asyncCommit: true }).start();
       databaseUrl = this.postgres.getConnectionUri();
     }
     this.database = await createDatabase(databaseUrl, HARNESS_POOL_OPTIONS);

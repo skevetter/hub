@@ -12,7 +12,7 @@ describe("daemon enrollment and execution", () => {
   let postgres: StartedPostgreSqlContainer;
   let hub: HubHarness;
   beforeAll(async () => {
-    postgres = await testPostgresContainer().start();
+    postgres = await testPostgresContainer({ asyncCommit: true }).start();
   }, 120_000);
   afterAll(async () => {
     await postgres?.stop();
