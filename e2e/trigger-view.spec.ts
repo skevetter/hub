@@ -53,6 +53,36 @@ test("reads, edits, and starts a trigger as a verified user", async ({ hub, page
   await captureThemes(page, { width: 1280, height: 800 }, "with-run");
 });
 
+test("keeps a run's technical details closed until the keyboard opens them", async ({
+  hub,
+  page,
+}) => {
+  await createManualTrigger(hub, page);
+  await page.getByRole("button", { name: "Run now" }).click();
+  const started = page.getByRole("status").filter({ hasText: "Run started." });
+  await started.getByRole("link", { name: "View run" }).click();
+  await expect(page).toHaveURL(/\/activity\/[0-9a-f-]+$/u);
+  const runId = new URL(page.url()).pathname.split("/").pop() ?? "";
+  const toggle = page.getByRole("button", { name: "Technical details", exact: true });
+  const body = page.locator("#run-technical-details-body");
+  const runIdValue = page.getByText(runId, { exact: true });
+
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(body).toHaveCount(1);
+  await expect(body).toBeHidden();
+  await expect(runIdValue).toBeHidden();
+
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(body).toBeVisible();
+  await expect(runIdValue).toBeVisible();
+
+  await page.keyboard.press("Space");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(runIdValue).toBeHidden();
+});
+
 test("follows a legacy editor link on the client with the same editor state as a direct link", async ({
   hub,
   page,
