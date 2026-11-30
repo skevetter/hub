@@ -56,6 +56,7 @@ async function verifySlackInstallation(
   if (!hasRequiredSlackScopes(installation.scopes)) throw new SlackBotVerificationError();
   const response = await request("https://slack.com/api/auth.test", {
     headers: { authorization: `Bearer ${installation.botAccessToken}` },
+    redirect: "error",
   });
   if (!response.ok) throw new SlackBotVerificationError();
   const result = SlackAuthTestResponseSchema.parse(await response.json());
@@ -75,6 +76,7 @@ async function revokeSlackToken(request: typeof fetch, botAccessToken: string): 
       authorization: `Bearer ${botAccessToken}`,
       "content-type": "application/x-www-form-urlencoded",
     },
+    redirect: "error",
   });
   if (!response.ok) throw new Error(`Slack revoke HTTP ${response.status}`);
   const result = SlackApiResponseSchema.parse(await response.json());
@@ -111,6 +113,7 @@ export function createSlackConnectionClient(options: {
           code,
           redirect_uri: redirectUri,
         }),
+        redirect: "error",
       });
       if (!response.ok) throw new Error(`Slack OAuth HTTP ${response.status}`);
       const result = SlackOAuthResponseSchema.parse(await response.json());

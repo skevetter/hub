@@ -47,6 +47,7 @@ export async function openSlackSocket(options: {
     response = await fetch(options.apiUrl ?? "https://slack.com/api/apps.connections.open", {
       method: "POST",
       headers: { authorization: `Bearer ${options.appToken}` },
+      redirect: "error",
       signal: controller.signal,
     });
     if (!response.ok) {
