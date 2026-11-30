@@ -142,6 +142,24 @@ test("replaces the old body while destination data is delayed", async ({ hub, pa
   await expectOrganizationPage(page, "Daemons");
 });
 
+test("shows a loading cue while a read-first page is slow, and keeps the old page", async ({
+  hub,
+  page,
+}) => {
+  await openOrganization(hub, page);
+  const data = await holdPageData(page);
+  try {
+    await projectApp(page).navigation.openOrganizationSection("Triggers");
+    await data.requested;
+    await expect(page.getByRole("status").filter({ hasText: /^Loading$/u })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Home", exact: true, level: 1 })).toBeVisible();
+  } finally {
+    await data.release();
+  }
+  await expectOrganizationPage(page, "Triggers");
+  await expect(page.getByRole("status").filter({ hasText: /^Loading$/u })).toBeHidden();
+});
+
 async function openOrganization(hub: PaseoHub, page: Page) {
   await hub.signUpAs("owner", owner);
   await hub.createOrganization("owner", "Acme");
