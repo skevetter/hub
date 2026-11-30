@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Lint ratchet: findings may stay at the counts in lint-baseline.json but never grow, and a fix
-// must lower the baseline in the same change. Findings come from oxlint.ratchet.json over the
+// Lint ratchet: findings may stay at the counts in lint-baseline.json but never grow. A fix may
+// leave the baseline higher; --update lowers it in a separate change. Findings come from oxlint.ratchet.json over the
 // whole tree; --diagnostics reads them from a JSON file instead:
 // [{ "file", "rule", "line", "column", "message" }].
 import { spawnSync } from "node:child_process";
