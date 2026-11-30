@@ -41,6 +41,7 @@ import { CommandMenuProvider, CommandSearchButton } from "./command-menu.js";
 import { PhoneHeader, PhoneNavigation } from "./phone-navigation.js";
 import { SiteHeader } from "./site-header.js";
 import { RoutePending } from "./route-pending.js";
+import { ModalInert } from "./modal-inert.js";
 import { CONTENT_ID, SkipLink } from "./skip-link.js";
 import { SiteHeaderActionsProvider } from "./site-header-actions.js";
 
@@ -156,6 +157,7 @@ function DashboardContent(props: DashboardContentProps) {
         busy={props.busy}
         onSelectOrganization={props.onSelectOrganization}
       >
+        <ModalInert />
         <SkipLink />
         <Sidebar collapsible="icon" data-rail-focus>
           <DashboardSidebar {...props} tenant={tenant} navigation={navigation} />
