@@ -5320,7 +5320,7 @@ class MemoryDatabase implements Database {
     const run = this.triggerRuns.get(triggerRunId);
     if (run === undefined) throw new Error(`trigger run not found: ${triggerRunId}`);
     if (run.payloadExpiredAt != null) return run;
-    const updated = { ...run, values: freezeEvidence(values) } as TriggerRunRecord;
+    const updated = { ...run, values: freezeEvidence(values) };
     this.triggerRuns.set(triggerRunId, updated);
     return updated;
   }
