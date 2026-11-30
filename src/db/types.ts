@@ -1021,6 +1021,18 @@ export interface WorkflowWakeupRecord {
   availableAt: Date;
   leaseExpiresAt: Date | null;
   leasedBeforeClaim: boolean;
+  waitingForDaemonId: string | null;
+}
+
+export interface WorkflowWakeupClaimOptions {
+  excludedRunIds?: readonly string[];
+  dispatchableDaemonIds?: readonly string[];
+}
+
+export interface WorkflowWakeupDaemonDeferral {
+  daemonId: string;
+  releasedAt: Date;
+  retryAt: Date;
 }
 
 export interface CreateAcceptedTriggerRunInput {
@@ -1517,10 +1529,15 @@ export interface Database
     claimedLease: Date,
     retryAt?: Date,
   ): Promise<void>;
+  deferWorkflowWakeupForDaemon(
+    triggerRunId: string,
+    claimedLease: Date | null,
+    deferral: WorkflowWakeupDaemonDeferral,
+  ): Promise<void>;
   claimWorkflowWakeup(
     now: Date,
     leaseMs: number,
-    excludedRunIds?: readonly string[],
+    options?: WorkflowWakeupClaimOptions,
   ): Promise<WorkflowWakeupRecord | undefined>;
   wakeWorkflowRun(triggerRunId: string, availableAt: Date): Promise<void>;
   deleteWorkflowWakeup(triggerRunId: string): Promise<void>;

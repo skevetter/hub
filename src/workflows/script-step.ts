@@ -1,3 +1,4 @@
+import { parkWorkflowWakeup } from "./wakeup.js";
 import type { RunTimeline } from "../run-timeline/index.js";
 import type { CompiledScriptStep, JsonValue } from "../config/compiler.js";
 import { retryWithBackoff, type BackoffPolicy, type RetryRuntime } from "../db/retry.js";
@@ -49,7 +50,7 @@ export interface ScriptStepRuntimeOptions {
   providers: readonly TriggerProvider[];
   limits: ScriptLimits;
   now: () => Date;
-  canDispatchToDaemon: ((daemonId: string) => boolean) | undefined;
+  dispatchableDaemonIds: (() => readonly string[]) | undefined;
   report: (error: unknown, operation: string, diagnostic?: Record<string, unknown>) => void;
   /** Fails the whole run with the reason and tells the run's source. */
   failRun: (triggerRunId: string, reason: string, stepId: string) => Promise<void>;
@@ -141,10 +142,7 @@ export class ScriptStepRuntime {
       await this.options.failRun(run.id, SCRIPT_RUNNER_UNAVAILABLE_REASON, step.id);
       return undefined;
     }
-    if (this.options.canDispatchToDaemon?.(launch.daemonId) === false) {
-      await database.releaseWorkflowWakeup(run.id, this.options.now(), wakeup.leaseExpiresAt);
-      return "deferred";
-    }
+    if (await this.deferUnavailableDispatch(launch.daemonId, wakeup)) return "deferred";
     if (this.atCapacity(launch)) {
       // The step stays pending. Its wakeup comes back after a pause, not at the next tick.
       const now = this.options.now();
@@ -243,10 +241,7 @@ export class ScriptStepRuntime {
       await database.deleteWorkflowWakeup(run.id);
       return undefined;
     }
-    if (this.options.canDispatchToDaemon?.(launch.daemonId) === false) {
-      await database.releaseWorkflowWakeup(run.id, this.options.now(), wakeup.leaseExpiresAt);
-      return "deferred";
-    }
+    if (await this.deferUnavailableDispatch(launch.daemonId, wakeup)) return "deferred";
     let reason = SCRIPT_INTERRUPTED_REASON;
     const handle = readScriptStepHandle(stepRun.output);
     const target: ScriptCleanupTarget = {
@@ -309,15 +304,22 @@ export class ScriptStepRuntime {
     );
   }
 
+  private async deferUnavailableDispatch(daemonId: string, wakeup: WorkflowWakeupRecord) {
+    if (this.options.dispatchableDaemonIds?.().includes(daemonId) !== false) return false;
+    await parkWorkflowWakeup(this.options.database, wakeup, daemonId, this.options.now());
+    return true;
+  }
+
   private async sweepNow(daemonId: string | undefined): Promise<void> {
     const { database, runner } = this.options;
     if (runner === undefined) return;
+    const dispatchable = this.options.dispatchableDaemonIds?.();
     const pending = (await database.listWorkflowScriptStepsPendingCleanup()).filter((step) => {
       const target = pendingDaemon(step);
       return (
         target !== undefined &&
         (daemonId === undefined || target === daemonId) &&
-        this.options.canDispatchToDaemon?.(target) !== false &&
+        dispatchable?.includes(target) !== false &&
         !this.active.has(step.triggerRunId)
       );
     });

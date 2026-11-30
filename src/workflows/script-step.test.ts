@@ -55,7 +55,11 @@ interface Fixture {
   receiptId: string;
 }
 
-async function fixture(document = DOCUMENT, startedByUserId?: string): Promise<Fixture> {
+async function fixture(
+  document = DOCUMENT,
+  startedByUserId?: string,
+  daemonId = "daemon-1",
+): Promise<Fixture> {
   const database = createMemoryDatabase({ organizationIds: ["org-1"] });
   const entitlements = new EntitlementsService(database, { seats: async () => 0 });
   await entitlements.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
@@ -68,7 +72,7 @@ async function fixture(document = DOCUMENT, startedByUserId?: string): Promise<F
   const compiled = compileTriggerDocument(document);
   if (compiled.environment.kind !== "daemon") throw new Error("expected a daemon target");
   const configuration: CompiledHubConfig = {
-    environments: [{ ...compiled.environment, daemonId: "daemon-1" }],
+    environments: [{ ...compiled.environment, daemonId }],
     triggers: compiled.events,
   };
   const revision = await database.insertProjectConfigurationRevision({
@@ -135,7 +139,7 @@ function engineFor(
   context: Fixture,
   options: {
     scriptRunner?: ScriptStepRunner | undefined;
-    canDispatchToDaemon?: (daemonId: string) => boolean;
+    dispatchableDaemonIds?: () => readonly string[];
     scriptLimits?: ScriptLimits;
     now?: () => Date;
   } = {},
@@ -148,9 +152,9 @@ function engineFor(
     entitlements: context.entitlements,
     providers: [context.provider],
     ...(options.scriptRunner === undefined ? {} : { scriptRunner: options.scriptRunner }),
-    ...(options.canDispatchToDaemon === undefined
+    ...(options.dispatchableDaemonIds === undefined
       ? {}
-      : { canDispatchToDaemon: options.canDispatchToDaemon }),
+      : { dispatchableDaemonIds: options.dispatchableDaemonIds }),
   });
 }
 
@@ -391,14 +395,15 @@ describe("script steps in the durable workflow engine", () => {
   });
 
   it("waits for a Hub that holds the daemon connection instead of starting", async () => {
-    const context = await fixture();
+    const daemonId = randomUUID();
+    const context = await fixture(DOCUMENT, undefined, daemonId);
     const daemon = new FakeTerminalDaemon();
     const clock = new FakeClock();
     clock.at(250, () => daemon.exit(0));
     let connected = false;
     const { handler, engine } = engineFor(context, {
       scriptRunner: runnerFor(daemon, clock),
-      canDispatchToDaemon: () => connected,
+      dispatchableDaemonIds: () => (connected ? [daemonId] : []),
     });
     await handler(context.trigger);
     await engine.processAvailable();
@@ -565,7 +570,7 @@ describe("script step recovery", () => {
     const second = hangingRunner();
     const restarted = engineFor(context, {
       scriptRunner: second.runner,
-      canDispatchToDaemon: () => false,
+      dispatchableDaemonIds: () => [],
     });
     await restarted.engine.processAvailable();
     assert.equal((await onlyRun(context)).status, "running");
@@ -1048,7 +1053,7 @@ describe("script terminal cleanup", () => {
     second.control.cleanupError = new Error("daemon_not_connected");
     const restarted = engineFor(context, {
       scriptRunner: second.runner,
-      canDispatchToDaemon: () => false,
+      dispatchableDaemonIds: () => [],
       now: () => new Date(Date.now() + 3 * 3_600_000),
     });
     await restarted.engine.processAvailable();

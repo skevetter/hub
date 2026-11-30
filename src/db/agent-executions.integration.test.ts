@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterAll, beforeAll, describe, it } from "vitest";
@@ -14,6 +15,7 @@ import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js
 import type { DurableProviderEvent } from "../db/types.js";
 import type { RejectedTriggerProviderMatch, TriggerProviderMatch } from "../triggers/index.js";
 import { createDurableWorkflowHandler } from "../workflows/engine.js";
+import { CLAIM_WORKFLOW_WAKEUP_SQL } from "./workflow-wakeups.js";
 import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
 
 describe("agent execution PostgreSQL repository", () => {
@@ -330,6 +332,168 @@ describe("agent execution PostgreSQL repository", () => {
       assert.equal((await fixture.database.findTriggerRunById(run.id))?.status, "timed_out");
       assert.deepEqual(dispatches, ["run"]);
     } finally {
+      await fixture.database.close();
+    }
+  });
+
+  it("recovers overdue steps without locking healthy running workflows", async () => {
+    const fixture = await executionFixture(postgres);
+    let now = new Date("2026-08-05T12:00:00.000Z");
+    const configuration = deadlineWorkflowConfiguration({ idleTimeout: "5s" });
+    const revision = await fixture.database.insertProjectConfigurationRevision({
+      projectId: fixture.execution.projectId,
+      sourceKind: "manual",
+      sourceEvidence: { kind: "test" },
+      normalizedConfiguration: configuration,
+      contentHash: compiledConfigurationHash(configuration),
+    });
+    const workflow = postgresDeadlineEngine({
+      database: fixture.database,
+      configuration,
+      configurationRevisionId: revision.id,
+      now: () => now,
+      dispatches: [],
+    });
+    const peer = await createPostgresQueryRuntime(fixture.databaseUrl);
+    try {
+      const start = async (deliveryId: string) => {
+        const { event } = await insertWorkflowTrigger(fixture.database, revision.id, deliveryId);
+        await workflow.handler(event);
+        await workflow.engine.processAvailable();
+        const [run] = await fixture.database.findTriggerRunsByProviderEventReceiptId(
+          event.providerEventReceiptId,
+        );
+        assert.ok(run);
+        const step = await fixture.database.findWorkflowStepRunByTriggerRun(run.id);
+        assert.ok(step);
+        const execution = await fixture.database.findAgentExecutionByWorkflowStepRunId(step.id);
+        assert.ok(execution);
+        return { run, execution };
+      };
+      const overdue = await start("deadline-overdue");
+      now = new Date("2026-08-05T12:00:04.000Z");
+      const healthy = await start("deadline-healthy");
+      now = new Date("2026-08-05T12:00:06.000Z");
+
+      const committed = Promise.withResolvers<void>();
+      const locked = Promise.withResolvers<void>();
+      const hold = peer.transaction(async (client) => {
+        await client.query("select id from agent_executions where id = $1 for update", [
+          healthy.execution.id,
+        ]);
+        locked.resolve();
+        await committed.promise;
+      });
+      await Promise.race([locked.promise, hold]);
+      const recovery = fixture.database.recoverWorkflowDeadlines(now);
+      try {
+        assert.deepEqual(await Promise.race([recovery, delay(1_500, "blocked")]), [
+          { triggerRunId: overdue.run.id, executionIds: [overdue.execution.id] },
+        ]);
+      } finally {
+        committed.resolve();
+        await hold;
+        await recovery;
+      }
+      assert.equal(
+        (await fixture.database.findTriggerRunById(overdue.run.id))?.status,
+        "timed_out",
+      );
+      assert.equal((await fixture.database.findTriggerRunById(healthy.run.id))?.status, "running");
+    } finally {
+      await peer.close();
+      await fixture.database.close();
+    }
+  });
+
+  it("returns committed deadline recoveries when a later run fails to recover", async () => {
+    const fixture = await executionFixture(postgres);
+    let now = new Date("2026-08-05T12:00:00.000Z");
+    const configuration = deadlineWorkflowConfiguration({ idleTimeout: "5s" });
+    const revision = await fixture.database.insertProjectConfigurationRevision({
+      projectId: fixture.execution.projectId,
+      sourceKind: "manual",
+      sourceEvidence: { kind: "test" },
+      normalizedConfiguration: configuration,
+      contentHash: compiledConfigurationHash(configuration),
+    });
+    const workflow = postgresDeadlineEngine({
+      database: fixture.database,
+      configuration,
+      configurationRevisionId: revision.id,
+      now: () => now,
+      dispatches: [],
+    });
+    const peer = await createPostgresQueryRuntime(fixture.databaseUrl);
+    try {
+      const start = async (deliveryId: string) => {
+        const { event } = await insertWorkflowTrigger(fixture.database, revision.id, deliveryId);
+        await workflow.handler(event);
+        await workflow.engine.processAvailable();
+        const [run] = await fixture.database.findTriggerRunsByProviderEventReceiptId(
+          event.providerEventReceiptId,
+        );
+        assert.ok(run);
+        const step = await fixture.database.findWorkflowStepRunByTriggerRun(run.id);
+        assert.ok(step);
+        const execution = await fixture.database.findAgentExecutionByWorkflowStepRunId(step.id);
+        assert.ok(execution);
+        return { run, execution };
+      };
+      const first = await start("deadline-partial-a");
+      const second = await start("deadline-partial-b");
+      now = new Date("2026-08-05T12:00:06.000Z");
+      await peer.query(
+        `create function fail_recovery_for_test() returns trigger language plpgsql as $$
+         begin raise exception 'recovery blocked for test'; end $$`,
+      );
+      await peer.query(
+        `create trigger fail_recovery_for_test before update on agent_executions
+         for each row when (old.id = '${second.execution.id}') execute function fail_recovery_for_test()`,
+      );
+      const recovered = await fixture.database.recoverWorkflowDeadlines(now);
+      assert.deepEqual(recovered, [
+        { triggerRunId: first.run.id, executionIds: [first.execution.id] },
+      ]);
+      assert.equal((await fixture.database.findTriggerRunById(first.run.id))?.status, "timed_out");
+      assert.equal((await fixture.database.findTriggerRunById(second.run.id))?.status, "running");
+      await peer.query("drop trigger fail_recovery_for_test on agent_executions");
+      assert.deepEqual(await fixture.database.recoverWorkflowDeadlines(now), [
+        { triggerRunId: second.run.id, executionIds: [second.execution.id] },
+      ]);
+    } finally {
+      await peer.close();
+      await fixture.database.close();
+    }
+  });
+
+  it("finds a workflow step execution through an index", async () => {
+    const plan = await workflowQueryPlan(
+      await executionFixture(postgres),
+      "select 1 from agent_executions where workflow_step_run_id = $1 and status in ('spawning', 'running')",
+      [randomUUID()],
+    );
+    assert.match(plan, /agent_executions_workflow_step_idx/u);
+  });
+
+  it("uses BitmapOr to claim wakeups with 0, 50, or 500 connected daemons", async () => {
+    const fixture = await executionFixture(postgres);
+    const peer = await createPostgresQueryRuntime(fixture.databaseUrl);
+    const now = new Date("2026-08-05T12:00:00.000Z");
+    try {
+      await seedFutureWakeups(fixture, peer, now);
+      for (const count of [0, 50, 500]) {
+        const explained = await peer.query<{ "QUERY PLAN": string }>(
+          `explain ${CLAIM_WORKFLOW_WAKEUP_SQL}`,
+          [now, Array.from({ length: count }, () => randomUUID()), []],
+        );
+        const plan = explained.rows.map((row) => row["QUERY PLAN"]).join("\n");
+        assert.match(plan, /BitmapOr/u, `expected BitmapOr for ${count} connected daemons`);
+        assert.match(plan, /workflow_wakeups_available_lease_idx/u);
+        assert.match(plan, /workflow_wakeups_waiting_daemon_idx/u);
+      }
+    } finally {
+      await peer.close();
       await fixture.database.close();
     }
   });
@@ -1644,4 +1808,58 @@ async function executionFixture(
   });
   await database.transitionAgentExecution(execution.id, "running");
   return { database, execution, databaseUrl: url.toString() };
+}
+
+async function workflowQueryPlan(
+  fixture: Awaited<ReturnType<typeof executionFixture>>,
+  sql: string,
+  params: unknown[],
+): Promise<string> {
+  const peer = await createPostgresQueryRuntime(fixture.databaseUrl);
+  try {
+    const plan = await peer.transaction(async (client) => {
+      await client.query("set local enable_seqscan = off");
+      return client.query<{ "QUERY PLAN": string }>(`explain ${sql}`, params);
+    });
+    return plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
+  } finally {
+    await peer.close();
+    await fixture.database.close();
+  }
+}
+
+async function seedFutureWakeups(
+  { database, execution }: Awaited<ReturnType<typeof executionFixture>>,
+  peer: Awaited<ReturnType<typeof createPostgresQueryRuntime>>,
+  now: Date,
+) {
+  const { event } = await insertWorkflowTrigger(
+    database,
+    execution.configurationRevisionId,
+    "claim-plan",
+  );
+  await peer.query(
+    `with runs as (
+       insert into trigger_runs (
+         organization_id, project_id, configuration_revision_id, provider_event_receipt_id,
+         configured_trigger_name, status, prompt, deadline_at
+       )
+       select $1, $2, $3, $4, 'plan-' || i, 'running', '', $5::timestamptz + interval '1 day'
+       from generate_series(1, 20000) i
+       returning id, configured_trigger_name
+     )
+     insert into workflow_wakeups (trigger_run_id, available_at, waiting_for_daemon_id)
+     select id, $5::timestamptz + interval '1 minute',
+       case when substring(configured_trigger_name from 6)::int % 100 = 0
+         then gen_random_uuid() end
+     from runs`,
+    [
+      execution.organizationId,
+      execution.projectId,
+      execution.configurationRevisionId,
+      event.providerEventReceiptId,
+      now,
+    ],
+  );
+  await peer.query("analyze workflow_wakeups");
 }

@@ -1,5 +1,5 @@
 import { createHubRuntime, createHubApplication } from "../../app.js";
-import { ScheduleTestDaemon } from "./test-daemon.js";
+import { ScheduleTestDaemon, scheduleTestDaemonConnections } from "./test-daemon.js";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -137,7 +137,7 @@ describe.each(["embedded", "postgres"] as const)("schedule on %s", (kind) => {
       publicBaseUrl: "http://schedule.test",
       completionTokenSecret: "schedule-test-secret",
       executionDeadlineClock: { now: () => time.getTime(), schedule: () => () => {} },
-      daemonConnectionForId: (id) => (id === fixture.daemonId ? connection : undefined),
+      daemonConnections: scheduleTestDaemonConnections(fixture.daemonId, () => connection),
     });
     try {
       // The schedule is declared first, so the manual event is the one compiled under the name.
@@ -178,7 +178,7 @@ it("two independent Hub workers leave queued work for the process with the daemo
       entitlements: createUnlimitedEntitlementsService(),
       providers: [createScheduleProvider()],
       now: () => time,
-      canDispatchToDaemon: (id) => id === fixture.daemonId && ownsConnection(),
+      dispatchableDaemonIds: () => (ownsConnection() ? [fixture.daemonId] : []),
       dispatchLaunchMachineIntent: async (intent) => {
         dispatches.push({ worker: name, prompt: intent.prompt });
         const execution = await database.findAgentExecutionByWorkflowStepRunId(
@@ -220,6 +220,82 @@ it("two independent Hub workers leave queued work for the process with the daemo
   }
 });
 
+it("parks offline work until retry and dispatches on the tick after reconnect", async () => {
+  const fixture = await setup("postgres");
+  const connection = new ScheduleTestDaemon();
+  let time = new Date();
+  let connected = false;
+  const runtime = createHubRuntime({
+    database: fixture.database,
+    entitlements: createUnlimitedEntitlementsService(),
+    publicApi: { status: "unavailable" },
+    publicBaseUrl: "http://schedule.test",
+    completionTokenSecret: "schedule-test-secret",
+    executionDeadlineClock: { now: () => time.getTime(), schedule: () => () => {} },
+    daemonConnections: scheduleTestDaemonConnections(fixture.daemonId, () =>
+      connected ? connection : undefined,
+    ),
+  });
+  const advance = (ms: number) => new Date(time.getTime() + ms);
+  try {
+    await fixture.store.save({ yaml: scheduleYaml, userId: null });
+    time = await fixture.due();
+    await fixture.database.schedules.tick(time);
+    await runtime.processWorkflowOutbox();
+
+    expect(await fixture.database.claimWorkflowWakeup(advance(250), 1_000)).toBeUndefined();
+    expect(await fixture.database.claimWorkflowWakeup(advance(29_999), 1_000)).toBeUndefined();
+    time = advance(30_000);
+    await runtime.processWorkflowOutbox();
+    expect(connection.launches).toHaveLength(0);
+    expect(await fixture.database.claimWorkflowWakeup(advance(250), 1_000)).toBeUndefined();
+
+    connected = true;
+    time = advance(250);
+    await runtime.processWorkflowOutbox();
+    await expect.poll(() => connection.prompts.length).toBe(1);
+    expect(await fixture.count("workflow_wakeups")).toBe(0);
+  } finally {
+    await runtime.stop();
+    await fixture.close();
+  }
+});
+
+it("times out a run parked for an offline daemon at its deadline", async () => {
+  const fixture = await setup("postgres");
+  let time = new Date();
+  const engine = new DurableWorkflowEngine({
+    database: fixture.database,
+    entitlements: createUnlimitedEntitlementsService(),
+    providers: [createScheduleProvider()],
+    now: () => time,
+    dispatchableDaemonIds: () => [],
+  });
+  try {
+    const yaml = scheduleYaml.replace("run:", "run:\n  max_runtime: 10s\n  idle_timeout: 5s");
+    await fixture.store.save({ yaml, userId: null });
+    time = await fixture.due();
+    await fixture.database.schedules.tick(time);
+    await engine.processAvailable();
+    const [receipt] = await fixture.receipts();
+    if (receipt === undefined) throw new Error("expected a schedule receipt");
+    const [run] = await fixture.database.findTriggerRunsByProviderEventReceiptId(receipt.id);
+    if (run?.outcome !== "accepted") throw new Error("expected an accepted schedule run");
+    expect(run.deadlineAt.getTime() - time.getTime()).toBe(10_000);
+
+    time = run.deadlineAt;
+    await engine.processAvailable();
+    expect(await fixture.database.findTriggerRunById(run.id)).toMatchObject({
+      status: "timed_out",
+      deadlineKind: "whole_run",
+    });
+    expect(await fixture.count("workflow_wakeups")).toBe(0);
+  } finally {
+    await engine.stop();
+    await fixture.close();
+  }
+});
+
 it("Hub runtime dispatches through the peer daemon port and completes ordinary scheduled history", async () => {
   const fixture = await setup("postgres");
   const peer = await postgresDatabaseRuntime(fixture.connectionString!);
@@ -238,7 +314,9 @@ it("Hub runtime dispatches through the peer daemon port and completes ordinary s
   const second = createHubRuntime({
     ...options,
     database: peerDatabase,
-    daemonConnectionForId: (id) => (connected && id === fixture.daemonId ? connection : undefined),
+    daemonConnections: scheduleTestDaemonConnections(fixture.daemonId, () =>
+      connected ? connection : undefined,
+    ),
   });
   try {
     await fixture.store.save({ yaml: scheduleYaml, userId: null });
@@ -318,7 +396,10 @@ it("validates, installs, exports and edits scheduled YAML through the existing p
     database: fixture.database,
     entitlements: createUnlimitedEntitlementsService(),
     // Installing asks the daemon about the agent, so the fixture daemon answers for it.
-    daemonConnectionForId: (id) => (id === fixture.daemonId ? new ScheduleTestDaemon() : undefined),
+    daemonConnections: scheduleTestDaemonConnections(
+      fixture.daemonId,
+      () => new ScheduleTestDaemon(),
+    ),
     publicApi: {
       status: "enabled",
       authenticator: {
@@ -370,7 +451,10 @@ it("runs one trigger from its schedule and from a manual dispatch by the trigger
   const application = createHubApplication({
     database: fixture.database,
     entitlements: createUnlimitedEntitlementsService(),
-    daemonConnectionForId: (id) => (id === fixture.daemonId ? new ScheduleTestDaemon() : undefined),
+    daemonConnections: scheduleTestDaemonConnections(
+      fixture.daemonId,
+      () => new ScheduleTestDaemon(),
+    ),
     publicApi: {
       status: "enabled",
       authenticator: {
