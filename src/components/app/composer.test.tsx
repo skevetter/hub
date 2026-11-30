@@ -145,4 +145,12 @@ describe("composer keyboard and failure", () => {
   it("labels the textarea so it can be reached by name", () => {
     assert.match(render(), /<label[^>]*>Message<\/label>/u);
   });
+
+  it("puts extra details after the message and before the buttons", () => {
+    const markup = render({ agentState: "idle", details: <p>Extra details</p> });
+    const message = markup.indexOf("<textarea");
+    const details = markup.indexOf("Extra details");
+    const send = markup.indexOf('type="submit"');
+    assert.ok(message > -1 && message < details && details < send);
+  });
 });

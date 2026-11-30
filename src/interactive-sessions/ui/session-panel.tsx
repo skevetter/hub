@@ -487,6 +487,7 @@ function SessionControls(props: Parameters<typeof useSessionCommands>[0]) {
         {capabilities.close && state !== "closed" ? (
           <ConfirmAction
             label="Close"
+            quiet
             title="Close this session?"
             busy={busy}
             confirmLabel="Close session"

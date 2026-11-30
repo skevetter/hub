@@ -91,6 +91,8 @@ interface ComposerProps {
   placeholder?: string;
   hint?: string | undefined;
   secondaryAction?: ReactNode;
+  /** Optional fields that belong to the message but come after it, before the buttons. */
+  details?: ReactNode;
   /** In `idle` this is the one Send. */
   onSteer: (text: string) => Promise<boolean>;
   onQueue: (text: string) => Promise<boolean>;
@@ -112,6 +114,7 @@ export function Composer({
   placeholder,
   hint,
   secondaryAction,
+  details,
   onSteer,
   onQueue,
   onStop,
@@ -143,6 +146,7 @@ export function Composer({
           />
         )}
       </FormField>
+      {details}
       <ComposerButtons
         actions={state.actions}
         primaryLabel={primaryLabel}
