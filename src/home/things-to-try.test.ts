@@ -215,6 +215,8 @@ describe("default surface", () => {
         profiles,
         false,
       );
+      const sessions = surfaces.find(({ key }) => key === "sessions");
+      assert.equal(sessions?.readiness, "blocked");
       assert.equal(defaultSurface(surfaces)?.key, "github");
     }
   });
