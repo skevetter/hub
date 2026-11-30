@@ -3,6 +3,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { directiveFindings } from "./directives.mjs";
 
 export const RATCHET_CONFIG = "oxlint.ratchet.json";
 
@@ -10,32 +11,29 @@ const TYPED_RULE_PREFIX = "typescript-eslint(";
 const SOURCE_FILE = /\.(?:ts|tsx|mjs|cjs)$/u;
 const SOURCE_ROOTS = ["src/", "e2e/", "scripts/", "bin/"];
 const GENERATED_FILES = new Set(["src/routeTree.gen.ts"]);
-const DIRECTIVE =
-  /(?:\/\/|\/\*)\s*(oxlint-disable|eslint-disable|@ts-ignore|@ts-expect-error|@ts-nocheck)(?![\w])/u;
 
 // Type-aware rules need a TypeScript program. Plain JavaScript has none, so typescript-eslint
 // rules there only report untyped values (about 6,500 false positives), and they are dropped.
+const SCRIPT_FILES = ["**/*.mjs", "**/*.cjs"];
+
+function ignoring(...patterns) {
+  return patterns.flatMap((pattern) => ["--ignore-pattern", pattern]);
+}
+
 export const SCOPES = [
   {
     name: "node",
-    args: [
-      "--tsconfig",
-      "tsconfig.json",
-      "--ignore-pattern",
-      "**/*.tsx",
-      "--ignore-pattern",
-      "**/*.mjs",
-    ],
+    args: ["--tsconfig", "tsconfig.json", ...ignoring("**/*.tsx", ...SCRIPT_FILES)],
     targets: () => ["src"],
   },
   {
     name: "start",
-    args: ["--tsconfig", "tsconfig.start.json", "--ignore-pattern", "**/*.mjs"],
+    args: ["--tsconfig", "tsconfig.start.json", ...ignoring(...SCRIPT_FILES)],
     targets: () => ["src", "vite.config.ts", "drizzle.config.ts"],
   },
   {
     name: "e2e",
-    args: ["--tsconfig", "tsconfig.e2e.json"],
+    args: ["--tsconfig", "tsconfig.e2e.json", ...ignoring(...SCRIPT_FILES)],
     targets: () => ["e2e", "playwright.config.ts"],
   },
   { name: "javascript", args: [], typed: false, targets: javascriptFiles },
@@ -117,17 +115,6 @@ async function runScope(root, scope) {
   }
   const found = parseOxlintJson(result.stdout);
   return scope.typed === false ? dropTypedRules(found) : found;
-}
-
-export function directiveFindings(file, source) {
-  const findings = [];
-  source.split("\n").forEach((text, index) => {
-    const kind = DIRECTIVE.exec(text)?.[1];
-    if (kind === undefined) return;
-    const message = `inline suppression: ${kind}`;
-    findings.push({ file, rule: `hub-ratchet(${kind})`, line: index + 1, column: 1, message });
-  });
-  return findings;
 }
 
 function isSourceFile(file) {

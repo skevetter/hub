@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { directiveFindings } from "./lint-ratchet/directives.mjs";
+
+function found(file, source) {
+  return directiveFindings(file, source).map((item) => [item.rule, item.line]);
+}
+
+test("counts each kind of inline suppression comment", () => {
+  const source = [
+    "// oxlint-disable-next-line no-console",
+    "const a = 1; // eslint-disable-line no-var",
+    "/* eslint-disable max-lines */",
+    "// @ts-expect-error reason",
+    "//@ts-ignore",
+    "// @ts-nocheck",
+    "const text = 'oxlint-disable is only text here';",
+    "// we never use an eslint-disable comment",
+  ].join("\n");
+  assert.deepEqual(found("src/a.ts", source), [
+    ["hub-ratchet(oxlint-disable)", 1],
+    ["hub-ratchet(eslint-disable)", 2],
+    ["hub-ratchet(eslint-disable)", 3],
+    ["hub-ratchet(@ts-expect-error)", 4],
+    ["hub-ratchet(@ts-ignore)", 5],
+    ["hub-ratchet(@ts-nocheck)", 6],
+  ]);
+});
+
+test("counts a directive on its own line inside a block comment", () => {
+  const source = [
+    "/*",
+    " eslint-disable no-console",
+    "*/",
+    "console.log(1);",
+    "/**",
+    " * @ts-ignore",
+    " */",
+  ].join("\n");
+  assert.deepEqual(found("src/a.ts", source), [
+    ["hub-ratchet(eslint-disable)", 2],
+    ["hub-ratchet(@ts-ignore)", 6],
+  ]);
+});
+
+test("ignores directive text in strings, templates and JSX text", () => {
+  const source = [
+    "const a = '// oxlint-disable no-console';",
+    'const b = "/* eslint-disable */";',
+    "const c = `",
+    "// @ts-ignore",
+    "`;",
+    "const d = <p>// @ts-expect-error</p>;",
+  ].join("\n");
+  assert.deepEqual(found("src/view.tsx", source), []);
+});
+
+test("counts a directive after a template placeholder, before a closing bracket and at the end", () => {
+  const source = [
+    "const a = `${1}`; // eslint-disable-line",
+    "call(1 // oxlint-disable-line",
+    ");",
+    "function f() {",
+    "  return 1; // @ts-ignore",
+    "}",
+    "// @ts-nocheck",
+  ].join("\n");
+  assert.deepEqual(found("src/a.ts", source), [
+    ["hub-ratchet(eslint-disable)", 1],
+    ["hub-ratchet(oxlint-disable)", 2],
+    ["hub-ratchet(@ts-ignore)", 5],
+    ["hub-ratchet(@ts-nocheck)", 7],
+  ]);
+});
+
+test("reads JavaScript files as JavaScript", () => {
+  assert.deepEqual(found("scripts/a.mjs", "// eslint-disable-next-line\nexport {};\n"), [
+    ["hub-ratchet(eslint-disable)", 1],
+  ]);
+  assert.deepEqual(found("scripts/a.mjs", "export const x = 1;"), []);
+});
+
+test("counts a directive inside empty JSX braces", () => {
+  const source = [
+    "const a = (",
+    "  <div>",
+    "    {/* eslint-disable-next-line */}",
+    "    <p />",
+    "  </div>",
+    ");",
+  ].join("\n");
+  assert.deepEqual(found("src/view.tsx", source), [["hub-ratchet(eslint-disable)", 3]]);
+});

@@ -17,6 +17,8 @@
         "**/*.test.ts",
         "**/*.test.tsx",
         "**/*.contract.ts",
+        "**/*.node-test.mjs",
+        "e2e/**/*.spec.ts",
         "src/e2e/**",
         "src/test-utils/**"
       ],
