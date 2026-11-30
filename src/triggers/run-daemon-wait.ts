@@ -4,8 +4,8 @@ export interface RunDaemonWait {
 }
 
 interface WaitExecution {
+  status: "spawning" | "running" | "succeeded" | "failed";
   daemonId: string | null;
-  launchIntent: { triggerRunId: string } | null;
 }
 
 interface WaitDaemon {
@@ -15,22 +15,28 @@ interface WaitDaemon {
 }
 
 export interface DaemonWaitReader {
-  findPendingAgentExecutions(): Promise<readonly WaitExecution[]>;
   findDaemonById(id: string): Promise<WaitDaemon | undefined>;
 }
 
 /** A running run whose daemon is offline is not failed: it resumes when the daemon reconnects. */
 export async function readRunDaemonWait(
   database: DaemonWaitReader,
-  runId: string,
+  executions: readonly (WaitExecution | undefined)[],
 ): Promise<RunDaemonWait | undefined> {
-  const pending = await database.findPendingAgentExecutions();
-  for (const execution of pending) {
-    if (execution.launchIntent?.triggerRunId !== runId || execution.daemonId === null) continue;
-    const daemon = await database.findDaemonById(execution.daemonId);
+  for (const execution of executions) {
+    const daemonId = pendingDaemonId(execution);
+    if (daemonId === null) continue;
+    const daemon = await database.findDaemonById(daemonId);
     if (daemon?.presence === "offline" && daemon.disconnectedAt !== null) {
       return { daemonSlug: daemon.slug, since: daemon.disconnectedAt.toISOString() };
     }
   }
   return undefined;
+}
+
+function pendingDaemonId(execution: WaitExecution | undefined): string | null {
+  if (execution === undefined) return null;
+  return execution.status === "spawning" || execution.status === "running"
+    ? execution.daemonId
+    : null;
 }

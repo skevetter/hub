@@ -106,13 +106,12 @@ function LiveRunDetail({
   const runId = detail.run.id;
   const cleanupPending = detail.stopDetails?.cleanupState === "waiting_for_daemon";
   const replyPending = awaitingRunReply(state.status, detail);
-  const daemonWaiting = detail.daemonWait !== undefined;
   useEffect(() => {
-    if (!cleanupPending && !replyPending && !daemonWaiting) return undefined;
+    if (!cleanupPending && !replyPending) return undefined;
     return pollRunDetail(() => {
       void queryClient.invalidateQueries({ queryKey: runDetailKey(organizationSlug, runId) });
     });
-  }, [cleanupPending, daemonWaiting, organizationSlug, queryClient, replyPending, runId]);
+  }, [cleanupPending, organizationSlug, queryClient, replyPending, runId]);
   const { stop, confirm, readImpact } = useRunStop(detail, organizationSlug, runId, queryClient);
   const stoppedStatus =
     stop.data?.status === "ok" && stop.data.data.status === "stopped"

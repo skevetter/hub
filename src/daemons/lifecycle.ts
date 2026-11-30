@@ -202,6 +202,7 @@ export class DaemonDispatchLifecycle {
   private readonly providersByName: Map<string, TriggerProvider>;
   private readonly executionCapabilities: OutputExecutorRegistry;
   private readonly startedExecutions = new Set<string>();
+  private readonly warnedOutages = new Map<string, number>();
   private readonly pendingStreamHandlersByExecution = new Map<string, Promise<void>>();
   private readonly deadlineTimersByExecution = new Map<string, () => void>();
   private readonly activeExecutionDispatches = new Map<string, Promise<unknown>>();
@@ -1017,6 +1018,7 @@ export class DaemonDispatchLifecycle {
     this.clearExecutionDeadline(executionId);
     this.releaseExecutionResources(executionId);
     this.startedExecutions.delete(executionId);
+    this.warnedOutages.delete(executionId);
     const execution = await this.options.database.findAgentExecutionById(executionId);
     if (execution === undefined || !isTerminalExecutionStatus(execution.status)) return undefined;
     await this.notifyExecutionTerminal(execution);
@@ -1054,8 +1056,13 @@ export class DaemonDispatchLifecycle {
   }
 
   private warnIfWaitedForDaemon(daemon: DaemonRecord, execution: AgentExecutionRecord): void {
-    if (daemon.disconnectedAt === null) return;
-    const waitedMs = this.now() - daemon.disconnectedAt.getTime();
+    // The registry hands over the record from before this connect, so "offline" here means this
+    // connect ended an outage; a replaced socket or a stale timestamp must not warn.
+    if (daemon.presence !== "offline" || daemon.disconnectedAt === null) return;
+    const outage = daemon.disconnectedAt.getTime();
+    if (this.warnedOutages.get(execution.id) === outage) return;
+    this.warnedOutages.set(execution.id, outage);
+    const waitedMs = this.now() - outage;
     if (waitedMs <= DAEMON_WAIT_WARN_MS) return;
     this.logger.warn(
       { executionId: execution.id, daemonId: daemon.id, waitedMs },

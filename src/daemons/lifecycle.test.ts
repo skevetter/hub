@@ -362,9 +362,11 @@ describe("durable Hub action acknowledgement state", () => {
   });
 
   it.each([
-    { waitMs: 10 * 60_000 + 1, warned: true },
-    { waitMs: 10 * 60_000, warned: false },
-  ])("warns on reconnect only after more than 10 minutes offline ($waitMs ms)", async (input) => {
+    { name: "after more than 10 minutes offline", presence: "offline", waitMs: 10 * 60_000 + 1 },
+    { name: "never at exactly 10 minutes", presence: "offline", waitMs: 10 * 60_000 },
+    { name: "never when a connected socket is replaced", presence: "connected", waitMs: 3_600_000 },
+    { name: "once per outage across repeated recovery", presence: "offline", waitMs: 3_600_000 },
+  ] as const)("warns on reconnect $name", async (input) => {
     const database = createMemoryDatabase();
     const daemon = daemonRecord();
     const executionId = "00000000-0000-4000-8000-0000000000f2";
@@ -393,14 +395,17 @@ describe("durable Hub action acknowledgement state", () => {
       },
     });
 
-    await lifecycle.recoverDaemon({ ...daemon, disconnectedAt });
+    const reconnecting = { ...daemon, presence: input.presence, disconnectedAt };
+    await lifecycle.recoverDaemon(reconnecting);
+    await lifecycle.recoverDaemon(reconnecting);
 
     const warnings = lines
       .map((line) => logLine.parse(JSON.parse(line)))
       .filter(({ msg }) => msg === "run waited more than 10 minutes for its daemon");
+    const expected = input.presence === "offline" && input.waitMs > 10 * 60_000;
     assert.deepEqual(
       warnings.map(({ executionId: id, waitedMs }) => ({ id, waitedMs })),
-      input.warned ? [{ id: executionId, waitedMs: input.waitMs }] : [],
+      expected ? [{ id: executionId, waitedMs: input.waitMs }] : [],
     );
     await lifecycle.stop();
   });

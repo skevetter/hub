@@ -243,17 +243,15 @@ export class TriggerDashboard {
     const canStop =
       canAuthorizeStop &&
       (detail.timeline.status === "running" || stopDetails?.retryAttemptId != null);
-    return {
-      ...detail,
-      canStop,
-      ...(stopDetails === undefined ? {} : { stopDetails }),
-      ...(await this.daemonWaitField(detail.timeline.status, runId)),
-    };
+    return { ...detail, canStop, ...(stopDetails === undefined ? {} : { stopDetails }) };
   }
 
-  private async daemonWaitField(status: string, runId: string) {
+  private async daemonWaitField(
+    status: string,
+    executions: Parameters<typeof readRunDaemonWait>[1],
+  ) {
     if (status !== "running") return {};
-    const daemonWait = await readRunDaemonWait(this.database, runId);
+    const daemonWait = await readRunDaemonWait(this.database, executions);
     return daemonWait === undefined ? {} : { daemonWait };
   }
 
@@ -364,6 +362,7 @@ export class TriggerDashboard {
       progressUnavailable: progress === undefined && timeline.expired,
       ...(reply === undefined ? {} : { reply: { state: reply.state, failure: reply.failure } }),
       progress: runProgressView(progress, activity.run),
+      ...(await this.daemonWaitField(timeline.status, executions)),
     };
   }
 
