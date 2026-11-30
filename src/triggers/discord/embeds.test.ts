@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import {
-  DISCORD_EMBED_MAX_EMBEDS,
-  DISCORD_EMBED_MAX_FIELDS,
-  DISCORD_EMBED_TEXT_LIMIT,
-  normalizeDiscordEmbeds,
-  type DiscordEmbedSource,
-} from "./embeds.js";
+import { normalizeDiscordEmbeds, type DiscordEmbedSource } from "./embeds.js";
 import type { DiscordMessageEmbed } from "./events.js";
 
 function embed(overrides: Partial<DiscordEmbedSource> = {}): DiscordEmbedSource {
@@ -75,9 +69,9 @@ describe("Discord embed context", () => {
       embed({ description: oversize }),
     ]);
 
-    assert.equal(textLength(embeds), DISCORD_EMBED_TEXT_LIMIT);
+    assert.equal(textLength(embeds), 6000);
     assert.equal(embeds[0]?.description?.length, 4_096);
-    assert.equal(embeds[1]?.description?.length, DISCORD_EMBED_TEXT_LIMIT - 4_096);
+    assert.equal(embeds[1]?.description?.length, 6000 - 4_096);
     assert.equal(embeds.length, 2);
   });
 
@@ -86,23 +80,39 @@ describe("Discord embed context", () => {
       embed({ description: "y".repeat(1_000_000), footer: { text: "after the cap" } }),
     ]);
 
-    assert.equal(textLength(embeds), DISCORD_EMBED_TEXT_LIMIT);
+    assert.equal(textLength(embeds), 6000);
     assert.equal(embeds[0]?.footer, undefined);
   });
 
-  it("caps the number of embeds and of fields", () => {
-    const many = Array.from({ length: DISCORD_EMBED_MAX_EMBEDS + 5 }, (_, index) =>
-      embed({ title: `embed-${index}` }),
-    );
-    assert.equal(normalizeDiscordEmbeds(many).length, DISCORD_EMBED_MAX_EMBEDS);
+  it("lets a field that straddles the cap win over the footer", () => {
+    const embeds = normalizeDiscordEmbeds([
+      embed({
+        description: "d".repeat(5_990),
+        fields: [{ name: "name", value: "v".repeat(100) }],
+        footer: { text: "tail" },
+      }),
+    ]);
 
-    const fields = Array.from({ length: DISCORD_EMBED_MAX_FIELDS + 5 }, (_, index) => ({
+    assert.deepEqual(embeds[0]?.fields, [{ name: "name", value: "vvvvvv" }]);
+    assert.equal(embeds[0]?.footer, undefined);
+  });
+
+  it("does not cut a surrogate pair in half at the cap", () => {
+    const embeds = normalizeDiscordEmbeds([
+      embed({ description: `${"a".repeat(5_999)}\u{1F600}tail` }),
+    ]);
+
+    assert.equal(embeds[0]?.description, "a".repeat(5_999));
+  });
+
+  it("caps the number of embeds and of fields", () => {
+    const many = Array.from({ length: 10 + 5 }, (_, index) => embed({ title: `embed-${index}` }));
+    assert.equal(normalizeDiscordEmbeds(many).length, 10);
+
+    const fields = Array.from({ length: 25 + 5 }, (_, index) => ({
       name: `n${index}`,
       value: "v",
     }));
-    assert.equal(
-      normalizeDiscordEmbeds([embed({ fields })])[0]?.fields.length,
-      DISCORD_EMBED_MAX_FIELDS,
-    );
+    assert.equal(normalizeDiscordEmbeds([embed({ fields })])[0]?.fields.length, 25);
   });
 });

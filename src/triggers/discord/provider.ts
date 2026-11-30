@@ -23,6 +23,7 @@ import {
 } from "./match.js";
 import { matchesInputFilters, parseInvocation } from "../invocation.js";
 import { NormalizedDiscordMessageEventSchema } from "./events.js";
+import { limitContextEmbeds } from "./embed-budget.js";
 import type {
   DiscordMessageEmbed,
   NormalizedDiscordContextMessage,
@@ -250,7 +251,7 @@ async function materializeDiscordContext(
       connectionId: event.connection_id,
     },
   );
-  return {
+  const context = {
     discord: {
       referenced_message: referencedMessage,
       thread:
@@ -259,6 +260,8 @@ async function materializeDiscordContext(
           : { ...event.trigger_message.thread, messages: contextMessages },
     },
   };
+  limitContextEmbeds(context);
+  return context;
 }
 
 type DiscordReactionHooks = Pick<

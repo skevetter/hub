@@ -16,14 +16,21 @@ export interface DiscordEmbedSource {
 
 type Take = (text: string | null) => string | undefined;
 
+/** A cut that lands between the halves of a surrogate pair would leave a lone surrogate. */
+function trimToWholeCharacters(kept: string, fullLength: number): string {
+  const last = kept.charCodeAt(kept.length - 1);
+  const splitsPair = kept.length < fullLength && last >= 0xd800 && last <= 0xdbff;
+  return splitsPair ? kept.slice(0, -1) : kept;
+}
+
 /** Hands out text until the shared budget is spent, so one message cannot grow the context. */
 function createTextBudget(limit: number): Take {
   let remaining = limit;
   return (text) => {
     if (text === null || text.length === 0 || remaining === 0) return undefined;
-    const kept = text.slice(0, remaining);
+    const kept = trimToWholeCharacters(text.slice(0, remaining), text.length);
     remaining -= kept.length;
-    return kept;
+    return kept.length === 0 ? undefined : kept;
   };
 }
 
