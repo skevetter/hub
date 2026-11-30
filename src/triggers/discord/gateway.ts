@@ -4,7 +4,7 @@ import type { TriggerHandler, TriggerSource } from "../index.js";
 import type { ProviderEventDropReasonCode } from "../drop-reason.js";
 import { logProviderEventIntake } from "../audit.js";
 import { reportFailure } from "../../failures/index.js";
-import { DiscordLoginTimeoutError } from "./bot.js";
+import { isDiscordStartupUnavailable } from "./bot.js";
 import type { DiscordBotClient } from "./bot.js";
 import { NormalizedDiscordMessageEventSchema } from "./events.js";
 import type { NormalizedDiscordMessageEvent } from "./events.js";
@@ -62,16 +62,17 @@ export function createDiscordGatewaySource(
   };
 }
 
-// A silent Gateway must not hold back HTTP or the other providers, so a login timeout
-// leaves only Discord unavailable. Any other start failure still aborts startup.
+// A silent or throttled Gateway must not hold back HTTP or the other providers, so a login
+// timeout or an exhausted discovery rate limit leaves only Discord unavailable. Any other
+// start failure still aborts startup.
 async function startBot(bot: DiscordBotClient): Promise<boolean> {
   try {
     await bot.start();
     return true;
   } catch (error) {
-    if (!(error instanceof DiscordLoginTimeoutError)) throw error;
+    if (!isDiscordStartupUnavailable(error)) throw error;
     reportFailure(error, {
-      operation: "discord.gateway.login-timeout",
+      operation: "discord.gateway.startup-unavailable",
       component: "triggers",
       provider: "discord",
     });

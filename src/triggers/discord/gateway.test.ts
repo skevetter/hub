@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { Client } from "discord.js";
+import { Client, RateLimitError } from "discord.js";
 import { afterEach, describe, it, vi } from "vitest";
 import type { ProviderEventAcceptance } from "../../db/types.js";
 import type { ExternalTrigger } from "../index.js";
@@ -38,6 +38,35 @@ describe("Discord gateway source", () => {
     assert.equal(start.mock.calls.length, 1);
     assert.equal(subscribeMessage.mock.calls.length, 0);
     assert.equal(subscribeGuildDelete.mock.calls.length, 0);
+    await source.stop();
+  });
+
+  it("stays unavailable instead of failing startup when discovery stays rate limited", async () => {
+    const bot = new MemoryDiscordBotClient({ selfUserId: "900" });
+    const limited = new RateLimitError({
+      timeToReset: 100,
+      limit: 1,
+      method: "GET",
+      hash: "discovery",
+      url: "https://discord.test/api/v10/gateway/bot",
+      route: "/gateway/bot",
+      majorParameter: "global",
+      global: false,
+      retryAfter: 100,
+      sublimitTimeout: 0,
+      scope: "user",
+    });
+    vi.spyOn(bot, "start").mockRejectedValueOnce(limited);
+    const subscribeMessage = vi.spyOn(bot, "onMessageCreate");
+    const source = createDiscordGatewaySource({
+      bot,
+      accept: idleAccept,
+      applyGuildDelete: async () => undefined,
+    });
+
+    await source.start(async () => undefined);
+
+    assert.equal(subscribeMessage.mock.calls.length, 0);
     await source.stop();
   });
 

@@ -4,6 +4,7 @@ import {
   DefaultRestOptions,
   DiscordAPIError,
   GatewayIntentBits,
+  RateLimitError,
   RESTJSONErrorCodes,
   type GuildBasedChannel,
   type Message,
@@ -72,6 +73,12 @@ export class DiscordLoginTimeoutError extends Error {
   }
 }
 
+// Failures that mean Discord is slow or throttling, not misconfigured: they leave only
+// Discord unavailable instead of stopping Hub.
+export function isDiscordStartupUnavailable(error: unknown): boolean {
+  return error instanceof DiscordLoginTimeoutError || error instanceof RateLimitError;
+}
+
 interface LoginStartup {
   cancellation: AbortController;
   deadline: ReturnType<typeof createLoginDeadline> | undefined;
@@ -104,7 +111,9 @@ async function loginWithDeadline(
   options: CreateDiscordBotClientOptions,
   startup: LoginStartup,
 ) {
-  const deadline = createLoginDeadline(options.loginTimeoutMs ?? DISCORD_LOGIN_TIMEOUT_MS);
+  const deadline = createLoginDeadline(
+    Math.min(options.loginTimeoutMs ?? DISCORD_LOGIN_TIMEOUT_MS, MAX_TIMER_MS),
+  );
   startup.deadline = deadline;
   try {
     const login = client.login(options.token);
