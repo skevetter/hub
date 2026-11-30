@@ -1,22 +1,16 @@
 import assert from "node:assert/strict";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  createMemoryHistory,
-  createRouter,
-  Outlet,
-  RouterProvider,
-  type AnyRouter,
-} from "@tanstack/react-router";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { Outlet, RouterProvider } from "@tanstack/react-router";
 import { renderToStaticMarkup } from "react-dom/server";
 import type * as ReactStart from "@tanstack/react-start";
 import type * as ProjectContext from "../projects/context.js";
 import type * as Functions from "./functions.js";
 import { afterEach, beforeEach, describe, it, vi } from "vitest";
 import { respondOk } from "../contract/respond.js";
-import { routeTree } from "../routeTree.gen.js";
 import { Route as RootRoute } from "../routes/__root.js";
 import { Route as ShellRoute } from "../routes/_shell.js";
 import { dashboardWithRuns } from "../test-utils/activity-dashboard.js";
+import { loadRoute, type LoadedRoute } from "../test-utils/load-route.js";
 import type { ActivityFilters } from "./activity-query.js";
 
 type ActivityRequest = ActivityFilters & { limit: number; cursor?: string | undefined };
@@ -46,13 +40,6 @@ vi.mock("./functions.js", async (importOriginal) => ({
 
 const TOTAL = 60;
 
-/** A node router reports a loader redirect where a browser would follow it, so follow it here. */
-async function settled(router: AnyRouter) {
-  for (let hops = 0; hops < 3 && router.state.redirect !== undefined; hops += 1) {
-    await router.navigate({ ...router.state.redirect.options, replace: true });
-  }
-}
-
 describe("activity paging through the router", () => {
   const originals = {
     root: RootRoute.options.component,
@@ -78,29 +65,27 @@ describe("activity paging through the router", () => {
   }
 
   async function open(path: string) {
-    const client = new QueryClient();
-    const router = createRouter({
-      routeTree,
-      history: createMemoryHistory({ initialEntries: [path] }),
-      context: { queryClient: client },
-    });
-    await router.load();
-    await settled(router);
+    let current: LoadedRoute = await loadRoute(path);
     const render = () =>
       renderToStaticMarkup(
-        <QueryClientProvider client={client}>
-          <RouterProvider router={router} />
+        <QueryClientProvider client={current.queryClient}>
+          <RouterProvider router={current.router} />
         </QueryClientProvider>,
       );
-    /** Follows the link the reader would press, then renders what the router settles on. */
+    /** Requests the page the link the reader would press points to, then renders it. */
     const follow = async (label: "Newer" | "Older") => {
       const href = linkTo(render(), label);
       assert.ok(href, `${label} should be a link`);
-      await router.navigate({ href });
-      await settled(router);
+      current = await loadRoute(href);
       return render();
     };
-    return { router, render, follow };
+    return {
+      get router() {
+        return current.router;
+      },
+      render,
+      follow,
+    };
   }
 
   const linkTo = (html: string, label: string) =>
@@ -139,27 +124,27 @@ describe("activity paging through the router", () => {
     const before = (await dashboard.activityPage(request, "acme", { limit: 100 })).activity.map(
       ({ id }) => id,
     );
-    const { follow, router } = await open("/o/acme/activity?size=25");
-    const second = await follow("Older");
+    const page = await open("/o/acme/activity?size=25");
+    const second = await page.follow("Older");
     assert.deepEqual(runIds(second), before.slice(25, 50));
 
     await addRuns(5);
-    const newer = await follow("Newer");
+    const newer = await page.follow("Newer");
     assert.deepEqual(runIds(newer), before.slice(0, 25));
     assert.equal(summary(newer), undefined);
     assert.match(newer, />25 runs</u);
-    assert.equal(router.state.location.search.cursor !== undefined, true);
+    assert.equal(page.router.state.location.search.cursor !== undefined, true);
 
-    const live = await follow("Newer");
+    const live = await page.follow("Newer");
     assert.equal(summary(live), "1 to 25");
-    assert.deepEqual({ ...router.state.location.search }, { size: 25 });
+    assert.deepEqual({ ...page.router.state.location.search }, { size: 25 });
   });
 
   it("shows the same rows when a page address is reloaded", async () => {
     await setup();
-    const { follow, router } = await open("/o/acme/activity");
-    const second = await follow("Older");
-    const reloaded = await open(router.state.location.href);
+    const page = await open("/o/acme/activity");
+    const second = await page.follow("Older");
+    const reloaded = await open(page.router.state.location.href);
     assert.deepEqual(runIds(reloaded.render()), runIds(second));
     assert.equal(summary(reloaded.render()), "16 to 30");
   });
@@ -185,11 +170,14 @@ describe("activity paging through the router", () => {
 
   it("preserves filters and size when paging and removes an incompatible cursor", async () => {
     await setup();
-    const { follow, router, render } = await open("/o/acme/activity?status=running&size=25");
-    assert.equal(runIds(render()).length, 25);
-    assert.equal(summary(await follow("Older")), "26 to 50");
-    const { cursor } = router.state.location.search;
-    assert.deepEqual({ ...router.state.location.search }, { status: "running", size: 25, cursor });
+    const page = await open("/o/acme/activity?status=running&size=25");
+    assert.equal(runIds(page.render()).length, 25);
+    assert.equal(summary(await page.follow("Older")), "26 to 50");
+    const { cursor } = page.router.state.location.search;
+    assert.deepEqual(
+      { ...page.router.state.location.search },
+      { status: "running", size: 25, cursor },
+    );
     const changed = await open(
       `/o/acme/activity?status=running&provider=manual&size=25&cursor=${cursor}`,
     );
@@ -211,24 +199,13 @@ describe("activity paging through the router", () => {
   it("keeps the pager on screen, inert, while the next page loads", async () => {
     await setup();
     const { router, render } = await open("/o/acme/activity");
-    const href = linkTo(render(), "Older")!;
-    const serve = state.serve!;
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    state.serve = async (cursor) => {
-      await held;
-      return serve(cursor);
-    };
-    const pending = router.navigate({ href });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // A server router never navigates, so the loading state a browser shows is set directly.
+    router.stores.status.set("pending");
     const during = render();
     assert.match(during, /<nav[^>]*aria-busy="true"/u);
     assert.match(during, /aria-disabled="true"[^>]*>Older/u);
     assert.equal(summary(during), "1 to 15");
-    release();
-    await pending;
+    router.stores.status.set("idle");
     assert.match(render(), /<nav[^>]*aria-busy="false"/u);
   });
 });

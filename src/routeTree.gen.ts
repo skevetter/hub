@@ -9,74 +9,73 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as WebhookRouteImport } from './routes/webhook'
-import { Route as HealthRouteImport } from './routes/health'
 import { Route as ShellRouteImport } from './routes/_shell'
+import { Route as HealthRouteImport } from './routes/health'
+import { Route as WebhookRouteImport } from './routes/webhook'
 import { Route as ShellIndexRouteImport } from './routes/_shell/index'
-import { Route as TestTriggerRouteImport } from './routes/test/trigger'
-import { Route as TestStripeCheckoutRouteImport } from './routes/test/stripe-checkout'
-import { Route as TestSmokeRouteImport } from './routes/test/smoke'
-import { Route as AssetsSplatRouteImport } from './routes/assets/$'
-import { Route as ApiReferenceRouteImport } from './routes/api/reference'
-import { Route as ApiOpenapiDotjsonRouteImport } from './routes/api/openapi[.]json'
-import { Route as ApiSplatRouteImport } from './routes/api/$'
-import { Route as ShellTriggersRouteImport } from './routes/_shell/triggers'
-import { Route as ShellOperatorRouteImport } from './routes/_shell/operator'
-import { Route as ShellConnectionsRouteImport } from './routes/_shell/connections'
-import { Route as ShellCliLoginRouteImport } from './routes/_shell/cli-login'
 import { Route as ShellAppsRouteImport } from './routes/_shell/apps'
-import { Route as ApiV1CliAuthorizationsRouteImport } from './routes/api/v1/cli-authorizations'
-import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
-import { Route as ApiDaemonsEnrollRouteImport } from './routes/api/daemons/enroll'
-import { Route as ApiDaemonsDaemonIdRouteImport } from './routes/api/daemons/$daemonId'
-import { Route as ApiBillingWebhookRouteImport } from './routes/api/billing/webhook'
-import { Route as ApiBillingPlansRouteImport } from './routes/api/billing/plans'
-import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
-import { Route as AgentSessionsSessionIdMcpRouteImport } from './routes/agent-sessions/$sessionId/mcp'
-import { Route as AgentExecutionsExecutionIdMcpRouteImport } from './routes/agent-executions/$executionId/mcp'
+import { Route as ShellCliLoginRouteImport } from './routes/_shell/cli-login'
+import { Route as ShellConnectionsRouteImport } from './routes/_shell/connections'
+import { Route as ShellOperatorRouteImport } from './routes/_shell/operator'
+import { Route as ShellTriggersRouteImport } from './routes/_shell/triggers'
+import { Route as ApiSplatRouteImport } from './routes/api/$'
+import { Route as ApiOpenapiDotjsonRouteImport } from './routes/api/openapi[.]json'
+import { Route as ApiReferenceRouteImport } from './routes/api/reference'
+import { Route as AssetsSplatRouteImport } from './routes/assets/$'
+import { Route as TestSmokeRouteImport } from './routes/test/smoke'
+import { Route as TestStripeCheckoutRouteImport } from './routes/test/stripe-checkout'
+import { Route as TestTriggerRouteImport } from './routes/test/trigger'
 import { Route as ShellOOrganizationSlugRouteRouteImport } from './routes/_shell/o/$organizationSlug/route'
+import { Route as AgentExecutionsExecutionIdMcpRouteImport } from './routes/agent-executions/$executionId/mcp'
+import { Route as AgentSessionsSessionIdMcpRouteImport } from './routes/agent-sessions/$sessionId/mcp'
+import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiBillingPlansRouteImport } from './routes/api/billing/plans'
+import { Route as ApiBillingWebhookRouteImport } from './routes/api/billing/webhook'
+import { Route as ApiDaemonsDaemonIdRouteImport } from './routes/api/daemons/$daemonId'
+import { Route as ApiDaemonsEnrollRouteImport } from './routes/api/daemons/enroll'
+import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
+import { Route as ApiV1CliAuthorizationsRouteImport } from './routes/api/v1/cli-authorizations'
 import { Route as ShellOOrganizationSlugIndexRouteImport } from './routes/_shell/o/$organizationSlug/index'
-import { Route as ApiV1CliAuthorizationsPollRouteImport } from './routes/api/v1/cli-authorizations/poll'
-import { Route as ApiIntegrationsSlackEventsRouteImport } from './routes/api/integrations/slack/events'
-import { Route as ApiIntegrationsSlackCallbackRouteImport } from './routes/api/integrations/slack/callback'
-import { Route as ApiIntegrationsLinearEventsRouteImport } from './routes/api/integrations/linear/events'
-import { Route as ApiIntegrationsLinearCallbackRouteImport } from './routes/api/integrations/linear/callback'
-import { Route as ApiIntegrationsGithubSetupRouteImport } from './routes/api/integrations/github/setup'
-import { Route as ApiIntegrationsGithubCallbackRouteImport } from './routes/api/integrations/github/callback'
-import { Route as ApiIntegrationsDiscordCallbackRouteImport } from './routes/api/integrations/discord/callback'
-import { Route as AgentExecutionsExecutionIdAttachmentsAttachmentIdRouteImport } from './routes/agent-executions/$executionId/attachments/$attachmentId'
-import { Route as ShellOOrganizationSlugTriggersRouteImport } from './routes/_shell/o/$organizationSlug/triggers'
-import { Route as ShellOOrganizationSlugSettingsRouteImport } from './routes/_shell/o/$organizationSlug/settings'
-import { Route as ShellOOrganizationSlugSessionsRouteImport } from './routes/_shell/o/$organizationSlug/sessions'
-import { Route as ShellOOrganizationSlugHomeRouteImport } from './routes/_shell/o/$organizationSlug/home'
-import { Route as ShellOOrganizationSlugDaemonsRouteImport } from './routes/_shell/o/$organizationSlug/daemons'
-import { Route as ShellOOrganizationSlugConnectionsRouteImport } from './routes/_shell/o/$organizationSlug/connections'
 import { Route as ShellOOrganizationSlugActivityRouteImport } from './routes/_shell/o/$organizationSlug/activity'
-import { Route as ShellOOrganizationSlugTriggersIndexRouteImport } from './routes/_shell/o/$organizationSlug/triggers/index'
-import { Route as ShellOOrganizationSlugSettingsIndexRouteImport } from './routes/_shell/o/$organizationSlug/settings/index'
-import { Route as ShellOOrganizationSlugSessionsIndexRouteImport } from './routes/_shell/o/$organizationSlug/sessions/index'
+import { Route as ShellOOrganizationSlugConnectionsRouteImport } from './routes/_shell/o/$organizationSlug/connections'
+import { Route as ShellOOrganizationSlugDaemonsRouteImport } from './routes/_shell/o/$organizationSlug/daemons'
+import { Route as ShellOOrganizationSlugHomeRouteImport } from './routes/_shell/o/$organizationSlug/home'
+import { Route as ShellOOrganizationSlugSessionsRouteImport } from './routes/_shell/o/$organizationSlug/sessions'
+import { Route as ShellOOrganizationSlugSettingsRouteImport } from './routes/_shell/o/$organizationSlug/settings'
+import { Route as ShellOOrganizationSlugTriggersRouteImport } from './routes/_shell/o/$organizationSlug/triggers'
+import { Route as AgentExecutionsExecutionIdAttachmentsAttachmentIdRouteImport } from './routes/agent-executions/$executionId/attachments/$attachmentId'
+import { Route as ApiIntegrationsDiscordCallbackRouteImport } from './routes/api/integrations/discord/callback'
+import { Route as ApiIntegrationsGithubCallbackRouteImport } from './routes/api/integrations/github/callback'
+import { Route as ApiIntegrationsGithubSetupRouteImport } from './routes/api/integrations/github/setup'
+import { Route as ApiIntegrationsLinearCallbackRouteImport } from './routes/api/integrations/linear/callback'
+import { Route as ApiIntegrationsLinearEventsRouteImport } from './routes/api/integrations/linear/events'
+import { Route as ApiIntegrationsSlackCallbackRouteImport } from './routes/api/integrations/slack/callback'
+import { Route as ApiIntegrationsSlackEventsRouteImport } from './routes/api/integrations/slack/events'
+import { Route as ApiV1CliAuthorizationsPollRouteImport } from './routes/api/v1/cli-authorizations/poll'
 import { Route as ShellOOrganizationSlugActivityIndexRouteImport } from './routes/_shell/o/$organizationSlug/activity/index'
-import { Route as ApiV1RunsRunIdEventsRouteImport } from './routes/api/v1/runs/$runId/events'
-import { Route as ApiV1InteractiveSessionsSessionIdEventsRouteImport } from './routes/api/v1/interactive-sessions/$sessionId/events'
-import { Route as ShellOOrganizationSlugTriggersTriggerIdRouteImport } from './routes/_shell/o/$organizationSlug/triggers/$triggerId'
-import { Route as ShellOOrganizationSlugSettingsUsageRouteImport } from './routes/_shell/o/$organizationSlug/settings/usage'
-import { Route as ShellOOrganizationSlugSettingsTeamRouteImport } from './routes/_shell/o/$organizationSlug/settings/team'
-import { Route as ShellOOrganizationSlugSettingsInstanceRouteImport } from './routes/_shell/o/$organizationSlug/settings/instance'
-import { Route as ShellOOrganizationSlugSettingsBillingRouteImport } from './routes/_shell/o/$organizationSlug/settings/billing'
-import { Route as ShellOOrganizationSlugSettingsApiKeysRouteImport } from './routes/_shell/o/$organizationSlug/settings/api-keys'
-import { Route as ShellOOrganizationSlugSessionsProfilesRouteImport } from './routes/_shell/o/$organizationSlug/sessions/profiles'
-import { Route as ShellOOrganizationSlugSessionsNewRouteImport } from './routes/_shell/o/$organizationSlug/sessions/new'
-import { Route as ShellOOrganizationSlugSessionsSessionIdRouteImport } from './routes/_shell/o/$organizationSlug/sessions/$sessionId'
 import { Route as ShellOOrganizationSlugActivityRunIdRouteImport } from './routes/_shell/o/$organizationSlug/activity/$runId'
-import { Route as ShellOOrganizationSlugTriggersTriggerIdIndexRouteImport } from './routes/_shell/o/$organizationSlug/triggers/$triggerId/index'
+import { Route as ShellOOrganizationSlugSessionsIndexRouteImport } from './routes/_shell/o/$organizationSlug/sessions/index'
+import { Route as ShellOOrganizationSlugSessionsSessionIdRouteImport } from './routes/_shell/o/$organizationSlug/sessions/$sessionId'
+import { Route as ShellOOrganizationSlugSessionsNewRouteImport } from './routes/_shell/o/$organizationSlug/sessions/new'
+import { Route as ShellOOrganizationSlugSessionsProfilesRouteImport } from './routes/_shell/o/$organizationSlug/sessions/profiles'
+import { Route as ShellOOrganizationSlugSettingsIndexRouteImport } from './routes/_shell/o/$organizationSlug/settings/index'
+import { Route as ShellOOrganizationSlugSettingsApiKeysRouteImport } from './routes/_shell/o/$organizationSlug/settings/api-keys'
+import { Route as ShellOOrganizationSlugSettingsBillingRouteImport } from './routes/_shell/o/$organizationSlug/settings/billing'
+import { Route as ShellOOrganizationSlugSettingsInstanceRouteImport } from './routes/_shell/o/$organizationSlug/settings/instance'
+import { Route as ShellOOrganizationSlugSettingsTeamRouteImport } from './routes/_shell/o/$organizationSlug/settings/team'
+import { Route as ShellOOrganizationSlugSettingsUsageRouteImport } from './routes/_shell/o/$organizationSlug/settings/usage'
+import { Route as ShellOOrganizationSlugTriggersIndexRouteImport } from './routes/_shell/o/$organizationSlug/triggers/index'
+import { Route as ShellOOrganizationSlugTriggersTriggerIdRouteImport } from './routes/_shell/o/$organizationSlug/triggers/$triggerId'
+import { Route as ApiV1InteractiveSessionsSessionIdEventsRouteImport } from './routes/api/v1/interactive-sessions/$sessionId/events'
+import { Route as ApiV1RunsRunIdEventsRouteImport } from './routes/api/v1/runs/$runId/events'
 import { Route as ShellOOrganizationSlugSettingsInstanceIndexRouteImport } from './routes/_shell/o/$organizationSlug/settings/instance/index'
-import { Route as ShellOOrganizationSlugTriggersTriggerIdEditRouteImport } from './routes/_shell/o/$organizationSlug/triggers/$triggerId/edit'
-import { Route as ShellOOrganizationSlugSettingsInstanceOperatorRouteImport } from './routes/_shell/o/$organizationSlug/settings/instance/operator'
 import { Route as ShellOOrganizationSlugSettingsInstanceAppsRouteImport } from './routes/_shell/o/$organizationSlug/settings/instance/apps'
+import { Route as ShellOOrganizationSlugSettingsInstanceOperatorRouteImport } from './routes/_shell/o/$organizationSlug/settings/instance/operator'
+import { Route as ShellOOrganizationSlugTriggersTriggerIdIndexRouteImport } from './routes/_shell/o/$organizationSlug/triggers/$triggerId/index'
+import { Route as ShellOOrganizationSlugTriggersTriggerIdEditRouteImport } from './routes/_shell/o/$organizationSlug/triggers/$triggerId/edit'
 
-const WebhookRoute = WebhookRouteImport.update({
-  id: '/webhook',
-  path: '/webhook',
+const ShellRoute = ShellRouteImport.update({
+  id: '/_shell',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HealthRoute = HealthRouteImport.update({
@@ -84,8 +83,9 @@ const HealthRoute = HealthRouteImport.update({
   path: '/health',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ShellRoute = ShellRouteImport.update({
-  id: '/_shell',
+const WebhookRoute = WebhookRouteImport.update({
+  id: '/webhook',
+  path: '/webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShellIndexRoute = ShellIndexRouteImport.update({
@@ -93,54 +93,9 @@ const ShellIndexRoute = ShellIndexRouteImport.update({
   path: '/',
   getParentRoute: () => ShellRoute,
 } as any)
-const TestTriggerRoute = TestTriggerRouteImport.update({
-  id: '/test/trigger',
-  path: '/test/trigger',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TestStripeCheckoutRoute = TestStripeCheckoutRouteImport.update({
-  id: '/test/stripe-checkout',
-  path: '/test/stripe-checkout',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TestSmokeRoute = TestSmokeRouteImport.update({
-  id: '/test/smoke',
-  path: '/test/smoke',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AssetsSplatRoute = AssetsSplatRouteImport.update({
-  id: '/assets/$',
-  path: '/assets/$',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiReferenceRoute = ApiReferenceRouteImport.update({
-  id: '/api/reference',
-  path: '/api/reference',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiOpenapiDotjsonRoute = ApiOpenapiDotjsonRouteImport.update({
-  id: '/api/openapi.json',
-  path: '/api/openapi.json',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiSplatRoute = ApiSplatRouteImport.update({
-  id: '/api/$',
-  path: '/api/$',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ShellTriggersRoute = ShellTriggersRouteImport.update({
-  id: '/triggers',
-  path: '/triggers',
-  getParentRoute: () => ShellRoute,
-} as any)
-const ShellOperatorRoute = ShellOperatorRouteImport.update({
-  id: '/operator',
-  path: '/operator',
-  getParentRoute: () => ShellRoute,
-} as any)
-const ShellConnectionsRoute = ShellConnectionsRouteImport.update({
-  id: '/connections',
-  path: '/connections',
+const ShellAppsRoute = ShellAppsRouteImport.update({
+  id: '/apps',
+  path: '/apps',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellCliLoginRoute = ShellCliLoginRouteImport.update({
@@ -148,51 +103,61 @@ const ShellCliLoginRoute = ShellCliLoginRouteImport.update({
   path: '/cli-login',
   getParentRoute: () => ShellRoute,
 } as any)
-const ShellAppsRoute = ShellAppsRouteImport.update({
-  id: '/apps',
-  path: '/apps',
+const ShellConnectionsRoute = ShellConnectionsRouteImport.update({
+  id: '/connections',
+  path: '/connections',
   getParentRoute: () => ShellRoute,
 } as any)
-const ApiV1CliAuthorizationsRoute = ApiV1CliAuthorizationsRouteImport.update({
-  id: '/api/v1/cli-authorizations',
-  path: '/api/v1/cli-authorizations',
+const ShellOperatorRoute = ShellOperatorRouteImport.update({
+  id: '/operator',
+  path: '/operator',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellTriggersRoute = ShellTriggersRouteImport.update({
+  id: '/triggers',
+  path: '/triggers',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ApiSplatRoute = ApiSplatRouteImport.update({
+  id: '/api/$',
+  path: '/api/$',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
-  id: '/api/v1/$',
-  path: '/api/v1/$',
+const ApiOpenapiDotjsonRoute = ApiOpenapiDotjsonRouteImport.update({
+  id: '/api/openapi.json',
+  path: '/api/openapi.json',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiDaemonsEnrollRoute = ApiDaemonsEnrollRouteImport.update({
-  id: '/api/daemons/enroll',
-  path: '/api/daemons/enroll',
+const ApiReferenceRoute = ApiReferenceRouteImport.update({
+  id: '/api/reference',
+  path: '/api/reference',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiDaemonsDaemonIdRoute = ApiDaemonsDaemonIdRouteImport.update({
-  id: '/api/daemons/$daemonId',
-  path: '/api/daemons/$daemonId',
+const AssetsSplatRoute = AssetsSplatRouteImport.update({
+  id: '/assets/$',
+  path: '/assets/$',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiBillingWebhookRoute = ApiBillingWebhookRouteImport.update({
-  id: '/api/billing/webhook',
-  path: '/api/billing/webhook',
+const TestSmokeRoute = TestSmokeRouteImport.update({
+  id: '/test/smoke',
+  path: '/test/smoke',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiBillingPlansRoute = ApiBillingPlansRouteImport.update({
-  id: '/api/billing/plans',
-  path: '/api/billing/plans',
+const TestStripeCheckoutRoute = TestStripeCheckoutRouteImport.update({
+  id: '/test/stripe-checkout',
+  path: '/test/stripe-checkout',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
-  id: '/api/auth/$',
-  path: '/api/auth/$',
+const TestTriggerRoute = TestTriggerRouteImport.update({
+  id: '/test/trigger',
+  path: '/test/trigger',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AgentSessionsSessionIdMcpRoute =
-  AgentSessionsSessionIdMcpRouteImport.update({
-    id: '/agent-sessions/$sessionId/mcp',
-    path: '/agent-sessions/$sessionId/mcp',
-    getParentRoute: () => rootRouteImport,
+const ShellOOrganizationSlugRouteRoute =
+  ShellOOrganizationSlugRouteRouteImport.update({
+    id: '/o/$organizationSlug',
+    path: '/o/$organizationSlug',
+    getParentRoute: () => ShellRoute,
   } as any)
 const AgentExecutionsExecutionIdMcpRoute =
   AgentExecutionsExecutionIdMcpRouteImport.update({
@@ -200,106 +165,51 @@ const AgentExecutionsExecutionIdMcpRoute =
     path: '/agent-executions/$executionId/mcp',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ShellOOrganizationSlugRouteRoute =
-  ShellOOrganizationSlugRouteRouteImport.update({
-    id: '/o/$organizationSlug',
-    path: '/o/$organizationSlug',
-    getParentRoute: () => ShellRoute,
+const AgentSessionsSessionIdMcpRoute =
+  AgentSessionsSessionIdMcpRouteImport.update({
+    id: '/agent-sessions/$sessionId/mcp',
+    path: '/agent-sessions/$sessionId/mcp',
+    getParentRoute: () => rootRouteImport,
   } as any)
+const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
+  id: '/api/auth/$',
+  path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBillingPlansRoute = ApiBillingPlansRouteImport.update({
+  id: '/api/billing/plans',
+  path: '/api/billing/plans',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBillingWebhookRoute = ApiBillingWebhookRouteImport.update({
+  id: '/api/billing/webhook',
+  path: '/api/billing/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDaemonsDaemonIdRoute = ApiDaemonsDaemonIdRouteImport.update({
+  id: '/api/daemons/$daemonId',
+  path: '/api/daemons/$daemonId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDaemonsEnrollRoute = ApiDaemonsEnrollRouteImport.update({
+  id: '/api/daemons/enroll',
+  path: '/api/daemons/enroll',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
+  id: '/api/v1/$',
+  path: '/api/v1/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1CliAuthorizationsRoute = ApiV1CliAuthorizationsRouteImport.update({
+  id: '/api/v1/cli-authorizations',
+  path: '/api/v1/cli-authorizations',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ShellOOrganizationSlugIndexRoute =
   ShellOOrganizationSlugIndexRouteImport.update({
     id: '/',
     path: '/',
-    getParentRoute: () => ShellOOrganizationSlugRouteRoute,
-  } as any)
-const ApiV1CliAuthorizationsPollRoute =
-  ApiV1CliAuthorizationsPollRouteImport.update({
-    id: '/poll',
-    path: '/poll',
-    getParentRoute: () => ApiV1CliAuthorizationsRoute,
-  } as any)
-const ApiIntegrationsSlackEventsRoute =
-  ApiIntegrationsSlackEventsRouteImport.update({
-    id: '/api/integrations/slack/events',
-    path: '/api/integrations/slack/events',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ApiIntegrationsSlackCallbackRoute =
-  ApiIntegrationsSlackCallbackRouteImport.update({
-    id: '/api/integrations/slack/callback',
-    path: '/api/integrations/slack/callback',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ApiIntegrationsLinearEventsRoute =
-  ApiIntegrationsLinearEventsRouteImport.update({
-    id: '/api/integrations/linear/events',
-    path: '/api/integrations/linear/events',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ApiIntegrationsLinearCallbackRoute =
-  ApiIntegrationsLinearCallbackRouteImport.update({
-    id: '/api/integrations/linear/callback',
-    path: '/api/integrations/linear/callback',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ApiIntegrationsGithubSetupRoute =
-  ApiIntegrationsGithubSetupRouteImport.update({
-    id: '/api/integrations/github/setup',
-    path: '/api/integrations/github/setup',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ApiIntegrationsGithubCallbackRoute =
-  ApiIntegrationsGithubCallbackRouteImport.update({
-    id: '/api/integrations/github/callback',
-    path: '/api/integrations/github/callback',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ApiIntegrationsDiscordCallbackRoute =
-  ApiIntegrationsDiscordCallbackRouteImport.update({
-    id: '/api/integrations/discord/callback',
-    path: '/api/integrations/discord/callback',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const AgentExecutionsExecutionIdAttachmentsAttachmentIdRoute =
-  AgentExecutionsExecutionIdAttachmentsAttachmentIdRouteImport.update({
-    id: '/agent-executions/$executionId/attachments/$attachmentId',
-    path: '/agent-executions/$executionId/attachments/$attachmentId',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ShellOOrganizationSlugTriggersRoute =
-  ShellOOrganizationSlugTriggersRouteImport.update({
-    id: '/triggers',
-    path: '/triggers',
-    getParentRoute: () => ShellOOrganizationSlugRouteRoute,
-  } as any)
-const ShellOOrganizationSlugSettingsRoute =
-  ShellOOrganizationSlugSettingsRouteImport.update({
-    id: '/settings',
-    path: '/settings',
-    getParentRoute: () => ShellOOrganizationSlugRouteRoute,
-  } as any)
-const ShellOOrganizationSlugSessionsRoute =
-  ShellOOrganizationSlugSessionsRouteImport.update({
-    id: '/sessions',
-    path: '/sessions',
-    getParentRoute: () => ShellOOrganizationSlugRouteRoute,
-  } as any)
-const ShellOOrganizationSlugHomeRoute =
-  ShellOOrganizationSlugHomeRouteImport.update({
-    id: '/home',
-    path: '/home',
-    getParentRoute: () => ShellOOrganizationSlugRouteRoute,
-  } as any)
-const ShellOOrganizationSlugDaemonsRoute =
-  ShellOOrganizationSlugDaemonsRouteImport.update({
-    id: '/daemons',
-    path: '/daemons',
-    getParentRoute: () => ShellOOrganizationSlugRouteRoute,
-  } as any)
-const ShellOOrganizationSlugConnectionsRoute =
-  ShellOOrganizationSlugConnectionsRouteImport.update({
-    id: '/connections',
-    path: '/connections',
     getParentRoute: () => ShellOOrganizationSlugRouteRoute,
   } as any)
 const ShellOOrganizationSlugActivityRoute =
@@ -308,23 +218,95 @@ const ShellOOrganizationSlugActivityRoute =
     path: '/activity',
     getParentRoute: () => ShellOOrganizationSlugRouteRoute,
   } as any)
-const ShellOOrganizationSlugTriggersIndexRoute =
-  ShellOOrganizationSlugTriggersIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => ShellOOrganizationSlugTriggersRoute,
+const ShellOOrganizationSlugConnectionsRoute =
+  ShellOOrganizationSlugConnectionsRouteImport.update({
+    id: '/connections',
+    path: '/connections',
+    getParentRoute: () => ShellOOrganizationSlugRouteRoute,
   } as any)
-const ShellOOrganizationSlugSettingsIndexRoute =
-  ShellOOrganizationSlugSettingsIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
+const ShellOOrganizationSlugDaemonsRoute =
+  ShellOOrganizationSlugDaemonsRouteImport.update({
+    id: '/daemons',
+    path: '/daemons',
+    getParentRoute: () => ShellOOrganizationSlugRouteRoute,
   } as any)
-const ShellOOrganizationSlugSessionsIndexRoute =
-  ShellOOrganizationSlugSessionsIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => ShellOOrganizationSlugSessionsRoute,
+const ShellOOrganizationSlugHomeRoute =
+  ShellOOrganizationSlugHomeRouteImport.update({
+    id: '/home',
+    path: '/home',
+    getParentRoute: () => ShellOOrganizationSlugRouteRoute,
+  } as any)
+const ShellOOrganizationSlugSessionsRoute =
+  ShellOOrganizationSlugSessionsRouteImport.update({
+    id: '/sessions',
+    path: '/sessions',
+    getParentRoute: () => ShellOOrganizationSlugRouteRoute,
+  } as any)
+const ShellOOrganizationSlugSettingsRoute =
+  ShellOOrganizationSlugSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
+    getParentRoute: () => ShellOOrganizationSlugRouteRoute,
+  } as any)
+const ShellOOrganizationSlugTriggersRoute =
+  ShellOOrganizationSlugTriggersRouteImport.update({
+    id: '/triggers',
+    path: '/triggers',
+    getParentRoute: () => ShellOOrganizationSlugRouteRoute,
+  } as any)
+const AgentExecutionsExecutionIdAttachmentsAttachmentIdRoute =
+  AgentExecutionsExecutionIdAttachmentsAttachmentIdRouteImport.update({
+    id: '/agent-executions/$executionId/attachments/$attachmentId',
+    path: '/agent-executions/$executionId/attachments/$attachmentId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiIntegrationsDiscordCallbackRoute =
+  ApiIntegrationsDiscordCallbackRouteImport.update({
+    id: '/api/integrations/discord/callback',
+    path: '/api/integrations/discord/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiIntegrationsGithubCallbackRoute =
+  ApiIntegrationsGithubCallbackRouteImport.update({
+    id: '/api/integrations/github/callback',
+    path: '/api/integrations/github/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiIntegrationsGithubSetupRoute =
+  ApiIntegrationsGithubSetupRouteImport.update({
+    id: '/api/integrations/github/setup',
+    path: '/api/integrations/github/setup',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiIntegrationsLinearCallbackRoute =
+  ApiIntegrationsLinearCallbackRouteImport.update({
+    id: '/api/integrations/linear/callback',
+    path: '/api/integrations/linear/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiIntegrationsLinearEventsRoute =
+  ApiIntegrationsLinearEventsRouteImport.update({
+    id: '/api/integrations/linear/events',
+    path: '/api/integrations/linear/events',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiIntegrationsSlackCallbackRoute =
+  ApiIntegrationsSlackCallbackRouteImport.update({
+    id: '/api/integrations/slack/callback',
+    path: '/api/integrations/slack/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiIntegrationsSlackEventsRoute =
+  ApiIntegrationsSlackEventsRouteImport.update({
+    id: '/api/integrations/slack/events',
+    path: '/api/integrations/slack/events',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiV1CliAuthorizationsPollRoute =
+  ApiV1CliAuthorizationsPollRouteImport.update({
+    id: '/poll',
+    path: '/poll',
+    getParentRoute: () => ApiV1CliAuthorizationsRoute,
   } as any)
 const ShellOOrganizationSlugActivityIndexRoute =
   ShellOOrganizationSlugActivityIndexRouteImport.update({
@@ -332,63 +314,16 @@ const ShellOOrganizationSlugActivityIndexRoute =
     path: '/',
     getParentRoute: () => ShellOOrganizationSlugActivityRoute,
   } as any)
-const ApiV1RunsRunIdEventsRoute = ApiV1RunsRunIdEventsRouteImport.update({
-  id: '/api/v1/runs/$runId/events',
-  path: '/api/v1/runs/$runId/events',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiV1InteractiveSessionsSessionIdEventsRoute =
-  ApiV1InteractiveSessionsSessionIdEventsRouteImport.update({
-    id: '/api/v1/interactive-sessions/$sessionId/events',
-    path: '/api/v1/interactive-sessions/$sessionId/events',
-    getParentRoute: () => rootRouteImport,
+const ShellOOrganizationSlugActivityRunIdRoute =
+  ShellOOrganizationSlugActivityRunIdRouteImport.update({
+    id: '/$runId',
+    path: '/$runId',
+    getParentRoute: () => ShellOOrganizationSlugActivityRoute,
   } as any)
-const ShellOOrganizationSlugTriggersTriggerIdRoute =
-  ShellOOrganizationSlugTriggersTriggerIdRouteImport.update({
-    id: '/$triggerId',
-    path: '/$triggerId',
-    getParentRoute: () => ShellOOrganizationSlugTriggersRoute,
-  } as any)
-const ShellOOrganizationSlugSettingsUsageRoute =
-  ShellOOrganizationSlugSettingsUsageRouteImport.update({
-    id: '/usage',
-    path: '/usage',
-    getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
-  } as any)
-const ShellOOrganizationSlugSettingsTeamRoute =
-  ShellOOrganizationSlugSettingsTeamRouteImport.update({
-    id: '/team',
-    path: '/team',
-    getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
-  } as any)
-const ShellOOrganizationSlugSettingsInstanceRoute =
-  ShellOOrganizationSlugSettingsInstanceRouteImport.update({
-    id: '/instance',
-    path: '/instance',
-    getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
-  } as any)
-const ShellOOrganizationSlugSettingsBillingRoute =
-  ShellOOrganizationSlugSettingsBillingRouteImport.update({
-    id: '/billing',
-    path: '/billing',
-    getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
-  } as any)
-const ShellOOrganizationSlugSettingsApiKeysRoute =
-  ShellOOrganizationSlugSettingsApiKeysRouteImport.update({
-    id: '/api-keys',
-    path: '/api-keys',
-    getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
-  } as any)
-const ShellOOrganizationSlugSessionsProfilesRoute =
-  ShellOOrganizationSlugSessionsProfilesRouteImport.update({
-    id: '/profiles',
-    path: '/profiles',
-    getParentRoute: () => ShellOOrganizationSlugSessionsRoute,
-  } as any)
-const ShellOOrganizationSlugSessionsNewRoute =
-  ShellOOrganizationSlugSessionsNewRouteImport.update({
-    id: '/new',
-    path: '/new',
+const ShellOOrganizationSlugSessionsIndexRoute =
+  ShellOOrganizationSlugSessionsIndexRouteImport.update({
+    id: '/',
+    path: '/',
     getParentRoute: () => ShellOOrganizationSlugSessionsRoute,
   } as any)
 const ShellOOrganizationSlugSessionsSessionIdRoute =
@@ -397,34 +332,81 @@ const ShellOOrganizationSlugSessionsSessionIdRoute =
     path: '/$sessionId',
     getParentRoute: () => ShellOOrganizationSlugSessionsRoute,
   } as any)
-const ShellOOrganizationSlugActivityRunIdRoute =
-  ShellOOrganizationSlugActivityRunIdRouteImport.update({
-    id: '/$runId',
-    path: '/$runId',
-    getParentRoute: () => ShellOOrganizationSlugActivityRoute,
+const ShellOOrganizationSlugSessionsNewRoute =
+  ShellOOrganizationSlugSessionsNewRouteImport.update({
+    id: '/new',
+    path: '/new',
+    getParentRoute: () => ShellOOrganizationSlugSessionsRoute,
   } as any)
-const ShellOOrganizationSlugTriggersTriggerIdIndexRoute =
-  ShellOOrganizationSlugTriggersTriggerIdIndexRouteImport.update({
+const ShellOOrganizationSlugSessionsProfilesRoute =
+  ShellOOrganizationSlugSessionsProfilesRouteImport.update({
+    id: '/profiles',
+    path: '/profiles',
+    getParentRoute: () => ShellOOrganizationSlugSessionsRoute,
+  } as any)
+const ShellOOrganizationSlugSettingsIndexRoute =
+  ShellOOrganizationSlugSettingsIndexRouteImport.update({
     id: '/',
     path: '/',
-    getParentRoute: () => ShellOOrganizationSlugTriggersTriggerIdRoute,
+    getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
   } as any)
+const ShellOOrganizationSlugSettingsApiKeysRoute =
+  ShellOOrganizationSlugSettingsApiKeysRouteImport.update({
+    id: '/api-keys',
+    path: '/api-keys',
+    getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
+  } as any)
+const ShellOOrganizationSlugSettingsBillingRoute =
+  ShellOOrganizationSlugSettingsBillingRouteImport.update({
+    id: '/billing',
+    path: '/billing',
+    getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
+  } as any)
+const ShellOOrganizationSlugSettingsInstanceRoute =
+  ShellOOrganizationSlugSettingsInstanceRouteImport.update({
+    id: '/instance',
+    path: '/instance',
+    getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
+  } as any)
+const ShellOOrganizationSlugSettingsTeamRoute =
+  ShellOOrganizationSlugSettingsTeamRouteImport.update({
+    id: '/team',
+    path: '/team',
+    getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
+  } as any)
+const ShellOOrganizationSlugSettingsUsageRoute =
+  ShellOOrganizationSlugSettingsUsageRouteImport.update({
+    id: '/usage',
+    path: '/usage',
+    getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
+  } as any)
+const ShellOOrganizationSlugTriggersIndexRoute =
+  ShellOOrganizationSlugTriggersIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => ShellOOrganizationSlugTriggersRoute,
+  } as any)
+const ShellOOrganizationSlugTriggersTriggerIdRoute =
+  ShellOOrganizationSlugTriggersTriggerIdRouteImport.update({
+    id: '/$triggerId',
+    path: '/$triggerId',
+    getParentRoute: () => ShellOOrganizationSlugTriggersRoute,
+  } as any)
+const ApiV1InteractiveSessionsSessionIdEventsRoute =
+  ApiV1InteractiveSessionsSessionIdEventsRouteImport.update({
+    id: '/api/v1/interactive-sessions/$sessionId/events',
+    path: '/api/v1/interactive-sessions/$sessionId/events',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiV1RunsRunIdEventsRoute = ApiV1RunsRunIdEventsRouteImport.update({
+  id: '/api/v1/runs/$runId/events',
+  path: '/api/v1/runs/$runId/events',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ShellOOrganizationSlugSettingsInstanceIndexRoute =
   ShellOOrganizationSlugSettingsInstanceIndexRouteImport.update({
     id: '/',
     path: '/',
-    getParentRoute: () => ShellOOrganizationSlugSettingsInstanceRoute,
-  } as any)
-const ShellOOrganizationSlugTriggersTriggerIdEditRoute =
-  ShellOOrganizationSlugTriggersTriggerIdEditRouteImport.update({
-    id: '/edit',
-    path: '/edit',
-    getParentRoute: () => ShellOOrganizationSlugTriggersTriggerIdRoute,
-  } as any)
-const ShellOOrganizationSlugSettingsInstanceOperatorRoute =
-  ShellOOrganizationSlugSettingsInstanceOperatorRouteImport.update({
-    id: '/operator',
-    path: '/operator',
     getParentRoute: () => ShellOOrganizationSlugSettingsInstanceRoute,
   } as any)
 const ShellOOrganizationSlugSettingsInstanceAppsRoute =
@@ -432,6 +414,24 @@ const ShellOOrganizationSlugSettingsInstanceAppsRoute =
     id: '/apps',
     path: '/apps',
     getParentRoute: () => ShellOOrganizationSlugSettingsInstanceRoute,
+  } as any)
+const ShellOOrganizationSlugSettingsInstanceOperatorRoute =
+  ShellOOrganizationSlugSettingsInstanceOperatorRouteImport.update({
+    id: '/operator',
+    path: '/operator',
+    getParentRoute: () => ShellOOrganizationSlugSettingsInstanceRoute,
+  } as any)
+const ShellOOrganizationSlugTriggersTriggerIdIndexRoute =
+  ShellOOrganizationSlugTriggersTriggerIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => ShellOOrganizationSlugTriggersTriggerIdRoute,
+  } as any)
+const ShellOOrganizationSlugTriggersTriggerIdEditRoute =
+  ShellOOrganizationSlugTriggersTriggerIdEditRouteImport.update({
+    id: '/edit',
+    path: '/edit',
+    getParentRoute: () => ShellOOrganizationSlugTriggersTriggerIdRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -850,11 +850,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/webhook': {
-      id: '/webhook'
-      path: '/webhook'
-      fullPath: '/webhook'
-      preLoaderRoute: typeof WebhookRouteImport
+    '/_shell': {
+      id: '/_shell'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof ShellRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/health': {
@@ -864,11 +864,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HealthRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_shell': {
-      id: '/_shell'
-      path: ''
-      fullPath: '/'
-      preLoaderRoute: typeof ShellRouteImport
+    '/webhook': {
+      id: '/webhook'
+      path: '/webhook'
+      fullPath: '/webhook'
+      preLoaderRoute: typeof WebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_shell/': {
@@ -878,74 +878,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellIndexRouteImport
       parentRoute: typeof ShellRoute
     }
-    '/test/trigger': {
-      id: '/test/trigger'
-      path: '/test/trigger'
-      fullPath: '/test/trigger'
-      preLoaderRoute: typeof TestTriggerRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/test/stripe-checkout': {
-      id: '/test/stripe-checkout'
-      path: '/test/stripe-checkout'
-      fullPath: '/test/stripe-checkout'
-      preLoaderRoute: typeof TestStripeCheckoutRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/test/smoke': {
-      id: '/test/smoke'
-      path: '/test/smoke'
-      fullPath: '/test/smoke'
-      preLoaderRoute: typeof TestSmokeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/assets/$': {
-      id: '/assets/$'
-      path: '/assets/$'
-      fullPath: '/assets/$'
-      preLoaderRoute: typeof AssetsSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/reference': {
-      id: '/api/reference'
-      path: '/api/reference'
-      fullPath: '/api/reference'
-      preLoaderRoute: typeof ApiReferenceRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/openapi.json': {
-      id: '/api/openapi.json'
-      path: '/api/openapi.json'
-      fullPath: '/api/openapi.json'
-      preLoaderRoute: typeof ApiOpenapiDotjsonRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/$': {
-      id: '/api/$'
-      path: '/api/$'
-      fullPath: '/api/$'
-      preLoaderRoute: typeof ApiSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_shell/triggers': {
-      id: '/_shell/triggers'
-      path: '/triggers'
-      fullPath: '/triggers'
-      preLoaderRoute: typeof ShellTriggersRouteImport
-      parentRoute: typeof ShellRoute
-    }
-    '/_shell/operator': {
-      id: '/_shell/operator'
-      path: '/operator'
-      fullPath: '/operator'
-      preLoaderRoute: typeof ShellOperatorRouteImport
-      parentRoute: typeof ShellRoute
-    }
-    '/_shell/connections': {
-      id: '/_shell/connections'
-      path: '/connections'
-      fullPath: '/connections'
-      preLoaderRoute: typeof ShellConnectionsRouteImport
+    '/_shell/apps': {
+      id: '/_shell/apps'
+      path: '/apps'
+      fullPath: '/apps'
+      preLoaderRoute: typeof ShellAppsRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/cli-login': {
@@ -955,74 +892,74 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellCliLoginRouteImport
       parentRoute: typeof ShellRoute
     }
-    '/_shell/apps': {
-      id: '/_shell/apps'
-      path: '/apps'
-      fullPath: '/apps'
-      preLoaderRoute: typeof ShellAppsRouteImport
+    '/_shell/connections': {
+      id: '/_shell/connections'
+      path: '/connections'
+      fullPath: '/connections'
+      preLoaderRoute: typeof ShellConnectionsRouteImport
       parentRoute: typeof ShellRoute
     }
-    '/api/v1/cli-authorizations': {
-      id: '/api/v1/cli-authorizations'
-      path: '/api/v1/cli-authorizations'
-      fullPath: '/api/v1/cli-authorizations'
-      preLoaderRoute: typeof ApiV1CliAuthorizationsRouteImport
+    '/_shell/operator': {
+      id: '/_shell/operator'
+      path: '/operator'
+      fullPath: '/operator'
+      preLoaderRoute: typeof ShellOperatorRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/triggers': {
+      id: '/_shell/triggers'
+      path: '/triggers'
+      fullPath: '/triggers'
+      preLoaderRoute: typeof ShellTriggersRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/api/$': {
+      id: '/api/$'
+      path: '/api/$'
+      fullPath: '/api/$'
+      preLoaderRoute: typeof ApiSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/v1/$': {
-      id: '/api/v1/$'
-      path: '/api/v1/$'
-      fullPath: '/api/v1/$'
-      preLoaderRoute: typeof ApiV1SplatRouteImport
+    '/api/openapi.json': {
+      id: '/api/openapi.json'
+      path: '/api/openapi.json'
+      fullPath: '/api/openapi.json'
+      preLoaderRoute: typeof ApiOpenapiDotjsonRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/daemons/enroll': {
-      id: '/api/daemons/enroll'
-      path: '/api/daemons/enroll'
-      fullPath: '/api/daemons/enroll'
-      preLoaderRoute: typeof ApiDaemonsEnrollRouteImport
+    '/api/reference': {
+      id: '/api/reference'
+      path: '/api/reference'
+      fullPath: '/api/reference'
+      preLoaderRoute: typeof ApiReferenceRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/daemons/$daemonId': {
-      id: '/api/daemons/$daemonId'
-      path: '/api/daemons/$daemonId'
-      fullPath: '/api/daemons/$daemonId'
-      preLoaderRoute: typeof ApiDaemonsDaemonIdRouteImport
+    '/assets/$': {
+      id: '/assets/$'
+      path: '/assets/$'
+      fullPath: '/assets/$'
+      preLoaderRoute: typeof AssetsSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/billing/webhook': {
-      id: '/api/billing/webhook'
-      path: '/api/billing/webhook'
-      fullPath: '/api/billing/webhook'
-      preLoaderRoute: typeof ApiBillingWebhookRouteImport
+    '/test/smoke': {
+      id: '/test/smoke'
+      path: '/test/smoke'
+      fullPath: '/test/smoke'
+      preLoaderRoute: typeof TestSmokeRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/billing/plans': {
-      id: '/api/billing/plans'
-      path: '/api/billing/plans'
-      fullPath: '/api/billing/plans'
-      preLoaderRoute: typeof ApiBillingPlansRouteImport
+    '/test/stripe-checkout': {
+      id: '/test/stripe-checkout'
+      path: '/test/stripe-checkout'
+      fullPath: '/test/stripe-checkout'
+      preLoaderRoute: typeof TestStripeCheckoutRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/auth/$': {
-      id: '/api/auth/$'
-      path: '/api/auth/$'
-      fullPath: '/api/auth/$'
-      preLoaderRoute: typeof ApiAuthSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/agent-sessions/$sessionId/mcp': {
-      id: '/agent-sessions/$sessionId/mcp'
-      path: '/agent-sessions/$sessionId/mcp'
-      fullPath: '/agent-sessions/$sessionId/mcp'
-      preLoaderRoute: typeof AgentSessionsSessionIdMcpRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/agent-executions/$executionId/mcp': {
-      id: '/agent-executions/$executionId/mcp'
-      path: '/agent-executions/$executionId/mcp'
-      fullPath: '/agent-executions/$executionId/mcp'
-      preLoaderRoute: typeof AgentExecutionsExecutionIdMcpRouteImport
+    '/test/trigger': {
+      id: '/test/trigger'
+      path: '/test/trigger'
+      fullPath: '/test/trigger'
+      preLoaderRoute: typeof TestTriggerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_shell/o/$organizationSlug': {
@@ -1032,116 +969,74 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellOOrganizationSlugRouteRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/agent-executions/$executionId/mcp': {
+      id: '/agent-executions/$executionId/mcp'
+      path: '/agent-executions/$executionId/mcp'
+      fullPath: '/agent-executions/$executionId/mcp'
+      preLoaderRoute: typeof AgentExecutionsExecutionIdMcpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/agent-sessions/$sessionId/mcp': {
+      id: '/agent-sessions/$sessionId/mcp'
+      path: '/agent-sessions/$sessionId/mcp'
+      fullPath: '/agent-sessions/$sessionId/mcp'
+      preLoaderRoute: typeof AgentSessionsSessionIdMcpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/billing/plans': {
+      id: '/api/billing/plans'
+      path: '/api/billing/plans'
+      fullPath: '/api/billing/plans'
+      preLoaderRoute: typeof ApiBillingPlansRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/billing/webhook': {
+      id: '/api/billing/webhook'
+      path: '/api/billing/webhook'
+      fullPath: '/api/billing/webhook'
+      preLoaderRoute: typeof ApiBillingWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/daemons/$daemonId': {
+      id: '/api/daemons/$daemonId'
+      path: '/api/daemons/$daemonId'
+      fullPath: '/api/daemons/$daemonId'
+      preLoaderRoute: typeof ApiDaemonsDaemonIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/daemons/enroll': {
+      id: '/api/daemons/enroll'
+      path: '/api/daemons/enroll'
+      fullPath: '/api/daemons/enroll'
+      preLoaderRoute: typeof ApiDaemonsEnrollRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/$': {
+      id: '/api/v1/$'
+      path: '/api/v1/$'
+      fullPath: '/api/v1/$'
+      preLoaderRoute: typeof ApiV1SplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/cli-authorizations': {
+      id: '/api/v1/cli-authorizations'
+      path: '/api/v1/cli-authorizations'
+      fullPath: '/api/v1/cli-authorizations'
+      preLoaderRoute: typeof ApiV1CliAuthorizationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_shell/o/$organizationSlug/': {
       id: '/_shell/o/$organizationSlug/'
       path: '/'
       fullPath: '/o/$organizationSlug/'
       preLoaderRoute: typeof ShellOOrganizationSlugIndexRouteImport
-      parentRoute: typeof ShellOOrganizationSlugRouteRoute
-    }
-    '/api/v1/cli-authorizations/poll': {
-      id: '/api/v1/cli-authorizations/poll'
-      path: '/poll'
-      fullPath: '/api/v1/cli-authorizations/poll'
-      preLoaderRoute: typeof ApiV1CliAuthorizationsPollRouteImport
-      parentRoute: typeof ApiV1CliAuthorizationsRoute
-    }
-    '/api/integrations/slack/events': {
-      id: '/api/integrations/slack/events'
-      path: '/api/integrations/slack/events'
-      fullPath: '/api/integrations/slack/events'
-      preLoaderRoute: typeof ApiIntegrationsSlackEventsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/integrations/slack/callback': {
-      id: '/api/integrations/slack/callback'
-      path: '/api/integrations/slack/callback'
-      fullPath: '/api/integrations/slack/callback'
-      preLoaderRoute: typeof ApiIntegrationsSlackCallbackRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/integrations/linear/events': {
-      id: '/api/integrations/linear/events'
-      path: '/api/integrations/linear/events'
-      fullPath: '/api/integrations/linear/events'
-      preLoaderRoute: typeof ApiIntegrationsLinearEventsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/integrations/linear/callback': {
-      id: '/api/integrations/linear/callback'
-      path: '/api/integrations/linear/callback'
-      fullPath: '/api/integrations/linear/callback'
-      preLoaderRoute: typeof ApiIntegrationsLinearCallbackRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/integrations/github/setup': {
-      id: '/api/integrations/github/setup'
-      path: '/api/integrations/github/setup'
-      fullPath: '/api/integrations/github/setup'
-      preLoaderRoute: typeof ApiIntegrationsGithubSetupRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/integrations/github/callback': {
-      id: '/api/integrations/github/callback'
-      path: '/api/integrations/github/callback'
-      fullPath: '/api/integrations/github/callback'
-      preLoaderRoute: typeof ApiIntegrationsGithubCallbackRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/integrations/discord/callback': {
-      id: '/api/integrations/discord/callback'
-      path: '/api/integrations/discord/callback'
-      fullPath: '/api/integrations/discord/callback'
-      preLoaderRoute: typeof ApiIntegrationsDiscordCallbackRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/agent-executions/$executionId/attachments/$attachmentId': {
-      id: '/agent-executions/$executionId/attachments/$attachmentId'
-      path: '/agent-executions/$executionId/attachments/$attachmentId'
-      fullPath: '/agent-executions/$executionId/attachments/$attachmentId'
-      preLoaderRoute: typeof AgentExecutionsExecutionIdAttachmentsAttachmentIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_shell/o/$organizationSlug/triggers': {
-      id: '/_shell/o/$organizationSlug/triggers'
-      path: '/triggers'
-      fullPath: '/o/$organizationSlug/triggers'
-      preLoaderRoute: typeof ShellOOrganizationSlugTriggersRouteImport
-      parentRoute: typeof ShellOOrganizationSlugRouteRoute
-    }
-    '/_shell/o/$organizationSlug/settings': {
-      id: '/_shell/o/$organizationSlug/settings'
-      path: '/settings'
-      fullPath: '/o/$organizationSlug/settings'
-      preLoaderRoute: typeof ShellOOrganizationSlugSettingsRouteImport
-      parentRoute: typeof ShellOOrganizationSlugRouteRoute
-    }
-    '/_shell/o/$organizationSlug/sessions': {
-      id: '/_shell/o/$organizationSlug/sessions'
-      path: '/sessions'
-      fullPath: '/o/$organizationSlug/sessions'
-      preLoaderRoute: typeof ShellOOrganizationSlugSessionsRouteImport
-      parentRoute: typeof ShellOOrganizationSlugRouteRoute
-    }
-    '/_shell/o/$organizationSlug/home': {
-      id: '/_shell/o/$organizationSlug/home'
-      path: '/home'
-      fullPath: '/o/$organizationSlug/home'
-      preLoaderRoute: typeof ShellOOrganizationSlugHomeRouteImport
-      parentRoute: typeof ShellOOrganizationSlugRouteRoute
-    }
-    '/_shell/o/$organizationSlug/daemons': {
-      id: '/_shell/o/$organizationSlug/daemons'
-      path: '/daemons'
-      fullPath: '/o/$organizationSlug/daemons'
-      preLoaderRoute: typeof ShellOOrganizationSlugDaemonsRouteImport
-      parentRoute: typeof ShellOOrganizationSlugRouteRoute
-    }
-    '/_shell/o/$organizationSlug/connections': {
-      id: '/_shell/o/$organizationSlug/connections'
-      path: '/connections'
-      fullPath: '/o/$organizationSlug/connections'
-      preLoaderRoute: typeof ShellOOrganizationSlugConnectionsRouteImport
       parentRoute: typeof ShellOOrganizationSlugRouteRoute
     }
     '/_shell/o/$organizationSlug/activity': {
@@ -1151,26 +1046,110 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellOOrganizationSlugActivityRouteImport
       parentRoute: typeof ShellOOrganizationSlugRouteRoute
     }
-    '/_shell/o/$organizationSlug/triggers/': {
-      id: '/_shell/o/$organizationSlug/triggers/'
-      path: '/'
-      fullPath: '/o/$organizationSlug/triggers/'
-      preLoaderRoute: typeof ShellOOrganizationSlugTriggersIndexRouteImport
-      parentRoute: typeof ShellOOrganizationSlugTriggersRoute
+    '/_shell/o/$organizationSlug/connections': {
+      id: '/_shell/o/$organizationSlug/connections'
+      path: '/connections'
+      fullPath: '/o/$organizationSlug/connections'
+      preLoaderRoute: typeof ShellOOrganizationSlugConnectionsRouteImport
+      parentRoute: typeof ShellOOrganizationSlugRouteRoute
     }
-    '/_shell/o/$organizationSlug/settings/': {
-      id: '/_shell/o/$organizationSlug/settings/'
-      path: '/'
-      fullPath: '/o/$organizationSlug/settings/'
-      preLoaderRoute: typeof ShellOOrganizationSlugSettingsIndexRouteImport
-      parentRoute: typeof ShellOOrganizationSlugSettingsRoute
+    '/_shell/o/$organizationSlug/daemons': {
+      id: '/_shell/o/$organizationSlug/daemons'
+      path: '/daemons'
+      fullPath: '/o/$organizationSlug/daemons'
+      preLoaderRoute: typeof ShellOOrganizationSlugDaemonsRouteImport
+      parentRoute: typeof ShellOOrganizationSlugRouteRoute
     }
-    '/_shell/o/$organizationSlug/sessions/': {
-      id: '/_shell/o/$organizationSlug/sessions/'
-      path: '/'
-      fullPath: '/o/$organizationSlug/sessions/'
-      preLoaderRoute: typeof ShellOOrganizationSlugSessionsIndexRouteImport
-      parentRoute: typeof ShellOOrganizationSlugSessionsRoute
+    '/_shell/o/$organizationSlug/home': {
+      id: '/_shell/o/$organizationSlug/home'
+      path: '/home'
+      fullPath: '/o/$organizationSlug/home'
+      preLoaderRoute: typeof ShellOOrganizationSlugHomeRouteImport
+      parentRoute: typeof ShellOOrganizationSlugRouteRoute
+    }
+    '/_shell/o/$organizationSlug/sessions': {
+      id: '/_shell/o/$organizationSlug/sessions'
+      path: '/sessions'
+      fullPath: '/o/$organizationSlug/sessions'
+      preLoaderRoute: typeof ShellOOrganizationSlugSessionsRouteImport
+      parentRoute: typeof ShellOOrganizationSlugRouteRoute
+    }
+    '/_shell/o/$organizationSlug/settings': {
+      id: '/_shell/o/$organizationSlug/settings'
+      path: '/settings'
+      fullPath: '/o/$organizationSlug/settings'
+      preLoaderRoute: typeof ShellOOrganizationSlugSettingsRouteImport
+      parentRoute: typeof ShellOOrganizationSlugRouteRoute
+    }
+    '/_shell/o/$organizationSlug/triggers': {
+      id: '/_shell/o/$organizationSlug/triggers'
+      path: '/triggers'
+      fullPath: '/o/$organizationSlug/triggers'
+      preLoaderRoute: typeof ShellOOrganizationSlugTriggersRouteImport
+      parentRoute: typeof ShellOOrganizationSlugRouteRoute
+    }
+    '/agent-executions/$executionId/attachments/$attachmentId': {
+      id: '/agent-executions/$executionId/attachments/$attachmentId'
+      path: '/agent-executions/$executionId/attachments/$attachmentId'
+      fullPath: '/agent-executions/$executionId/attachments/$attachmentId'
+      preLoaderRoute: typeof AgentExecutionsExecutionIdAttachmentsAttachmentIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/integrations/discord/callback': {
+      id: '/api/integrations/discord/callback'
+      path: '/api/integrations/discord/callback'
+      fullPath: '/api/integrations/discord/callback'
+      preLoaderRoute: typeof ApiIntegrationsDiscordCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/integrations/github/callback': {
+      id: '/api/integrations/github/callback'
+      path: '/api/integrations/github/callback'
+      fullPath: '/api/integrations/github/callback'
+      preLoaderRoute: typeof ApiIntegrationsGithubCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/integrations/github/setup': {
+      id: '/api/integrations/github/setup'
+      path: '/api/integrations/github/setup'
+      fullPath: '/api/integrations/github/setup'
+      preLoaderRoute: typeof ApiIntegrationsGithubSetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/integrations/linear/callback': {
+      id: '/api/integrations/linear/callback'
+      path: '/api/integrations/linear/callback'
+      fullPath: '/api/integrations/linear/callback'
+      preLoaderRoute: typeof ApiIntegrationsLinearCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/integrations/linear/events': {
+      id: '/api/integrations/linear/events'
+      path: '/api/integrations/linear/events'
+      fullPath: '/api/integrations/linear/events'
+      preLoaderRoute: typeof ApiIntegrationsLinearEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/integrations/slack/callback': {
+      id: '/api/integrations/slack/callback'
+      path: '/api/integrations/slack/callback'
+      fullPath: '/api/integrations/slack/callback'
+      preLoaderRoute: typeof ApiIntegrationsSlackCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/integrations/slack/events': {
+      id: '/api/integrations/slack/events'
+      path: '/api/integrations/slack/events'
+      fullPath: '/api/integrations/slack/events'
+      preLoaderRoute: typeof ApiIntegrationsSlackEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/cli-authorizations/poll': {
+      id: '/api/v1/cli-authorizations/poll'
+      path: '/poll'
+      fullPath: '/api/v1/cli-authorizations/poll'
+      preLoaderRoute: typeof ApiV1CliAuthorizationsPollRouteImport
+      parentRoute: typeof ApiV1CliAuthorizationsRoute
     }
     '/_shell/o/$organizationSlug/activity/': {
       id: '/_shell/o/$organizationSlug/activity/'
@@ -1179,74 +1158,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellOOrganizationSlugActivityIndexRouteImport
       parentRoute: typeof ShellOOrganizationSlugActivityRoute
     }
-    '/api/v1/runs/$runId/events': {
-      id: '/api/v1/runs/$runId/events'
-      path: '/api/v1/runs/$runId/events'
-      fullPath: '/api/v1/runs/$runId/events'
-      preLoaderRoute: typeof ApiV1RunsRunIdEventsRouteImport
-      parentRoute: typeof rootRouteImport
+    '/_shell/o/$organizationSlug/activity/$runId': {
+      id: '/_shell/o/$organizationSlug/activity/$runId'
+      path: '/$runId'
+      fullPath: '/o/$organizationSlug/activity/$runId'
+      preLoaderRoute: typeof ShellOOrganizationSlugActivityRunIdRouteImport
+      parentRoute: typeof ShellOOrganizationSlugActivityRoute
     }
-    '/api/v1/interactive-sessions/$sessionId/events': {
-      id: '/api/v1/interactive-sessions/$sessionId/events'
-      path: '/api/v1/interactive-sessions/$sessionId/events'
-      fullPath: '/api/v1/interactive-sessions/$sessionId/events'
-      preLoaderRoute: typeof ApiV1InteractiveSessionsSessionIdEventsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_shell/o/$organizationSlug/triggers/$triggerId': {
-      id: '/_shell/o/$organizationSlug/triggers/$triggerId'
-      path: '/$triggerId'
-      fullPath: '/o/$organizationSlug/triggers/$triggerId'
-      preLoaderRoute: typeof ShellOOrganizationSlugTriggersTriggerIdRouteImport
-      parentRoute: typeof ShellOOrganizationSlugTriggersRoute
-    }
-    '/_shell/o/$organizationSlug/settings/usage': {
-      id: '/_shell/o/$organizationSlug/settings/usage'
-      path: '/usage'
-      fullPath: '/o/$organizationSlug/settings/usage'
-      preLoaderRoute: typeof ShellOOrganizationSlugSettingsUsageRouteImport
-      parentRoute: typeof ShellOOrganizationSlugSettingsRoute
-    }
-    '/_shell/o/$organizationSlug/settings/team': {
-      id: '/_shell/o/$organizationSlug/settings/team'
-      path: '/team'
-      fullPath: '/o/$organizationSlug/settings/team'
-      preLoaderRoute: typeof ShellOOrganizationSlugSettingsTeamRouteImport
-      parentRoute: typeof ShellOOrganizationSlugSettingsRoute
-    }
-    '/_shell/o/$organizationSlug/settings/instance': {
-      id: '/_shell/o/$organizationSlug/settings/instance'
-      path: '/instance'
-      fullPath: '/o/$organizationSlug/settings/instance'
-      preLoaderRoute: typeof ShellOOrganizationSlugSettingsInstanceRouteImport
-      parentRoute: typeof ShellOOrganizationSlugSettingsRoute
-    }
-    '/_shell/o/$organizationSlug/settings/billing': {
-      id: '/_shell/o/$organizationSlug/settings/billing'
-      path: '/billing'
-      fullPath: '/o/$organizationSlug/settings/billing'
-      preLoaderRoute: typeof ShellOOrganizationSlugSettingsBillingRouteImport
-      parentRoute: typeof ShellOOrganizationSlugSettingsRoute
-    }
-    '/_shell/o/$organizationSlug/settings/api-keys': {
-      id: '/_shell/o/$organizationSlug/settings/api-keys'
-      path: '/api-keys'
-      fullPath: '/o/$organizationSlug/settings/api-keys'
-      preLoaderRoute: typeof ShellOOrganizationSlugSettingsApiKeysRouteImport
-      parentRoute: typeof ShellOOrganizationSlugSettingsRoute
-    }
-    '/_shell/o/$organizationSlug/sessions/profiles': {
-      id: '/_shell/o/$organizationSlug/sessions/profiles'
-      path: '/profiles'
-      fullPath: '/o/$organizationSlug/sessions/profiles'
-      preLoaderRoute: typeof ShellOOrganizationSlugSessionsProfilesRouteImport
-      parentRoute: typeof ShellOOrganizationSlugSessionsRoute
-    }
-    '/_shell/o/$organizationSlug/sessions/new': {
-      id: '/_shell/o/$organizationSlug/sessions/new'
-      path: '/new'
-      fullPath: '/o/$organizationSlug/sessions/new'
-      preLoaderRoute: typeof ShellOOrganizationSlugSessionsNewRouteImport
+    '/_shell/o/$organizationSlug/sessions/': {
+      id: '/_shell/o/$organizationSlug/sessions/'
+      path: '/'
+      fullPath: '/o/$organizationSlug/sessions/'
+      preLoaderRoute: typeof ShellOOrganizationSlugSessionsIndexRouteImport
       parentRoute: typeof ShellOOrganizationSlugSessionsRoute
     }
     '/_shell/o/$organizationSlug/sessions/$sessionId': {
@@ -1256,19 +1179,89 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellOOrganizationSlugSessionsSessionIdRouteImport
       parentRoute: typeof ShellOOrganizationSlugSessionsRoute
     }
-    '/_shell/o/$organizationSlug/activity/$runId': {
-      id: '/_shell/o/$organizationSlug/activity/$runId'
-      path: '/$runId'
-      fullPath: '/o/$organizationSlug/activity/$runId'
-      preLoaderRoute: typeof ShellOOrganizationSlugActivityRunIdRouteImport
-      parentRoute: typeof ShellOOrganizationSlugActivityRoute
+    '/_shell/o/$organizationSlug/sessions/new': {
+      id: '/_shell/o/$organizationSlug/sessions/new'
+      path: '/new'
+      fullPath: '/o/$organizationSlug/sessions/new'
+      preLoaderRoute: typeof ShellOOrganizationSlugSessionsNewRouteImport
+      parentRoute: typeof ShellOOrganizationSlugSessionsRoute
     }
-    '/_shell/o/$organizationSlug/triggers/$triggerId/': {
-      id: '/_shell/o/$organizationSlug/triggers/$triggerId/'
+    '/_shell/o/$organizationSlug/sessions/profiles': {
+      id: '/_shell/o/$organizationSlug/sessions/profiles'
+      path: '/profiles'
+      fullPath: '/o/$organizationSlug/sessions/profiles'
+      preLoaderRoute: typeof ShellOOrganizationSlugSessionsProfilesRouteImport
+      parentRoute: typeof ShellOOrganizationSlugSessionsRoute
+    }
+    '/_shell/o/$organizationSlug/settings/': {
+      id: '/_shell/o/$organizationSlug/settings/'
       path: '/'
-      fullPath: '/o/$organizationSlug/triggers/$triggerId/'
-      preLoaderRoute: typeof ShellOOrganizationSlugTriggersTriggerIdIndexRouteImport
-      parentRoute: typeof ShellOOrganizationSlugTriggersTriggerIdRoute
+      fullPath: '/o/$organizationSlug/settings/'
+      preLoaderRoute: typeof ShellOOrganizationSlugSettingsIndexRouteImport
+      parentRoute: typeof ShellOOrganizationSlugSettingsRoute
+    }
+    '/_shell/o/$organizationSlug/settings/api-keys': {
+      id: '/_shell/o/$organizationSlug/settings/api-keys'
+      path: '/api-keys'
+      fullPath: '/o/$organizationSlug/settings/api-keys'
+      preLoaderRoute: typeof ShellOOrganizationSlugSettingsApiKeysRouteImport
+      parentRoute: typeof ShellOOrganizationSlugSettingsRoute
+    }
+    '/_shell/o/$organizationSlug/settings/billing': {
+      id: '/_shell/o/$organizationSlug/settings/billing'
+      path: '/billing'
+      fullPath: '/o/$organizationSlug/settings/billing'
+      preLoaderRoute: typeof ShellOOrganizationSlugSettingsBillingRouteImport
+      parentRoute: typeof ShellOOrganizationSlugSettingsRoute
+    }
+    '/_shell/o/$organizationSlug/settings/instance': {
+      id: '/_shell/o/$organizationSlug/settings/instance'
+      path: '/instance'
+      fullPath: '/o/$organizationSlug/settings/instance'
+      preLoaderRoute: typeof ShellOOrganizationSlugSettingsInstanceRouteImport
+      parentRoute: typeof ShellOOrganizationSlugSettingsRoute
+    }
+    '/_shell/o/$organizationSlug/settings/team': {
+      id: '/_shell/o/$organizationSlug/settings/team'
+      path: '/team'
+      fullPath: '/o/$organizationSlug/settings/team'
+      preLoaderRoute: typeof ShellOOrganizationSlugSettingsTeamRouteImport
+      parentRoute: typeof ShellOOrganizationSlugSettingsRoute
+    }
+    '/_shell/o/$organizationSlug/settings/usage': {
+      id: '/_shell/o/$organizationSlug/settings/usage'
+      path: '/usage'
+      fullPath: '/o/$organizationSlug/settings/usage'
+      preLoaderRoute: typeof ShellOOrganizationSlugSettingsUsageRouteImport
+      parentRoute: typeof ShellOOrganizationSlugSettingsRoute
+    }
+    '/_shell/o/$organizationSlug/triggers/': {
+      id: '/_shell/o/$organizationSlug/triggers/'
+      path: '/'
+      fullPath: '/o/$organizationSlug/triggers/'
+      preLoaderRoute: typeof ShellOOrganizationSlugTriggersIndexRouteImport
+      parentRoute: typeof ShellOOrganizationSlugTriggersRoute
+    }
+    '/_shell/o/$organizationSlug/triggers/$triggerId': {
+      id: '/_shell/o/$organizationSlug/triggers/$triggerId'
+      path: '/$triggerId'
+      fullPath: '/o/$organizationSlug/triggers/$triggerId'
+      preLoaderRoute: typeof ShellOOrganizationSlugTriggersTriggerIdRouteImport
+      parentRoute: typeof ShellOOrganizationSlugTriggersRoute
+    }
+    '/api/v1/interactive-sessions/$sessionId/events': {
+      id: '/api/v1/interactive-sessions/$sessionId/events'
+      path: '/api/v1/interactive-sessions/$sessionId/events'
+      fullPath: '/api/v1/interactive-sessions/$sessionId/events'
+      preLoaderRoute: typeof ApiV1InteractiveSessionsSessionIdEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/runs/$runId/events': {
+      id: '/api/v1/runs/$runId/events'
+      path: '/api/v1/runs/$runId/events'
+      fullPath: '/api/v1/runs/$runId/events'
+      preLoaderRoute: typeof ApiV1RunsRunIdEventsRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_shell/o/$organizationSlug/settings/instance/': {
       id: '/_shell/o/$organizationSlug/settings/instance/'
@@ -1277,12 +1270,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellOOrganizationSlugSettingsInstanceIndexRouteImport
       parentRoute: typeof ShellOOrganizationSlugSettingsInstanceRoute
     }
-    '/_shell/o/$organizationSlug/triggers/$triggerId/edit': {
-      id: '/_shell/o/$organizationSlug/triggers/$triggerId/edit'
-      path: '/edit'
-      fullPath: '/o/$organizationSlug/triggers/$triggerId/edit'
-      preLoaderRoute: typeof ShellOOrganizationSlugTriggersTriggerIdEditRouteImport
-      parentRoute: typeof ShellOOrganizationSlugTriggersTriggerIdRoute
+    '/_shell/o/$organizationSlug/settings/instance/apps': {
+      id: '/_shell/o/$organizationSlug/settings/instance/apps'
+      path: '/apps'
+      fullPath: '/o/$organizationSlug/settings/instance/apps'
+      preLoaderRoute: typeof ShellOOrganizationSlugSettingsInstanceAppsRouteImport
+      parentRoute: typeof ShellOOrganizationSlugSettingsInstanceRoute
     }
     '/_shell/o/$organizationSlug/settings/instance/operator': {
       id: '/_shell/o/$organizationSlug/settings/instance/operator'
@@ -1291,12 +1284,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellOOrganizationSlugSettingsInstanceOperatorRouteImport
       parentRoute: typeof ShellOOrganizationSlugSettingsInstanceRoute
     }
-    '/_shell/o/$organizationSlug/settings/instance/apps': {
-      id: '/_shell/o/$organizationSlug/settings/instance/apps'
-      path: '/apps'
-      fullPath: '/o/$organizationSlug/settings/instance/apps'
-      preLoaderRoute: typeof ShellOOrganizationSlugSettingsInstanceAppsRouteImport
-      parentRoute: typeof ShellOOrganizationSlugSettingsInstanceRoute
+    '/_shell/o/$organizationSlug/triggers/$triggerId/': {
+      id: '/_shell/o/$organizationSlug/triggers/$triggerId/'
+      path: '/'
+      fullPath: '/o/$organizationSlug/triggers/$triggerId/'
+      preLoaderRoute: typeof ShellOOrganizationSlugTriggersTriggerIdIndexRouteImport
+      parentRoute: typeof ShellOOrganizationSlugTriggersTriggerIdRoute
+    }
+    '/_shell/o/$organizationSlug/triggers/$triggerId/edit': {
+      id: '/_shell/o/$organizationSlug/triggers/$triggerId/edit'
+      path: '/edit'
+      fullPath: '/o/$organizationSlug/triggers/$triggerId/edit'
+      preLoaderRoute: typeof ShellOOrganizationSlugTriggersTriggerIdEditRouteImport
+      parentRoute: typeof ShellOOrganizationSlugTriggersTriggerIdRoute
     }
   }
 }

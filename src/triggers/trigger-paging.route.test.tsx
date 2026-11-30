@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { Outlet, RouterProvider } from "@tanstack/react-router";
 import type * as ReactStartModule from "@tanstack/react-start";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, it, vi } from "vitest";
-import { routeTree } from "../routeTree.gen.js";
 import { Route as RootRoute } from "../routes/__root.js";
 import { Route as ShellRoute } from "../routes/_shell.js";
+import { loadRoute } from "../test-utils/load-route.js";
 import { triggerSearchSchema } from "./trigger-query.js";
 import type * as ProjectsContextModule from "../projects/context.js";
 import type * as TriggerFunctionsModule from "./functions.js";
@@ -85,16 +85,7 @@ describe("trigger list route", () => {
   });
 
   async function render(path: string) {
-    const queryClient = new QueryClient();
-    const router = createRouter({
-      routeTree,
-      history: createMemoryHistory({ initialEntries: [path] }),
-      context: { queryClient },
-    });
-    await router.load();
-    for (let hop = 0; hop < 3 && router.state.redirect !== undefined; hop += 1) {
-      await router.navigate({ ...router.state.redirect.options, replace: true });
-    }
+    const { router, queryClient } = await loadRoute(path);
     return {
       search: { ...router.state.location.search },
       html: renderToStaticMarkup(

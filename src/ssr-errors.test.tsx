@@ -4,7 +4,10 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  RouterProvider,
+  Scripts,
 } from "@tanstack/react-router";
+import { renderRouterToString } from "@tanstack/react-router/ssr/server";
 import { attachRouterServerSsrUtils } from "@tanstack/router-core/ssr/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -40,7 +43,16 @@ function rejected(reason: unknown): Promise<never> {
 }
 
 function renderedLoader(loader: () => unknown): Promise<string> {
-  const root = createRootRoute();
+  // The root renders no Outlet, so only the serialized router state reaches the output.
+  const root = createRootRoute({
+    component: () => (
+      <html lang="en">
+        <body>
+          <Scripts />
+        </body>
+      </html>
+    ),
+  });
   const broken = createRoute({ getParentRoute: () => root, path: "/", loader });
   const router = createRouter({
     routeTree: root.addChildren([broken]),
@@ -56,11 +68,13 @@ async function dehydrated(router: AnyRouter): Promise<string> {
   const ssr = router.serverSsr;
   if (ssr === undefined) throw new Error("server SSR utilities were not attached");
   await router.load();
-  const finished = new Promise<void>((resolve) => ssr.onSerializationFinished(resolve));
   await ssr.dehydrate();
-  ssr.setRenderFinished();
-  await finished;
-  return `${ssr.takeBufferedScripts()?.children ?? ""}${ssr.takeBufferedHtml() ?? ""}`;
+  const response = await renderRouterToString({
+    router,
+    responseHeaders: new Headers(),
+    children: <RouterProvider router={router} />,
+  });
+  return response.text();
 }
 
 describe("server-rendered route errors", () => {

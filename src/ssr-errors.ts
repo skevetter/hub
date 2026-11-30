@@ -66,15 +66,17 @@ export const routePromiseAdapter = createSerializationAdapter({
 export const routeSerializationAdapters = [routeErrorAdapter, routePromiseAdapter];
 
 interface MatchState {
-  id: string;
+  routeId: string;
   error?: unknown;
 }
+
+type MatchUpdate = (previous: MatchState | undefined) => MatchState | undefined;
 
 /** The parts of the router the guard touches, so the node project need not resolve its route tree. */
 interface GuardedRouter {
   load(options?: unknown): Promise<unknown>;
   state: { matches: readonly MatchState[] };
-  updateMatch(id: string, update: (previous: MatchState) => MatchState): void;
+  stores: { byRoute: Map<string, { set(update: MatchUpdate): void }> };
 }
 
 /**
@@ -96,11 +98,15 @@ export function installRouteErrorGuard(router: GuardedRouter): void {
 function wrapThrownValues(router: GuardedRouter): void {
   for (const match of router.state.matches) {
     if (!thrownValue(match.error)) continue;
-    router.updateMatch(match.id, (previous) => ({
-      ...previous,
-      error: new Error("A route failed with a value that is not an Error.", {
-        cause: previous.error,
-      }),
-    }));
+    router.stores.byRoute.get(match.routeId)?.set((previous) =>
+      previous === undefined
+        ? previous
+        : {
+            ...previous,
+            error: new Error("A route failed with a value that is not an Error.", {
+              cause: previous.error,
+            }),
+          },
+    );
   }
 }
