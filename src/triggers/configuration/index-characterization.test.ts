@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "vitest";
+import { compileHubBundle, HubBundleError } from "../../config/bundle.js";
 import { agentStep, isScriptStep } from "../../config/compiler.js";
 import { compileTriggerDocument, migrateLegacyBundle, TriggerDocumentError } from "./index.js";
 
@@ -190,4 +191,48 @@ steps:
     "run is conditional",
     "run contains duplicate output grants",
   ]);
+});
+
+const LINEAR_WILDCARD_FILES = [
+  {
+    path: ".paseo/hub.yml",
+    content: "environments: { runner: { kind: daemon, daemon: devbox, cwd: /workspace } }",
+  },
+  {
+    path: ".paseo/workflows/linear-all.yml",
+    content: `
+name: linear-all
+on: linear.comment_created
+filters: { project: linear-project-id, from_users: ["*"] }
+max_runtime: 1h
+steps:
+  - id: work
+    environment: runner
+    max_runtime: 10m
+    idle_timeout: 2m
+    agent: { provider: codex }
+    prompt: [{ text: work }]
+`,
+  },
+];
+
+test("migrates a stored Linear workflow that already holds a wildcard audience", () => {
+  const migrated = migrateLegacyBundle({ files: LINEAR_WILDCARD_FILES });
+
+  assert.deepEqual(
+    migrated.map(({ name }) => name),
+    ["linear-all"],
+  );
+});
+
+test("refuses the same Linear wildcard on a new bundle and names the workflow file", () => {
+  assert.throws(
+    () => compileHubBundle(LINEAR_WILDCARD_FILES),
+    (error: unknown) => {
+      assert.ok(error instanceof HubBundleError);
+      assert.equal(error.issues[0]?.path[0], ".paseo/workflows/linear-all.yml");
+      assert.match(error.issues[0]?.message ?? "", /cannot contain "\*"/u);
+      return true;
+    },
+  );
 });

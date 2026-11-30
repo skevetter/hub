@@ -1,21 +1,20 @@
 import { createHash } from "node:crypto";
 import { dump } from "js-yaml";
 import { compileHubBundle, type HubBundleFile } from "../../config/bundle.js";
-import type {
-  AuthoredTrigger,
-  CompiledAgent,
-  CompiledAgentSelection,
-  CompiledAgentStep,
-  CompiledEnvironment,
-  CompiledHubConfig,
-  CompiledInput,
-  CompiledTrigger,
-  JsonPrimitive,
-} from "../../config/compiler.js";
 import {
+  type AuthoredTrigger,
+  type CompiledAgent,
+  type CompiledAgentSelection,
+  type CompiledAgentStep,
+  type CompiledEnvironment,
+  type CompiledHubConfig,
+  type CompiledInput,
+  type CompiledTrigger,
   compileHubConfig,
+  type CompileHubConfigOptions,
   HubConfigurationCompilationError,
   isScriptStep,
+  type JsonPrimitive,
   parseCompiledHubConfig,
 } from "../../config/compiler.js";
 import {
@@ -61,11 +60,14 @@ export interface SelfContainedLegacyTrigger {
   environments: readonly CompiledEnvironment[];
 }
 
+/** Workflows stored before the Linear audience rule must migrate as they were saved. */
+const STORED_AUDIENCES = { allowStoredLinearWildcard: true } as const;
+
 export function migrateLegacyBundle(input: {
   files: readonly HubBundleFile[];
   normalizedConfiguration?: unknown;
 }): readonly MigratedLegacyTrigger[] {
-  const bundle = compileHubBundle(input.files);
+  const bundle = compileHubBundle(input.files, STORED_AUDIENCES);
   const configuration =
     input.normalizedConfiguration === undefined
       ? bundle.configuration
@@ -83,7 +85,10 @@ export function migrateLegacyBundle(input: {
           format: "single_run" as const,
           name: trigger.name,
           yaml: serializeTriggerDocument(converted.trigger),
-          compiled: compileTriggerDocument(serializeTriggerDocument(converted.trigger)),
+          compiled: compileTriggerDocument(
+            serializeTriggerDocument(converted.trigger),
+            STORED_AUDIENCES,
+          ),
           legacySourceFile: sourceFile,
           legacyStepIds: trigger.steps.map(({ id }) => id),
         }
@@ -314,7 +319,10 @@ function duration(milliseconds: number): string {
   return `${String(milliseconds)}ms`;
 }
 
-export function compileTriggerDocument(yaml: string): CompiledTriggerDocument {
+export function compileTriggerDocument(
+  yaml: string,
+  options: Pick<CompileHubConfigOptions, "allowStoredLinearWildcard"> = {},
+): CompiledTriggerDocument {
   const authored = parseTriggerDocument(yaml);
   const normalized = normalizeSteps(authored);
   const { target, steps } = normalized;
@@ -333,7 +341,7 @@ export function compileTriggerDocument(yaml: string): CompiledTriggerDocument {
         environments: [environment],
         triggers,
       },
-      namedAgents === undefined ? {} : { namedAgents },
+      { ...(namedAgents === undefined ? {} : { namedAgents }), ...options },
     );
   } catch (error) {
     throw new TriggerDocumentError([

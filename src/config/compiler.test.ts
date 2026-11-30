@@ -392,6 +392,55 @@ describe("workflow compiler", () => {
       /filters\.from_users/iu,
     );
   });
+  it("refuses a wildcard audience on Linear events instead of accepting a trigger that never fires", () => {
+    const raw = configuration();
+    const trigger = raw.triggers[0]!;
+    const compile = (on: string, from_users: string[]) =>
+      compileHubConfig({
+        ...raw,
+        triggers: [{ ...trigger, on, filters: { project: "linear-project-id", from_users } }],
+      });
+
+    for (const on of ["linear.comment_created", "linear.issue_assigned"]) {
+      for (const users of [["*"], ["operator", " * "]]) {
+        assert.throws(
+          () => compile(on, users),
+          /Linear events match named users.*cannot contain "\*"/iu,
+        );
+      }
+      assert.doesNotThrow(() => compile(on, ["operator"]));
+    }
+    assert.throws(() => compile("linear.issue_entered_scope", ["*"]), /cannot contain "\*"/iu);
+    assert.doesNotThrow(() => compile("linear.issue_entered_scope", ["operator"]));
+  });
+
+  it("keeps loading a stored revision whose Linear trigger holds a wildcard audience", () => {
+    const raw = configuration();
+    const trigger = raw.triggers[0]!;
+    const stored = compileHubConfig(
+      {
+        ...raw,
+        triggers: [
+          trigger,
+          {
+            ...trigger,
+            name: "everyone",
+            on: "linear.comment_created",
+            filters: { project: "linear-project-id", from_users: ["*"] },
+          },
+        ],
+      },
+      { allowStoredLinearWildcard: true },
+    );
+
+    const loaded = parseCompiledHubConfig(structuredClone(stored));
+
+    assert.deepEqual(
+      loaded.triggers.map(({ name }) => name),
+      [trigger.name, "everyone"],
+    );
+  });
+
   it("requires explicit repositories for non-GitHub authority", () => {
     const raw = configuration();
     const step = raw.triggers[0]!.steps[0]!;

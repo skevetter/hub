@@ -267,7 +267,7 @@ export class ProjectConfigurationStore {
     if (active === undefined) throw new Error("active configuration not found");
     const files = revisionBundleFiles(active);
     if (files.length === 0) throw new Error("active configuration has no authored bundle");
-    const bundle = compileHubBundle(files);
+    const bundle = compileHubBundle(files, { allowStoredLinearWildcard: true });
     const rawYaml =
       bundle.files.find(({ path }) => path === HUB_RESOURCE_PATH)?.content ??
       dump(active.normalizedConfiguration, { noRefs: true, lineWidth: -1 });

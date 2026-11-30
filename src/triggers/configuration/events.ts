@@ -5,8 +5,24 @@ export const REPLY_DESTINATION_REQUIRED = "reply_message requires a Linear event
 export const REPLY_AUDIENCE_REQUIRED =
   "reply_message requires named Linear users in filters.from_users.";
 
-export function hasReplyDestination(eventName: string): boolean {
+export const LINEAR_WILDCARD_UNSUPPORTED =
+  'Linear events match named users, so filters.from_users cannot contain "*". Enter specific Linear user IDs.';
+
+function isLinearEvent(eventName: string): boolean {
   return isEditorEvent(eventName) && eventDefinition(eventName).provider === "linear";
+}
+
+export function hasReplyDestination(eventName: string): boolean {
+  return isLinearEvent(eventName);
+}
+
+/** The Linear matcher compares actor ids only, so a wildcard would be accepted and never match. */
+export function linearAudienceError(
+  eventName: string,
+  users: readonly string[] | undefined,
+): string | undefined {
+  if (!isLinearEvent(eventName)) return undefined;
+  return users?.some((user) => user.trim() === "*") ? LINEAR_WILDCARD_UNSUPPORTED : undefined;
 }
 
 export function replyMessageError(

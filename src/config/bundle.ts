@@ -5,6 +5,7 @@ import {
   compileHubConfig,
   type CompiledAgent,
   type CompiledHubConfig,
+  type CompileHubConfigOptions,
   HubConfigurationCompilationError,
   type JsonValue,
 } from "./compiler.js";
@@ -72,7 +73,10 @@ const JsonAgentSchema = z
   })
   .strict();
 
-export function compileHubBundle(input: readonly HubBundleFile[]): CompiledHubBundle {
+export function compileHubBundle(
+  input: readonly HubBundleFile[],
+  options: Pick<CompileHubConfigOptions, "allowStoredLinearWildcard"> = {},
+): CompiledHubBundle {
   const files = normalizeBundleFiles(input);
   const resourceFile = files.get(HUB_RESOURCE_PATH);
   if (resourceFile === undefined) {
@@ -98,6 +102,7 @@ export function compileHubBundle(input: readonly HubBundleFile[]): CompiledHubBu
       namedAgents: agents,
       sourceFiles,
       resolvedPromptPartials: partials,
+      ...options,
     });
   } catch (error) {
     throw issue(
