@@ -7,6 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  assertFindings,
   carryRenames,
   compare,
   formatBaseline,
@@ -19,18 +20,47 @@ import { reportLines, summaryLine } from "./lint-ratchet/report.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const defaultBaselineFile = "lint-baseline.json";
+const valueFlags = { "--baseline": "baseline", "--diagnostics": "diagnostics", "--base": "base" };
+
+function readFiles(argv, start, options) {
+  let index = start;
+  while (index < argv.length && !argv[index].startsWith("--")) options.files.push(argv[index++]);
+  if (index === start) throw new Error("lint ratchet: --files needs at least one path");
+  return index;
+}
+
+function readFlag(argv, index, options) {
+  const arg = argv[index];
+  if (arg === "--update") {
+    options.update = true;
+    return index + 1;
+  }
+  if (arg === "--files") return readFiles(argv, index + 1, options);
+  if (!Object.hasOwn(valueFlags, arg)) throw new Error(`lint ratchet: unknown argument ${arg}`);
+  const value = argv[index + 1];
+  if (value === undefined || value.startsWith("--")) {
+    throw new Error(`lint ratchet: ${arg} needs a value`);
+  }
+  options[valueFlags[arg]] = value;
+  return index + 2;
+}
 
 export function parseArgs(argv) {
   const options = { baseline: defaultBaselineFile, update: false, files: [] };
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === "--baseline") options.baseline = argv[++index];
-    else if (arg === "--diagnostics") options.diagnostics = argv[++index];
-    else if (arg === "--base") options.base = argv[++index];
-    else if (arg === "--update") options.update = true;
-    else if (arg !== "--") options.files.push(arg);
-  }
+  let index = 0;
+  while (index < argv.length) index = readFlag(argv, index, options);
   return options;
+}
+
+// Paths from the command line are relative to the working directory; findings use repo paths.
+export function normalizeFiles(files, repoRoot, cwd) {
+  return files.map((file) => {
+    const relative = path.relative(repoRoot, path.resolve(cwd, file)).split(path.sep).join("/");
+    if (relative === "" || relative.startsWith("..")) {
+      throw new Error(`lint ratchet: ${file} is outside the repository`);
+    }
+    return relative;
+  });
 }
 
 function sum(counts) {
@@ -66,19 +96,20 @@ function write(now) {
   return { exitCode: 0, lines, write: formatBaseline(now) };
 }
 
-// input: { baseline, diagnostics, renames, files, update }. baseline is undefined when the file
-// does not exist; --update then creates it, which is how the first baseline is cut.
+// input: { baseline, diagnostics, renames, files, update }. files are repo paths. baseline is
+// undefined when the file does not exist; --update then creates it, which is how the first
+// baseline is cut.
 export function evaluate(input) {
+  if (input.update && input.files.length > 0) {
+    return fail(["lint ratchet: --update cannot be combined with --files"]);
+  }
   const { counts, details } = tally(input.diagnostics);
   if (input.baseline === undefined) {
     if (!input.update) return fail(["lint ratchet: baseline file is missing; run with --update"]);
     return write(counts);
   }
   const carried = carryRenames(input.baseline.files, input.renames);
-  if (input.files.length === 0) {
-    return (input.update ? update : check)(carried, counts, details);
-  }
-  if (input.update) return fail(["lint ratchet: --update cannot be combined with a file list"]);
+  if (input.files.length === 0) return (input.update ? update : check)(carried, counts, details);
   return check(pickFiles(carried, input.files), pickFiles(counts, input.files), details);
 }
 
@@ -91,11 +122,36 @@ function gitOutput(args) {
   return result.status === 0 ? result.stdout : undefined;
 }
 
+// The merge base keeps renames made upstream since the branch started out of the diff.
+function mergeBaseWith(ref) {
+  const commit = gitOutput([
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    "--end-of-options",
+    `${ref}^{commit}`,
+  ]);
+  return commit === undefined
+    ? undefined
+    : gitOutput(["merge-base", "HEAD", commit.trim()])?.trim();
+}
+
+export function resolveBase(explicit) {
+  if (explicit !== undefined) {
+    const found = mergeBaseWith(explicit);
+    if (found === undefined) throw new Error(`lint ratchet: --base ${explicit} is not a commit`);
+    return found;
+  }
+  const found = mergeBaseWith("origin/main") ?? mergeBaseWith("main");
+  if (found === undefined)
+    throw new Error("lint ratchet: no origin/main or main; pass --base <ref>");
+  return found;
+}
+
 function readRenames(base) {
-  const ref = base ?? gitOutput(["merge-base", "HEAD", "origin/main"])?.trim();
-  if (!ref) return [];
-  const output = gitOutput(["diff", "-M", "--name-status", "-z", ref]);
-  if (output === undefined) throw new Error(`lint ratchet: git diff against ${ref} failed`);
+  const commit = resolveBase(base);
+  const output = gitOutput(["diff", "-M", "--name-status", "-z", commit, "--"]);
+  if (output === undefined) throw new Error(`lint ratchet: git diff against ${commit} failed`);
   return parseRenames(output);
 }
 
@@ -103,7 +159,7 @@ function readDiagnostics(file) {
   if (file === undefined) {
     throw new Error("lint ratchet: pass --diagnostics <file>; the oxlint runner is not wired yet");
   }
-  return JSON.parse(readFileSync(path.resolve(root, file), "utf8"));
+  return assertFindings(JSON.parse(readFileSync(path.resolve(root, file), "utf8")));
 }
 
 function readBaseline(file) {
@@ -117,13 +173,21 @@ function main() {
     baseline: readBaseline(options.baseline),
     diagnostics: readDiagnostics(options.diagnostics),
     renames: readRenames(options.base),
-    files: options.files,
+    files: normalizeFiles(options.files, root, process.cwd()),
     update: options.update,
   });
-  if (outcome.write !== undefined)
+  if (outcome.write !== undefined) {
     writeFileSync(path.resolve(root, options.baseline), outcome.write);
+  }
   for (const line of outcome.lines) process.stdout.write(`${line}\n`);
   process.exitCode = outcome.exitCode;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (import.meta.main) {
+  try {
+    main();
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 2;
+  }
+}
