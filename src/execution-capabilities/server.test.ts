@@ -146,6 +146,33 @@ describe("execution capability MCP boundary", () => {
     }
   });
 
+  it.each([
+    { name: "missing bearer", tool: "finish_execution", token: undefined, status: 401 },
+    { name: "wrong bearer", tool: "finish_execution", token: "wrong", status: 401 },
+    { name: "the OpenCode tool name", tool: "hub_finish_execution", token: "token", status: 200 },
+  ])("does not complete the execution for $name", async ({ tool, token, status }) => {
+    const fixture = await capabilityFixture();
+    const response = await fixture.server.handle(
+      new Request(`https://hub.test/agent-executions/${fixture.executionId}/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+        },
+        body: mcpRequest("tools/call", { name: tool, arguments: {} }),
+      }),
+      fixture.executionId,
+    );
+
+    assert.equal(response.status, status);
+    if (status === 200) {
+      const body = RpcResponseSchema.parse(await response.json());
+      assert.equal(ToolResultSchema.parse(body.result).isError, true);
+    }
+    assert.deepEqual(fixture.completions, []);
+  });
+
   it("gives a step that only watches the run reply no reply tool to post with", async () => {
     const fixture = await capabilityFixture({
       intentOverrides: { allowOutputs: [], replyCaptureCandidate: true },
