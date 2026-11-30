@@ -17,6 +17,7 @@ export function DeviceCard({
   id,
   status,
   lastSeenAt,
+  connectedAt = null,
   details,
   actions,
 }: {
@@ -24,6 +25,7 @@ export function DeviceCard({
   id: string;
   status: DaemonState;
   lastSeenAt: string;
+  connectedAt?: string | null;
   details: readonly SummaryRow[];
   actions?: ReactNode;
 }) {
@@ -46,7 +48,15 @@ export function DeviceCard({
       <div className={STATUS_ROW}>
         <StatusPill tone={pillTone(tone)}>{label}</StatusPill>
         <span>
-          Last seen <RelativeTime value={lastSeenAt} />
+          {status === "connected" && connectedAt !== null ? (
+            <>
+              Connected <RelativeTime value={connectedAt} />
+            </>
+          ) : (
+            <>
+              Last seen <RelativeTime value={lastSeenAt} />
+            </>
+          )}
         </span>
       </div>
       <SummaryPanel label={name} rows={details} inline />
