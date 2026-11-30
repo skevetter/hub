@@ -5,7 +5,7 @@ import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { basicSetup } from "codemirror";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type CodeLanguage = "yaml" | "markdown";
 
@@ -38,6 +38,8 @@ export function CodeEditor({
   const view = useRef<EditorView | null>(null);
   const notify = useRef(onChange);
   notify.current = onChange;
+  // The view owns its content after mount; the effects below keep it in sync.
+  const [initial] = useState(() => ({ value, language, readOnly, label }));
 
   useEffect(() => {
     const parent = host.current;
@@ -45,13 +47,13 @@ export function CodeEditor({
     const editor = new EditorView({
       parent,
       state: EditorState.create({
-        doc: value,
+        doc: initial.value,
         extensions: [
           syntaxHighlighting(paseoHighlight, { fallback: true }),
           basicSetup,
           editorTheme,
-          languageCompartment.of(languageExtension(language)),
-          modeCompartment.of(modeExtensions(readOnly, label)),
+          languageCompartment.of(languageExtension(initial.language)),
+          modeCompartment.of(modeExtensions(initial.readOnly, initial.label)),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) notify.current(update.state.doc.toString());
           }),
@@ -63,9 +65,7 @@ export function CodeEditor({
       view.current = null;
       editor.destroy();
     };
-    // The view owns its content after mount; the effects below keep it in sync.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [initial]);
 
   useEffect(() => {
     const editor = view.current;

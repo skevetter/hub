@@ -158,6 +158,7 @@ function useProviderSectionFocus({
   const result = useRef<HTMLDivElement>(null);
   const replace = useRef<HTMLButtonElement>(null);
   const fields = guideFields(activeGuide, callbackOrigin);
+  const firstFieldId = `${activeGuide.provider}-${fields[0]?.name}`;
   // Every transition the operator caused ends here: the section says what happened, and the
   // keyboard lands on it rather than on the document body a disabled form left behind. A
   // failure takes the keyboard onto the alert itself, so only a success needs the region.
@@ -165,9 +166,8 @@ function useProviderSectionFocus({
     if (outcome?.tone === "success") result.current?.focus();
   }, [outcome]);
   useEffect(() => {
-    if (replacing) document.getElementById(`${activeGuide.provider}-${fields[0]?.name}`)?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the first field name is stable per guide
-  }, [activeGuide, replacing]);
+    if (replacing) document.getElementById(firstFieldId)?.focus();
+  }, [firstFieldId, replacing]);
 
   return { result, replace, fields };
 }
