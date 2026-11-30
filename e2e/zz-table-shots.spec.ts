@@ -165,15 +165,22 @@ async function settle(page: Page): Promise<void> {
       "*, *::before, *::after { transition: none !important; animation: none !important; caret-color: transparent !important; } nav[aria-label='Quick navigation'] { display: none !important; }",
   });
   await page.evaluate(() => {
-    const volatile = /\b[0-9a-f]{6,}\b/giu;
+    const volatile = /[0-9a-f]{4,}/giu;
     const relative =
       /\b(?:\d+ (?:second|minute|hour|day|week|month)s? ago|now|yesterday|in \d+ \w+)\b/giu;
+    const clean = (text: string) =>
+      text
+        .replace(relative, "1 minute ago")
+        .replace(volatile, (hex) => "a".repeat(hex.length))
+        .replace(/\d/gu, "0");
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-      const text = node.nodeValue ?? "";
-      node.nodeValue = text
-        .replace(volatile, (hex) => "a".repeat(hex.length))
-        .replace(relative, "1 minute ago");
+      node.nodeValue = clean(node.nodeValue ?? "");
+    }
+    for (const field of document.querySelectorAll("input, textarea")) {
+      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+        field.value = clean(field.value);
+      }
     }
   });
 }
