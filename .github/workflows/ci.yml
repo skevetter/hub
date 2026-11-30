@@ -98,7 +98,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: unit-built-only
+          name: unit-built-only-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/built-only/built-only.json
             ${{ runner.temp }}/built-only/built-only.summary.json
@@ -158,7 +158,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: unit-shard-${{ matrix.index }}
+          name: unit-shard-${{ matrix.index }}-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/shard/shard-${{ matrix.index }}.json
             ${{ runner.temp }}/shard/shard-${{ matrix.index }}.summary.json
