@@ -326,6 +326,7 @@ test("a ref without a merge base is reported, not replaced by another ref", () =
     gitIn(dir, "commit", "-q", "--allow-empty", "-m", "unrelated");
     assert.throws(() => resolveBase("main", dir), /no merge base with main/u);
     assert.throws(() => resolveBase(undefined, dir), /no merge base with main/u);
+    gitIn(dir, "branch", "-f", "main", "HEAD");
     gitIn(dir, "update-ref", "refs/remotes/origin/main", first);
     assert.throws(() => resolveBase(undefined, dir), /no merge base with origin\/main/u);
   } finally {
