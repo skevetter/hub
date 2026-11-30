@@ -49,6 +49,9 @@ export function parseArgs(argv) {
   const options = { baseline: defaultBaselineFile, update: false, files: [] };
   let index = 0;
   while (index < argv.length) index = readFlag(argv, index, options);
+  if (options.update && options.files.length > 0) {
+    throw new Error("lint ratchet: --update cannot be combined with --files");
+  }
   return options;
 }
 
@@ -56,7 +59,7 @@ export function parseArgs(argv) {
 export function normalizeFiles(files, repoRoot, cwd) {
   return files.map((file) => {
     const relative = path.relative(repoRoot, path.resolve(cwd, file)).split(path.sep).join("/");
-    if (relative === "" || relative.startsWith("..")) {
+    if (relative === "" || relative === ".." || relative.startsWith("../")) {
       throw new Error(`lint ratchet: ${file} is outside the repository`);
     }
     return relative;
@@ -113,44 +116,44 @@ export function evaluate(input) {
   return check(pickFiles(carried, input.files), pickFiles(counts, input.files), details);
 }
 
-function gitOutput(args) {
+function gitOutput(args, cwd) {
   const result = spawnSync("git", args, {
-    cwd: root,
+    cwd,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
   return result.status === 0 ? result.stdout : undefined;
 }
 
-// The merge base keeps renames made upstream since the branch started out of the diff.
-function mergeBaseWith(ref) {
-  const commit = gitOutput([
-    "rev-parse",
-    "--verify",
-    "--quiet",
-    "--end-of-options",
-    `${ref}^{commit}`,
-  ]);
-  return commit === undefined
-    ? undefined
-    : gitOutput(["merge-base", "HEAD", commit.trim()])?.trim();
+function commitOf(ref, cwd) {
+  const args = ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`];
+  return gitOutput(args, cwd)?.trim();
 }
 
-export function resolveBase(explicit) {
-  if (explicit !== undefined) {
-    const found = mergeBaseWith(explicit);
-    if (found === undefined) throw new Error(`lint ratchet: --base ${explicit} is not a commit`);
-    return found;
+// The merge base keeps renames made upstream since the branch started out of the diff.
+function mergeBaseWith(ref, commit, cwd) {
+  const base = gitOutput(["merge-base", "HEAD", commit], cwd)?.trim();
+  if (base === undefined) {
+    throw new Error(
+      `lint ratchet: no merge base with ${ref}; fetch more history (git fetch --unshallow)`,
+    );
   }
-  const found = mergeBaseWith("origin/main") ?? mergeBaseWith("main");
-  if (found === undefined)
-    throw new Error("lint ratchet: no origin/main or main; pass --base <ref>");
-  return found;
+  return base;
+}
+
+export function resolveBase(explicit, cwd = root) {
+  for (const ref of explicit === undefined ? ["origin/main", "main"] : [explicit]) {
+    const commit = commitOf(ref, cwd);
+    if (commit !== undefined) return mergeBaseWith(ref, commit, cwd);
+  }
+  const reason =
+    explicit === undefined ? "no origin/main or main" : `--base ${explicit} is not a commit`;
+  throw new Error(`lint ratchet: ${reason}; pass --base <ref>`);
 }
 
 function readRenames(base) {
   const commit = resolveBase(base);
-  const output = gitOutput(["diff", "-M", "--name-status", "-z", commit, "--"]);
+  const output = gitOutput(["diff", "-M", "--name-status", "-z", commit, "--"], root);
   if (output === undefined) throw new Error(`lint ratchet: git diff against ${commit} failed`);
   return parseRenames(output);
 }

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   assertFindings,
   carryRenames,
@@ -15,6 +16,8 @@ import {
 } from "./lint-ratchet/baseline.mjs";
 import { evaluate, normalizeFiles, parseArgs, resolveBase } from "./lint-ratchet.mjs";
 
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const script = join(repoRoot, "scripts", "lint-ratchet.mjs");
 const PARAMS = "eslint(max-params)";
 const DEPTH = "eslint(max-depth)";
 
@@ -215,7 +218,6 @@ test("reads the command line", () => {
       "d.json",
       "--base",
       "main",
-      "--update",
       "--files",
       "src/a.ts",
       "src/b.ts",
@@ -224,11 +226,16 @@ test("reads the command line", () => {
       baseline: "b.json",
       diagnostics: "d.json",
       base: "main",
-      update: true,
+      update: false,
       files: ["src/a.ts", "src/b.ts"],
     },
   );
   assert.equal(parseArgs([]).baseline, "lint-baseline.json");
+});
+
+test("rejects --update with --files while reading the arguments", () => {
+  assert.throws(() => parseArgs(["--update", "--files", "a.ts"]), /cannot be combined/u);
+  assert.throws(() => parseArgs(["--files", "a.ts", "--update"]), /cannot be combined/u);
 });
 
 test("rejects a bare --files, a missing value and unknown arguments", () => {
@@ -248,6 +255,7 @@ test("turns command line paths into repo paths", () => {
     "scripts/a.mjs",
   ]);
   assert.deepEqual(normalizeFiles([resolve("/repo/src/b.ts")], repo, inScripts), ["src/b.ts"]);
+  assert.deepEqual(normalizeFiles(["..fixtures/a.mjs"], repo, repo), ["..fixtures/a.mjs"]);
   assert.throws(
     () => normalizeFiles(["../../outside.ts"], repo, inScripts),
     /outside the repository/u,
@@ -289,6 +297,42 @@ test("accepts only an array of complete findings", () => {
   assert.throws(() => assertFindings([{ ...finding("a.ts", PARAMS), line: "3" }]), /finding 0/u);
 });
 
+function gitIn(dir, ...args) {
+  const id = {
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@t",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@t",
+  };
+  const result = spawnSync("git", ["-c", "commit.gpgsign=false", ...args], {
+    cwd: dir,
+    encoding: "utf8",
+    env: { ...process.env, ...id },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
+test("a ref without a merge base is reported, not replaced by another ref", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lint-ratchet-base-"));
+  try {
+    gitIn(dir, "init", "-q", "-b", "main");
+    gitIn(dir, "commit", "-q", "--allow-empty", "-m", "one");
+    const first = gitIn(dir, "rev-parse", "HEAD");
+    gitIn(dir, "commit", "-q", "--allow-empty", "-m", "two");
+    assert.equal(resolveBase(undefined, dir), gitIn(dir, "rev-parse", "HEAD"));
+    assert.equal(resolveBase("HEAD~1", dir), first);
+    gitIn(dir, "checkout", "-q", "--orphan", "other");
+    gitIn(dir, "commit", "-q", "--allow-empty", "-m", "unrelated");
+    assert.throws(() => resolveBase("main", dir), /no merge base with main/u);
+    assert.throws(() => resolveBase(undefined, dir), /no merge base with main/u);
+    gitIn(dir, "update-ref", "refs/remotes/origin/main", first);
+    assert.throws(() => resolveBase(undefined, dir), /no merge base with origin\/main/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("resolves the comparison base to a commit", () => {
   assert.match(resolveBase("HEAD"), /^[0-9a-f]{40}$/u);
   assert.throws(() => resolveBase("AGENTS.md"), /is not a commit/u);
@@ -302,17 +346,8 @@ test("the command cuts, checks and refuses to raise a baseline", () => {
   const cli = (...args) =>
     spawnSync(
       process.execPath,
-      [
-        "scripts/lint-ratchet.mjs",
-        "--base",
-        "HEAD",
-        "--baseline",
-        baseline,
-        "--diagnostics",
-        diagnostics,
-        ...args,
-      ],
-      { encoding: "utf8" },
+      [script, "--base", "HEAD", "--baseline", baseline, "--diagnostics", diagnostics, ...args],
+      { encoding: "utf8", cwd: repoRoot },
     );
   try {
     writeFileSync(diagnostics, JSON.stringify([finding("src/a.ts", PARAMS, 4, "5 parameters")]));
@@ -336,7 +371,6 @@ test("the command cuts, checks and refuses to raise a baseline", () => {
 });
 
 function cliIn(dir) {
-  const script = resolve("scripts/lint-ratchet.mjs");
   return (args, options = {}) =>
     spawnSync(process.execPath, [script, "--base", "HEAD", ...args], {
       encoding: "utf8",
@@ -351,7 +385,7 @@ test("a symlinked invocation still runs the check", () => {
   const link = join(dir, "ratchet.mjs");
   try {
     writeFileSync(diagnostics, JSON.stringify([finding("src/a.ts", PARAMS)]));
-    symlinkSync(resolve("scripts/lint-ratchet.mjs"), link);
+    symlinkSync(script, link);
     const result = spawnSync(
       process.execPath,
       [link, "--base", "HEAD", "--baseline", join(dir, "none.json"), "--diagnostics", diagnostics],
@@ -368,13 +402,13 @@ test("--files accepts paths relative to the working directory", () => {
   const dir = mkdtempSync(join(tmpdir(), "lint-ratchet-files-"));
   const baseline = join(dir, "baseline.json");
   const diagnostics = join(dir, "diagnostics.json");
-  const ratchet = cliIn(resolve("scripts"));
+  const ratchet = cliIn(join(repoRoot, "scripts"));
   const common = ["--baseline", baseline, "--diagnostics", diagnostics];
   try {
     writeFileSync(baseline, formatBaseline({}));
     writeFileSync(diagnostics, JSON.stringify([finding("scripts/a.mjs", PARAMS)]));
-    for (const file of ["scripts/a.mjs", "./scripts/a.mjs", resolve("scripts/a.mjs")]) {
-      assert.equal(ratchet([...common, "--files", file], { cwd: resolve(".") }).status, 1, file);
+    for (const file of ["scripts/a.mjs", "./scripts/a.mjs", join(repoRoot, "scripts", "a.mjs")]) {
+      assert.equal(ratchet([...common, "--files", file], { cwd: repoRoot }).status, 1, file);
     }
     assert.equal(ratchet([...common, "--files", "a.mjs"]).status, 1);
     assert.equal(ratchet([...common, "--files", "b.mjs"]).status, 0);
@@ -390,7 +424,7 @@ test("--update with --files writes nothing, even without a baseline", () => {
   const diagnostics = join(dir, "diagnostics.json");
   try {
     writeFileSync(diagnostics, JSON.stringify([finding("scripts/a.mjs", PARAMS)]));
-    const result = cliIn(resolve("."))([
+    const result = cliIn(repoRoot)([
       "--baseline",
       baseline,
       "--diagnostics",
@@ -399,7 +433,8 @@ test("--update with --files writes nothing, even without a baseline", () => {
       "--files",
       "scripts/a.mjs",
     ]);
-    assert.equal(result.status, 1);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /--update cannot be combined with --files/u);
     assert.throws(() => readFileSync(baseline), /ENOENT/u);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -415,7 +450,7 @@ test("invalid findings stop the command and leave the baseline unchanged", () =>
     writeFileSync(baseline, text);
     for (const bad of ['""', "{}", '[{"file":"a.ts"}]', "not json"]) {
       writeFileSync(diagnostics, bad);
-      const result = cliIn(resolve("."))([
+      const result = cliIn(repoRoot)([
         "--baseline",
         baseline,
         "--diagnostics",
