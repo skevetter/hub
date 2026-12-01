@@ -5,13 +5,8 @@
       "typescript(no-non-null-assertion)": 2
     },
     "e2e/app.ts": {
-      "eslint(complexity)": 2,
-      "eslint(max-lines-per-function)": 1,
-      "eslint(no-nested-ternary)": 1,
       "eslint(no-unused-expressions)": 1,
-      "import(no-duplicates)": 1,
       "promise(no-multiple-resolved)": 1,
-      "typescript(no-deprecated)": 1,
       "typescript(no-unsafe-type-assertion)": 3,
       "typescript(return-await)": 1,
       "typescript(use-unknown-in-catch-callback-variable)": 1,
@@ -28,9 +23,6 @@
     },
     "e2e/data-tables.spec.ts": {
       "typescript(no-unsafe-type-assertion)": 1
-    },
-    "e2e/entitlements.spec.ts": {
-      "eslint(max-nested-callbacks)": 1
     },
     "e2e/helpers/apps.ts": {
       "eslint(no-nested-ternary)": 1,
@@ -67,7 +59,6 @@
       "typescript(no-non-null-assertion)": 6
     },
     "e2e/helpers/trigger-steps.ts": {
-      "eslint(complexity)": 1,
       "import(no-named-as-default)": 1
     },
     "e2e/helpers/triggers.ts": {
@@ -378,17 +369,11 @@
     "src/db/types.ts": {
       "eslint(max-lines)": 1
     },
-    "src/e2e/harness/acp-agent.mjs": {
-      "eslint(complexity)": 1
-    },
     "src/e2e/harness/browser-providers.ts": {
       "hub-ratchet(oxlint-disable)": 1
     },
     "src/e2e/harness/command.ts": {
       "typescript(no-non-null-assertion)": 1
-    },
-    "src/e2e/harness/completion-helper.mjs": {
-      "eslint(max-depth)": 1
     },
     "src/e2e/harness/hub-child.ts": {
       "typescript(no-non-null-assertion)": 4
@@ -835,7 +820,7 @@
       "typescript(no-non-null-assertion)": 19
     },
     "src/workflows/engine.test.ts": {
-      "typescript(no-non-null-assertion)": 77
+      "typescript(no-non-null-assertion)": 75
     },
     "src/workflows/engine.ts": {
       "eslint(max-lines)": 1
