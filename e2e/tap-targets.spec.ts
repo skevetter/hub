@@ -117,11 +117,15 @@ test("breadcrumb and settings tab links have 44 px hit areas on a phone and look
     }
   });
 
-  await test.step("above a phone each breadcrumb link is at least 24 px tall", async () => {
+  await test.step("above a phone each breadcrumb link is at least 24 px tall and its ring is not cut off by the trail", async () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     expect(await trail.count()).toBeGreaterThanOrEqual(2);
     for (const link of await trail.all()) {
       expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(24);
+      const ring = await focusRing(page, link);
+      expect(ring.top).toBeGreaterThanOrEqual(ring.frame.top);
+      expect(ring.bottom).toBeLessThanOrEqual(ring.frame.bottom);
+      expect(ring.left).toBeGreaterThanOrEqual(ring.frame.left);
     }
   });
 });

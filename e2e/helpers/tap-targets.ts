@@ -61,7 +61,7 @@ export async function hitExtent(link: Locator): Promise<{ width: number; height:
 
 /**
  * Tabs to the link and returns where its focus ring is drawn, outline offset and width included,
- * with the ring colour and the nearest painted background behind the link.
+ * with the ring colour, the nearest painted background behind the link and the box of its nav.
  */
 export async function focusRing(
   page: Page,
@@ -70,9 +70,11 @@ export async function focusRing(
   top: number;
   left: number;
   right: number;
+  bottom: number;
   width: number;
   color: string;
   background: string;
+  frame: { top: number; left: number; right: number; bottom: number };
 }> {
   for (let press = 0; press < 12; press += 1) {
     if (await link.evaluate((element) => element === document.activeElement)) break;
@@ -87,10 +89,13 @@ export async function focusRing(
     while (surface !== null && getComputedStyle(surface).backgroundColor === "rgba(0, 0, 0, 0)") {
       surface = surface.parentElement;
     }
+    const frame = (element.closest("nav") ?? element).getBoundingClientRect();
     return {
       top: box.top - grow,
       left: box.left - grow,
       right: box.right + grow,
+      bottom: box.bottom + grow,
+      frame: { top: frame.top, left: frame.left, right: frame.right, bottom: frame.bottom },
       width: Number.parseFloat(style.outlineWidth),
       color: style.outlineColor,
       background: surface === null ? "" : getComputedStyle(surface).backgroundColor,
