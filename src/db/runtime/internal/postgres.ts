@@ -37,6 +37,21 @@ export async function createPostgresRuntime(
   };
 }
 
+/** @package */
+export function createPostgresDrizzle(pool: PostgresPool) {
+  const database = drizzle(pool, { schema });
+  // Drizzle 0.45 starts the transaction before its pool checkout cleanup.
+  database.transaction = async (operation, config) => {
+    const client = await pool.connect();
+    try {
+      return await drizzle(client, { schema }).transaction(operation, config);
+    } finally {
+      pool.releaseClient(client);
+    }
+  };
+  return database;
+}
+
 class PostgresRuntime implements DatabaseRuntime {
   private readonly database;
 
@@ -45,7 +60,7 @@ class PostgresRuntime implements DatabaseRuntime {
     private readonly connectionString: string,
     private readonly migrationLockWaitMs?: number,
   ) {
-    this.database = drizzle(pool, { schema });
+    this.database = createPostgresDrizzle(pool);
   }
 
   query<Row extends QueryRow = QueryRow>(sql: string, params: readonly unknown[] = []) {

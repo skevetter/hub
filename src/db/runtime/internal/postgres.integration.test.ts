@@ -6,10 +6,12 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { testPostgresContainer } from "../../../test-utils/postgres-container.js";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { sql } from "drizzle-orm";
+import type { PoolClient } from "pg";
 import { z } from "zod";
 import { reportFailure, runWithFailureTracking } from "../../../failures/index.js";
 import { createLogger } from "../../../logger.js";
-import { createPool, createPostgresRuntime } from "./postgres.js";
+import type { PostgresPool } from "./pool.js";
+import { createPool, createPostgresDrizzle, createPostgresRuntime } from "./postgres.js";
 
 const diagnosticSchema = z.object({
   phase: z.enum(["acquire", "query", "idle", "checkedOut"]),
@@ -54,6 +56,21 @@ function capture() {
         .split("\n")
         .filter(Boolean)
         .map((line) => recordSchema.parse(JSON.parse(line))),
+  };
+}
+
+function disconnectNextCheckout(pool: PostgresPool): () => void {
+  let held: PoolClient | undefined;
+  pool.once("acquire", (client: PoolClient) => {
+    held = client;
+    // Termination runs ahead of BEGIN on the same connection.
+    client.query("select pg_terminate_backend(pg_backend_pid())", () => undefined);
+  });
+  pool.once("release", () => {
+    held = undefined;
+  });
+  return () => {
+    if (held) pool.releaseClient(held);
   };
 }
 
@@ -167,6 +184,26 @@ describe("PostgreSQL failure diagnostics", () => {
     } finally {
       await pool.end();
       await admin.end();
+    }
+  });
+
+  it("returns the checkout when a disconnected client cannot begin a Drizzle transaction", async () => {
+    const pool = createPool(postgres.getConnectionUri(), { max: 1, acquireTimeoutMs: 1_000 });
+    const database = createPostgresDrizzle(pool);
+    const releaseLeakedCheckout = disconnectNextCheckout(pool);
+    try {
+      await assert.rejects(
+        database.transaction(async () => assert.fail("transaction callback ran")),
+        /Failed query: begin/u,
+      );
+      const result = await database.transaction(
+        (tx) => tx.execute(sql`select current_setting('transaction_read_only') as read_only`),
+        { accessMode: "read only" },
+      );
+      assert.deepEqual(result.rows, [{ read_only: "on" }]);
+    } finally {
+      releaseLeakedCheckout();
+      await pool.end();
     }
   });
 
