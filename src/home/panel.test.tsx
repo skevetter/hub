@@ -14,12 +14,14 @@ const view = vi.hoisted(
   (): {
     snapshot?: Snapshot<HomeSnapshot>;
     operator: boolean;
+    manageResources: boolean;
     sessionsEnabled: boolean;
     profiles: ProfileAvailability;
     onRetry?: () => void;
     refetch: ReturnType<typeof vi.fn>;
   } => ({
     operator: true,
+    manageResources: true,
     sessionsEnabled: false,
     profiles: 0,
     refetch: vi.fn(),
@@ -54,7 +56,7 @@ vi.mock("../projects/context.js", () => ({
   useRouteTenant: () => ({
     account: { id: "user" },
     organization: { id: "org", slug: "acme" },
-    capabilities: { manageResources: true },
+    capabilities: { manageResources: view.manageResources },
   }),
 }));
 vi.mock("../auth/active-account.js", () => ({
@@ -478,6 +480,18 @@ describe("Home getting started", () => {
     assert.doesNotMatch(checking, /Create a session profile<span class="sr-only"> To do/u);
     const refused = renderHome(data, true, null);
     assert.doesNotMatch(refused, /Create a session profile|>Sessions<\/button>/u);
+  });
+
+  it("offers the trigger editor only to someone who can manage resources", () => {
+    assert.match(renderHome(fresh), /<a href="\/o\/acme\/triggers\/new\/edit">New trigger<\/a>/u);
+    view.manageResources = false;
+    try {
+      const markup = renderHome(fresh);
+      assert.doesNotMatch(markup, /triggers\/new\/edit/u);
+      assert.match(markup, /Ask an organization admin to create a trigger\./u);
+    } finally {
+      view.manageResources = true;
+    }
   });
 
   it("names a connection that needs authorization alongside a healthy connection", () => {

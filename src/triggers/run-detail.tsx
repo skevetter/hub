@@ -10,7 +10,7 @@ import { Duration } from "../components/app/duration.js";
 import { PageHeader } from "../components/app/page.js";
 import { formatAbsolute, RelativeTime } from "../components/app/relative-time.js";
 import { Section } from "../components/app/section.js";
-import { pillTone, runState } from "../components/app/state-label.js";
+import { pillTone, runListState, runState } from "../components/app/state-label.js";
 import { StatusPill } from "../components/app/status-pill.js";
 import { SummaryPanel } from "../components/app/summary-panel.js";
 import { useRouteTenant } from "../projects/context.js";
@@ -499,6 +499,18 @@ function CanceledRunNotice({ details }: { details: RunDetailSnapshot["stopDetail
   );
 }
 
+/** The list's word for the run, then the exact status when the list folds it into another word. */
+function RunStatus({ status }: { status: string }) {
+  const listed = runListState(status);
+  const exact = runState(status).label;
+  return (
+    <>
+      <StatusPill tone={pillTone(listed.tone)}>{listed.label}</StatusPill>
+      {exact === listed.label ? null : <span className="text-muted-foreground">{exact}</span>}
+    </>
+  );
+}
+
 function runSummaryRows(
   detail: RunDetailSnapshot,
   timeline: RunEventPage,
@@ -512,8 +524,8 @@ function runSummaryRows(
     {
       label: "Status",
       value: (
-        <span className="flex items-center gap-2">
-          <StatusPill tone={pillTone(runState(status).tone)}>{runState(status).label}</StatusPill>
+        <span className="flex flex-wrap items-center gap-2">
+          <RunStatus status={status} />
           <ConnectionPill connection={connection} />
         </span>
       ),
