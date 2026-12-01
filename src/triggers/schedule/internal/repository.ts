@@ -27,7 +27,7 @@ export class ScheduleOccurrenceConflict extends Error {
 /** An idle tick is skipped while nothing is due, but never for longer than this. */
 const IDLE_RECHECK_MS = 5_000;
 
-/** Bumped by every schedule save in this process, so a new schedule is not hidden by a stale hint. */
+/** Bumped after every schedule save in this process, so a new schedule is not hidden by a stale hint. */
 let scheduleChanges = 0;
 
 interface NothingDueHint {
@@ -41,6 +41,11 @@ export class ScheduleRepository implements ScheduleStore {
 
   constructor(private readonly runtime: DatabaseRuntime) {}
 
+  /** Call after a schedule save has committed. A tick that read the old rows then re-reads. */
+  static noteChange(): void {
+    scheduleChanges += 1;
+  }
+
   /** Called by trigger save while it holds the trigger row lock. */
   static async synchronize(
     transaction: QueryHandle,
@@ -48,7 +53,6 @@ export class ScheduleRepository implements ScheduleStore {
     recurrence: Recurrence | undefined,
     now: Date,
   ): Promise<void> {
-    scheduleChanges += 1;
     if (recurrence === undefined) {
       await transaction.query(
         "update trigger_schedules set recurrence = null, next_at = null where trigger_id = $1",
@@ -73,11 +77,14 @@ export class ScheduleRepository implements ScheduleStore {
     if (this.canSkip(now)) return 0;
     const changes = scheduleChanges;
     const checkedAt = now.getTime();
-    return this.runtime.transaction(async (transaction) => {
-      const created = await acceptDueSchedules(transaction, now);
-      this.nothingDue = { checkedAt, nextAt: await earliestNextAt(transaction), changes };
-      return created;
+    const { created, hint } = await this.runtime.transaction(async (transaction) => {
+      const accepted = await acceptDueSchedules(transaction, now);
+      const nextAt = await earliestNextAt(transaction);
+      return { created: accepted, hint: { checkedAt, nextAt, changes } };
     });
+    // Published only once the transaction has committed.
+    this.nothingDue = hint;
+    return created;
   }
 
   private canSkip(now: Date): boolean {

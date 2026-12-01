@@ -32,6 +32,11 @@ export class WorkerCadence {
     };
   }
 
+  /** A cycle that claimed work can race a completion, so the next tick recovers too. */
+  expediteMaintenance(): void {
+    this.lastMaintenanceAt = Number.NEGATIVE_INFINITY;
+  }
+
   /** Call only for a cycle that actually started, so a skipped tick stays due. */
   started(work: WorkerCycleWork, nowMs: number): void {
     if (work.maintenance) this.lastMaintenanceAt = nowMs;

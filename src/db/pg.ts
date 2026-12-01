@@ -3713,7 +3713,7 @@ class PgDatabase implements Database {
     input: SaveOrganizationTriggerInput,
   ): Promise<OrganizationTriggerRecord> {
     try {
-      return await this.pool.transaction(async (client) => {
+      const saved = await this.pool.transaction(async (client) => {
         // Validation resolves routes before this transaction, while connections can change concurrently.
         await this.locks.withTxLock(client, linearTriggerRoutesLock(input.organizationId));
         const configuration = parseCompiledHubConfig(input.normalizedConfiguration);
@@ -3729,6 +3729,8 @@ class PgDatabase implements Database {
         });
         return activateSavedTrigger(client, rows, runtimeRevision.id);
       });
+      ScheduleRepository.noteChange();
+      return saved;
     } catch (error) {
       if (isUniqueViolation(error, "organization_triggers_organization_name_unique")) {
         throw new TriggerNameConflictError();

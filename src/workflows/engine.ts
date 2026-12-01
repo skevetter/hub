@@ -193,6 +193,7 @@ export class DurableWorkflowEngine {
   private readonly background = new Set<Promise<void>>();
   private workerTimer: NodeJS.Timeout | undefined;
   private processing: Promise<void> | undefined;
+  private processingFull = false;
   private terminalNotificationProcessing: Promise<void> | undefined;
   private terminalNotificationLease: TerminalNotificationLease | undefined;
   private terminalNotificationRecoveryRequested = false;
@@ -528,30 +529,44 @@ export class DurableWorkflowEngine {
 
   /** Runs every recovery step, as a direct caller expects. The worker tick runs a cheaper cycle. */
   processAvailable(): Promise<void> {
-    return this.runCycle(FULL_WORKER_CYCLE);
+    const inFlight = this.processing;
+    if (inFlight === undefined || this.processingFull) return this.runCycle(FULL_WORKER_CYCLE);
+    // A cheap tick is running; wait for it so this caller still gets every recovery step.
+    return inFlight.then(
+      () => this.processAvailable(),
+      () => this.processAvailable(),
+    );
   }
 
   private async runCycle(work: WorkerCycleWork): Promise<void> {
     if (this.options.database === null || this.stopped) return;
     if (this.processing !== undefined) return this.processing;
     this.cadence.started(work, Date.now());
-    this.processing = this.processAvailableImpl(work).finally(() => {
+    this.processingFull = work.maintenance && work.terminalRecovery;
+    this.processing = this.processCycle(work).finally(() => {
       this.processing = undefined;
     });
     return this.processing;
   }
 
-  private async processAvailableImpl(work: WorkerCycleWork): Promise<void> {
+  private async processCycle(work: WorkerCycleWork): Promise<void> {
+    if (await this.processAvailableImpl(work)) this.cadence.expediteMaintenance();
+  }
+
+  /** Resolves true when it claimed at least one wakeup. */
+  private async processAvailableImpl(work: WorkerCycleWork): Promise<boolean> {
     const database = this.options.database;
-    if (database === null) return;
+    if (database === null) return false;
     await this.recoverBeforeClaim(database, work);
     const visited: string[] = [];
+    let claimed = false;
     while (!this.stopped) {
       const wakeup = await database.claimWorkflowWakeup(this.now(), this.leaseMs, {
         excludedRunIds: visited,
         dispatchableDaemonIds: this.options.dispatchableDaemonIds?.() ?? [],
       });
-      if (wakeup === undefined) return;
+      if (wakeup === undefined) return claimed;
+      claimed = true;
       try {
         if ((await this.processWakeupWithRetry(wakeup)) === "deferred") {
           visited.push(wakeup.triggerRunId);
@@ -563,6 +578,7 @@ export class DurableWorkflowEngine {
         });
       }
     }
+    return claimed;
   }
 
   private async recoverBeforeClaim(database: Database, work: WorkerCycleWork): Promise<void> {

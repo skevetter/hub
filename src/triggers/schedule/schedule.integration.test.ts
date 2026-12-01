@@ -53,8 +53,10 @@ describe.each(["embedded", "postgres"] as const)("schedule on %s", (kind) => {
       expect(transactions).toHaveBeenCalledTimes(2);
       expect(await database.schedules.tick(new Date(early + 5_100))).toBe(0);
       expect(transactions).toHaveBeenCalledTimes(2);
-      expect(await database.schedules.tick(firstDue)).toBe(1);
+      expect(await database.schedules.tick(new Date(firstDue.getTime() - 1_000))).toBe(0);
       expect(transactions).toHaveBeenCalledTimes(3);
+      expect(await database.schedules.tick(firstDue)).toBe(1);
+      expect(transactions).toHaveBeenCalledTimes(4);
     } finally {
       await fixture.close();
     }
