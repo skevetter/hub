@@ -1,7 +1,28 @@
 import assert from "node:assert/strict";
-import { describe, it } from "vitest";
+import type * as Router from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, it, vi } from "vitest";
 import type { DroppedEventRow } from "../db/types.js";
-import { reviewTarget } from "./dropped-activity-panel.js";
+import { DroppedEvent, reviewTarget } from "./dropped-activity-panel.js";
+
+const view = vi.hoisted(() => ({ canManage: true }));
+
+vi.mock("../projects/context.js", () => ({
+  useRouteTenant: () => ({ capabilities: { manageResources: view.canManage } }),
+}));
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof Router>()),
+  Link: ({
+    to,
+    params,
+    children,
+  }: {
+    to: string;
+    params: Record<string, string>;
+    children: ReactNode;
+  }) => <a href={to.replace(/\$(\w+)/gu, (_, key: string) => params[key] ?? "")}>{children}</a>,
+}));
 
 const event: DroppedEventRow = {
   id: "event",
@@ -14,6 +35,21 @@ const event: DroppedEventRow = {
 };
 
 describe("the review link on a dropped event", () => {
+  it("renders the review link for each capability", () => {
+    for (const canManage of [true, false]) {
+      view.canManage = canManage;
+      const markup = renderToStaticMarkup(
+        <table>
+          <tbody>
+            <DroppedEvent event={event} organizationSlug="acme" />
+          </tbody>
+        </table>,
+      );
+      const path = canManage ? "/o/acme/triggers/trigger-1/edit" : "/o/acme/triggers/trigger-1";
+      assert.ok(markup.includes(`href="${path}">Review trigger filters</a>`));
+    }
+  });
+
   it("opens the editor for someone who can save the trigger", () => {
     assert.equal(
       reviewTarget("acme", event, true).to,
