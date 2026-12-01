@@ -762,6 +762,7 @@ async function triggerView(
   const revision = await store.activeRevision(trigger);
   const evidence = record(revision.sourceEvidence);
   const event = triggerEvent(revision.yaml, lastTriggered?.source);
+  const runsScript = triggerRunsScript(revision.yaml);
   const operational =
     lastTriggered === undefined
       ? null
@@ -771,6 +772,7 @@ async function triggerView(
       id: trigger.id,
       name: trigger.name,
       enabled: trigger.enabled,
+      runsScript,
       format: trigger.format,
       yaml: revision.yaml,
       updatedAt: trigger.updatedAt.toISOString(),
@@ -787,6 +789,7 @@ async function triggerView(
     id: trigger.id,
     name: trigger.name,
     enabled: trigger.enabled,
+    runsScript,
     format: trigger.format,
     yaml: revision.yaml,
     updatedAt: trigger.updatedAt.toISOString(),
@@ -800,6 +803,11 @@ async function triggerView(
     lastTriggered: operational,
     recentRuns,
   };
+}
+
+function triggerRunsScript(yaml: string): boolean {
+  const steps = triggerStepsView(yaml);
+  return steps.status === "ready" && steps.steps.some((step) => step.kind === "script");
 }
 
 function triggerEvent(yaml: string, fallback: string | undefined): string {

@@ -24,7 +24,7 @@ import {
 } from "./read-runs.js";
 import { TriggerReadSteps } from "./read-steps.js";
 import { TriggerInvocation, canInvokeManually } from "./read-invocation.js";
-import { runNowBlockedReason, triggerHasScriptStep } from "./run-now-reason.js";
+import { runNowBlockedReason } from "./run-now-reason.js";
 
 type Trigger = TriggerSnapshot["triggers"][number];
 type TriggerState = NonNullable<Parameters<typeof PageHeader>[0]["status"]>;
@@ -124,7 +124,7 @@ function triggerRunReason(trigger: Trigger, manual: boolean, canManage: boolean)
   return runNowBlockedReason({
     enabled: trigger.enabled,
     manual,
-    script: triggerHasScriptStep(trigger.yaml),
+    script: trigger.runsScript,
     noCallers: trigger.draft?.manualNoCallers === true,
     blockers: trigger.blockers,
     canManage,

@@ -1,7 +1,3 @@
-import { parseDocument } from "yaml";
-import { isScriptStep, TriggerDocumentSchema } from "./configuration/schema.js";
-import { normalizeSteps } from "./configuration/steps.js";
-
 interface RunNowOptions {
   enabled: boolean;
   manual: boolean;
@@ -39,13 +35,4 @@ export function runNowBlockedReason({
     return `Run now is unavailable because this trigger is blocked: ${blockers[0]}.`;
   }
   return null;
-}
-
-export function triggerHasScriptStep(yaml: string): boolean {
-  try {
-    const parsed = TriggerDocumentSchema.safeParse(parseDocument(yaml).toJS());
-    return parsed.success && normalizeSteps(parsed.data).steps.some(isScriptStep);
-  } catch {
-    return false;
-  }
 }

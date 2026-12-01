@@ -10,6 +10,59 @@ import { TriggerDashboard } from "./dashboard.js";
 import { OrganizationTriggerStore } from "./store.js";
 
 describe("trigger dashboard read model", () => {
+  it.each([
+    ["single_run", "script", true],
+    ["single_run", "multi", true],
+    ["single_run", "agent", false],
+    ["single_run", "invalid", false],
+    ["legacy_multistep", "script", true],
+    ["legacy_multistep", "agent", false],
+    ["legacy_multistep", "invalid", false],
+  ] as const)(
+    "reports script steps for %s snapshots with %s YAML",
+    async (format, kind, expected) => {
+      const database = createMemoryDatabase({ memberships: [MEMBERSHIP] });
+      await enrollTestDaemon(database, "org-1");
+      const validator = acceptingAgentValidator();
+      const store = new OrganizationTriggerStore(database, "org-1", validator);
+      const trigger = await store.save({ yaml: triggerYaml, userId: "user-1" });
+      const revision = await store.activeRevision(trigger);
+      const yaml = {
+        agent: triggerYaml,
+        invalid: "invalid: [",
+        multi: `name: manual-task
+on:
+  manual.run: {}
+target: { daemon: devbox, cwd: /workspace }
+steps:
+  - id: build
+    script: echo ok
+  - id: review
+    agent: { provider: codex }
+    prompt: Review
+`,
+        script: triggerYaml.replace(
+          "  agent: { provider: codex, mode: full-access }\n  prompt: Handle it",
+          "  script: echo ok",
+        ),
+      }[kind];
+      const list = vi
+        .spyOn(OrganizationTriggerStore.prototype, "list")
+        .mockResolvedValue([{ ...trigger, format }]);
+      const active = vi
+        .spyOn(OrganizationTriggerStore.prototype, "activeRevision")
+        .mockResolvedValue({ ...revision, yaml });
+      try {
+        const dashboard = new TriggerDashboard(database, accountAuth(), validator);
+        const snapshot = await dashboard.snapshot(request(), "acme");
+        assert.equal(snapshot.triggers[0]?.runsScript, expected);
+      } finally {
+        list.mockRestore();
+        active.mockRestore();
+      }
+    },
+  );
+
   it("reads run summaries only for the visible filtered trigger page", async () => {
     const database = createMemoryDatabase({ memberships: [MEMBERSHIP] });
     await enrollTestDaemon(database, "org-1");

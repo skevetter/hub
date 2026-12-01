@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runNowBlockedReason, triggerHasScriptStep } from "./run-now-reason.js";
+import { runNowBlockedReason } from "./run-now-reason.js";
 
 const ready = {
   enabled: true,
@@ -70,23 +70,5 @@ describe("run now blocked reason", () => {
 
   it.each([true, false])("returns null for an available trigger for manager %s", (canManage) => {
     expect(runNowBlockedReason({ ...ready, canManage })).toBeNull();
-  });
-});
-
-describe("script step detection", () => {
-  const prefix = "name: task\non:\n  manual.run: {}\n";
-  it.each([
-    [`${prefix}run:\n  target: { daemon: devbox, cwd: /work }\n  script: echo ok\n`, true],
-    [
-      `${prefix}target: { daemon: devbox, cwd: /work }\nsteps:\n  - id: build\n    script: echo ok\n  - id: review\n    agent: { provider: codex }\n    prompt: Review\n`,
-      true,
-    ],
-    [
-      `${prefix}run:\n  target: { daemon: devbox, cwd: /work }\n  agent: { provider: codex }\n  prompt: Review\n`,
-      false,
-    ],
-    ["invalid: [", false],
-  ])("checks authored YAML", (yaml, expected) => {
-    expect(triggerHasScriptStep(yaml)).toBe(expected);
   });
 });

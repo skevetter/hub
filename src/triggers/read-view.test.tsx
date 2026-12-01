@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
     id: "t1",
     name: "Test",
     enabled: true,
+    runsScript: false,
     yaml: "manual",
     event: "manual.run",
     provider: "manual",
@@ -41,7 +42,7 @@ vi.mock("./read-runs.js", () => ({
 vi.mock("./read-steps.js", () => ({ TriggerReadSteps: () => null }));
 vi.mock("./read-invocation.js", () => ({
   TriggerInvocation: () => null,
-  canInvokeManually: (yaml: string) => yaml === "manual" || yaml.includes("manual.run"),
+  canInvokeManually: (yaml: string) => yaml === "manual",
 }));
 vi.mock("./configuration/describe.js", () => ({
   describeTriggerYaml: () => "Description",
@@ -55,23 +56,29 @@ function renderTrigger() {
 describe("trigger read run action", () => {
   it.each([
     [
-      { enabled: false, yaml: "manual", draft: null },
+      { enabled: false, yaml: "manual", runsScript: false, draft: null },
       "Run now is unavailable because this trigger is off. Turn it on from Edit.",
     ],
     [
-      { enabled: true, yaml: "event", draft: null },
+      { enabled: true, yaml: "event", runsScript: false, draft: null },
       "Run now is only for triggers with a manual event. This one starts when its configured event arrives.",
     ],
     [
       {
         enabled: true,
-        yaml: "name: task\non:\n  manual.run: {}\nrun:\n  target: { daemon: devbox, cwd: /work }\n  script: echo ok\n",
+        yaml: "manual",
+        runsScript: true,
         draft: null,
       },
       "Run now is unavailable for a trigger that runs a script. Start it from the API with a key.",
     ],
     [
-      { enabled: true, yaml: "manual", draft: { manualNoCallers: true, daemon: "box", cwd: "/" } },
+      {
+        enabled: true,
+        yaml: "manual",
+        runsScript: false,
+        draft: { manualNoCallers: true, daemon: "box", cwd: "/" },
+      },
       "Run now is unavailable because no one is allowed to run this trigger. Add allowed users in Edit.",
     ],
   ])("shows and associates the reason in both layouts", (trigger, reason) => {
@@ -88,7 +95,7 @@ describe("trigger read run action", () => {
   });
 
   it("shows no reason for an enabled manual trigger", () => {
-    Object.assign(state.trigger, { enabled: true, yaml: "manual", draft: null });
+    Object.assign(state.trigger, { enabled: true, yaml: "manual", runsScript: false, draft: null });
     const html = renderTrigger();
     expect(html).not.toContain("Run now is unavailable");
     expect(html).not.toContain("aria-describedby");
