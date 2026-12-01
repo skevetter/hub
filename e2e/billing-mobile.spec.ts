@@ -14,36 +14,6 @@ const SCREENSHOT_DIR = "e2e/screenshots/billing-mobile";
 
 test.use({ billing: true });
 
-function installProbe() {
-  const content = document.querySelector("[role=dialog]");
-  if (content === null) return;
-  const snap = (label: string) => {
-    const bottom = document.activeElement?.getBoundingClientRect().bottom;
-    const row = [
-      label,
-      Math.round(performance.now()),
-      content.scrollTop,
-      content.getBoundingClientRect().height,
-      content.clientHeight,
-      innerHeight,
-      getComputedStyle(content).transform,
-      bottom,
-    ];
-    sessionStorage.setItem(
-      "probe",
-      `${sessionStorage.getItem("probe") ?? ""}${JSON.stringify(row)}`,
-    );
-  };
-  sessionStorage.removeItem("probe");
-  snap("start");
-  document.addEventListener("focusin", () => {
-    snap("focusin");
-    setTimeout(() => snap("t100"), 100);
-    setTimeout(() => snap("t400"), 400);
-  });
-  content.addEventListener("scroll", () => snap("scroll"));
-}
-
 test("the Free plan and its upgrade picker fit a phone", async ({ hub, page }) => {
   await hub.signUpAs("owner", owner);
   await hub.createOrganization("owner", "Acme");
@@ -65,13 +35,15 @@ test("the Free plan and its upgrade picker fit a phone", async ({ hub, page }) =
     await dialog.evaluate((element) => {
       element.scrollTop = 0;
     });
+    // The dialog's height follows the viewport and takes a moment to shrink; Tab before it settles
+    // would measure a taller dialog than the one the user ends up with.
+    await expect
+      .poll(async () => (await dialog.boundingBox())?.height ?? Infinity)
+      .toBeLessThanOrEqual(640 - 32);
     await expect(subscribe).not.toBeInViewport({ ratio: 1 });
     await dialog.getByRole("button", { name: "Close" }).focus();
-    await page.evaluate(installProbe);
     await page.keyboard.press("Tab");
     await expect(subscribe).toBeFocused();
-    await page.waitForTimeout(600);
-    expect(await page.evaluate(() => sessionStorage.getItem("probe")), "probe").toBe("x");
     await expect(subscribe).toBeInViewport({ ratio: 1 });
   });
 });
