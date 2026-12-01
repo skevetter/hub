@@ -5,6 +5,7 @@ import type { SlackPickerChoices } from "./picker-types.js";
 
 const TTL = 300_000;
 const MAX_ENTRIES = 100;
+const MAX_IN_FLIGHT = 32;
 interface CacheEntry {
   expires: number;
   value: SlackPickerChoices;
@@ -18,8 +19,9 @@ type Channel = SlackPickerChoices["channels"][number];
 function allowedChannel(channel: Record<string, unknown>, result: SlackPickerChoices): boolean {
   if (channel["is_im"] === true || channel["is_mpim"] === true || channel["is_archived"] === true)
     return false;
-  if (channel["is_private"] === true && !result.privateChannels) return false;
-  return channel["is_private"] !== false || result.publicChannels;
+  if (channel["is_private"] === true) return result.privateChannels;
+  if (channel["is_private"] === false) return result.publicChannels;
+  return false;
 }
 function channelChoice(item: unknown, result: SlackPickerChoices): Channel[] {
   if (!isRecord(item) || !allowedChannel(item, result)) return [];
@@ -56,10 +58,11 @@ function initialChoices(connection: SlackConnectionRecord): SlackPickerChoices {
 }
 function recordFailure(
   result: SlackPickerChoices,
-  status: "rate_limited" | "unauthorized" | "unavailable",
+  status: "rate_limited" | "unauthorized" | "unavailable" | "missing_scope",
 ): void {
   result.availability = status;
-  result.partial = result.channels.length > 0 && status !== "unauthorized";
+  result.partial =
+    result.channels.length > 0 && status !== "unauthorized" && status !== "missing_scope";
   if (!result.partial) result.channels = [];
 }
 function collectPage(body: Record<string, unknown>, result: SlackPickerChoices): string {
@@ -121,6 +124,7 @@ export class SlackPickerService {
   private readonly cache = new Map<string, CacheEntry>();
   private readonly pending = new Map<string, Promise<SlackPickerChoices>>();
   private readonly cooldown = new Map<string, number>();
+  private readonly teamCooldown = new Map<string, number>();
   private readonly fetch: typeof fetch;
   private readonly now: () => number;
   constructor(options: ServiceOptions = {}) {
@@ -148,6 +152,8 @@ export class SlackPickerService {
     this.cooldown.delete(key);
     const pending = this.pending.get(key);
     if (pending) return pending;
+    if (this.pending.size >= MAX_IN_FLIGHT)
+      return { ...initialChoices(connection), availability: "unavailable" };
     const promise = this.load(connection, key).finally(() => this.pending.delete(key));
     this.pending.set(key, promise);
     return promise;
@@ -163,12 +169,16 @@ export class SlackPickerService {
     const retryAfter = await loadPages(options, result);
     if (retryAfter !== undefined) this.remember(this.cooldown, key, this.now() + retryAfter);
     if (result.availability === "available" || result.availability === "missing_scope") {
-      const team = await pickerTeamName(options);
-      if (team.name) result.workspace.name = team.name;
+      const team =
+        (this.teamCooldown.get(key) ?? 0) > this.now() ? {} : await pickerTeamName(options);
       if (team.retryAfter !== undefined)
-        this.remember(this.cooldown, key, this.now() + team.retryAfter);
-      if (result.availability === "available" && !team.failed)
-        this.remember(this.cache, key, { value: result, expires: this.now() + TTL });
+        this.remember(this.teamCooldown, key, this.now() + team.retryAfter);
+      if (team.unauthorized) recordFailure(result, "unauthorized");
+      else {
+        if (team.name) result.workspace.name = team.name;
+        if (result.availability === "available")
+          this.remember(this.cache, key, { value: result, expires: this.now() + TTL });
+      }
     }
     return result;
   }

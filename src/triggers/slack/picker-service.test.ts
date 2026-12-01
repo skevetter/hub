@@ -26,7 +26,7 @@ describe("Slack picker", () => {
       .mockResolvedValue(
         json({
           ok: true,
-          channels: [{ id: "C1", name: "general", extra: "secret-field" }],
+          channels: [{ id: "C1", name: "general", is_private: false, extra: "secret-field" }],
           response_metadata: { next_cursor: "" },
         }),
       );
@@ -80,8 +80,8 @@ describe("Slack picker", () => {
       return json({
         ok: true,
         channels: [
-          { id: "C1", name: "general" },
-          { id: "D1", name: "direct", is_im: true },
+          { id: "C1", name: "general", is_private: false },
+          { id: "D1", name: "direct", is_private: true, is_im: true },
           { id: "G1", name: "private", is_private: true },
         ],
         response_metadata: { next_cursor: `page-${page}` },
@@ -98,7 +98,7 @@ describe("Slack picker", () => {
       .mockResolvedValueOnce(
         json({
           ok: true,
-          channels: [{ id: "C1", name: "general" }],
+          channels: [{ id: "C1", name: "general", is_private: false }],
           response_metadata: { next_cursor: "next" },
         }),
       )
@@ -110,7 +110,9 @@ describe("Slack picker", () => {
     let now = 0;
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(json({ ok: true, channels: [{ id: "C1", name: "a" }] }))
+      .mockResolvedValueOnce(
+        json({ ok: true, channels: [{ id: "C1", name: "a", is_private: false }] }),
+      )
       .mockResolvedValue(json({ ok: false, error: "token_revoked" }));
     const service = new SlackPickerService({ fetch: fetcher, now: () => now });
     expect((await service.choices(installation)).channels).toHaveLength(1);
@@ -128,7 +130,7 @@ describe("Slack picker", () => {
       .mockResolvedValueOnce(
         json({
           ok: true,
-          channels: [{ id: "C1", name: "a" }],
+          channels: [{ id: "C1", name: "a", is_private: false }],
           response_metadata: { next_cursor: "next" },
         }),
       )
@@ -146,6 +148,134 @@ describe("Slack picker", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     now = 10_000;
     expect((await service.choices(installation)).availability).toBe("available");
+  });
+  it("clears earlier pages when stored discovery scopes are stale", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json({
+          ok: true,
+          channels: [{ id: "C1", name: "general", is_private: false }],
+          response_metadata: { next_cursor: "next" },
+        }),
+      )
+      .mockResolvedValue(json({ ok: false, error: "missing_scope" }));
+    const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
+    expect(result).toMatchObject({ availability: "missing_scope", partial: false, channels: [] });
+  });
+  it.each(["token_revoked", "token_expired", "invalid_auth"])(
+    "clears channels when team lookup reports %s",
+    async (error) => {
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          json({ ok: true, channels: [{ id: "C1", name: "general", is_private: false }] }),
+        )
+        .mockResolvedValueOnce(json({ ok: false, error }));
+      const result = await new SlackPickerService({ fetch: fetcher }).choices({
+        ...installation,
+        scopes: ["channels:read", "team:read"],
+      });
+      expect(result).toMatchObject({ availability: "unauthorized", partial: false, channels: [] });
+    },
+  );
+  it.each(["missing_scope", "unavailable", "rate_limited"])(
+    "caches channels despite optional team %s",
+    async (failure) => {
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          json({ ok: true, channels: [{ id: "C1", name: "general", is_private: false }] }),
+        )
+        .mockResolvedValueOnce(
+          failure === "rate_limited"
+            ? new Response(null, { status: 429, headers: { "retry-after": "120" } })
+            : json({ ok: false, error: failure }),
+        );
+      const service = new SlackPickerService({ fetch: fetcher });
+      const connection = { ...installation, scopes: ["channels:read", "team:read"] };
+      const expected = {
+        availability: "available",
+        workspace: { id: "T1", name: "Stored" },
+        channels: [{ id: "C1", name: "general" }],
+      };
+      expect(await service.choices(connection)).toMatchObject(expected);
+      expect(await service.choices(connection)).toMatchObject(expected);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    },
+  );
+  it("keeps a team cooldown separate from channel refreshes", async () => {
+    let now = 0;
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json({ ok: true, channels: [{ id: "C1", name: "general", is_private: false }] }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "retry-after": "600" } }))
+      .mockResolvedValueOnce(
+        json({ ok: true, channels: [{ id: "C2", name: "new", is_private: false }] }),
+      );
+    const service = new SlackPickerService({ fetch: fetcher, now: () => now });
+    const connection = { ...installation, scopes: ["channels:read", "team:read"] };
+    expect((await service.choices(connection)).channels).toEqual([{ id: "C1", name: "general" }]);
+    now = 300_001;
+    expect((await service.choices(connection)).channels).toEqual([{ id: "C2", name: "new" }]);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+  it("uses a cooldown for logical rate limiting", async () => {
+    let now = 0;
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ ok: false, error: "ratelimited" }))
+      .mockResolvedValue(json({ ok: true, channels: [] }));
+    const service = new SlackPickerService({ fetch: fetcher, now: () => now });
+    expect((await service.choices(installation)).availability).toBe("rate_limited");
+    now = 59_999;
+    expect((await service.choices(installation)).availability).toBe("rate_limited");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    now = 60_000;
+    expect((await service.choices(installation)).availability).toBe("available");
+  });
+  it("rejects ambiguous privacy and only returns granted channel types", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () =>
+      json({
+        ok: true,
+        channels: [
+          { id: "C1", name: "public", is_private: false },
+          { id: "G1", name: "private", is_private: true },
+          { id: "C2", name: "unknown" },
+          { id: "C3", name: "invalid", is_private: "false" },
+        ],
+      }),
+    );
+    const service = new SlackPickerService({ fetch: fetcher });
+    expect((await service.choices(installation)).channels).toEqual([{ id: "C1", name: "public" }]);
+    expect((await service.choices({ ...installation, scopes: ["groups:read"] })).channels).toEqual([
+      { id: "G1", name: "private" },
+    ]);
+  });
+  it("bounds distinct in-flight loads while coalescing identical ones", async () => {
+    const releases: ((response: Response) => void)[] = [];
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          releases.push(resolve);
+        }),
+    );
+    const service = new SlackPickerService({ fetch: fetcher });
+    const promises = Array.from({ length: 32 }, (_, index) =>
+      service.choices({ ...installation, id: String(index) }),
+    );
+    const same = service.choices({ ...installation, id: "31" });
+    expect((await service.choices({ ...installation, id: "overflow" })).availability).toBe(
+      "unavailable",
+    );
+    expect(fetcher).toHaveBeenCalledTimes(32);
+    for (const release of releases) release(json({ ok: true, channels: [] }));
+    expect((await same).availability).toBe("available");
+    expect(
+      (await Promise.all(promises)).every((result) => result.availability === "available"),
+    ).toBe(true);
   });
   it("handles missing scopes and only accepts matching team names", async () => {
     const fetcher = vi

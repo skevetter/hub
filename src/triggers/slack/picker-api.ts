@@ -8,7 +8,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 type Availability = SlackPickerChoices["availability"];
 type ApiResult =
   | { status: "ok"; body: Record<string, unknown> }
-  | { status: Exclude<Availability, "available" | "missing_scope">; retryAfter?: number };
+  | { status: Exclude<Availability, "available">; retryAfter?: number };
 export interface PickerApiOptions {
   connection: SlackConnectionRecord;
   fetch: typeof fetch;
@@ -24,6 +24,19 @@ function retryDelay(response: Response, now: number): number {
   return Number.isFinite(delay)
     ? Math.max(1000, Math.min(delay, Number.MAX_SAFE_INTEGER - now))
     : 60_000;
+}
+
+function logicalFailure(error: unknown, response: Response, now: number): ApiResult {
+  if (error === "missing_scope") return { status: "missing_scope" };
+  if (error === "ratelimited" || error === "rate_limited")
+    return { status: "rate_limited", retryAfter: retryDelay(response, now) };
+  if (
+    ["invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive"].includes(
+      String(error),
+    )
+  )
+    return { status: "unauthorized" };
+  return { status: "unavailable" };
 }
 
 export async function pickerRequest(
@@ -46,13 +59,7 @@ export async function pickerRequest(
     if (!isRecord(body)) return { status: "unavailable" };
     const data = body;
     if (data["ok"] === true) return { status: "ok", body: data };
-    if (
-      ["invalid_auth", "not_authed", "token_revoked", "account_inactive", "missing_scope"].includes(
-        String(data["error"]),
-      )
-    )
-      return { status: "unauthorized" };
-    return { status: "unavailable" };
+    return logicalFailure(data["error"], response, options.now());
   } catch {
     return { status: "unavailable" };
   }
@@ -60,16 +67,16 @@ export async function pickerRequest(
 
 export async function pickerTeamName(
   options: PickerApiOptions,
-): Promise<{ name?: string; failed?: boolean; retryAfter?: number }> {
+): Promise<{ name?: string; unauthorized?: boolean; retryAfter?: number }> {
   if (!options.connection.scopes.includes("team:read")) return {};
   const result = await pickerRequest(options, "team.info", new URLSearchParams());
   if (result.status !== "ok")
     return {
-      failed: true,
+      unauthorized: result.status === "unauthorized",
       ...(result.retryAfter === undefined ? {} : { retryAfter: result.retryAfter }),
     };
   const team = result.body["team"];
-  if (!isRecord(team)) return { failed: true };
+  if (!isRecord(team)) return {};
   const candidate = team;
   if (
     candidate["id"] !== options.connection.teamId ||
@@ -77,6 +84,6 @@ export async function pickerTeamName(
     !candidate["name"].trim() ||
     candidate["name"].length > 200
   )
-    return { failed: true };
+    return {};
   return { name: candidate["name"] };
 }
