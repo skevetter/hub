@@ -141,14 +141,12 @@ export class ProjectNavigation {
   }
 
   async createOrganizationLandingHint(name: string) {
-    await this.page.getByRole("button", { name: "Organization", exact: true }).click();
+    await this.page.getByRole("button", { name: "Organization" }).click();
     await this.page.getByRole("menuitem", { name: "New organization" }).click();
     const form = this.page.getByRole("form", { name: "Create organization" });
     await form.getByLabel("Organization name").fill(name);
     await form.getByRole("button", { name: "Create organization" }).click();
-    await expect(
-      this.page.getByRole("button", { name: "Organization", exact: true }),
-    ).toContainText(name);
+    await expect(this.page.getByRole("button", { name: "Organization" })).toContainText(name);
   }
 
   async proveDeepLinkAuthorityWithMismatchedLandingHint(organization: string, project: string) {

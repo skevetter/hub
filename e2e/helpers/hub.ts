@@ -4169,16 +4169,12 @@ class HubUser {
     const sheet = this.moreSheet();
     const mobile = (this.page.viewportSize()?.width ?? 1280) < 860;
     if (!mobile) {
-      await expect(
-        this.page.getByRole("button", { name: "Organization", exact: true }),
-      ).toContainText(name);
+      await expect(this.page.getByRole("button", { name: "Organization" })).toContainText(name);
       return;
     }
     const sheetWasOpen = await sheet.isVisible();
     if (!sheetWasOpen) await this.moreTrigger().click();
-    await expect(sheet.getByRole("button", { name: "Organization", exact: true })).toContainText(
-      name,
-    );
+    await expect(sheet.getByRole("button", { name: "Organization" })).toContainText(name);
     if (!sheetWasOpen) {
       await this.page.keyboard.press("Escape");
       await expect(sheet).toBeHidden();

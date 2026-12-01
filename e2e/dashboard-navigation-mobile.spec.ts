@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./app.js";
+import { expectLabelsContainVisibleText } from "./helpers/label-in-name.js";
 import { projectApp } from "./helpers/projects/index.js";
 
 const SHOTS = "e2e/screenshots/dashboard-navigation-mobile";
@@ -183,3 +184,18 @@ async function rejectSwitchFromMore(page: Page, acmeHome: string) {
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
 }
+
+test("the More sheet buttons keep their visible text in their accessible name", async ({
+  hub,
+  page,
+}) => {
+  await hub.signUpAs("owner", owner);
+  await hub.createOrganization("owner", "Acme");
+  await page
+    .getByRole("navigation", { name: "Quick navigation" })
+    .getByRole("button", { name: "More" })
+    .click();
+  const sheet = page.getByRole("dialog", { name: "More" });
+  await expect(sheet.getByRole("button", { name: "Organization" })).toBeVisible();
+  await expectLabelsContainVisibleText(page);
+});
