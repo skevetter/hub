@@ -133,6 +133,52 @@ describe.each(["memory", "PostgreSQL"])("%s daemon presence", (backend) => {
       }
     },
   );
+
+  it("closes only a confirmed or possible owner", async () => {
+    const former = randomUUID();
+    const possible = randomUUID();
+    const current = randomUUID();
+    await database.setDaemonPresence(daemonId, "connected", current);
+    await database.setDaemonPresence(daemonId, "offline", former, [possible]);
+    assert.equal((await database.findDaemonById(daemonId))?.presence, "connected");
+
+    await database.setDaemonPresence(daemonId, "offline", former, [possible, current]);
+    assert.equal((await database.findDaemonById(daemonId))?.presence, "offline");
+  });
+
+  it.skipIf(backend !== "PostgreSQL")(
+    "waits for a possible owner to commit before comparing",
+    async () => {
+      assert.ok(runtime);
+      const former = randomUUID();
+      const candidate = randomUUID();
+      await database.setDaemonPresence(daemonId, "connected", former);
+      const changed = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const writing = runtime.transaction(async (client) => {
+        await client.query(`update daemons set connection_id = $2 where id = $1`, [
+          daemonId,
+          candidate,
+        ]);
+        changed.resolve();
+        await release.promise;
+      });
+      await Promise.race([changed.promise, writing]);
+      const closing = database.setDaemonPresence(daemonId, "offline", undefined, [candidate]);
+      try {
+        await vi.waitFor(async () => {
+          const lock = await runtime?.query(
+            `select 1 from pg_stat_activity where wait_event_type = 'Lock' and query like 'with candidate_owner%'`,
+          );
+          assert.equal(lock?.rowCount, 1);
+        });
+      } finally {
+        release.resolve();
+        await Promise.all([writing, closing]);
+      }
+      assert.equal((await database.findDaemonById(daemonId))?.presence, "offline");
+    },
+  );
 });
 
 async function enrollDaemon(database: Database, organizationId: string): Promise<string> {

@@ -2381,12 +2381,31 @@ class PgDatabase implements Database {
     id: string,
     presence: "offline" | "connected",
     connectionId?: string,
+    alternateConnectionIds: readonly string[] = [],
   ): Promise<void> {
     if (presence === "connected") {
+      // A client timeout can leave the UPDATE running. Only send COMMIT after it returns.
+      await this.pool.transaction(async (client) => {
+        await client.query(
+          `update daemons set presence = 'connected', connection_id = $2, connected_at = now() where id = $1 and status = 'active'`,
+          [id, connectionId ?? null],
+        );
+      });
+      return;
+    }
+    if (alternateConnectionIds.length > 0) {
+      // The old value might not match yet if an unacknowledged COMMIT holds the row lock.
       await query(
         this.pool,
-        `update daemons set presence = 'connected', connection_id = $2, connected_at = now() where id = $1 and status = 'active'`,
-        [id, connectionId ?? null],
+        `with candidate_owner as materialized (
+           select id, connection_id from daemons where id = $1 for update
+         )
+         update daemons set presence = 'offline', connection_id = null, disconnected_at = now()
+         from candidate_owner
+         where daemons.id = candidate_owner.id
+           and (candidate_owner.connection_id is not distinct from $2
+             or candidate_owner.connection_id = any($3::uuid[]))`,
+        [id, connectionId ?? null, alternateConnectionIds],
       );
       return;
     }

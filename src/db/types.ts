@@ -1765,6 +1765,7 @@ export interface Database
     id: string,
     presence: "offline" | "connected",
     connectionId?: string,
+    alternateConnectionIds?: readonly string[],
   ): Promise<void>;
   setDaemonVersion(id: string, version: string | null): Promise<void>;
   setDaemonPermissions(id: string, permissions: string[]): Promise<DaemonRecord | undefined>;

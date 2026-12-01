@@ -493,6 +493,14 @@ function expiredLaunchRun(run: TriggerRunRecord | undefined, execution: AgentExe
 
 const interactiveSessionLock = "isession-memory";
 
+function matchesPresenceOwner(
+  owner: string | undefined,
+  confirmed: string | undefined,
+  uncertain: readonly string[],
+): boolean {
+  return owner === confirmed || (owner !== undefined && uncertain.includes(owner));
+}
+
 export function createMemoryDatabase(
   options: MemoryDatabaseOptions = {},
 ): Database &
@@ -5215,11 +5223,21 @@ class MemoryDatabase implements Database {
       if (value) this.daemons.set(id, { ...value, lastSeenAt: new Date() });
     });
   }
-  async setDaemonPresence(id: string, presence: "offline" | "connected", connectionId?: string) {
+  async setDaemonPresence(
+    id: string,
+    presence: "offline" | "connected",
+    connectionId?: string,
+    alternateConnectionIds: readonly string[] = [],
+  ) {
     return this.withAdvisoryLock(interactiveSessionLock, async () => {
       const value = this.daemons.get(id);
       if (!value || (presence === "connected" && value.status === "revoked")) return;
-      if (presence === "offline" && this.daemonConnectionIds.get(id) !== connectionId) return;
+      const owner = this.daemonConnectionIds.get(id);
+      if (
+        presence === "offline" &&
+        !matchesPresenceOwner(owner, connectionId, alternateConnectionIds)
+      )
+        return;
       if (presence === "connected" && connectionId !== undefined) {
         this.daemonConnectionIds.set(id, connectionId);
       } else {
