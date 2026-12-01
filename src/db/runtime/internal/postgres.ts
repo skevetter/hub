@@ -2,8 +2,8 @@ import { basename } from "node:path";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { reportFailure } from "../../../failures/index.js";
 import { logger } from "../../../logger.js";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
 import type { PoolClient } from "pg";
+import { runPostgresMigrations } from "./migration-client.js";
 import { createPool, type PostgresPool, type PostgresPoolOptions } from "./pool.js";
 import * as schema from "../../schema.js";
 import { DatabaseUnavailableError, toDatabaseError } from "../../errors.js";
@@ -30,7 +30,7 @@ export async function createPostgresRuntime(
 ): Promise<DatabaseRuntimeBundle> {
   await ensureDatabaseExists(connectionString);
   const pool = createPool(connectionString, poolOptions);
-  const runtime = new PostgresRuntime(pool);
+  const runtime = new PostgresRuntime(pool, connectionString, poolOptions.migrationLockWaitMs);
   return {
     runtime,
     locks: postgresLocks((operation) => runtime.withConnection(operation)),
@@ -40,7 +40,11 @@ export async function createPostgresRuntime(
 class PostgresRuntime implements DatabaseRuntime {
   private readonly database;
 
-  constructor(private readonly pool: PostgresPool) {
+  constructor(
+    private readonly pool: PostgresPool,
+    private readonly connectionString: string,
+    private readonly migrationLockWaitMs?: number,
+  ) {
     this.database = drizzle(pool, { schema });
   }
 
@@ -85,7 +89,11 @@ class PostgresRuntime implements DatabaseRuntime {
   }
 
   async migrate(): Promise<void> {
-    await migrate(this.database, { migrationsFolder: MIGRATIONS_FOLDER });
+    await runPostgresMigrations({
+      connectionString: this.connectionString,
+      migrationsFolder: MIGRATIONS_FOLDER,
+      lockWaitMs: this.migrationLockWaitMs,
+    });
   }
 
   async close(): Promise<void> {
