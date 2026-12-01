@@ -89,6 +89,7 @@ function TriggerReadView({
         description={description}
         state={state}
         canRun={canRun}
+        canManage={canManage}
         runner={runner}
       />
       <div className="grid min-w-0 gap-6 lg:grid-cols-3">
@@ -121,6 +122,7 @@ function TriggerReadHeader({
   description,
   state,
   canRun,
+  canManage,
   runner,
 }: {
   scope: TriggerReadScope;
@@ -128,6 +130,7 @@ function TriggerReadHeader({
   description: string;
   state: TriggerState;
   canRun: boolean;
+  canManage: boolean;
   runner: ManualRun;
 }) {
   const search =
@@ -136,11 +139,13 @@ function TriggerReadHeader({
     <div>
       <PageHeader title={title} description={description} status={state}>
         <RunNowButton canRun={canRun} runner={runner} className="max-md:hidden" />
-        <Button variant="outline" asChild>
-          <Link to="/o/$organizationSlug/triggers/$triggerId/edit" params={scope} search={search}>
-            Edit
-          </Link>
-        </Button>
+        {canManage ? (
+          <Button variant="outline" asChild>
+            <Link to="/o/$organizationSlug/triggers/$triggerId/edit" params={scope} search={search}>
+              Edit
+            </Link>
+          </Button>
+        ) : null}
       </PageHeader>
       <div className="max-md:hidden">
         <RunStatus scope={scope} run={runner.run} />
