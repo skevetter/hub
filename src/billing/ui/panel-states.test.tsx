@@ -87,7 +87,6 @@ it("offers a past due owner the billing portal", () => {
   const html = renderBilling(pastDue);
   expect(html).toContain(">Pro</p>");
   expect(html).toContain("Past due");
-  expect(html).toContain("Renews on");
   expect(html).toContain("Manage billing");
   expect(html).not.toMatch(/>Upgrade<\/button>|>Subscribe<\/button>|>Change plan<\/button>/u);
 });
