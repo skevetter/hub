@@ -1,7 +1,13 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./app.js";
 import { OrganizationTriggers } from "./helpers/triggers.js";
-import { expectNoSidewaysScroll, fieldSizes, focusRing, hitExtent } from "./helpers/tap-targets.js";
+import {
+  contrastRatio,
+  expectNoSidewaysScroll,
+  fieldSizes,
+  focusRing,
+  hitExtent,
+} from "./helpers/tap-targets.js";
 
 const AGENT = "opencode/gateway/vendor/model-v1";
 const owner = { name: "Tap Owner", email: "tap-owner@example.com", password: "tap-owner-password" };
@@ -106,14 +112,14 @@ test("breadcrumb and settings tab links have 44 px hit areas on a phone and look
     }
   });
 
-  await test.step("at 320 px each breadcrumb focus ring is on screen and differs from the header", async () => {
+  await test.step("at 320 px each breadcrumb focus ring is on screen and has 3:1 contrast with the header", async () => {
     for (const link of await trail.all()) {
       const ring = await focusRing(page, link);
       expect(ring.width).toBeGreaterThan(0);
       expect(ring.top).toBeGreaterThanOrEqual(0);
       expect(ring.left).toBeGreaterThanOrEqual(0);
       expect(ring.right).toBeLessThanOrEqual(320);
-      expect(ring.color).not.toBe(ring.background);
+      expect(contrastRatio(ring.color, ring.background)).toBeGreaterThanOrEqual(3);
     }
   });
 
