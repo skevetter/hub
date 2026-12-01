@@ -1,0 +1,2 @@
+ALTER TABLE "workflow_wakeups" ADD COLUMN "waiting_for_daemon_id" uuid;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "workflow_wakeups_waiting_daemon_idx" ON "workflow_wakeups" USING btree ("waiting_for_daemon_id") WHERE "workflow_wakeups"."waiting_for_daemon_id" is not null;

@@ -20,6 +20,7 @@ import type { OnRunReplyAnswer } from "./reply-capture.js";
 export type {
   DaemonAgentStreamEvent,
   DaemonConnection,
+  DaemonConnections,
   DaemonCreateAgentOptions,
 } from "./protocol.js";
 export { DaemonDispatchFailure, DaemonSpawnAckTimeoutError };

@@ -1,3 +1,4 @@
+import { parkWorkflowWakeup } from "./wakeup.js";
 import type { RunTimeline } from "../run-timeline/index.js";
 import type { RunTimelineReconciler } from "../run-timeline/reconcile.js";
 import { continuationKey } from "../triggers/continuation.js";
@@ -139,7 +140,7 @@ export interface DurableWorkflowEngineOptions {
   entitlements: EntitlementsService | null;
   providers?: readonly TriggerProvider[];
   dispatchLaunchMachineIntent?: (intent: LaunchMachineIntent) => Promise<unknown>;
-  canDispatchToDaemon?: (daemonId: string) => boolean;
+  dispatchableDaemonIds?: () => readonly string[];
   validateLaunchMachineIntent?: (intent: LaunchMachineIntent) => void;
   /** Runs script steps in daemon terminals. Without it a script step fails the run. */
   scriptRunner?: ScriptStepRunner;
@@ -215,7 +216,7 @@ export class DurableWorkflowEngine {
       retry: this.options.retry,
       ...(this.options.timeline === undefined ? {} : { timeline: this.options.timeline }),
       now: () => this.now(),
-      canDispatchToDaemon: this.options.canDispatchToDaemon,
+      dispatchableDaemonIds: this.options.dispatchableDaemonIds,
       report: (error, operation, diagnostic) => this.report(error, operation, diagnostic),
       failRun: async (triggerRunId, reason, stepId) => {
         const failed = await database.failWorkflowRun(triggerRunId, "failed", reason, stepId);
@@ -526,7 +527,10 @@ export class DurableWorkflowEngine {
     await database.recoverWorkflowWakeups(this.now(), this.scripts?.activeRunIds());
     const visited: string[] = [];
     while (!this.stopped) {
-      const wakeup = await database.claimWorkflowWakeup(this.now(), this.leaseMs, visited);
+      const wakeup = await database.claimWorkflowWakeup(this.now(), this.leaseMs, {
+        excludedRunIds: visited,
+        dispatchableDaemonIds: this.options.dispatchableDaemonIds?.() ?? [],
+      });
       if (wakeup === undefined) return;
       try {
         if ((await this.processWakeupWithRetry(wakeup)) === "deferred") {
@@ -754,11 +758,13 @@ export class DurableWorkflowEngine {
     intent: LaunchMachineIntent,
     wakeup: WorkflowWakeupRecord,
   ): Promise<boolean> {
-    if (this.options.canDispatchToDaemon?.(intent.environment.daemonId) !== false) return false;
-    await requireWorkflowDatabase(this.options.database).releaseWorkflowWakeup(
-      wakeup.triggerRunId,
+    const daemonId = intent.environment.daemonId;
+    if (this.options.dispatchableDaemonIds?.().includes(daemonId) !== false) return false;
+    await parkWorkflowWakeup(
+      requireWorkflowDatabase(this.options.database),
+      wakeup,
+      daemonId,
       this.now(),
-      requireWakeupLease(wakeup.leaseExpiresAt),
     );
     return true;
   }
@@ -1586,13 +1592,6 @@ function requireWorkflowDatabase(database: Database | null): Database {
     throw new Error("workflow engine invariant: database is not configured");
   }
   return database;
-}
-
-function requireWakeupLease(lease: Date | null): Date {
-  if (lease === null) {
-    throw new Error("workflow engine invariant: claimed wakeup has no lease");
-  }
-  return lease;
 }
 
 function buildStepIntent(options: StepIntentOptions): LaunchMachineIntent {

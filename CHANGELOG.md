@@ -24,6 +24,8 @@
 
 ### Fixed
 
+- The workflow worker does less database work when idle. Runs waiting for an offline daemon resume when it reconnects and still time out at their deadlines.
+
 - Failed Slack, Discord, and GitHub completion notifications wait for the provider's `Retry-After` or a longer backoff with jitter. Hub stops after eight attempts, or immediately if the provider rejects the request permanently.
 
 - Run timelines retain stored history and order configuration evidence by request issuance across delayed reads.

@@ -1,3 +1,4 @@
+import { CLAIM_WORKFLOW_WAKEUP_SQL, wakeupDaemonUuid } from "./workflow-wakeups.js";
 import { organizationConnectionUsage } from "./connection-usage.js";
 import { ACTIVE_TRIGGER_REVISIONS_SQL, summarizeTriggerRuns } from "../home/queries.js";
 import { listRunsPerDay } from "../home/runs-per-day.js";
@@ -178,6 +179,8 @@ import type {
   TriggerRunAdmission,
   WorkflowStepExecutionInput,
   WorkflowStepRunRecord,
+  WorkflowWakeupClaimOptions,
+  WorkflowWakeupDaemonDeferral,
   WorkflowWakeupRecord,
   WorkflowAgentCompletionInput,
   WorkflowScriptStepStartInput,
@@ -1219,24 +1222,42 @@ class PgDatabase implements Database {
     );
   }
 
-  async claimWorkflowWakeup(now: Date, leaseMs: number, excludedRunIds: readonly string[] = []) {
+  async deferWorkflowWakeupForDaemon(
+    triggerRunId: string,
+    claimedLease: Date | null,
+    { daemonId, releasedAt, retryAt }: WorkflowWakeupDaemonDeferral,
+  ) {
+    await query(
+      this.pool,
+      `update workflow_wakeups
+       set lease_expires_at = $3, available_at = $4, waiting_for_daemon_id = $5
+       where trigger_run_id = $1 and lease_expires_at = $2`,
+      [triggerRunId, claimedLease, releasedAt, retryAt, wakeupDaemonUuid(daemonId)],
+    );
+  }
+
+  async claimWorkflowWakeup(
+    now: Date,
+    leaseMs: number,
+    { excludedRunIds = [], dispatchableDaemonIds = [] }: WorkflowWakeupClaimOptions = {},
+  ) {
+    const daemonIds = dispatchableDaemonIds.map(wakeupDaemonUuid).filter((id) => id !== null);
     try {
       return await this.pool.transaction(async (client) => {
-        const selected = await client.query<WorkflowWakeupRow>(
-          `select * from workflow_wakeups
-         where available_at <= $1 and not (trigger_run_id = any($2::uuid[]))
-           and (lease_expires_at is null or lease_expires_at <= $1)
-         order by available_at, trigger_run_id
-         for update skip locked limit 1`,
-          [now, excludedRunIds],
-        );
+        const selected = await client.query<WorkflowWakeupRow>(CLAIM_WORKFLOW_WAKEUP_SQL, [
+          now,
+          daemonIds,
+          excludedRunIds,
+        ]);
         const wakeup = selected.rows[0];
         if (wakeup === undefined) {
           return undefined;
         }
         const updated = await client.query<WorkflowWakeupRow>(
-          `update workflow_wakeups set lease_expires_at = $2 where trigger_run_id = $1 returning *`,
-          [wakeup.trigger_run_id, new Date(now.getTime() + leaseMs)],
+          `update workflow_wakeups
+           set lease_expires_at = $2, available_at = $3, waiting_for_daemon_id = null
+           where trigger_run_id = $1 returning *`,
+          [wakeup.trigger_run_id, new Date(now.getTime() + leaseMs), now],
         );
         return toWorkflowWakeupRecord(
           requireReturnedRow(updated.rows[0], "claimed workflow wakeup"),
@@ -1655,10 +1676,14 @@ class PgDatabase implements Database {
          and runs.payload_expiry_state is null
          and runs.deadline_at > $1
          and not exists (
-           select 1 from agent_executions executions
-           join workflow_step_runs live_steps on live_steps.id = executions.workflow_step_run_id
+           select 1 from workflow_step_runs live_steps
            where live_steps.trigger_run_id = runs.id
-             and executions.status in ('spawning', 'running')
+             and (
+               select true from agent_executions executions
+               where executions.workflow_step_run_id = live_steps.id
+                 and executions.status in ('spawning', 'running')
+               limit 1
+             )
          )
          and wakeups.trigger_run_id is null
          and not (runs.id = any($2::uuid[]))
@@ -1832,30 +1857,54 @@ class PgDatabase implements Database {
   }
 
   async recoverWorkflowDeadlines(now: Date): Promise<readonly WorkflowDeadlineRecovery[]> {
+    const overdue = await query<{ id: string }>(
+      this.pool,
+      `select runs.id from trigger_runs runs
+       where runs.outcome = 'accepted' and runs.status = 'running'
+         and (
+           runs.deadline_at <= $1
+           or (runs.deadline_at > $1 and exists (
+             select 1 from workflow_step_runs steps
+             left join agent_executions executions on executions.id = steps.agent_execution_id
+             where steps.trigger_run_id = runs.id and steps.status = 'running'
+               and (executions.id is null or executions.status not in ('succeeded', 'failed'))
+               and (
+                 coalesce(executions.deadline_at, steps.deadline_at) <= $1
+                 or coalesce(executions.idle_deadline_at, steps.idle_deadline_at) <= $1
+               )
+           ))
+         )
+       order by runs.deadline_at, runs.id`,
+      [now],
+    );
+    const recoveries: WorkflowDeadlineRecovery[] = [];
+    let failure: Error | undefined;
+    for (const { id } of overdue.rows) {
+      try {
+        recoveries.push(...(await this.recoverWorkflowRunDeadline(id, now)));
+      } catch (error) {
+        failure ??= error instanceof Error ? error : new Error(String(error));
+      }
+    }
+    // Committed recoveries must reach the engine; a failed run is still running and retries next tick.
+    if (failure !== undefined && recoveries.length === 0) throw failure;
+    return recoveries;
+  }
+
+  private async recoverWorkflowRunDeadline(id: string, now: Date) {
     try {
       return await this.pool.transaction(async (client) => {
+        const runs = await client.query<TriggerRunRow>(
+          `select * from trigger_runs
+           where id = $1 and outcome = 'accepted' and status = 'running'
+           for update skip locked`,
+          [id],
+        );
+        const run = runs.rows[0];
+        if (run?.deadline_at == null) return [];
+        if (run.deadline_at <= now) return [await timeoutWorkflowRunOnClient(client, run, now)];
         const recoveries: WorkflowDeadlineRecovery[] = [];
-        const overdueRuns = await client.query<TriggerRunRow>(
-          `select * from trigger_runs
-         where outcome = 'accepted' and status = 'running' and deadline_at <= $1
-         order by deadline_at, id
-         for update skip locked`,
-          [now],
-        );
-        for (const run of overdueRuns.rows) {
-          recoveries.push(await timeoutWorkflowRunOnClient(client, run, now));
-        }
-
-        const activeRuns = await client.query<TriggerRunRow>(
-          `select * from trigger_runs
-         where outcome = 'accepted' and status = 'running' and deadline_at > $1
-         order by deadline_at, id
-         for update skip locked`,
-          [now],
-        );
-        for (const run of activeRuns.rows) {
-          await recoverWorkflowStepDeadlines(client, now, run, recoveries);
-        }
+        await recoverWorkflowStepDeadlines(client, now, run, recoveries);
         return recoveries;
       });
     } catch (error) {
@@ -5255,6 +5304,7 @@ interface WorkflowWakeupRow extends QueryRow {
   trigger_run_id: string;
   available_at: Date;
   lease_expires_at: Date | null;
+  waiting_for_daemon_id: string | null;
 }
 
 type CompiledTriggerConfig = ReturnType<typeof parseCompiledHubConfig>;
@@ -6009,6 +6059,7 @@ function toWorkflowWakeupRecord(
     availableAt: row.available_at,
     leaseExpiresAt: row.lease_expires_at,
     leasedBeforeClaim,
+    waitingForDaemonId: row.waiting_for_daemon_id,
   };
 }
 
@@ -7222,7 +7273,7 @@ async function wakeWorkflowRun(
      select id, $2, null from trigger_runs where id = $1 and payload_expiry_state is null and status <> 'canceled' for share
      on conflict (trigger_run_id) do update
      set available_at = least(workflow_wakeups.available_at, excluded.available_at),
-         lease_expires_at = null`,
+         lease_expires_at = null, waiting_for_daemon_id = null`,
     [triggerRunId, availableAt],
   );
 }

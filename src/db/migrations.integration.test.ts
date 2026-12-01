@@ -42,6 +42,7 @@ const ACCOUNT_ATTENTION_STATE_MIGRATION = "0069_account_attention_state";
 const TRIGGER_WEBHOOK_KEY_EXPIRY_MIGRATION = "0070_trigger_webhook_key_expiry";
 const DAEMON_VERSION_MIGRATION = "0071_daemon_version";
 const TERMINAL_NOTIFICATION_RETRIES_MIGRATION = "0072_terminal_notification_retries";
+const WORKFLOW_WORKER_LOAD_MIGRATION = "0073_workflow_worker_load";
 const LINEAR_RUN_REPLIES_WHEN = 1795305193694;
 const migrationJournalSchema = z.object({
   entries: z.array(
@@ -131,6 +132,7 @@ describe("database migration application", () => {
           [70, TRIGGER_WEBHOOK_KEY_EXPIRY_MIGRATION],
           [71, DAEMON_VERSION_MIGRATION],
           [72, TERMINAL_NOTIFICATION_RETRIES_MIGRATION],
+          [73, WORKFLOW_WORKER_LOAD_MIGRATION],
         ],
       );
       const baseline = (await journal()).rows;
@@ -186,6 +188,7 @@ describe("database migration application", () => {
         { hash: await migrationHash(TRIGGER_WEBHOOK_KEY_EXPIRY_MIGRATION) },
         { hash: await migrationHash(DAEMON_VERSION_MIGRATION) },
         { hash: await migrationHash(TERMINAL_NOTIFICATION_RETRIES_MIGRATION) },
+        { hash: await migrationHash(WORKFLOW_WORKER_LOAD_MIGRATION) },
       ]);
       const [definition] = (await index(triggerIndex)).rows;
       assert.ok(definition);
@@ -277,6 +280,8 @@ describe("database migration application", () => {
       assert.equal(daemonVersion?.tag, DAEMON_VERSION_MIGRATION);
       const terminalRetries = (await readMigrationJournal()).entries[72];
       assert.equal(terminalRetries?.tag, TERMINAL_NOTIFICATION_RETRIES_MIGRATION);
+      const workerLoad = (await readMigrationJournal()).entries[73];
+      assert.equal(workerLoad?.tag, WORKFLOW_WORKER_LOAD_MIGRATION);
       const upgraded = [
         ...baseline,
         {
@@ -298,6 +303,10 @@ describe("database migration application", () => {
         {
           hash: await migrationHash(TERMINAL_NOTIFICATION_RETRIES_MIGRATION),
           created_at: String(terminalRetries.when),
+        },
+        {
+          hash: await migrationHash(WORKFLOW_WORKER_LOAD_MIGRATION),
+          created_at: String(workerLoad.when),
         },
       ];
       await runtime.migrate();
@@ -556,7 +565,7 @@ describe("database migration application", () => {
         url,
         "select hash from drizzle.__drizzle_migrations order by id",
       );
-      assert.equal(migrated.rowCount, baseline.rows.length + 14);
+      assert.equal(migrated.rowCount, baseline.rows.length + 15);
       assert.deepEqual(migrated.rows, [
         ...baseline.rows,
         { hash: createHash("sha256").update(receiptMigration).digest("hex") },
@@ -573,6 +582,7 @@ describe("database migration application", () => {
         { hash: await migrationHash(TRIGGER_WEBHOOK_KEY_EXPIRY_MIGRATION) },
         { hash: await migrationHash(DAEMON_VERSION_MIGRATION) },
         { hash: await migrationHash(TERMINAL_NOTIFICATION_RETRIES_MIGRATION) },
+        { hash: await migrationHash(WORKFLOW_WORKER_LOAD_MIGRATION) },
       ]);
       assert.deepEqual(
         (await poolQuery(url, "select home_checklist_completed_at from organization")).rows,
@@ -755,6 +765,7 @@ describe("database migration application", () => {
       { hash: await migrationHash(TRIGGER_WEBHOOK_KEY_EXPIRY_MIGRATION) },
       { hash: await migrationHash(DAEMON_VERSION_MIGRATION) },
       { hash: await migrationHash(TERMINAL_NOTIFICATION_RETRIES_MIGRATION) },
+      { hash: await migrationHash(WORKFLOW_WORKER_LOAD_MIGRATION) },
     ]);
     assert.deepEqual(
       (
