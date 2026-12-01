@@ -182,6 +182,48 @@ describe("daemon socket deadlines", () => {
     unsubscribe();
   });
 
+  it("closes the presence a ready socket left behind when its unready replacement drops", async () => {
+    const { registry, daemon, socket, setDaemonPresence } = setup(true);
+    const ready = unopenedSocket();
+    vi.spyOn(ready, "close").mockImplementation(() => undefined);
+    registry.accept(daemon, ready, "legacy");
+    const readyId = z.uuid().parse(setDaemonPresence.mock.calls[0]?.[2]);
+
+    const unready = unopenedSocket();
+    registry.accept(daemon, unready);
+    ready.emit("close", 4001, Buffer.alloc(0));
+    unready.emit("close", 1006, Buffer.alloc(0));
+    await registry.stop();
+
+    assert.deepEqual(setDaemonPresence.mock.calls, [
+      [daemon.id, "connected", readyId],
+      [daemon.id, "offline", readyId],
+    ]);
+    socket.emit("close", 1000, Buffer.alloc(0));
+  });
+
+  it("carries the stored presence id through a chain of unready replacements", async () => {
+    const { registry, daemon, setDaemonPresence } = setup(true);
+    const ready = unopenedSocket();
+    vi.spyOn(ready, "close").mockImplementation(() => undefined);
+    registry.accept(daemon, ready, "legacy");
+    const readyId = z.uuid().parse(setDaemonPresence.mock.calls[0]?.[2]);
+
+    const first = unopenedSocket();
+    vi.spyOn(first, "close").mockImplementation(() => undefined);
+    registry.accept(daemon, first);
+    const second = unopenedSocket();
+    registry.accept(daemon, second);
+    first.emit("close", 4001, Buffer.alloc(0));
+    second.emit("close", 1006, Buffer.alloc(0));
+    await registry.stop();
+
+    assert.deepEqual(setDaemonPresence.mock.calls, [
+      [daemon.id, "connected", readyId],
+      [daemon.id, "offline", readyId],
+    ]);
+  });
+
   it("exposes timeline history through the active agent adapter", async () => {
     const { registry, daemon } = setup(true);
     const socket = unopenedSocket();

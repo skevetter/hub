@@ -60,6 +60,9 @@ interface ActiveSocket {
   terminals: DaemonTerminals;
   generation: number;
   connectionId: string;
+  // The id the daemon row holds as far as this process knows, carried across replacements so a
+  // socket that never became ready can still close the row its predecessor left behind.
+  rowConnectionId: string | undefined;
   socket: WebSocket;
   daemon: DaemonRecord;
   ready: boolean;
@@ -119,7 +122,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   ): void {
     const previous = this.active.get(daemon.id);
     if (previous) this.rejectGeneration(daemon.id, previous.generation);
-    const active = this.createActiveSocket(daemon, socket);
+    const active = this.createActiveSocket(daemon, socket, previous);
     this.active.set(daemon.id, active);
     previous?.agents.close();
     previous?.terminals.close();
@@ -139,7 +142,11 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     else sendHello(daemon, socket);
   }
 
-  private createActiveSocket(daemon: DaemonRecord, socket: WebSocket): ActiveSocket {
+  private createActiveSocket(
+    daemon: DaemonRecord,
+    socket: WebSocket,
+    previous: ActiveSocket | undefined,
+  ): ActiveSocket {
     const active: ActiveSocket = {
       agents: new DaemonAgents(
         (frame) => {
@@ -152,10 +159,11 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       terminals: new DaemonTerminals((frame) => socket.send(frame)),
       generation: ++this.generation,
       connectionId: randomUUID(),
+      rowConnectionId: previous === undefined ? undefined : presenceOwner(previous),
       socket,
       daemon,
       ready: false,
-      presenceReady: Promise.resolve(),
+      presenceReady: previous?.presenceReady ?? Promise.resolve(),
       providerSnapshotSupported: false,
       acceptedAt: performance.now(),
       heartbeatExpired: false,
@@ -177,7 +185,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     this.active.delete(daemonId);
     this.rejectGeneration(daemonId, active.generation);
     const write = active.presenceReady.then(() =>
-      this.database.setDaemonPresence(daemonId, "offline", active.connectionId),
+      this.database.setDaemonPresence(daemonId, "offline", presenceOwner(active)),
     );
     this.presenceWrites.add(write);
     void write.then(
@@ -618,6 +626,10 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       request.reject(new DaemonDisconnectedError());
     }
   }
+}
+
+function presenceOwner(active: ActiveSocket): string | undefined {
+  return active.ready ? active.connectionId : active.rowConnectionId;
 }
 
 function sendHello(daemon: DaemonRecord, socket: WebSocket): void {
