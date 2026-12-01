@@ -24,6 +24,8 @@
 
 ### Fixed
 
+- A Slack event that hangs in Hub's intake or in a trigger handler no longer blocks later Slack events on the same connection. Hub still acknowledges an event only after it is accepted and handed to the trigger handlers. It stops waiting after 30 seconds, leaves that event unacknowledged so Slack redelivers it, and logs a warning with the event type and receipt id. A reconnect no longer queues behind the old connection.
+
 - Database migrations run on their own connection with no statement timeout, so a migration statement that takes longer than three seconds is no longer cancelled at startup. Machines that start together migrate one at a time. A machine stops waiting for another machine's migration after five minutes, set with `PASEO_HUB_DATABASE_MIGRATION_LOCK_WAIT_MS`. See [database pool](docs/database-pool.md).
 
 - The workflow worker does less database work when idle. Runs waiting for an offline daemon resume when it reconnects and still time out at their deadlines.

@@ -1,4 +1,4 @@
-import type { ProviderEventAcceptance } from "../../../../db/types.js";
+import type { DurableProviderEvent, ProviderEventAcceptance } from "../../../../db/types.js";
 import { logProviderEventIntake } from "../../../audit.js";
 import type { ProviderEventDropReasonCode } from "../../../drop-reason.js";
 import type { TriggerHandler } from "../../../index.js";
@@ -28,13 +28,24 @@ export async function intakeSlackEvent(
   handlers: ReadonlySet<TriggerHandler>,
   options: SlackEventIntakeOptions,
 ): Promise<void> {
+  const events = await acceptSlackEvent(payload, signatureHash, handlers, options);
+  await dispatchAcceptedSlackEvents(events, handlers);
+}
+
+/** The durable half of intake. Resolves with the events to dispatch, none for a duplicate or drop. */
+export async function acceptSlackEvent(
+  payload: unknown,
+  signatureHash: string,
+  handlers: ReadonlySet<TriggerHandler>,
+  options: SlackEventIntakeOptions,
+): Promise<DurableProviderEvent[]> {
   const callback = SlackEventCallbackSchema.safeParse(payload);
   if (!callback.success) throw new SlackEventIntakeValidationError();
   if (callback.data.api_app_id !== options.appId) {
     throw new SlackEventIntakeValidationError();
   }
   const normalizedEvent = normalizeSlackEvent(callback.data);
-  if (normalizedEvent === undefined) return;
+  if (normalizedEvent === undefined) return [];
 
   const deliveryId = `slack-${normalizedEvent.id}`;
   const acceptance = await options.accept({
@@ -53,8 +64,19 @@ export async function intakeSlackEvent(
     resourceId: normalizedEvent.teamId,
     acceptance,
   });
-  const events = acceptance.status === "accepted" ? acceptance.events : [];
+  return acceptance.status === "accepted" ? acceptance.events : [];
+}
+
+/** Runs every handler for every accepted event. `onSettled` fires as each event finishes. */
+export async function dispatchAcceptedSlackEvents(
+  events: readonly DurableProviderEvent[],
+  handlers: ReadonlySet<TriggerHandler>,
+  onSettled?: (event: DurableProviderEvent) => void,
+): Promise<void> {
   await Promise.all(
-    events.flatMap((acceptedEvent) => Array.from(handlers, (handler) => handler(acceptedEvent))),
+    events.map(async (event) => {
+      await Promise.all(Array.from(handlers, (handler) => handler(event)));
+      onSettled?.(event);
+    }),
   );
 }
