@@ -226,6 +226,50 @@ describe("daemon socket deadlines", () => {
     await registry.stop();
   });
 
+  it("keeps presence writes in order when a socket closes before its replacement arrives", async () => {
+    const { registry, daemon, setDaemonPresence } = setup(true);
+    const firstWrite = Promise.withResolvers<void>();
+    setDaemonPresence.mockReturnValueOnce(firstWrite.promise);
+    const first = unopenedSocket();
+    registry.accept(daemon, first, "legacy");
+    first.emit("close", 1006, Buffer.alloc(0));
+    const second = unopenedSocket();
+    vi.spyOn(second, "close").mockImplementation(() => undefined);
+    registry.accept(daemon, second, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(setDaemonPresence.mock.calls.length, 1);
+
+    firstWrite.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    const firstId = z.uuid().parse(setDaemonPresence.mock.calls[0]?.[2]);
+    const secondId = z.uuid().parse(setDaemonPresence.mock.calls[2]?.[2]);
+    assert.deepEqual(setDaemonPresence.mock.calls, [
+      [daemon.id, "connected", firstId],
+      [daemon.id, "offline", firstId],
+      [daemon.id, "connected", secondId],
+    ]);
+    second.emit("close", 1000, Buffer.alloc(0));
+    await registry.stop();
+  });
+
+  it("closes the id still in the row when a replacement's connected write fails", async () => {
+    const { registry, daemon, setDaemonPresence } = setup(true);
+    const first = unopenedSocket();
+    vi.spyOn(first, "close").mockImplementation(() => undefined);
+    registry.accept(daemon, first, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
+    const firstId = z.uuid().parse(setDaemonPresence.mock.calls[0]?.[2]);
+    setDaemonPresence.mockRejectedValueOnce(new Error("write failed"));
+    const second = unopenedSocket();
+    registry.accept(daemon, second, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
+
+    second.emit("close", 1006, Buffer.alloc(0));
+    await registry.stop();
+
+    assert.deepEqual(setDaemonPresence.mock.calls.at(-1), [daemon.id, "offline", firstId]);
+  });
+
   it("carries the stored presence id through a chain of unready replacements", async () => {
     const { registry, daemon, setDaemonPresence } = setup(true);
     const ready = unopenedSocket();
