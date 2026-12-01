@@ -14,6 +14,36 @@ const SCREENSHOT_DIR = "e2e/screenshots/billing-mobile";
 
 test.use({ billing: true });
 
+function installProbe() {
+  const content = document.querySelector("[role=dialog]");
+  if (content === null) return;
+  const snap = (label: string) => {
+    const bottom = document.activeElement?.getBoundingClientRect().bottom;
+    const row = [
+      label,
+      Math.round(performance.now()),
+      content.scrollTop,
+      content.getBoundingClientRect().height,
+      content.clientHeight,
+      innerHeight,
+      getComputedStyle(content).transform,
+      bottom,
+    ];
+    sessionStorage.setItem(
+      "probe",
+      `${sessionStorage.getItem("probe") ?? ""}${JSON.stringify(row)}`,
+    );
+  };
+  sessionStorage.removeItem("probe");
+  snap("start");
+  document.addEventListener("focusin", () => {
+    snap("focusin");
+    setTimeout(() => snap("t100"), 100);
+    setTimeout(() => snap("t400"), 400);
+  });
+  content.addEventListener("scroll", () => snap("scroll"));
+}
+
 test("the Free plan and its upgrade picker fit a phone", async ({ hub, page }) => {
   await hub.signUpAs("owner", owner);
   await hub.createOrganization("owner", "Acme");
@@ -37,26 +67,11 @@ test("the Free plan and its upgrade picker fit a phone", async ({ hub, page }) =
     });
     await expect(subscribe).not.toBeInViewport({ ratio: 1 });
     await dialog.getByRole("button", { name: "Close" }).focus();
+    await page.evaluate(installProbe);
     await page.keyboard.press("Tab");
     await expect(subscribe).toBeFocused();
-    const measure = () =>
-      page.evaluate(() => {
-        const content = document.querySelector("[role=dialog]");
-        const button = document.activeElement;
-        const rect = (element: Element | null) => {
-          const box = element?.getBoundingClientRect();
-          return box === undefined ? null : [box.top, box.bottom, box.height];
-        };
-        return JSON.stringify({
-          inner: [innerWidth, innerHeight],
-          visual: [visualViewport?.width, visualViewport?.height, visualViewport?.scale],
-          dialog: rect(content),
-          scroll: [content?.scrollTop, content?.clientHeight, content?.scrollHeight],
-          button: rect(button),
-          focusVisible: button?.matches(":focus-visible"),
-        });
-      });
-    expect(await measure(), "after Tab").toBe("x");
+    await page.waitForTimeout(600);
+    expect(await page.evaluate(() => sessionStorage.getItem("probe")), "probe").toBe("x");
     await expect(subscribe).toBeInViewport({ ratio: 1 });
   });
 });
