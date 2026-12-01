@@ -206,13 +206,24 @@ function subscriptionDetail(
   return "Active subscription.";
 }
 
-/** A failed payment outranks the renewal date: the next event is not a renewal until it is fixed. */
+/**
+ * A failed payment outranks the renewal date: the next event is not a renewal until it is fixed.
+ * A scheduled cancellation still ends the plan, so it keeps its date and the keep-the-plan promise
+ * is dropped.
+ */
 function pastDueDetail(
   subscription: BillingOverviewView["subscription"],
   canManage: boolean,
 ): string {
-  if (!canManage) return "Payment failed. An owner needs to update the payment method.";
-  return `Payment failed. Update your payment method in Manage billing to keep ${subscription.planName ?? "your plan"}.`;
+  const cancels =
+    subscription.cancelAtPeriodEnd && subscription.currentPeriodEnd !== null
+      ? ` Cancels on ${formatAbsolute(subscription.currentPeriodEnd)}.`
+      : null;
+  if (!canManage) {
+    return `Payment failed. An owner needs to update the payment method.${cancels ?? ""}`;
+  }
+  const keep = cancels === null ? ` to keep ${subscription.planName ?? "your plan"}` : "";
+  return `Payment failed. Update your payment method in Manage billing${keep}.${cancels ?? ""}`;
 }
 
 function formatAmount(price: PublicBillingPlanPrice): string {

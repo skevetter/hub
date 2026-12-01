@@ -245,3 +245,23 @@ it("replaces the renewal date with the failed payment while a subscription is pa
     "Payment failed. An owner needs to update the payment method.",
   );
 });
+
+it("keeps the cancellation date when a past due subscription is also set to end", () => {
+  const ending = subscription({
+    planSlug: "hosted",
+    planName: "Pro",
+    status: "past_due",
+    cancelAtPeriodEnd: true,
+    currentPeriodEnd: "2026-10-01T00:00:00.000Z",
+    manageable: true,
+  });
+  const date = formatAbsolute("2026-10-01T00:00:00.000Z");
+  assert.equal(
+    subscriptionSummary(ending, true).detail,
+    `Payment failed. Update your payment method in Manage billing. Cancels on ${date}.`,
+  );
+  assert.equal(
+    subscriptionSummary(ending, false).detail,
+    `Payment failed. An owner needs to update the payment method. Cancels on ${date}.`,
+  );
+});

@@ -87,7 +87,7 @@ it("offers a past due owner the billing portal", () => {
   const html = renderBilling(pastDue);
   expect(html).toContain(">Pro</p>");
   expect(html).toContain("Past due");
-  expect(html).toContain("Manage billing");
+  expect(html).toContain(">Manage billing</button>");
   expect(html).toContain(
     "Payment failed. Update your payment method in Manage billing to keep Pro.",
   );
