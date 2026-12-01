@@ -296,18 +296,28 @@ test("keeps the base billing boundary and its composition root exemption", () =>
 });
 
 test("the length rules are off for every kind of test file", () => {
-  const config = JSON.parse(readFileSync(join(repoRoot, RATCHET_CONFIG), "utf8"));
-  const testFiles = config.overrides.find((item) => item.files.includes("**/*.test.ts"));
+  const ratchet = JSON.parse(readFileSync(join(repoRoot, RATCHET_CONFIG), "utf8"));
+  const base = JSON.parse(readFileSync(join(repoRoot, "oxlint.json"), "utf8"));
+  const fileLength = ratchet.overrides.find((item) => item.rules["max-lines"] === "off");
+  const functionLength = base.overrides.find(
+    (item) => item.rules["max-lines-per-function"] === "off",
+  );
+  assert.deepEqual(ratchet.extends, ["./oxlint.json"]);
+  assert.ok(fileLength);
+  assert.ok(functionLength);
   for (const pattern of [
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.contract.ts",
     "**/*.node-test.mjs",
     "e2e/**/*.spec.ts",
     "src/e2e/**",
-    "**/*.contract.ts",
+    "src/test-utils/**",
   ]) {
-    assert.ok(testFiles.files.includes(pattern), pattern);
+    assert.ok(functionLength.files.includes(pattern), pattern);
   }
-  assert.equal(testFiles.rules["max-lines"], "off");
-  assert.equal(testFiles.rules["max-lines-per-function"], "off");
-  assert.equal(config.rules["typescript/no-non-null-assertion"], "error");
-  assert.equal(testFiles.rules["typescript/no-non-null-assertion"], undefined);
+  assert.deepEqual(fileLength.files, functionLength.files);
+  assert.equal(fileLength.rules["max-lines-per-function"], undefined);
+  assert.equal(ratchet.rules["typescript/no-non-null-assertion"], "error");
+  assert.equal(fileLength.rules["typescript/no-non-null-assertion"], undefined);
 });

@@ -18,10 +18,7 @@
         "src/e2e/**",
         "src/test-utils/**"
       ],
-      "rules": {
-        "max-lines": "off",
-        "max-lines-per-function": "off"
-      }
+      "rules": { "max-lines": "off" }
     },
     {
       "files": ["e2e/**", "playwright.config.ts"],
