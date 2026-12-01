@@ -27,11 +27,11 @@ test("a table without a state block stacks on a phone, so no value is cut or cli
   await test.step("usage: every value of a history row sits inside the card", async () => {
     await openSettings(page, "usage");
     const table = page.getByRole("table", { name: "History" });
-    const card = await boxOf(table.locator("xpath=ancestor::*[@data-slot='table-container']"));
     const row = table.getByRole("row").filter({ hasText: "Provisioned" });
     await expect(row).toHaveCount(1);
     const cells = row.getByRole("cell");
     await expect(cells).toHaveCount(4);
+    const card = await boxOf(table.locator("xpath=ancestor::*[@data-slot='table-container']"));
     for (let index = 0; index < 4; index += 1) {
       const cell = await boxOf(cells.nth(index));
       expect(cell.x).toBeGreaterThanOrEqual(card.x);
