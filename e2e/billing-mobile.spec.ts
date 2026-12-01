@@ -39,6 +39,24 @@ test("the Free plan and its upgrade picker fit a phone", async ({ hub, page }) =
     await dialog.getByRole("button", { name: "Close" }).focus();
     await page.keyboard.press("Tab");
     await expect(subscribe).toBeFocused();
+    const measure = () =>
+      page.evaluate(() => {
+        const content = document.querySelector("[role=dialog]");
+        const button = document.activeElement;
+        const rect = (element: Element | null) => {
+          const box = element?.getBoundingClientRect();
+          return box === undefined ? null : [box.top, box.bottom, box.height];
+        };
+        return JSON.stringify({
+          inner: [innerWidth, innerHeight],
+          visual: [visualViewport?.width, visualViewport?.height, visualViewport?.scale],
+          dialog: rect(content),
+          scroll: [content?.scrollTop, content?.clientHeight, content?.scrollHeight],
+          button: rect(button),
+          focusVisible: button?.matches(":focus-visible"),
+        });
+      });
+    expect(await measure(), "after Tab").toBe("x");
     await expect(subscribe).toBeInViewport({ ratio: 1 });
   });
 });
