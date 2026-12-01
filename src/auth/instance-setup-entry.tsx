@@ -9,9 +9,6 @@ import { formValue } from "./account-actions.js";
 import { ErrorSummary } from "./account-states.js";
 import { FormField } from "../components/app/form-field.js";
 import { setUpInstance } from "./functions.js";
-import type { Result } from "../contract/respond.js";
-
-type SetupResult = Result<{ state: "claimed" | "unavailable" }>;
 
 /**
  * What a visitor sees on a Hub that has no accounts yet: an invitation to create one, instead of
@@ -22,10 +19,9 @@ type SetupResult = Result<{ state: "claimed" | "unavailable" }>;
 export function InstanceSetupEntry() {
   const queryClient = useQueryClient();
   const [accountRequested, setAccountRequested] = useState(false);
+  const setUpInstanceCommand = useServerFn(setUpInstance);
   const claim = useMutation({
-    mutationFn: useServerFn(setUpInstance) as (
-      input: Parameters<typeof setUpInstance>[0],
-    ) => Promise<SetupResult>,
+    mutationFn: setUpInstanceCommand,
     onSuccess: async (result) => {
       // The account state decides what comes next either way: the dashboard for the account this
       // browser just created, the ordinary account flow when there was nothing left to set up.

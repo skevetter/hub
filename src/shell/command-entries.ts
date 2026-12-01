@@ -22,6 +22,7 @@ const PAGE_KEYWORDS: Readonly<Record<string, string[]>> = {
   "settings/team": ["members", "invite", "people", "roles"],
   "settings/api-keys": ["api key", "token", "secret", "credential", "webhook"],
   "settings/usage": ["quota", "limits", "execution"],
+  "settings/profile": ["account", "name", "me"],
   "settings/billing": ["plan", "subscription", "payment", "invoice"],
   "settings/instance/apps": ["provider application", "oauth", "webhook"],
   "settings/instance/operator": ["admin", "instance"],

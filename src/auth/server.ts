@@ -65,6 +65,8 @@ export interface AuthServer {
     data: { currentPassword: string; newPassword: string },
     headers: Headers,
   ): Promise<void>;
+  /** Renames the signed-in account only; the target row always comes from the session. */
+  updateProfileName?(name: string, headers: Headers): Promise<void>;
   /** Creates the first operator on a pristine instance and signs the browser in. */
   claimInstance?(operator: InitialOperator, headers: Headers): Promise<InstanceClaim>;
   completeAppOnboarding?(request: Request): Promise<void>;
@@ -178,6 +180,7 @@ export function createAuthServer(options: AuthServerOptions): AuthServer {
     ...createAuthRequestHandlers(requestContext),
     ...createAuthEmailActions({ ...requestContext, accountMailer }),
     ...createAuthLifecycleActions({ ...requestContext, instanceSetup, appOnboarding }),
+    ...createProfileActions(requestContext),
     ...createAuthAccessActions(access, browserOrigin),
     initialize: async () => {
       await apiKeys.signing.checkReadiness();
@@ -495,6 +498,28 @@ function createAuthLifecycleActions({
       await options.database.query(
         `update "user" set must_change_password = false, updated_at = now() where id = $1`,
         [session.userId],
+      );
+    },
+  };
+}
+
+function createProfileActions({
+  options,
+  browserOrigin,
+  sessions,
+}: Pick<AuthRequestContext, "options" | "browserOrigin" | "sessions">): Pick<
+  AuthServer,
+  "updateProfileName"
+> {
+  return {
+    async updateProfileName(name, headers) {
+      requireBrowserOrigin(headers, headersBrowserOrigin(headers, browserOrigin));
+      const session = await sessions.read(headers);
+      if (session === undefined) throw new Error("unauthenticated");
+      if (session.mustChangePassword) throw new Error("password change required");
+      await options.database.query(
+        `update "user" set name = $1, updated_at = now() where id = $2`,
+        [name, session.userId],
       );
     },
   };

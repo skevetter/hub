@@ -109,6 +109,7 @@ export interface ApplicationRuntime {
     data: { currentPassword: string; newPassword: string },
     headers: Headers,
   ): Promise<void>;
+  updateProfileName?(name: string, headers: Headers): Promise<void>;
   /** First-run only: creates the instance's operator and organization, then signs them in. */
   claimInstance?(operator: InitialOperator, headers: Headers): Promise<InstanceClaim>;
   completeAppOnboarding?(request: Request): Promise<void>;

@@ -38,8 +38,6 @@ import {
 } from "./functions.js";
 
 type Snapshot = Awaited<ReturnType<OperatorConsole["snapshot"]>>;
-type OverrideResult = Awaited<ReturnType<typeof operatorOverride>>;
-type ClearOverrideResult = Awaited<ReturnType<typeof operatorClearOverride>>;
 
 type OverrideTarget =
   | { kind: "seats"; key: OverrideKey; hasOverride: boolean; max: number | null }
@@ -344,16 +342,14 @@ function useOverrideActions({
     },
     [onClose, queryClient, slug],
   );
+  const operatorOverrideCommand = useServerFn(operatorOverride);
   const save = useMutation({
-    mutationFn: useServerFn(operatorOverride) as (
-      input: Parameters<typeof operatorOverride>[0],
-    ) => Promise<OverrideResult>,
+    mutationFn: operatorOverrideCommand,
     onSuccess: (result) => onSaved(result.status),
   });
+  const operatorClearOverrideCommand = useServerFn(operatorClearOverride);
   const clear = useMutation({
-    mutationFn: useServerFn(operatorClearOverride) as (
-      input: Parameters<typeof operatorClearOverride>[0],
-    ) => Promise<ClearOverrideResult>,
+    mutationFn: operatorClearOverrideCommand,
     onSuccess: (result) => onSaved(result.status),
   });
   const saveError = save.data?.status === "error" ? save.data.error.message : undefined;
