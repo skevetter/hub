@@ -475,6 +475,29 @@ describe("GitHub Phase 1 trigger provider", () => {
     );
   });
 
+  it("does not post the dispatch reaction twice when reaction state is present", async () => {
+    const { project, revision, store } = await activeConfiguration();
+    const reactions = new TestReactions();
+    const provider = createProvider(store, reactions);
+    const match = (await provider.match(external(project.id, revision.id, createEvent())))[0];
+    if (!isAcceptedTriggerProviderMatch(match)) throw new Error("expected accepted match");
+
+    const state = await provider.onDispatchAccepted?.(match.triggerContext, match.outputContext);
+    assert.ok(state);
+    const repeated = await provider.onDispatchAccepted?.(
+      match.triggerContext,
+      match.outputContext,
+      state,
+    );
+
+    assert.deepEqual(repeated, state);
+    assert.deepEqual(
+      reactions.created.map((call) => call.content),
+      ["eyes"],
+    );
+    assert.deepEqual(reactions.deleted, []);
+  });
+
   it("replaces GitHub in-progress reactions on terminal failure at the event target", async () => {
     const { project, revision, store } = await activeConfiguration();
     const reactions = new TestReactions();

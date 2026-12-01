@@ -134,6 +134,18 @@ describe("workflow-owned provider reactions", () => {
     assert.equal(result.run.status, "succeeded");
   });
 
+  it.each(["stop", "stop_offline"] as const)(
+    "removes the GitHub reaction when a workflow is canceled (%s)",
+    async (outcome) => {
+      const result = await runTwoStepWorkflow(createGitHubReactionFixture(), { outcome });
+
+      assert.equal(result.run.status, "canceled");
+      assert.deepEqual(result.visible(), []);
+      assert.deepEqual(result.calls(), { created: ["eyes"], deleted: [1] });
+      assert.equal(result.run.reactionState, null);
+    },
+  );
+
   it.each(["step_failure", "timeout", "prelaunch_failure"] as const)(
     "converges %s to one terminal workflow reaction",
     async (outcome) => {
