@@ -59,6 +59,45 @@ export async function hitExtent(link: Locator): Promise<{ width: number; height:
   });
 }
 
+/**
+ * Tabs to the link and returns where its focus ring is drawn, outline offset and width included,
+ * with the ring colour and the nearest painted background behind the link.
+ */
+export async function focusRing(
+  page: Page,
+  link: Locator,
+): Promise<{
+  top: number;
+  left: number;
+  right: number;
+  width: number;
+  color: string;
+  background: string;
+}> {
+  for (let press = 0; press < 12; press += 1) {
+    if (await link.evaluate((element) => element === document.activeElement)) break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(link).toBeFocused();
+  return link.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    const grow = Number.parseFloat(style.outlineOffset) + Number.parseFloat(style.outlineWidth);
+    let surface: Element | null = element;
+    while (surface !== null && getComputedStyle(surface).backgroundColor === "rgba(0, 0, 0, 0)") {
+      surface = surface.parentElement;
+    }
+    return {
+      top: box.top - grow,
+      left: box.left - grow,
+      right: box.right + grow,
+      width: Number.parseFloat(style.outlineWidth),
+      color: style.outlineColor,
+      background: surface === null ? "" : getComputedStyle(surface).backgroundColor,
+    };
+  });
+}
+
 export async function expectNoSidewaysScroll(page: Page) {
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
