@@ -1,13 +1,9 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./app.js";
 
-const owner = {
-  name: "Sheet Owner",
-  email: "sheet-owner@example.com",
-  password: "sheet-owner-password",
-};
-
-const VIEWPORT = { width: 360, height: 320 };
+const WIDTH = 360;
+// 200 is shorter than the sheet's header and footer together; 320 leaves the list a little room.
+const HEIGHTS = [200, 320];
 
 async function focusedName(page: Page) {
   return page.evaluate(() => {
@@ -26,7 +22,7 @@ async function pressAndExpectOnScreen(page: Page, key: string): Promise<string> 
   return name ?? "";
 }
 
-async function openMoreSheet(page: Page) {
+async function openMoreSheet(page: Page, height: number) {
   await page
     .getByRole("navigation", { name: "Quick navigation" })
     .getByRole("button", { name: "More" })
@@ -39,26 +35,21 @@ async function openMoreSheet(page: Page) {
       const box = await sheet.boundingBox();
       return box === null ? 0 : Math.round(box.y + box.height);
     })
-    .toBe(VIEWPORT.height);
-  // The navigation list gives way to the header and footer and scrolls on its own.
+    .toBe(height);
+  // When there is no room the whole sheet scrolls; the list keeps its full height instead of
+  // collapsing into a scroller of its own.
   const list = sheet.locator("[data-slot=sidebar-content]");
-  const room = await list.evaluate((element) => element.clientHeight);
-  const content = await list.evaluate((element) => element.scrollHeight);
-  expect(room, "the list still has room to show something").toBeGreaterThan(40);
-  expect(content, "the list has to scroll for this to prove anything").toBeGreaterThan(room);
+  const listBox = await list.evaluate((element) => ({
+    shown: element.clientHeight,
+    content: element.scrollHeight,
+  }));
+  expect(listBox.shown, "the list is not squeezed").toBeGreaterThanOrEqual(listBox.content);
+  const overflow = await sheet.evaluate((element) => element.scrollHeight - element.clientHeight);
+  expect(overflow, "the sheet has to scroll for this to prove anything").toBeGreaterThan(0);
   return sheet;
 }
 
-// Desktop Chromium at a phone-sized window: this does not cover touch, mobile browser chrome or a
-// reduced visual viewport.
-test("keyboard focus in the More sheet stays on screen on a short phone, including at the wrap", async ({
-  hub,
-  page,
-}) => {
-  await hub.signUpAs("owner", owner);
-  await hub.createOrganization("owner", "Acme");
-  await page.setViewportSize(VIEWPORT);
-  const sheet = await openMoreSheet(page);
+async function expectKeyboardCycle(page: Page, sheet: Locator) {
   const stops = await sheet.locator("a, button, [tabindex]:not([tabindex='-1'])").count();
   expect(stops).toBeGreaterThan(4);
   const start = await focusedName(page);
@@ -79,4 +70,23 @@ test("keyboard focus in the More sheet stays on screen on a short phone, includi
       await pressAndExpectOnScreen(page, "Shift+Tab");
     }
   });
-});
+}
+
+// Desktop Chromium at a phone-sized window: this does not cover touch, mobile browser chrome or a
+// reduced visual viewport.
+for (const height of HEIGHTS) {
+  test(`keyboard focus in the More sheet stays on screen at ${String(height)} px high, including at the wrap`, async ({
+    hub,
+    page,
+  }) => {
+    await hub.signUpAs("owner", {
+      name: "Sheet Owner",
+      email: `sheet-owner-${String(height)}@example.com`,
+      password: "sheet-owner-password",
+    });
+    await hub.createOrganization("owner", "Acme");
+    await page.setViewportSize({ width: WIDTH, height });
+    const sheet = await openMoreSheet(page, height);
+    await expectKeyboardCycle(page, sheet);
+  });
+}
