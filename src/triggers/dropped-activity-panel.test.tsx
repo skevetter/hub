@@ -46,6 +46,7 @@ describe("the review link on a dropped event", () => {
         </table>,
       );
       const path = canManage ? "/o/acme/triggers/trigger-1/edit" : "/o/acme/triggers/trigger-1";
+      assert.deepEqual(markup.match(/href="[^"]*"/gu), [`href="${path}"`]);
       assert.ok(markup.includes(`href="${path}">Review trigger filters</a>`));
     }
   });
