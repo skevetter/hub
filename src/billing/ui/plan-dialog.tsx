@@ -21,8 +21,6 @@ import {
   priceForInterval,
 } from "./presentation.js";
 
-type CheckoutResult = Awaited<ReturnType<typeof billingCheckout>>;
-
 /**
  * The plan picker: a card per plan, and the action on each. There is no heading, no framing
  * sentence, and no interval control unless the catalog actually prices more than one interval —
@@ -89,10 +87,9 @@ export function PlanDialog({
 }
 
 function useCheckout({ slug, interval }: { slug: string; interval: BillingPlanPriceInterval }) {
+  const billingCheckoutCommand = useServerFn(billingCheckout);
   const checkout = useMutation({
-    mutationFn: useServerFn(billingCheckout) as (
-      input: Parameters<typeof billingCheckout>[0],
-    ) => Promise<CheckoutResult>,
+    mutationFn: billingCheckoutCommand,
     onSuccess: (result) => {
       if (result.status === "ok") redirectTo(result.data.url);
     },

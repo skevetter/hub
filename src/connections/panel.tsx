@@ -31,7 +31,6 @@ import { connectionState, pillTone, type ConnectionState } from "../components/a
 import { StatusPill } from "../components/app/status-pill.js";
 import { TwoLine } from "../components/app/two-line.js";
 import { Button } from "../components/ui/button.js";
-import type { Result } from "../contract/respond.js";
 import { useRouteTenant } from "../projects/context.js";
 import {
   CommandError,
@@ -510,9 +509,7 @@ interface RevocationResult {
 
 function useConnectionRevocation(scope: { organizationSlug: string }, keys: ConnectionQueryKeys) {
   const queryClient = useQueryClient();
-  const sendDisconnect = useServerFn(disconnectConnection) as (
-    input: Parameters<typeof disconnectConnection>[0],
-  ) => Promise<Result<{ result: ConnectionDisconnectResult }>>;
+  const sendDisconnect = useServerFn(disconnectConnection);
   return useMutation({
     mutationKey: CONNECTION_MUTATION_KEY,
     mutationFn: ({ data }: RevokeInput) => sendDisconnect({ data }),

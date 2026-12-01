@@ -352,7 +352,12 @@ function accountAuthHandlers(
   resources: OrganizationResources | null,
 ): Pick<
   ApplicationRuntime,
-  "claimInstance" | "completeAppOnboarding" | "signOut" | "changePassword" | "organizationResources"
+  | "claimInstance"
+  | "completeAppOnboarding"
+  | "signOut"
+  | "changePassword"
+  | "updateProfileName"
+  | "organizationResources"
 > {
   return {
     claimInstance(operator, headers) {
@@ -378,6 +383,12 @@ function accountAuthHandlers(
         return Promise.reject(new Error("auth unavailable"));
       }
       return options.auth.changePassword(data, headers);
+    },
+    updateProfileName(name, headers) {
+      if (options.database === null || options.auth?.updateProfileName === undefined) {
+        return Promise.reject(new Error("auth unavailable"));
+      }
+      return options.auth.updateProfileName(name, headers);
     },
     organizationResources(request) {
       if (resources === null || options.auth === null) {

@@ -4780,9 +4780,10 @@ class HubUser {
       this.page.getByRole("table", { name: "Entitlements" }),
       name,
     ).getByRole("cell");
-    await expect(cells.nth(1)).toHaveText(expected.granted);
-    await expect(cells.nth(2)).toHaveText(expected.override);
-    await expect(cells.nth(3)).toHaveText(expected.effective);
+    // A phone-only label sits in each cell, so read what is drawn, not the text content.
+    await expect(cells.nth(1)).toHaveText(expected.granted, { useInnerText: true });
+    await expect(cells.nth(2)).toHaveText(expected.override, { useInnerText: true });
+    await expect(cells.nth(3)).toHaveText(expected.effective, { useInnerText: true });
     await expectAccessible(this.page);
   }
 
@@ -4803,8 +4804,8 @@ class HubUser {
     await dialog.getByRole("button", { name: "Reset to plan default" }).click();
     await expect(dialog).toBeHidden();
     const cells = this.entitlementRow(table, "Seats").getByRole("cell");
-    await expect(cells.nth(2)).toHaveText("—");
-    await expect(cells.nth(3)).toHaveText(input.expectedEffective);
+    await expect(cells.nth(2)).toHaveText("—", { useInnerText: true });
+    await expect(cells.nth(3)).toHaveText(input.expectedEffective, { useInnerText: true });
     await expectAccessible(this.page);
   }
 

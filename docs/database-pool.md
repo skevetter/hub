@@ -10,10 +10,11 @@ They apply when `DATABASE_URL` is set. The embedded database ignores them.
 
 Set these on the Hub process:
 
-| Variable                                | Meaning                                                             | Range         | Default |
-| --------------------------------------- | ------------------------------------------------------------------- | ------------- | ------- |
-| `PASEO_HUB_DATABASE_POOL_MAX`           | Most connections the pool opens.                                    | 1 to 100      | `10`    |
-| `PASEO_HUB_DATABASE_ACQUIRE_TIMEOUT_MS` | Milliseconds a request waits for a free connection before it fails. | 1000 to 60000 | `3000`  |
+| Variable                                    | Meaning                                                               | Range           | Default  |
+| ------------------------------------------- | --------------------------------------------------------------------- | --------------- | -------- |
+| `PASEO_HUB_DATABASE_POOL_MAX`               | Most connections the pool opens.                                      | 1 to 100        | `10`     |
+| `PASEO_HUB_DATABASE_ACQUIRE_TIMEOUT_MS`     | Milliseconds a request waits for a free connection before it fails.   | 1000 to 60000   | `3000`   |
+| `PASEO_HUB_DATABASE_MIGRATION_LOCK_WAIT_MS` | Milliseconds startup waits for another machine's migration to finish. | 1000 to 3600000 | `300000` |
 
 Leave a variable unset to keep the default. The defaults are the values Hub used before these
 settings existed.
@@ -27,6 +28,20 @@ PASEO_HUB_DATABASE_POOL_MAX must be a whole number from 1 to 100, got "ten".
 
 The acquire timeout only covers the wait for a connection. Each query still has its own limit of
 3 seconds, and that limit is not configurable.
+
+## Migrations
+
+Migrations run on one connection of their own, not on the pool, so the 3 second query limit does
+not apply to them. An index build or a backfill can run as long as it needs. `DATABASE_URL` must
+reach PostgreSQL directly or through a session pooler for this to hold. A `query_timeout` in the
+URL is ignored for migrations.
+
+Machines that start together migrate one at a time, using a PostgreSQL advisory lock. A machine
+that waits longer than `PASEO_HUB_DATABASE_MIGRATION_LOCK_WAIT_MS` stops with an error that names
+the session holding the lock, if it is still visible when Hub looks. Before this setting, a
+machine waited without a limit. Once it holds the lock, a statement that waits more than 30 seconds
+for a table lock, for example behind an idle transaction, fails instead of blocking every query
+on that table. The migration is then retried on the next start.
 
 ## Choosing values
 
