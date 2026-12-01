@@ -278,11 +278,14 @@ export class DaemonDispatchLifecycle {
       database: this.options.database,
       hasConnection,
       failExecution: async (executionId, daemonId) => {
-        const reachable = () =>
-          this.activeExecutionDispatches.has(executionId) || hasConnection(daemonId);
-        if (reachable()) return;
+        // Shutdown closes the daemon sockets itself, which must not read as an outage.
+        const keep = () =>
+          this.stopping ||
+          this.activeExecutionDispatches.has(executionId) ||
+          hasConnection(daemonId);
+        if (keep()) return;
         // Checked again just before the terminal write, after the reads that precede it.
-        await this.failAgentExecution(executionId, "daemon_disconnected", { abortIf: reachable });
+        await this.failAgentExecution(executionId, "daemon_disconnected", { abortIf: keep });
       },
       graceMs,
       now: () => this.now(),
@@ -1066,6 +1069,7 @@ export class DaemonDispatchLifecycle {
 
   recoverDaemon(daemon: DaemonRecord): Promise<void> {
     if (this.stopping) return Promise.resolve();
+    this.disconnectSweep?.forget(daemon.id);
     const recovery = Promise.all([
       this.recoverPendingHubActions(daemon.id),
       this.recoverLiveExecutions(daemon),

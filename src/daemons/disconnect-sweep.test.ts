@@ -197,6 +197,42 @@ describe("disconnected daemon sweep", () => {
     expect(timers).toHaveLength(1);
   });
 
+  it("forgets an earlier absence when the daemon becomes usable", async () => {
+    const { clock, options, sweep } = fixture();
+    await sweep.sweep();
+    clock.now = START + GRACE - MINUTE;
+    sweep.forget("daemon");
+    clock.now = START + GRACE;
+    await sweep.sweep();
+    expect(options.failExecution).not.toHaveBeenCalled();
+
+    clock.now = START + 2 * GRACE;
+    await sweep.sweep();
+    expect(options.failExecution).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not fail runs after stop, even if a check was already running", async () => {
+    const { clock, options, sweep } = fixture();
+    await sweep.sweep();
+    clock.now = START + GRACE;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let checks = 0;
+    options.database.findDaemonById.mockImplementation(async () => {
+      checks += 1;
+      if (checks > 1) await gate;
+      return { presence: "connected", disconnectedAt: null };
+    });
+    const running = sweep.sweep();
+    await vi.waitFor(() => expect(checks).toBe(3));
+    const stopping = sweep.stop();
+    release();
+    await Promise.all([running, stopping]);
+    expect(options.failExecution).not.toHaveBeenCalled();
+  });
+
   it("logs a failed sweep and keeps running", async () => {
     const { timers, options, sweep } = fixture();
     const error = new Error("database down");

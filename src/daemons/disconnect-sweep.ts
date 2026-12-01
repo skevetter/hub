@@ -63,6 +63,11 @@ export class DisconnectSweep {
     await this.running;
   }
 
+  /** The daemon just became usable: an earlier absence says nothing about a later outage. */
+  forget(daemonId: string): void {
+    this.absentSince.delete(daemonId);
+  }
+
   async sweep(): Promise<void> {
     const byDaemon = groupByDaemon(await this.options.database.findPendingAgentExecutions());
     for (const daemonId of this.absentSince.keys()) {
@@ -90,7 +95,7 @@ export class DisconnectSweep {
   // Each run re-checks the daemon, so a reconnect during an earlier run's settlement saves the rest.
   private async settle(daemonId: string, executionId: string): Promise<void> {
     try {
-      if ((await this.offlineMs(daemonId)) === undefined) return;
+      if ((await this.offlineMs(daemonId)) === undefined || this.stopped) return;
       await this.options.failExecution(executionId, daemonId);
     } catch (error) {
       this.options.logger.error(
