@@ -139,17 +139,7 @@ function CreateSessionForm({
         onChange={select}
         disabled={busy}
       />
-      {profile === undefined ? null : (
-        <SummaryPanel inline label="Agent settings" rows={settings} />
-      )}
       <FullAccessWarning profile={profile} />
-      <SessionParticipants
-        accountId={account.account.id}
-        participants={participants}
-        members={members}
-        onChange={change}
-        busy={busy}
-      />
       <Composer
         agentState="idle"
         busy={busy}
@@ -162,6 +152,20 @@ function CreateSessionForm({
         onSteer={submit}
         onQueue={submit}
         secondaryAction={secondaryAction}
+        details={
+          <>
+            {profile === undefined ? null : (
+              <SummaryPanel inline label="Agent settings" rows={settings} />
+            )}
+            <SessionParticipants
+              accountId={account.account.id}
+              participants={participants}
+              members={members}
+              onChange={change}
+              busy={busy}
+            />
+          </>
+        }
       />
     </div>
   );

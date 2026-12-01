@@ -86,20 +86,23 @@ export function ConfirmMenuItem({
 }
 
 /**
- * A standalone confirmed action. The button on the page is outline; the destructive
- * button is the one inside the dialog.
+ * A standalone confirmed action. The button on the page is outline, or ghost when `quiet`;
+ * the destructive button is the one inside the dialog.
  */
 export function ConfirmAction({
   label,
   busy = false,
   confirmDisabled = false,
   keepOpenOnConfirm = false,
+  quiet = false,
   open,
   onOpenChange,
   ...confirmation
 }: Confirmation & {
   label: string;
   busy?: boolean;
+  /** A lesser action beside a primary one: no outline, so the two do not weigh the same. */
+  quiet?: boolean;
   confirmDisabled?: boolean;
   keepOpenOnConfirm?: boolean;
   open?: boolean;
@@ -111,7 +114,7 @@ export function ConfirmAction({
       {...(onOpenChange === undefined ? {} : { onOpenChange })}
     >
       <AlertDialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm" disabled={busy}>
+        <Button type="button" variant={quiet ? "ghost" : "outline"} size="sm" disabled={busy}>
           {label}
         </Button>
       </AlertDialogTrigger>

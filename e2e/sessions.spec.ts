@@ -131,6 +131,12 @@ async function expectProfilesDestination(page: Page, shown: boolean) {
   await expect(sheet).toBeHidden();
 }
 
+async function expectAbove(upper: Locator, lower: Locator) {
+  const [top, bottom] = await Promise.all([upper.boundingBox(), lower.boundingBox()]);
+  if (top === null || bottom === null) throw new Error("Both elements must be visible");
+  expect(top.y).toBeLessThan(bottom.y);
+}
+
 async function start(page: Page, app: Awaited<ReturnType<typeof setup>>, addViewer = false) {
   await page.goto(app.origin + app.base + "/sessions/new");
   await expect(page.getByRole("heading", { name: "New session", level: 1 })).toBeVisible();
@@ -573,10 +579,15 @@ test.describe("interactive sessions", () => {
       }
       await page.goto(app.origin + app.base + "/sessions/new");
       const firstMessage = page.getByRole("textbox", { name: "First message" });
+      await expectAbove(firstMessage, page.getByRole("heading", { name: "Participants" }));
       await firstMessage.fill("Started from New session");
       await firstMessage.press("Control+Enter");
       await expect(page).toHaveURL(/\/sessions\/[a-f0-9-]{36}$/u);
       await expect(page.getByText("Started from New session")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Close", exact: true })).toHaveAttribute(
+        "data-variant",
+        "ghost",
+      );
       await page.getByRole("button", { name: "Close", exact: true }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "Close session" }).click();
       await expect(page.getByText("The transcript remains readable.")).toBeVisible();
