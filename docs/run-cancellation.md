@@ -72,10 +72,11 @@ If the daemon reconnects within the grace period and the run is still active,
 Hub resumes the run. Otherwise, Hub fails it with `daemon_disconnected` once
 the daemon has had no usable connection for the whole grace period. Hub polls
 about once a minute and starts the count at the later of the stored disconnect
-time and the first poll that found the daemon without a connection. A Hub
-restart therefore restarts the count, and a run can fail a little after the
-grace period ends. A connected daemon that cannot take new runs counts as having no
-usable connection. The run's normal deadlines still apply.
+time and the first poll that found the daemon without a connection. A usable
+connection resets the count even if it drops before the next poll. A Hub restart
+also resets the count, and a run can fail a little after the grace period ends.
+A connected daemon that cannot take new runs counts as having no usable
+connection. The run's normal deadlines still apply.
 
 `PASEO_HUB_DAEMON_DISCONNECT_GRACE_MINUTES` defaults to 15 when unset or blank.
 Set it to a whole number from 1 to 60 minutes, or to `0` to turn this off.

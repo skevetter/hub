@@ -1407,6 +1407,7 @@ class PgDatabase implements Database {
               ? {}
               : { deadlineCondition: input.deadlineCondition }),
             ...(input.hubAction === undefined ? {} : { hubAction: input.hubAction }),
+            abortIf: input.abortIf,
           });
         }
         return completeLinkedWorkflowExecution(client, input, initial.workflow_step_run_id);
@@ -2938,12 +2939,12 @@ class PgDatabase implements Database {
     fields: TransitionAgentExecutionFields = {},
   ): Promise<TransitionAgentExecutionResult> {
     try {
-      const rows = await query<AgentExecutionRow>(
-        this.pool,
-        TRANSITION_AGENT_EXECUTION,
-        agentExecutionTransitionParameters(id, toStatus, fields),
-      );
-      const execution = rows.rows[0];
+      const parameters = agentExecutionTransitionParameters(id, toStatus, fields);
+      const execution =
+        fields.abortIf === undefined
+          ? (await query<AgentExecutionRow>(this.pool, TRANSITION_AGENT_EXECUTION, parameters))
+              .rows[0]
+          : await this.transitionAgentExecutionUnderLock(id, parameters, fields.abortIf);
 
       if (execution === undefined) {
         const existing = await this.findAgentExecutionById(id);
@@ -2961,6 +2962,19 @@ class PgDatabase implements Database {
     } catch (error) {
       throw toDatabaseError(error);
     }
+  }
+
+  private transitionAgentExecutionUnderLock(
+    id: string,
+    parameters: ReturnType<typeof agentExecutionTransitionParameters>,
+    abortIf: () => boolean,
+  ) {
+    return this.pool.transaction(async (client) => {
+      await client.query("select id from agent_executions where id = $1 for update", [id]);
+      if (abortIf()) return undefined;
+      const result = await client.query<AgentExecutionRow>(TRANSITION_AGENT_EXECUTION, parameters);
+      return result.rows[0];
+    });
   }
 
   async findRunningAgentExecutionsForMachine(machineId: string): Promise<AgentExecutionRecord[]> {
@@ -6798,7 +6812,7 @@ async function completeLinkedWorkflowExecution(
     input.executionId,
     stepRunId,
   );
-  if (run.payload_expiry_state != null || run.status === "canceled") {
+  if (run.payload_expiry_state != null || run.status === "canceled" || input.abortIf?.() === true) {
     return {
       execution: toAgentExecutionRecord({
         ...execution,

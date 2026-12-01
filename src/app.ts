@@ -233,6 +233,7 @@ function createDaemonAccess(options: HubRuntimeOptions) {
   const connections = {
     connection: (daemonId: string) => source?.connection(daemonId),
     dispatchableDaemonIds: () => source?.dispatchableDaemonIds() ?? [],
+    usableEpoch: (daemonId: string) => source?.usableEpoch?.(daemonId) ?? 0,
   };
   const agentValidator = createAgentValidator(daemons, connections.connection);
   return { daemons, connections, agentValidator };
@@ -757,6 +758,7 @@ function createAppDaemonModule(
     database: options.database,
     disconnectGraceMs: options.disconnectGraceMs,
     connectionForDaemon: (id) => daemonConnections.connection(id),
+    daemonUsableEpoch: (id) => daemonConnections.usableEpoch?.(id) ?? 0,
     executionCapabilities: outputRegistry,
     ...(options.runTimeline === undefined ? {} : { timeline: options.runTimeline }),
     ...(options.onRunReplyAnswer === undefined

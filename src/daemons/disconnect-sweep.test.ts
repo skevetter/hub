@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DaemonRecord } from "../db/types.js";
-import { DisconnectSweep } from "./disconnect-sweep.js";
+import { DisconnectSweep, type Outage } from "./disconnect-sweep.js";
 
 const MINUTE = 60_000;
 const GRACE = 15 * MINUTE;
@@ -22,7 +22,8 @@ function fixture(daemonPresence: Presence = { presence: "connected", disconnecte
     findDaemonById: vi.fn<(id: string) => Promise<Presence | undefined>>(async () => daemon),
   };
   const hasConnection = vi.fn<(id: string) => boolean>(() => false);
-  const failExecution = vi.fn(async (id: string, _daemonId: string) => {
+  const epoch = { value: 0 };
+  const failExecution = vi.fn(async (id: string, _outage: Outage) => {
     executions.delete(id);
   });
   const logger = { warn: vi.fn(), error: vi.fn() };
@@ -30,6 +31,7 @@ function fixture(daemonPresence: Presence = { presence: "connected", disconnecte
   const options = {
     database,
     hasConnection,
+    usableEpoch: () => epoch.value,
     failExecution,
     graceMs: GRACE,
     now: () => clock.now,
@@ -39,7 +41,7 @@ function fixture(daemonPresence: Presence = { presence: "connected", disconnecte
       return () => undefined;
     }),
   };
-  return { executions, daemon, clock, timers, options, sweep: new DisconnectSweep(options) };
+  return { executions, daemon, clock, epoch, timers, options, sweep: new DisconnectSweep(options) };
 }
 
 describe("disconnected daemon sweep", () => {
@@ -63,8 +65,8 @@ describe("disconnected daemon sweep", () => {
     await sweep.sweep();
     await sweep.sweep();
     expect(options.failExecution.mock.calls).toEqual([
-      ["first", "daemon"],
-      ["second", "daemon"],
+      ["first", { daemonId: "daemon", epoch: 0 }],
+      ["second", { daemonId: "daemon", epoch: 0 }],
     ]);
     expect(options.logger.warn).toHaveBeenCalledExactlyOnceWith(
       { daemonId: "daemon", executionCount: 2, offlineMinutes: 16 },
@@ -154,8 +156,8 @@ describe("disconnected daemon sweep", () => {
     await sweep.sweep();
 
     expect(options.failExecution.mock.calls).toEqual([
-      ["first", "daemon"],
-      ["second", "daemon"],
+      ["first", { daemonId: "daemon", epoch: 0 }],
+      ["second", { daemonId: "daemon", epoch: 0 }],
     ]);
     expect(options.logger.error).toHaveBeenCalledExactlyOnceWith(
       { err: error, daemonId: "daemon", executionId: "first" },
@@ -197,11 +199,11 @@ describe("disconnected daemon sweep", () => {
     expect(timers).toHaveLength(1);
   });
 
-  it("forgets an earlier absence when the daemon becomes usable", async () => {
-    const { clock, options, sweep } = fixture();
+  it("restarts the grace when the daemon became usable and dropped between sweeps", async () => {
+    const { clock, epoch, options, sweep } = fixture();
     await sweep.sweep();
     clock.now = START + GRACE - MINUTE;
-    sweep.forget("daemon");
+    epoch.value += 1;
     clock.now = START + GRACE;
     await sweep.sweep();
     expect(options.failExecution).not.toHaveBeenCalled();
@@ -209,6 +211,21 @@ describe("disconnected daemon sweep", () => {
     clock.now = START + 2 * GRACE;
     await sweep.sweep();
     expect(options.failExecution).toHaveBeenCalledTimes(2);
+    expect(options.failExecution.mock.calls[0]?.[1]).toEqual({ daemonId: "daemon", epoch: 1 });
+  });
+
+  it("skips a run when the daemon became usable during its own check", async () => {
+    const { clock, epoch, options, sweep } = fixture();
+    await sweep.sweep();
+    clock.now = START + GRACE;
+    let first = true;
+    options.database.findDaemonById.mockImplementation(async () => {
+      if (!first) epoch.value += 1;
+      first = false;
+      return { presence: "offline", disconnectedAt: new Date(START) };
+    });
+    await sweep.sweep();
+    expect(options.failExecution).not.toHaveBeenCalled();
   });
 
   it("does not fail runs after stop, even if a check was already running", async () => {

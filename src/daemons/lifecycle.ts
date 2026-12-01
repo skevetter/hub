@@ -154,6 +154,7 @@ const systemExecutionDeadlineClock: ExecutionDeadlineClock = {
 export interface DaemonDispatchLifecycleOptions {
   database: Database;
   connectionForDaemon(daemonId: string): DaemonConnection | undefined;
+  daemonUsableEpoch?(daemonId: string): number;
   executionCapabilities?: OutputExecutorRegistry;
   providers?: readonly TriggerProvider[];
   executionAuthority?: ExecutionAuthority;
@@ -274,15 +275,18 @@ export class DaemonDispatchLifecycle {
     if (this.stopping || graceMs <= 0 || this.disconnectSweep !== undefined) return;
     const hasConnection = (daemonId: string) =>
       this.options.connectionForDaemon(daemonId) !== undefined;
+    const usableEpoch = (daemonId: string) => this.options.daemonUsableEpoch?.(daemonId) ?? 0;
     this.disconnectSweep = new DisconnectSweep({
       database: this.options.database,
       hasConnection,
-      failExecution: async (executionId, daemonId) => {
+      usableEpoch,
+      failExecution: async (executionId, { daemonId, epoch }) => {
         // Shutdown closes the daemon sockets itself, which must not read as an outage.
         const keep = () =>
           this.stopping ||
           this.activeExecutionDispatches.has(executionId) ||
-          hasConnection(daemonId);
+          hasConnection(daemonId) ||
+          usableEpoch(daemonId) !== epoch;
         if (keep()) return;
         // Checked again just before the terminal write, after the reads that precede it.
         await this.failAgentExecution(executionId, "daemon_disconnected", { abortIf: keep });
@@ -1069,7 +1073,6 @@ export class DaemonDispatchLifecycle {
 
   recoverDaemon(daemon: DaemonRecord): Promise<void> {
     if (this.stopping) return Promise.resolve();
-    this.disconnectSweep?.forget(daemon.id);
     const recovery = Promise.all([
       this.recoverPendingHubActions(daemon.id),
       this.recoverLiveExecutions(daemon),
@@ -1398,11 +1401,13 @@ export class DaemonDispatchLifecycle {
           : { deadlineCondition: fields.deadlineCondition }),
         observedAt: new Date(this.now()),
         hubAction,
+        abortIf,
       });
     }
     return this.options.database.transitionAgentExecution(executionId, status, {
       ...fields,
       hubAction,
+      abortIf,
     });
   }
 

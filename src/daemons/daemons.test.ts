@@ -2139,6 +2139,64 @@ describe("daemon enrollment and execution", () => {
       }
     });
 
+    it("starts a new grace when the daemon reconnects and drops again between sweeps", async () => {
+      await hub.restartAppWithoutDaemonReconnect(graceMs);
+      const { executionId } = await dropDuringSpawn();
+      await sweepTicks(1);
+
+      await hub.reconnectDaemon();
+      await hub.waitForRecoveredExecution(executionId, "running");
+      await hub.disconnectDaemon();
+      await hub.observeOfflinePresence();
+      await hub.stampDisconnectAtClock();
+      await sweepTicks(2);
+      assert.equal((await hub.execution(executionId)).status, "running");
+      assert.equal(hub.failureHookCount(), 0);
+
+      await sweepTicks(1);
+      await hub.failureNotified();
+      assert.equal((await hub.execution(executionId)).status, "failed");
+    });
+
+    it("starts a new grace when a permission grant makes the daemon usable between sweeps", async () => {
+      await hub.restartAppWithoutDaemonReconnect(graceMs);
+      await hub.connectDaemon();
+      const { execution } = await hub.dispatch();
+      assert.equal(await hub.updateConnectedDaemonPermissions([]), 200);
+      await sweepTicks(1);
+
+      assert.equal(await hub.updateConnectedDaemonPermissions(["hub.execute"]), 200);
+      assert.equal(await hub.updateConnectedDaemonPermissions([]), 200);
+      await sweepTicks(2);
+      assert.equal((await hub.execution(execution.id)).status, "running");
+      assert.equal(hub.failureHookCount(), 0);
+
+      await sweepTicks(1);
+      await hub.failureNotified();
+      assert.equal((await hub.execution(execution.id)).status, "failed");
+    });
+
+    it("abandons an in-flight expiry when the daemon becomes usable and drops during execution reads", async () => {
+      await hub.restartAppWithoutDaemonReconnect(graceMs);
+      await hub.connectDaemon();
+      const { execution } = await hub.dispatch();
+      assert.equal(await hub.updateConnectedDaemonPermissions([]), 200);
+      await sweepTicks(2);
+      hub.holdRecoveryRefresh(execution.id);
+      const expiring = sweepTicks(1);
+      try {
+        await hub.recoveryRefreshBegins();
+        assert.equal(await hub.updateConnectedDaemonPermissions(["hub.execute"]), 200);
+        await hub.disconnectDaemon();
+        await hub.observeOfflinePresence();
+      } finally {
+        hub.releaseRecoveryRefresh();
+        await expiring;
+      }
+      assert.equal((await hub.execution(execution.id)).status, "running");
+      assert.equal(hub.failureHookCount(), 0);
+    });
+
     it("keeps a run offline past grace while its recovery is in flight", async () => {
       await hub.restartAppWithoutDaemonReconnect(graceMs);
       const { executionId } = await dropDuringSpawn();
