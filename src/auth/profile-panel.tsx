@@ -26,7 +26,10 @@ function useProfileNameSave() {
     ) => Promise<EmptyResult>,
     onSuccess: async (result) => {
       if (result.status !== "ok") return;
-      await queryClient.invalidateQueries({ queryKey: ["account"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["account"] }),
+        queryClient.invalidateQueries({ queryKey: ["organization-team"] }),
+      ]);
       toast({ id: "profile-name-saved", title: "Name saved" });
     },
   });
@@ -77,6 +80,7 @@ export function ProfilePanel() {
             autoComplete="name"
             defaultValue={account.name}
             maxLength={PROFILE_NAME_MAX_LENGTH}
+            readOnly={save.isPending}
             {...(validation === undefined ? {} : { error: validation })}
             required
           />

@@ -516,6 +516,7 @@ function createProfileActions({
       requireBrowserOrigin(headers, headersBrowserOrigin(headers, browserOrigin));
       const session = await sessions.read(headers);
       if (session === undefined) throw new Error("unauthenticated");
+      if (session.mustChangePassword) throw new Error("password change required");
       await options.database.query(
         `update "user" set name = $1, updated_at = now() where id = $2`,
         [name, session.userId],

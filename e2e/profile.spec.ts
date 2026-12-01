@@ -14,6 +14,8 @@ test("a member changes their own name from the Profile tab", async ({ hub, page 
     .getByRole("navigation", { name: "Organization", exact: true })
     .getByRole("link", { name: "Settings" })
     .click();
+  await expect(page).toHaveURL(/\/o\/[^/]+\/settings\/team$/u);
+  await expect(page.getByRole("main").getByText("Alice", { exact: true })).toBeVisible();
   await page
     .getByRole("navigation", { name: "Organization settings" })
     .getByRole("link", { name: "Profile" })
@@ -35,11 +37,11 @@ test("a member changes their own name from the Profile tab", async ({ hub, page 
   await expect(page.getByText("Name saved")).toBeVisible();
   await expect(name).toHaveValue("Alice Liddell");
 
+  const settings = page.getByRole("navigation", { name: "Organization settings" });
+  await settings.getByRole("link", { name: "Team" }).click();
+  await expect(page.getByRole("main").getByText("Alice Liddell")).toBeVisible();
+
   await page.reload();
+  await settings.getByRole("link", { name: "Profile" }).click();
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Alice Liddell");
-  await page
-    .getByRole("navigation", { name: "Organization settings" })
-    .getByRole("link", { name: "Team" })
-    .click();
-  await expect(page.getByText("Alice Liddell").first()).toBeVisible();
 });
