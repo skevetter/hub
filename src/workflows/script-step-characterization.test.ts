@@ -21,6 +21,7 @@ const wakeup = {
   availableAt: now,
   leaseExpiresAt: null,
   leasedBeforeClaim: false,
+  waitingForDaemonId: null,
 };
 
 async function fixture(triggerContext: unknown = { provider: "manual", event: { name: "demo" } }) {
@@ -63,7 +64,7 @@ async function fixture(triggerContext: unknown = { provider: "manual", event: { 
     providers: [],
     limits: { maxPerDaemon: 1, maxPerTrigger: 1 },
     now: () => now,
-    canDispatchToDaemon: undefined,
+    dispatchableDaemonIds: undefined,
     report: () => undefined,
     failRun: async (...args) => {
       failures.push(args);
@@ -88,22 +89,27 @@ describe("script step runtime characterization", () => {
     expect(failures).toEqual([["run", SCRIPT_RUNNER_UNAVAILABLE_REASON, "script"]]);
   });
 
-  it("forwards the nullable lease on disconnected start and orphan recovery", async () => {
+  it("defers a disconnected start and orphan recovery with the claimed lease", async () => {
     const { launch, options } = await fixture();
     const releases: unknown[] = [];
-    options.database.releaseWorkflowWakeup = async (...args) => {
+    options.database.deferWorkflowWakeupForDaemon = async (...args) => {
       releases.push(args);
     };
     options.runner = runner(async () => {
       throw new Error("must not run");
     });
-    options.canDispatchToDaemon = () => false;
+    options.dispatchableDaemonIds = () => [];
     const runtime = new ScriptStepRuntime(options);
     expect(await runtime.start(launch, wakeup)).toBe("deferred");
     expect(await runtime.recoverOrphan(launch, wakeup)).toBe("deferred");
+    const deferral = {
+      daemonId: launch.daemonId,
+      releasedAt: now,
+      retryAt: new Date(now.getTime() + 30_000),
+    };
     expect(releases).toEqual([
-      ["run", now, null],
-      ["run", now, null],
+      ["run", null, deferral],
+      ["run", null, deferral],
     ]);
   });
 

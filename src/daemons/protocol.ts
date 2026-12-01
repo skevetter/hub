@@ -88,6 +88,11 @@ export interface DaemonConnection {
   validateAgentConfiguration(agent: CompiledAgent): Promise<AgentValidationVerdict>;
 }
 
+export interface DaemonConnections {
+  connection(daemonId: string): DaemonConnection | undefined;
+  dispatchableDaemonIds(): readonly string[];
+}
+
 /** A durable daemon request may have succeeded before its acknowledgement was lost. */
 export class DaemonResponseLostError extends Error {
   constructor() {

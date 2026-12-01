@@ -37,6 +37,7 @@ import {
   updateDaemonPermissions,
   type DaemonClock,
   type DaemonConnection,
+  type DaemonConnections,
   type DaemonModule,
 } from "./daemons/index.js";
 import { createDispatcherWithEngine, type LaunchMachineIntent } from "./dispatcher/index.js";
@@ -91,7 +92,7 @@ export interface HubRuntimeOptions {
   executionDeadlineClock?: ExecutionDeadlineClock;
   dispatchTimeoutMs?: number;
   browserOrganizationAccess?: BrowserOrganizationAccess;
-  daemonConnectionForId?: DaemonDispatchLifecycleOptions["connectionForDaemon"];
+  daemonConnections?: DaemonConnections;
   /** Polls GitHub notifications with a Hub-level token. Omitted: the source is off. */
   githubNotifications?: GitHubNotificationsOptions;
   /** How many script steps may run at once. */
@@ -163,7 +164,7 @@ export function createHubRuntime(options: HubRuntimeOptions): HubRuntime {
 }
 
 export function createHubApplication(options: HubRuntimeOptions): HubApplication {
-  const { daemons, connectionForDaemon, agentValidator } = createDaemonAccess(options);
+  const { daemons, connections, agentValidator } = createDaemonAccess(options);
   const storeForProject = (projectId: string) => {
     if (options.database === null) throw new DatabaseUnavailableError();
     return new ProjectConfigurationStore(options.database, projectId, daemons ?? undefined);
@@ -173,7 +174,7 @@ export function createHubApplication(options: HubRuntimeOptions): HubApplication
   const attachments = createAttachmentRegistry(options);
   const providers = createAppProviders(options, storeForProject, manualProvider, attachments);
   const outputRegistry = options.outputRegistry ?? new OutputExecutorRegistry();
-  const daemonModule = createAppDaemonModule(options, daemons, providers, outputRegistry);
+  const daemonModule = createAppDaemonModule(options, connections, providers, outputRegistry);
   const capabilityServer = createAppExecutionCapabilityServer(
     options,
     daemonModule,
@@ -182,12 +183,11 @@ export function createHubApplication(options: HubRuntimeOptions): HubApplication
   const registration = createAppDaemonRegistration(options, daemons);
   const cliAuthorizations = createAppCliAuthorizations(options);
   const triggerSources = createAppTriggerSources(options);
-  const { manualSource } = triggerSources;
   const { handler: workflowDispatcher, engine: workflowEngine } = createAppDispatcher(
     options,
     daemonModule,
     providers,
-    connectionForDaemon,
+    connections,
   );
   const interactiveSessions = connectDaemonLifecycle(
     daemons,
@@ -196,7 +196,7 @@ export function createHubApplication(options: HubRuntimeOptions): HubApplication
     options.interactiveSessions,
   );
   const { publicApi, runOperations } = createAppPublicApi(options, {
-    manualSource,
+    manualSource: triggerSources.manualSource,
     configurationForProject: storeForProject,
     daemonAgentValidator: agentValidator,
     stopRun: workflowEngine.stopRun.bind(workflowEngine),
@@ -205,7 +205,7 @@ export function createHubApplication(options: HubRuntimeOptions): HubApplication
     daemons,
     daemonModule,
     interactiveSessions,
-    connectionForDaemon,
+    connectionForDaemon: connections.connection,
     agentValidator,
     workflowEngine,
     workflowDispatcher,
@@ -218,7 +218,7 @@ export function createHubApplication(options: HubRuntimeOptions): HubApplication
     registration,
     capabilityServer,
     attachments,
-    manualSource,
+    manualSource: triggerSources.manualSource,
   });
   return { hub, operations, publicApi, configurationForProject: storeForProject };
 }
@@ -228,10 +228,13 @@ function createDaemonAccess(options: HubRuntimeOptions) {
     options.database === null
       ? null
       : new ActiveDaemonRegistry(options.database, options.daemonClock);
-  const connectionForDaemon = (daemonId: string) =>
-    options.daemonConnectionForId?.(daemonId) ?? daemons?.connection(daemonId);
-  const agentValidator = createAgentValidator(daemons, connectionForDaemon);
-  return { daemons, connectionForDaemon, agentValidator };
+  const source = options.daemonConnections ?? daemons;
+  const connections = {
+    connection: (daemonId: string) => source?.connection(daemonId),
+    dispatchableDaemonIds: () => source?.dispatchableDaemonIds() ?? [],
+  };
+  const agentValidator = createAgentValidator(daemons, connections.connection);
+  return { daemons, connections, agentValidator };
 }
 
 function createAppProviders(
@@ -302,7 +305,7 @@ function createAppDispatcher(
   options: HubRuntimeOptions,
   daemonModule: DaemonModule | null,
   providers: readonly TriggerProvider[],
-  connectionForDaemon: HubRuntime["connectionForDaemon"],
+  daemonConnections: DaemonConnections,
 ) {
   const durableDispatchHandler =
     options.database === null || daemonModule === null
@@ -311,9 +314,9 @@ function createAppDispatcher(
   const clock = options.executionDeadlineClock;
   const registry = options.outputRegistry;
   return createDispatcherWithEngine({
-    scriptRunner: createScriptStepRunner(connectionForDaemon),
+    scriptRunner: createScriptStepRunner((id) => daemonConnections.connection(id)),
     scriptLimits: options.scriptLimits,
-    canDispatchToDaemon: (daemonId) => connectionForDaemon(daemonId) !== undefined,
+    dispatchableDaemonIds: () => daemonConnections.dispatchableDaemonIds(),
     database: options.database,
     onProgressRequested: options.onProgressRequested,
     timeline: options.runTimeline,
@@ -739,7 +742,7 @@ function connectDaemonLifecycle(
 
 function createAppDaemonModule(
   options: HubRuntimeOptions,
-  daemons: ActiveDaemonRegistry | null,
+  daemonConnections: DaemonConnections,
   providers: readonly TriggerProvider[],
   outputRegistry: OutputExecutorRegistry,
 ): DaemonModule | null {
@@ -751,7 +754,7 @@ function createAppDaemonModule(
     options.executionDeadlineClock !== undefined || options.dispatchTimeoutMs !== undefined;
   return createDaemonModule({
     database: options.database,
-    connectionForDaemon: options.daemonConnectionForId ?? ((id) => daemons?.connection(id)),
+    connectionForDaemon: (id) => daemonConnections.connection(id),
     executionCapabilities: outputRegistry,
     ...(options.runTimeline === undefined ? {} : { timeline: options.runTimeline }),
     ...(options.onRunReplyAnswer === undefined

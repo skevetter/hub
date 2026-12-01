@@ -1,3 +1,4 @@
+import { wakeupDaemonUuid } from "./workflow-wakeups.js";
 import { chartDayKey } from "../home/runs-per-day.js";
 import {
   countMatchesByProject,
@@ -226,6 +227,8 @@ import type {
   TriggerRunAdmission,
   WorkflowStepExecutionInput,
   WorkflowStepRunRecord,
+  WorkflowWakeupClaimOptions,
+  WorkflowWakeupDaemonDeferral,
   WorkflowWakeupRecord,
   WorkflowAgentCompletionInput,
   WorkflowScriptStepStartInput,
@@ -3154,6 +3157,7 @@ class MemoryDatabase implements Database {
       availableAt: now,
       leaseExpiresAt: null,
       leasedBeforeClaim: false,
+      waitingForDaemonId: null,
     });
   }
 
@@ -3299,20 +3303,48 @@ class MemoryDatabase implements Database {
     if (retryAt !== undefined) wakeup.availableAt = retryAt;
   }
 
-  async claimWorkflowWakeup(now: Date, leaseMs: number, excludedRunIds: readonly string[] = []) {
+  async deferWorkflowWakeupForDaemon(
+    triggerRunId: string,
+    claimedLease: Date | null,
+    { daemonId, releasedAt, retryAt }: WorkflowWakeupDaemonDeferral,
+  ) {
+    const wakeup = this.workflowWakeups.get(triggerRunId);
+    if (claimedLease === null || wakeup?.leaseExpiresAt?.getTime() !== claimedLease.getTime())
+      return;
+    this.workflowWakeups.set(triggerRunId, {
+      ...wakeup,
+      leaseExpiresAt: releasedAt,
+      availableAt: retryAt,
+      waitingForDaemonId: wakeupDaemonUuid(daemonId),
+    });
+  }
+
+  async claimWorkflowWakeup(
+    now: Date,
+    leaseMs: number,
+    { excludedRunIds = [], dispatchableDaemonIds = [] }: WorkflowWakeupClaimOptions = {},
+  ) {
+    const daemonIds = new Set(dispatchableDaemonIds.map(wakeupDaemonUuid));
     const candidate = Array.from(this.workflowWakeups.values())
       .filter(
         (wakeup) =>
           !excludedRunIds.includes(wakeup.triggerRunId) &&
-          wakeup.availableAt <= now &&
+          (wakeup.availableAt <= now ||
+            (wakeup.waitingForDaemonId !== null && daemonIds.has(wakeup.waitingForDaemonId))) &&
           (wakeup.leaseExpiresAt === null || wakeup.leaseExpiresAt <= now),
       )
-      .sort((left, right) => left.availableAt.getTime() - right.availableAt.getTime())[0];
+      .sort(
+        (left, right) =>
+          left.availableAt.getTime() - right.availableAt.getTime() ||
+          left.triggerRunId.localeCompare(right.triggerRunId),
+      )[0];
     if (candidate === undefined) return undefined;
     const claimed = {
       ...candidate,
+      availableAt: now,
       leaseExpiresAt: new Date(now.getTime() + leaseMs),
       leasedBeforeClaim: candidate.leaseExpiresAt !== null,
+      waitingForDaemonId: null,
     };
     this.workflowWakeups.set(candidate.triggerRunId, claimed);
     return claimed;
@@ -3330,6 +3362,7 @@ class MemoryDatabase implements Database {
           : current.availableAt,
       leaseExpiresAt: null,
       leasedBeforeClaim: false,
+      waitingForDaemonId: null,
     });
   }
 
@@ -3567,6 +3600,7 @@ class MemoryDatabase implements Database {
           availableAt: now,
           leaseExpiresAt: null,
           leasedBeforeClaim: false,
+          waitingForDaemonId: null,
         });
       }
       return;
@@ -3767,6 +3801,7 @@ class MemoryDatabase implements Database {
       availableAt: now,
       leaseExpiresAt: null,
       leasedBeforeClaim: false,
+      waitingForDaemonId: null,
     });
     return { stepRun: updatedStep, run };
   }
@@ -4136,6 +4171,7 @@ class MemoryDatabase implements Database {
           availableAt: now,
           leaseExpiresAt: null,
           leasedBeforeClaim: false,
+          waitingForDaemonId: null,
         });
       }
     }

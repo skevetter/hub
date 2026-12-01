@@ -228,7 +228,10 @@ describe("optional capture application composition", () => {
         auth: null,
         entitlements: createUnlimitedEntitlementsService(),
         billing: null,
-        daemonConnectionForId: (id) => (id === TEST_DAEMON_ID ? connection : undefined),
+        daemonConnections: {
+          connection: (id) => (id === TEST_DAEMON_ID ? connection : undefined),
+          dispatchableDaemonIds: () => [TEST_DAEMON_ID],
+        },
         publicBaseUrl: "https://hub.test",
         completionTokenSecret: AUTH_SECRET,
         runProgress: readRunProgressSettings(enabled ? { PASEO_HUB_RUN_TIMELINE: "true" } : {}),
