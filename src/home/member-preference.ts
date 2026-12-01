@@ -42,7 +42,10 @@ export function useMemberFlag(key: string, initial: boolean): [boolean, (value: 
   );
   const [value, setValue] = useState(initial);
   const [applied, setApplied] = useState<{ key: string; stored: boolean | undefined }>();
-  if (applied?.key !== key || applied.stored !== stored) {
+  // Re-applying only when the key changes or the first stored value shows up keeps a change made
+  // in another tab from rewriting a checklist someone is reading.
+  const firstRead = applied?.stored === undefined && stored !== undefined;
+  if (applied?.key !== key || firstRead) {
     setApplied({ key, stored });
     if (stored !== undefined) setValue(stored);
   }
