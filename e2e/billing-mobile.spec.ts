@@ -35,9 +35,10 @@ test("the Free plan and its upgrade picker fit a phone", async ({ hub, page }) =
     await dialog.evaluate((element) => {
       element.scrollTop = 0;
     });
+    await expect(subscribe).not.toBeInViewport({ ratio: 1 });
     await dialog.getByRole("button", { name: "Close" }).focus();
     await page.keyboard.press("Tab");
     await expect(subscribe).toBeFocused();
-    await expect(subscribe).toBeInViewport();
+    await expect(subscribe).toBeInViewport({ ratio: 1 });
   });
 });

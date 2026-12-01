@@ -42,7 +42,12 @@ function DialogOverlay({
  */
 function scrollFocusIntoView(event: React.FocusEvent<HTMLDivElement>) {
   const { target } = event;
-  if (target instanceof HTMLElement && target.matches(":focus-visible")) {
+  // Focus in a portaled popover bubbles through React but is not inside the dialog; Radix scrolls it.
+  if (
+    target instanceof HTMLElement &&
+    event.currentTarget.contains(target) &&
+    target.matches(":focus-visible")
+  ) {
     target.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 }
