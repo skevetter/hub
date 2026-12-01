@@ -59,6 +59,13 @@ export type AppendRunTimelineEventResult =
   | { seq: number; inserted: boolean }
   | { reason: "sealed" | "cap" | "expired" }
   | undefined;
+export interface RecordRunTimelineDropsInput {
+  organizationId: string;
+  runId: string;
+  count: number;
+  at: Date;
+  batchId: string;
+}
 export type ProgressProviderName = "github" | "linear" | "slack";
 export type ProgressMessageState =
   | "pending"
@@ -179,11 +186,7 @@ export function timelineAccountingBatchId(value: string): string {
 export interface RunTimelineStore {
   appendRunTimelineEvent(input: AppendRunTimelineEventInput): Promise<AppendRunTimelineEventResult>;
   recordRunTimelineDrops(
-    organizationId: string,
-    runId: string,
-    count: number,
-    at: Date,
-    batchId: string,
+    input: RecordRunTimelineDropsInput,
   ): Promise<{ seq: number; inserted: boolean; noticeSeq?: number } | undefined>;
   listRunTimelineEvents(
     organizationId: string,

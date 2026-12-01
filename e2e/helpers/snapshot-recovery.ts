@@ -146,9 +146,7 @@ export class SnapshotRecovery {
   }
 
   async expectOrganization(name: string) {
-    await expect(
-      this.page.getByRole("button", { name: "Organization", exact: true }),
-    ).toContainText(name);
+    await expect(this.page.getByRole("button", { name: "Organization" })).toContainText(name);
   }
 
   async interruptTenant() {

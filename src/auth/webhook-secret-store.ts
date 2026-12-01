@@ -9,10 +9,10 @@ import type {
 } from "../db/runtime/index.js";
 import type { Locks } from "../db/runtime/locks/index.js";
 import { withApiKeySerialization } from "../db/api-key-serialization.js";
-import {
-  type retireSigningSecretSchema,
-  type rotateSigningSecretSchema,
-  type WebhookSigningSummary,
+import type {
+  retireSigningSecretSchema,
+  rotateSigningSecretSchema,
+  WebhookSigningSummary,
 } from "./api-key-contract.js";
 import {
   deriveSigningSecret,

@@ -1875,7 +1875,8 @@ function rejectRemovedFields(raw: unknown): void {
   if (!isRecord(raw)) return;
   const triggers: unknown = raw["triggers"];
   if (!Array.isArray(triggers)) return;
-  triggers.forEach((trigger: unknown, index) => rejectTriggerFields(trigger, index));
+  const items: unknown[] = triggers;
+  for (const [index, trigger] of items.entries()) rejectTriggerFields(trigger, index);
 }
 
 function rejectTriggerFields(value: unknown, index: number): void {
@@ -1899,7 +1900,9 @@ function rejectTriggerFields(value: unknown, index: number): void {
 
 function rejectTimeoutAnywhere(value: unknown, path = "configuration"): void {
   if (Array.isArray(value)) {
-    value.forEach((child, index) => rejectTimeoutAnywhere(child, `${path}[${index}]`));
+    const children: unknown[] = value;
+    for (const [index, child] of children.entries())
+      rejectTimeoutAnywhere(child, `${path}[${index}]`);
     return;
   }
   if (!isRecord(value)) return;

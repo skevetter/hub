@@ -47,27 +47,16 @@ class PhaseFiveAgent {
       .filter((part) => part.type === "text")
       .map((part) => part.text)
       .join("\n");
-    const service = /Deploy ([^ ]+) for/u.exec(prompt)?.[1] ?? "unknown";
+    const service = requestedService(prompt);
     const output = `phase-five:${service}`;
-    const sessionExecutionId = /Hub execution: ([a-f0-9-]+)/u.exec(prompt)?.[1];
-    const executionId =
-      sessionExecutionId ?? (this.hubMcp ? executionIdFromMcp(this.hubMcp) : null);
-    const executionArgs = sessionExecutionId ? { executionId: sessionExecutionId } : {};
-    let replySucceeded = null;
-    let duplicateRejected = null;
-    if (service === "mcp-capability" && this.hubMcp) {
-      await initializeMcp(this.hubMcp);
-      const reply = await callMcp(this.hubMcp, 2, "tools/call", {
-        name: "reply",
-        arguments: { ...executionArgs, content: output },
-      });
-      const duplicate = await callMcp(this.hubMcp, 3, "tools/call", {
-        name: "reply",
-        arguments: { ...executionArgs, content: `${output}:duplicate` },
-      });
-      replySucceeded = reply.result?.isError !== true;
-      duplicateRejected = duplicate.result?.isError === true;
-    }
+    const { sessionExecutionId, executionId, executionArgs } = executionFromPrompt(
+      prompt,
+      this.hubMcp,
+    );
+    const replies =
+      service === "mcp-capability" && this.hubMcp
+        ? await checkReplies(() => this.hubMcp, executionArgs, output)
+        : { replySucceeded: null, duplicateRejected: null };
     await appendFile(
       requiredEnvironment("HUB_E2E_ACP_RECORD_FILE"),
       `${JSON.stringify({
@@ -76,8 +65,7 @@ class PhaseFiveAgent {
         output,
         executionId,
         completionUrl: this.hubMcp?.url ?? null,
-        replySucceeded,
-        duplicateRejected,
+        ...replies,
         secretCompletionEnvPresent: [
           "PASEO_HUB_EXECUTION_ID",
           "PASEO_HUB_EXECUTION_DONE_URL",
@@ -96,28 +84,63 @@ class PhaseFiveAgent {
         },
       },
     });
-    if (service === "credential-restart") {
-      const gate = requiredEnvironment("HUB_E2E_COMPLETE_GATE");
-      while (
-        !(await access(gate).then(
-          () => true,
-          () => false,
-        ))
-      ) {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-    }
+    if (service === "credential-restart") await waitForCompletionFile();
     if (service === "daemon-restart" || prompt.includes("daemon-restart"))
       await runUntilInterrupted();
-    if (this.hubMcp && sessionExecutionId) {
-      const finish = await callMcp(this.hubMcp, 4, "tools/call", {
-        name: "finish_execution",
-        arguments: executionArgs,
-      });
-      if (finish.result?.isError) throw new Error(JSON.stringify(finish));
-    } else if (this.hubMcp) await scheduleHubCompletion(this.hubMcp);
+    if (this.hubMcp) await finishPrompt(this.hubMcp, sessionExecutionId, executionArgs);
     return { stopReason: "end_turn" };
   }
+}
+
+function requestedService(prompt) {
+  return /Deploy ([^ ]+) for/u.exec(prompt)?.[1] ?? "unknown";
+}
+
+function executionFromPrompt(prompt, server) {
+  const sessionExecutionId = /Hub execution: ([a-f0-9-]+)/u.exec(prompt)?.[1];
+  const executionId = sessionExecutionId ?? (server ? executionIdFromMcp(server) : null);
+  const executionArgs = sessionExecutionId ? { executionId: sessionExecutionId } : {};
+  return { sessionExecutionId, executionId, executionArgs };
+}
+
+async function checkReplies(server, executionArgs, output) {
+  await initializeMcp(server());
+  const reply = await callMcp(server(), 2, "tools/call", {
+    name: "reply",
+    arguments: { ...executionArgs, content: output },
+  });
+  const duplicate = await callMcp(server(), 3, "tools/call", {
+    name: "reply",
+    arguments: { ...executionArgs, content: `${output}:duplicate` },
+  });
+  return {
+    replySucceeded: reply.result?.isError !== true,
+    duplicateRejected: duplicate.result?.isError === true,
+  };
+}
+
+async function waitForCompletionFile() {
+  const gate = requiredEnvironment("HUB_E2E_COMPLETE_GATE");
+  while (
+    !(await access(gate).then(
+      () => true,
+      () => false,
+    ))
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+async function finishPrompt(server, sessionExecutionId, executionArgs) {
+  if (!sessionExecutionId) {
+    await scheduleHubCompletion(server);
+    return;
+  }
+  const finish = await callMcp(server, 4, "tools/call", {
+    name: "finish_execution",
+    arguments: executionArgs,
+  });
+  if (finish.result?.isError) throw new Error(JSON.stringify(finish));
 }
 
 async function scheduleHubCompletion(server) {
