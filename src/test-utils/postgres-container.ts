@@ -6,12 +6,12 @@ interface TestPostgresOptions {
   asyncCommit?: boolean;
 }
 
+// The Postgres 17 image declares this path as a VOLUME. Mounting tmpfs over it keeps interrupted
+// tests from leaking anonymous volumes. Postgres 18 images use a different path.
 const DATA_DIRECTORY = "/var/lib/postgresql/data";
 
 // Commit flushes dominate query latency on a loaded runner, and the pool gives a query 3
-// seconds. These throwaway containers never need crash safety. The image declares its data
-// directory as a volume, so a container that is killed before stop() leaves an anonymous volume
-// behind; a tmpfs mount on the same path means no volume is ever created.
+// seconds. These throwaway containers never need crash safety.
 export function testPostgresContainer({
   image = "postgres:17-alpine",
   asyncCommit = false,
