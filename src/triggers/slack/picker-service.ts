@@ -96,10 +96,7 @@ function reachedLimit(
 ): boolean {
   return seen.has(cursor) || page === 4 || result.channels.length >= 1000;
 }
-async function loadPages(
-  options: PickerApiOptions,
-  result: SlackPickerChoices,
-): Promise<number | undefined> {
+async function loadPages(options: PickerApiOptions, result: SlackPickerChoices): Promise<void> {
   const types = [
     result.publicChannels && "public_channel",
     result.privateChannels && "private_channel",
@@ -108,7 +105,7 @@ async function loadPages(
     .join(",");
   if (!types) {
     result.availability = "missing_scope";
-    return undefined;
+    return;
   }
   let cursor = "";
   const seen = new Set<string>();
@@ -118,17 +115,17 @@ async function loadPages(
     const response = await pickerRequest(options, "conversations.list", params);
     if (response.status !== "ok") {
       recordFailure(result, response.status, response.transient === true);
-      return response.retryAfter;
+      return;
     }
     cursor = collectPage(response.body, result);
-    if (!cursor) return undefined;
+    if (!cursor) return;
     if (reachedLimit(cursor, seen, page, result)) {
       result.partial = true;
-      return undefined;
+      return;
     }
     seen.add(cursor);
   }
-  return undefined;
+  return;
 }
 export class SlackPickerService {
   private readonly cache = new Map<string, CacheEntry>();

@@ -95,6 +95,28 @@ describe("Slack picker", () => {
     expect(result.partial).toBe(true);
     expect(JSON.stringify(result)).not.toContain("cursor");
   });
+  it("stops after seeing the same cursor twice", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => page([], "same"));
+    const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(result.partial).toBe(true);
+  });
+  it.each([
+    [["channels:read"], "public_channel"],
+    [["channels:read", "groups:read"], "public_channel,private_channel"],
+    [["groups:read"], "private_channel"],
+  ])("uses the fixed Slack endpoint and granted conversation types", async (scopes, expected) => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => page([]));
+    await new SlackPickerService({ fetch: fetcher }).choices({ ...installation, scopes });
+    const input = fetcher.mock.calls[0]?.[0];
+    if (typeof input !== "string") throw new Error("expected URL string");
+    const url = new URL(input);
+    expect(url.origin).toBe("https://slack.com");
+    expect(url.pathname).toBe("/api/conversations.list");
+    expect(url.searchParams.get("types")).toBe(expected);
+    expect(fetcher.mock.calls[0]?.[1]?.method).toBe("GET");
+    expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe("error");
+  });
   it("does not block channels when team metadata is rate limited", async () => {
     let now = 0;
     const fetcher = vi
@@ -219,6 +241,33 @@ describe("Slack picker", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     now = 10_000;
     expect((await service.choices(installation)).availability).toBe("available");
+  });
+  it("honors a legacy app cooldown after reconnect assigns an app", async () => {
+    let now = 0;
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "retry-after": "10" } }))
+      .mockResolvedValueOnce(page([]));
+    const service = new SlackPickerService({ fetch: fetcher, now: () => now });
+    expect(
+      (await service.choices({ ...installation, providerApplicationId: null })).availability,
+    ).toBe("rate_limited");
+    expect((await service.choices(installation)).availability).toBe("rate_limited");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    now = 10_000;
+    expect((await service.choices(installation)).availability).toBe("available");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+  it("keeps known apps and methods independent without a legacy wait", () => {
+    const cooldown = new SlackPickerCooldown(() => 0);
+    const first = cooldown.acquire(installation, "conversations.list");
+    first?.wait(10_000);
+    first?.release();
+    expect(
+      cooldown.acquire({ ...installation, providerApplicationId: "other" }, "conversations.list"),
+    ).toBeDefined();
+    expect(cooldown.acquire(installation, "team.info")).toBeDefined();
+    expect(cooldown.acquire(installation, "conversations.list")).toBeUndefined();
   });
   it("reserves cooldown capacity before requests without evicting active waits", () => {
     let now = 0;

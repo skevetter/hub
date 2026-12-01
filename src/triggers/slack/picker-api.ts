@@ -102,14 +102,10 @@ async function performRequest(
 
 export async function pickerTeamName(
   options: PickerApiOptions,
-): Promise<{ name?: string; unauthorized?: boolean; retryAfter?: number }> {
+): Promise<{ name?: string; unauthorized?: boolean }> {
   if (!options.connection.scopes.includes("team:read")) return {};
   const result = await pickerRequest(options, "team.info", new URLSearchParams());
-  if (result.status !== "ok")
-    return {
-      unauthorized: result.status === "unauthorized",
-      ...(result.retryAfter === undefined ? {} : { retryAfter: result.retryAfter }),
-    };
+  if (result.status !== "ok") return { unauthorized: result.status === "unauthorized" };
   const team = result.body["team"];
   if (!isRecord(team)) return {};
   const candidate = team;

@@ -19,6 +19,8 @@ export class SlackPickerCooldown {
     const entries = this.entries.get(method) ?? new Map<string, Entry>();
     this.entries.set(method, entries);
     this.prune(entries);
+    const legacy = entries.get(JSON.stringify([null, connection.teamId]));
+    if (legacy && legacy.until > this.now()) return undefined;
     let entry = entries.get(key);
     if (entry && entry.until > this.now()) return undefined;
     if (!entry) {
