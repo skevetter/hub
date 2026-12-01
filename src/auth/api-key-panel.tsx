@@ -2,14 +2,7 @@ import { useSnapshotQuery } from "../queries/index.js";
 import { KeyRound } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-  type SyntheticEvent,
-} from "react";
+import { useCallback, useMemo, useState, type ReactNode, type SyntheticEvent } from "react";
 import { ConfirmMenuItem } from "../components/app/confirm-action.js";
 import { DataCell, DataRow, DataTable, DataTableSkeleton } from "../components/app/data-table.js";
 import { EmptyState } from "../components/app/empty-state.js";
@@ -739,7 +732,9 @@ function useApiKeyForm({
       checked ? [...scopes, scope] : scopes.filter((value) => value !== scope),
     );
   }, []);
-  useEffect(() => {
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
     if (!open) {
       setMode("bearer");
       setName("");
@@ -748,7 +743,7 @@ function useApiKeyForm({
       setScopeError(undefined);
       setValidationError(undefined);
     }
-  }, [open]);
+  }
   // A key with no scopes can do nothing, and the server refuses it. Say so where the choice is
   // rather than greying out the submit, which explains nothing to whoever clicks it.
   const submit = useCallback(

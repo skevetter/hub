@@ -5,16 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeft, Braces, FileText, LockKeyhole, Plus } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type ReactNode,
-} from "react";
+import { useCallback, useId, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
 import { parseDocument } from "yaml";
 
 import { Card } from "../components/app/card.js";
@@ -561,11 +552,21 @@ function triggerPageTarget(organizationSlug: string, search: TriggerSearch, curs
   };
 }
 
+/** The name box follows the address bar, so a back step or a cleared filter changes what it shows. */
+function useSearchNameField(query: string | undefined) {
+  const [name, setName] = useState(query ?? "");
+  const [appliedQuery, setAppliedQuery] = useState(query);
+  if (query !== appliedQuery) {
+    setAppliedQuery(query);
+    setName(query ?? "");
+  }
+  return [name, setName] as const;
+}
+
 function TriggerListFilters({ search, children }: { search: TriggerSearch; children: ReactNode }) {
   const navigate = triggerListRoute.useNavigate();
-  const [name, setName] = useState(search.q ?? "");
+  const [name, setName] = useSearchNameField(search.q);
   const nameId = useId();
-  useEffect(() => setName(search.q ?? ""), [search.q]);
   const setFilter = (filter: string, value: string) => {
     void navigate({
       state: LIST_RESULT_ACTION,
@@ -1051,24 +1052,26 @@ function useTriggerEditorState({
 function useSavedFieldErrors(
   failure: SaveFailure | undefined,
   form: TriggerFormValue,
-  submitted: { current: TriggerFormValue },
+  submitted: TriggerFormValue,
 ) {
   const [saved, setSaved] = useState<{ errors: TriggerFieldErrors; form: TriggerFormValue }>();
-  useEffect(() => {
+  const [appliedFailure, setAppliedFailure] = useState<SaveFailure>();
+  if (failure !== appliedFailure) {
+    setAppliedFailure(failure);
     setSaved(
       failure === undefined
         ? undefined
-        : { errors: saveFieldErrors(failure.message), form: submitted.current },
+        : { errors: saveFieldErrors(failure.message), form: submitted },
     );
-  }, [failure, submitted]);
+  }
   return saved?.form === form ? saved.errors : NO_FIELD_ERRORS;
 }
 
 /** The form as it was when Save was pressed, which is what a save refusal speaks about. */
 function useSubmittedForm(form: TriggerFormValue, onSave: (yaml: string) => void) {
-  const submitted = useRef(form);
+  const [submitted, setSubmitted] = useState(form);
   const save = (yaml: string) => {
-    submitted.current = form;
+    setSubmitted(form);
     onSave(yaml);
   };
   return { submitted, save };

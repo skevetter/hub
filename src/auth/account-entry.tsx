@@ -1,7 +1,7 @@
 import { ChevronRight, Plus } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
+import { useCallback, useState, useSyncExternalStore, type SyntheticEvent } from "react";
 import { AuthCard, AuthLayout } from "../components/app/auth-layout.js";
 import { AuthForm } from "../components/app/auth-form.js";
 import { failureMessage } from "../components/app/failure-alert.js";
@@ -56,27 +56,21 @@ function useLeaveAccount() {
 export function AccountEntry({ account }: { account: AccountState & { status: "signedOut" } }) {
   const invitationContext = account.invitation !== undefined;
   const invitationId = account.invitation?.id;
-  const invitationSignInRequested = readInvitationSignInRequest();
-  const [mode, setMode] = useState<"signIn" | "signUp">(invitationContext ? "signUp" : "signIn");
+  const [mode, setMode] = useAccountEntryMode(invitationContext, invitationId);
   const [forgotPassword, setForgotPassword] = useState(false);
   const [verificationEmail, setVerificationEmail] = useState<string>();
-  useEffect(() => {
-    if (invitationContext && invitationId !== undefined) {
-      setMode(invitationSignInRequested ? "signIn" : "signUp");
-    }
-  }, [invitationContext, invitationId, invitationSignInRequested]);
   const invitationSignup = invitationContext && mode === "signUp";
   const { signInMutation, signUpMutation } = useAuthenticationMutations(setVerificationEmail);
   const busy = signInMutation.isPending || signUpMutation.isPending;
   const toggle = useCallback(() => {
     setMode((current) => (current === "signIn" ? "signUp" : "signIn"));
-  }, []);
+  }, [setMode]);
   const showForgotPassword = useCallback(() => setForgotPassword(true), []);
   const showSignIn = useCallback(() => {
     setForgotPassword(false);
     setVerificationEmail(undefined);
     setMode("signIn");
-  }, []);
+  }, [setMode]);
   const submit = useAuthenticationSubmit({ account, mode, signInMutation, signUpMutation });
   const mutation = mode === "signIn" ? signInMutation : signUpMutation;
   const message =
@@ -263,6 +257,31 @@ function accountEntryPresentation(
     return { title: "Sign in to Paseo Hub", description: "Your agent operations, in one place." };
   }
   return { title: "Create an account", description: "Get your agent operations in one place." };
+}
+
+const NEVER_NOTIFIES = () => () => undefined;
+
+/**
+ * An invitation decides which form opens, and a sign-in request left in the history state
+ * overrides it. The history state is read after hydration, so the first render matches the server.
+ */
+function useAccountEntryMode(invitationContext: boolean, invitationId: string | undefined) {
+  const signInRequested = useSyncExternalStore(
+    NEVER_NOTIFIES,
+    readInvitationSignInRequest,
+    () => false,
+  );
+  const [mode, setMode] = useState<"signIn" | "signUp">(invitationContext ? "signUp" : "signIn");
+  const source =
+    invitationContext && invitationId !== undefined
+      ? `${invitationId}:${signInRequested}`
+      : undefined;
+  const [appliedSource, setAppliedSource] = useState<string>();
+  if (source !== appliedSource) {
+    setAppliedSource(source);
+    if (source !== undefined) setMode(signInRequested ? "signIn" : "signUp");
+  }
+  return [mode, setMode] as const;
 }
 
 function readInvitationSignInRequest(): boolean {
