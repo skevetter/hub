@@ -291,7 +291,7 @@ jobs:
           actionlint='actionlint_1.7.7_linux_amd64.tar.gz'
           zizmor='zizmor-x86_64-unknown-linux-gnu.tar.gz'
           fetch() {
-            curl -fsSLO --retry 6 --retry-all-errors --retry-max-time 90 --max-time 30 "$1"
+            curl -fsSLO --retry 5 --retry-all-errors --retry-max-time 45 --max-time 25 "$1"
           }
           fetch "https://github.com/rhysd/actionlint/releases/download/v1.7.7/$actionlint"
           fetch "https://github.com/zizmorcore/zizmor/releases/download/v1.11.0/$zizmor"
