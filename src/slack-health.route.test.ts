@@ -30,12 +30,14 @@ it("registers a public GET that reports only aggregate Socket Mode state and rea
   try {
     const unconfigured = await handleSlackHealth();
     assert.equal(unconfigured.status, 200);
+    assert.equal(unconfigured.headers.get("Cache-Control"), "no-store");
     assert.deepEqual(await unconfigured.json(), { state: "none" });
 
     for (const [code, body] of responses) {
       source.current = { ...body, ...privateDetails };
       const response = await handleSlackHealth();
       assert.equal(response.status, code);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
       assert.deepEqual(await response.json(), body);
     }
   } finally {

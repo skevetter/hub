@@ -148,6 +148,7 @@ class SlackSocketSupervisor {
         const closed = await connection.closed;
         this.current = undefined;
         if (!this.shouldReconnect(closed)) return;
+        this.deliveryStatus = { state: "reconnecting" };
       } catch (error) {
         if (this.stopped || this.controller.signal.aborted) return;
         if (!this.shouldRetry(error)) return;

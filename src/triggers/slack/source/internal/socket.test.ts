@@ -99,7 +99,12 @@ it("grows and caps reconnect backoff, honors retry-after, and resets after conne
 
     socket.close(1006);
     await vi.advanceTimersByTimeAsync(0);
-    await expectReconnectAfter(open, 7, 531);
+    await vi.advanceTimersByTimeAsync(530);
+    expect(open).toHaveBeenCalledTimes(7);
+    expect(source.status().state).toBe("reconnecting");
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(open).toHaveBeenCalledTimes(8);
     expect(source.status().state).toBe("connected");
   });
 });

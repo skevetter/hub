@@ -173,7 +173,10 @@ export async function handleSlackHealth(): Promise<Response> {
   const health: SlackDeliveryHealth = (await getApplication()).slackHealth?.() ?? { state: "none" };
   const healthy =
     health.state === "connected" || health.state === "connecting" || health.state === "none";
-  return Response.json(health, { status: healthy ? 200 : 503 });
+  return Response.json(health, {
+    status: healthy ? 200 : 503,
+    headers: { "Cache-Control": "no-store" },
+  });
 }
 
 export async function handleWebhook(request: Request): Promise<Response> {
