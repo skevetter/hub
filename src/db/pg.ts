@@ -4626,6 +4626,10 @@ class PgDatabase implements Database {
     return this.connections.findLinear(linearOrganizationId);
   }
 
+  findSlackConnectionByIdForOrganization(organizationId: string, connectionId: string) {
+    return this.connections.findSlackByIdForOrganization(organizationId, connectionId);
+  }
+
   findSlackConnectionForOrganization(organizationId: string, teamId: string) {
     return this.connections.findSlackForOrganization(organizationId, teamId);
   }

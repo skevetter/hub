@@ -7407,6 +7407,18 @@ class MemoryDatabase implements Database {
     return Promise.resolve(this.linearConnections.get(_linearOrganizationId));
   }
 
+  findSlackConnectionByIdForOrganization(
+    organizationId: string,
+    connectionId: string,
+  ): Promise<SlackConnectionRecord | undefined> {
+    for (const connection of this.slackConnections.values()) {
+      if (connection.organizationId === organizationId && connection.id === connectionId) {
+        return Promise.resolve(connection);
+      }
+    }
+    return Promise.resolve(undefined);
+  }
+
   findSlackConnectionForOrganization(
     organizationId: string,
     teamId: string,

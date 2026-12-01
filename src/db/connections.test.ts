@@ -106,6 +106,10 @@ it("rebinds Slack and disconnects it only for the owning organization", async ()
     const connection = await connections.findSlack("team");
     expect(connection?.botAccessToken).toBe("rebound");
     if (connection === undefined) throw new Error("expected Slack connection");
+    expect(await connections.findSlackByIdForOrganization("org", connection.id)).toEqual(
+      connection,
+    );
+    expect(await connections.findSlackByIdForOrganization("other", connection.id)).toBeUndefined();
     const other = { ...access, membershipId: "other-member", organizationId: "other" };
     await expect(connections.disconnect("slack", connection.id, other)).rejects.toBeInstanceOf(
       ConnectionAccessDeniedError,

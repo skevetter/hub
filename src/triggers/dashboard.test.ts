@@ -1,3 +1,4 @@
+import { SlackPickerService } from "./slack/picker-service.js";
 import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
 import type { AuthServer } from "../auth/server.js";
@@ -8,6 +9,27 @@ import type { GitHubNotificationStore } from "./github-notifications/index.js";
 import { readRunProgressSettings } from "../run-progress/settings.js";
 import { TriggerDashboard } from "./dashboard.js";
 import { OrganizationTriggerStore } from "./store.js";
+
+describe("Slack picker access", () => {
+  it("denies viewers before installation lookup, cache access, or fetch", async () => {
+    const database = createMemoryDatabase({ memberships: [{ ...MEMBERSHIP, role: "member" }] });
+    const lookup = vi.spyOn(database, "findSlackConnectionByIdForOrganization");
+    const cache = vi.spyOn(SlackPickerService.prototype, "choices");
+    const fetcher = vi.spyOn(globalThis, "fetch");
+    try {
+      const dashboard = new TriggerDashboard(database, accountAuth(), acceptingAgentValidator());
+      await assert.rejects(
+        dashboard.slackPickerChoices(new Request("https://hub.test"), "acme", "connection"),
+      );
+      assert.equal(lookup.mock.calls.length, 0);
+      assert.equal(cache.mock.calls.length, 0);
+      assert.equal(fetcher.mock.calls.length, 0);
+    } finally {
+      cache.mockRestore();
+      fetcher.mockRestore();
+    }
+  });
+});
 
 describe("trigger dashboard read model", () => {
   it("reads run summaries only for the visible filtered trigger page", async () => {
