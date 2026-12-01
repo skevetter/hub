@@ -194,7 +194,7 @@ describe("bounded per-run timeline queue", () => {
       assert.equal(await queue.flush(), true);
       assert.equal(queue.depth(), 0);
       assert.equal(dropWrite.mock.calls.length, 1);
-      assert.equal(dropWrite.mock.calls[0]?.[2], 51);
+      assert.equal(dropWrite.mock.calls[0]?.[0].count, 51);
       assert.equal(
         (await database.readRunTimelineState(ORGANIZATION, scope.triggerRunId))?.droppedCount,
         0,
@@ -216,7 +216,7 @@ describe("bounded per-run timeline queue", () => {
       });
       assert.equal(await queue.flush(), true);
       assert.deepEqual(
-        dropWrite.mock.calls.map((call) => call[2]),
+        dropWrite.mock.calls.map(([{ count }]) => count),
         [51, 51],
       );
       const rows = await database.listRunTimelineEvents(ORGANIZATION, scope.triggerRunId, PAGE);
@@ -281,7 +281,7 @@ describe("bounded per-run timeline queue", () => {
       assert.equal(dropWrite.mock.calls.length, 2);
       await vi.advanceTimersByTimeAsync(1);
       assert.deepEqual(
-        dropWrite.mock.calls.map((call) => call[2]),
+        dropWrite.mock.calls.map(([{ count }]) => count),
         [51, 51, 51],
       );
       const recovered = await database.readRunTimelineState(ORGANIZATION, scope.triggerRunId);
@@ -461,7 +461,7 @@ describe("bounded per-run timeline queue", () => {
       release.resolve();
       assert.equal(await queue.flush(), true);
       assert.deepEqual(
-        dropWrite.mock.calls.map((call) => call[2]),
+        dropWrite.mock.calls.map(([{ count }]) => count),
         [3, 3, 3, 3, 3, 3, 4],
       );
       assert.equal(
@@ -629,10 +629,10 @@ describe("bounded per-run timeline queue", () => {
     const entered = Promise.withResolvers<void>();
     const dropWrite = vi
       .spyOn(database, "recordRunTimelineDrops")
-      .mockImplementationOnce(async (...args) => {
+      .mockImplementationOnce(async (input) => {
         entered.resolve();
         await release.promise;
-        return record(...args);
+        return record(input);
       });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const queue = new RunTimelineQueue(database, { bus });
@@ -704,11 +704,11 @@ describe("bounded per-run timeline queue", () => {
       await control;
       assert.equal(await queue.flush(), true);
       assert.deepEqual(
-        dropWrite.mock.calls.map((call) => call[2]),
+        dropWrite.mock.calls.map(([{ count }]) => count),
         [3, 3, 4],
       );
-      assert.equal(dropWrite.mock.calls[0]?.[4], dropWrite.mock.calls[1]?.[4]);
-      assert.notEqual(dropWrite.mock.calls[1]?.[4], dropWrite.mock.calls[2]?.[4]);
+      assert.equal(dropWrite.mock.calls[0]?.[0].batchId, dropWrite.mock.calls[1]?.[0].batchId);
+      assert.notEqual(dropWrite.mock.calls[1]?.[0].batchId, dropWrite.mock.calls[2]?.[0].batchId);
       assert.equal(
         (await database.readRunTimelineState(ORGANIZATION, scope.triggerRunId))?.droppedCount,
         7,
@@ -829,10 +829,10 @@ describe("bounded per-run timeline queue", () => {
     const release = Promise.withResolvers<void>();
     const entered = Promise.withResolvers<void>();
     const record = database.recordRunTimelineDrops.bind(database);
-    vi.spyOn(database, "recordRunTimelineDrops").mockImplementation(async (...args) => {
+    vi.spyOn(database, "recordRunTimelineDrops").mockImplementation(async (input) => {
       entered.resolve();
       await release.promise;
-      return record(...args);
+      return record(input);
     });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const queue = new RunTimelineQueue(database, { bus });

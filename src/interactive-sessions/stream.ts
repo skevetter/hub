@@ -45,7 +45,7 @@ export function interactiveSessionStreamFailure(
   if (code === "too_many_streams") headers = { "retry-after": "30" };
   else if (code === "shutting_down") headers = { "retry-after": "5" };
   else if (code === "method_not_allowed") headers = { allow: "GET" };
-  return problem(requestId, status, code, title, detail, undefined, headers);
+  return problem({ requestId, status, code, title, detail, headers });
 }
 
 export class InteractiveSessionStream {
