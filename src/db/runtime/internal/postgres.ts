@@ -43,8 +43,16 @@ export function createPostgresDrizzle(pool: PostgresPool) {
   // Drizzle 0.45 starts the transaction before its pool checkout cleanup.
   database.transaction = async (operation, config) => {
     const client = await pool.connect();
+    let began = false;
     try {
-      return await drizzle(client, { schema }).transaction(operation, config);
+      return await drizzle(client, { schema }).transaction((tx) => {
+        began = true;
+        return operation(tx);
+      }, config);
+    } catch (error) {
+      // A failed BEGIN can precede the socket error that marks the client unusable.
+      if (!began) pool.discard(client);
+      throw error;
     } finally {
       pool.releaseClient(client);
     }

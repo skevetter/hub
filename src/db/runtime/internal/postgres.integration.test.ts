@@ -4,9 +4,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Writable } from "node:stream";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { testPostgresContainer } from "../../../test-utils/postgres-container.js";
-import { afterAll, beforeAll, describe, it } from "vitest";
+import { afterAll, beforeAll, describe, it, vi } from "vitest";
 import { sql } from "drizzle-orm";
-import type { PoolClient } from "pg";
+import type { PoolClient, QueryConfig } from "pg";
 import { z } from "zod";
 import { reportFailure, runWithFailureTracking } from "../../../failures/index.js";
 import { createLogger } from "../../../logger.js";
@@ -72,6 +72,19 @@ function disconnectNextCheckout(pool: PostgresPool): () => void {
   return () => {
     if (held) pool.releaseClient(held);
   };
+}
+
+function stallNextBegin(pool: PostgresPool, begin: Promise<never>): Promise<PoolClient> {
+  const started = Promise.withResolvers<PoolClient>();
+  pool.once("acquire", (client: PoolClient) => {
+    const promiseClient: { query(config: QueryConfig): Promise<unknown> } = client;
+    vi.spyOn(promiseClient, "query").mockImplementationOnce((config) => {
+      started.resolve(client);
+      assert.equal(config.text, "begin");
+      return begin;
+    });
+  });
+  return started.promise;
 }
 
 describe("PostgreSQL failure diagnostics", () => {
@@ -203,6 +216,32 @@ describe("PostgreSQL failure diagnostics", () => {
       assert.deepEqual(result.rows, [{ read_only: "on" }]);
     } finally {
       releaseLeakedCheckout();
+      await pool.end();
+    }
+  });
+
+  it("discards a failed BEGIN before handing a connection to an existing pool waiter", async () => {
+    const pool = createPool(postgres.getConnectionUri(), { max: 1, acquireTimeoutMs: 1_000 });
+    const database = createPostgresDrizzle(pool);
+    const begin = Promise.withResolvers<never>();
+    const started = stallNextBegin(pool, begin.promise);
+    const failure = Object.assign(new Error("terminating connection"), { code: "57P01" });
+    const rejected = assert.rejects(
+      database.transaction(async () => assert.fail("transaction callback ran")),
+      { message: /Failed query: begin/u, cause: failure },
+    );
+    try {
+      const failedClient = await started;
+      const next = pool.connect();
+      const waiting = pool.waitingCount;
+      begin.reject(failure);
+      const client = await next;
+      pool.releaseClient(client);
+      await rejected;
+      assert.equal(waiting, 1);
+      assert.notEqual(client, failedClient, "waiter received the client whose BEGIN failed");
+    } finally {
+      begin.reject(failure);
       await pool.end();
     }
   });
