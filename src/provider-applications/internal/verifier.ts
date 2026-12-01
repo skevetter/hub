@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { z } from "zod";
+import { outboundFetch } from "../../http/outbound-fetch.js";
 import type {
   ProviderApplicationConfiguration,
   ProviderApplicationIdentity,
@@ -29,7 +30,7 @@ export function createProviderApplicationVerifier(
     timeoutMs?: number;
   } = {},
 ): ProviderApplicationVerifier {
-  const request = options.fetch ?? fetch;
+  const request = outboundFetch(options.fetch ?? fetch);
   const now = options.now ?? Date.now;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   return {

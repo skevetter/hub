@@ -457,7 +457,7 @@ interface LinearApiClientOptions {
 }
 
 export function createLinearApiClient(options: LinearApiClientOptions): LinearApiClient {
-  const request = options.fetch ?? fetch;
+  const request = outboundFetch(options.fetch ?? fetch);
   const now = options.now ?? (() => new Date());
   const connectionForToken = createConnectionForToken(options, now);
   return {
@@ -740,7 +740,6 @@ function createCommentMutation(
       connection = current;
     }
     return graphql(request, connection.accessToken, payload, {
-      mutation: true,
       signal: write?.signal,
       now,
     });
@@ -811,9 +810,9 @@ async function graphql(
   request: typeof fetch,
   accessToken: string,
   payload: GraphqlPayload,
-  options: { mutation?: true; signal?: AbortSignal | undefined; now?: () => Date } = {},
+  options: { signal?: AbortSignal | undefined; now?: () => Date } = {},
 ): Promise<unknown> {
-  const { signal, mutation, now = () => new Date() } = options;
+  const { signal, now = () => new Date() } = options;
   const response = await linearRequest(request, "https://api.linear.app/graphql", {
     method: "POST",
     headers: {
@@ -821,7 +820,6 @@ async function graphql(
       "content-type": "application/json",
     },
     body: JSON.stringify(payload),
-    ...(mutation ? { redirect: "error" } : {}),
     ...(signal === undefined ? {} : { signal }),
   });
   if (
