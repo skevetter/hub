@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./app.js";
 import { OrganizationTriggers } from "./helpers/triggers.js";
-import { expectNoSidewaysScroll, fieldSizes, hitExtent } from "./helpers/tap-targets.js";
+import { expectNoSidewaysScroll, fieldSizes, hitExtent, type Size } from "./helpers/tap-targets.js";
 
 const AGENT = "opencode/gateway/vendor/model-v1";
 const owner = { name: "Tap Owner", email: "tap-owner@example.com", password: "tap-owner-password" };
@@ -43,14 +43,29 @@ test("fields are 44 px on a phone and keep their desktop size above it", async (
   });
 });
 
+// A page's heading is on screen before its fields are, so a field is measured only once the
+// page has drawn as many as the step expects.
+async function settledFields(page: Page, ready: (sizes: Size[]) => boolean): Promise<Size[]> {
+  let sizes: Size[] = [];
+  await expect
+    .poll(async () => {
+      sizes = await fieldSizes(page);
+      return ready(sizes);
+    })
+    .toBe(true);
+  return sizes;
+}
+
 async function expectFieldHeights(page: Page, atLeast: number) {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const desktop = await fieldSizes(page);
-  expect(desktop.length).toBeGreaterThanOrEqual(atLeast);
+  const desktop = await settledFields(page, (sizes) => sizes.length >= atLeast);
   for (const { name, height } of desktop) expect(height, name).toBeLessThanOrEqual(32);
   await page.setViewportSize({ width: 390, height: 844 });
-  const phone = await fieldSizes(page);
-  expect(phone.map(({ name }) => name)).toEqual(desktop.map(({ name }) => name));
+  const names = desktop.map(({ name }) => name).join();
+  const phone = await settledFields(
+    page,
+    (sizes) => sizes.map((size) => size.name).join() === names,
+  );
   for (const { name, height } of phone) expect(height, name).toBeGreaterThanOrEqual(44);
   await page.setViewportSize({ width: 1280, height: 900 });
 }
