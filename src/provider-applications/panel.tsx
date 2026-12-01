@@ -9,7 +9,6 @@ import { FailureAlert, type Failure } from "../components/app/failure-alert.js";
 import { FormActions } from "../components/app/form-actions.js";
 import { PageHeader } from "../components/app/page.js";
 import { Button } from "../components/ui/button.js";
-import type { Result } from "../contract/respond.js";
 import { connectionReturnCopy } from "../connections/result-contract.js";
 import { useConnectionReturn } from "../connections/result.js";
 import { PROVIDER_GUIDES } from "./guides.js";
@@ -127,10 +126,9 @@ export function AppSetupEntry({
   const queryClient = useQueryClient();
   const overview = useProviderApplicationsOverview();
   const connected = overview.status === "success" ? connectedProviderCount(overview.data) : 0;
+  const completeAppSetupCommand = useServerFn(completeAppSetup);
   const finish = useMutation({
-    mutationFn: useServerFn(completeAppSetup) as (
-      input: Parameters<typeof completeAppSetup>[0],
-    ) => Promise<Result<Record<string, never>>>,
+    mutationFn: completeAppSetupCommand,
     onSuccess: async (response) => {
       if (response.status !== "ok") return;
       await queryClient.invalidateQueries({ queryKey: ["account"] });

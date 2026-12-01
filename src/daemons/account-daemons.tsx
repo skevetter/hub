@@ -152,18 +152,16 @@ function useDaemonCommands(
     organizationId,
     queryClient,
   );
+  const renameDaemonCommand = useServerFn(renameDaemon);
   const rename = useMutation({
     mutationKey: DAEMON_MUTATION_KEY,
-    mutationFn: useServerFn(renameDaemon) as (
-      input: Parameters<typeof renameDaemon>[0],
-    ) => Promise<Result<DaemonCommand>>,
+    mutationFn: renameDaemonCommand,
     onSuccess: refreshAfterAction,
   });
+  const revokeDaemonCommand = useServerFn(revokeDaemon);
   const revoke = useMutation({
     mutationKey: DAEMON_MUTATION_KEY,
-    mutationFn: useServerFn(revokeDaemon) as (
-      input: Parameters<typeof revokeDaemon>[0],
-    ) => Promise<Result<DaemonCommand>>,
+    mutationFn: revokeDaemonCommand,
     onSuccess: refreshAfterAction,
   });
   const renameSelected = useCallback(

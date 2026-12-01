@@ -236,9 +236,7 @@ function useApiKeyOperations(
     [tenant.organization.id, queryClient],
   );
   const organizationSlug = tenant.organization.slug;
-  const load = useServerFn(listApiKeys) as (
-    input: Parameters<typeof listApiKeys>[0],
-  ) => Promise<ListResult>;
+  const load = useServerFn(listApiKeys);
   const snapshot = useSnapshotQuery({
     queryKey: ["api-keys", tenant.organization.id],
     queryFn: () => load({ data: { organizationSlug } }),

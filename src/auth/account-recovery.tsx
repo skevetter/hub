@@ -10,16 +10,12 @@ import { ErrorSummary } from "./account-states.js";
 import { formValue } from "./account-actions.js";
 import { FormField } from "../components/app/form-field.js";
 import { requestPasswordReset, resetPassword, sendVerificationEmail } from "./functions.js";
-import type { Result } from "../contract/respond.js";
-
-type EmptyResult = Result<Record<string, never>>;
 
 export function ForgotPasswordEntry({ onBack }: { onBack: () => void }) {
   const [sent, setSent] = useState(false);
+  const requestPasswordResetCommand = useServerFn(requestPasswordReset);
   const request = useMutation({
-    mutationFn: useServerFn(requestPasswordReset) as (
-      input: Parameters<typeof requestPasswordReset>[0],
-    ) => Promise<EmptyResult>,
+    mutationFn: requestPasswordResetCommand,
     onSuccess: (result) => {
       if (result.status === "ok") setSent(true);
     },
@@ -106,10 +102,9 @@ export function VerificationPendingEntry({
   invitation?: string;
   onBack: () => void;
 }) {
+  const sendVerificationEmailCommand = useServerFn(sendVerificationEmail);
   const resend = useMutation({
-    mutationFn: useServerFn(sendVerificationEmail) as (
-      input: Parameters<typeof sendVerificationEmail>[0],
-    ) => Promise<EmptyResult>,
+    mutationFn: sendVerificationEmailCommand,
   });
   const resendEmail = useCallback(
     () => resend.mutate({ data: { email, ...(invitation === undefined ? {} : { invitation }) } }),
@@ -188,10 +183,9 @@ export function PasswordResetEntry({
   callbackError?: string;
 }) {
   const [complete, setComplete] = useState(false);
+  const resetPasswordCommand = useServerFn(resetPassword);
   const reset = useMutation({
-    mutationFn: useServerFn(resetPassword) as (
-      input: Parameters<typeof resetPassword>[0],
-    ) => Promise<EmptyResult>,
+    mutationFn: resetPasswordCommand,
     onSuccess: (result) => {
       if (result.status === "ok") setComplete(true);
     },
