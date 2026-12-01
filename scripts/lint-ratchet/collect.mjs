@@ -20,23 +20,40 @@ function ignoring(...patterns) {
   return patterns.flatMap((pattern) => ["--ignore-pattern", pattern]);
 }
 
+const PLAIN_SCRIPT = /\.(?:mjs|cjs)$/u;
+const LINTABLE = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
+const BIN_SCRIPT = /^bin\/.*\.js$/u;
+
+// owns() says which scope lints a file when only some files are named, as in a commit hook.
 export const SCOPES = [
   {
     name: "node",
     args: ["--tsconfig", "tsconfig.json", ...ignoring("**/*.tsx", ...SCRIPT_FILES)],
     targets: () => ["src"],
+    owns: (file) => file.startsWith("src/") && !file.endsWith(".tsx") && !PLAIN_SCRIPT.test(file),
   },
   {
     name: "start",
     args: ["--tsconfig", "tsconfig.start.json", ...ignoring(...SCRIPT_FILES)],
     targets: () => ["src", "vite.config.ts", "drizzle.config.ts"],
+    owns: (file) =>
+      (file.startsWith("src/") || file === "vite.config.ts" || file === "drizzle.config.ts") &&
+      !PLAIN_SCRIPT.test(file),
   },
   {
     name: "e2e",
     args: ["--tsconfig", "tsconfig.e2e.json", ...ignoring(...SCRIPT_FILES)],
     targets: () => ["e2e", "playwright.config.ts"],
+    owns: (file) =>
+      (file.startsWith("e2e/") || file === "playwright.config.ts") && !PLAIN_SCRIPT.test(file),
   },
-  { name: "javascript", args: [], typed: false, targets: javascriptFiles },
+  {
+    name: "javascript",
+    args: [],
+    typed: false,
+    targets: javascriptFiles,
+    owns: (file) => PLAIN_SCRIPT.test(file) || BIN_SCRIPT.test(file),
+  },
 ];
 
 function gitFiles(root, pathspecs) {
@@ -102,9 +119,33 @@ function capture(command, args, cwd) {
   });
 }
 
+const AMBIENT = /^\s*declare (?:global|module)\b/mu;
+
+// tsgolint builds its program from the listed files only, so the module augmentations that
+// give routes and history their types (the router Register, history state) must be listed
+// too, or those types collapse to any and the named files get false errors.
+function ambientFiles(root, scope) {
+  return gitFiles(root, ["src/*.ts", "src/*.tsx"]).filter(
+    (file) =>
+      scope.owns(file) &&
+      !GENERATED_FILES.has(file) &&
+      existsSync(path.join(root, file)) &&
+      AMBIENT.test(readFileSync(path.join(root, file), "utf8")),
+  );
+}
+
+function scopeTargets(root, scope, files) {
+  if (files === undefined) {
+    return scope.targets(root).filter((target) => existsSync(path.join(root, target)));
+  }
+  const named = files.filter((file) => scope.owns(file) && existsSync(path.join(root, file)));
+  return named.length === 0 ? [] : [...new Set([...named, ...ambientFiles(root, scope)])];
+}
+
 // oxlint exits 1 when it reports errors, which is the normal case here.
-async function runScope(root, scope) {
-  const targets = scope.targets(root).filter((target) => existsSync(path.join(root, target)));
+async function runScope(root, scope, files) {
+  const targets = scopeTargets(root, scope, files);
+  if (files !== undefined && targets.length === 0) return [];
   const bin = path.join(root, "node_modules", ".bin", "oxlint");
   const result = await capture(bin, oxlintArgs(scope, targets), root);
   if (result.status !== 0 && result.status !== 1) {
@@ -122,13 +163,17 @@ function isSourceFile(file) {
   return inRoot && SOURCE_FILE.test(file) && !GENERATED_FILES.has(file);
 }
 
-export function inlineDisableFindings(root) {
+export function inlineDisableFindings(root, files) {
+  const named = files === undefined ? undefined : new Set(files);
   return gitFiles(root, ["*.ts", "*.tsx", "*.mjs", "*.cjs"])
+    .filter((file) => named === undefined || named.has(file))
     .filter((file) => isSourceFile(file) && existsSync(path.join(root, file)))
     .flatMap((file) => directiveFindings(file, readFileSync(path.join(root, file), "utf8")));
 }
 
-export async function collectDiagnostics(root, scopes = SCOPES) {
-  const perScope = await Promise.all(scopes.map((scope) => runScope(root, scope)));
-  return [...perScope.flat(), ...inlineDisableFindings(root)];
+// files names repo paths to lint (a commit hook); without it the whole tree is linted.
+export async function collectDiagnostics(root, scopes = SCOPES, files = undefined) {
+  const lintable = files?.filter((file) => LINTABLE.test(file));
+  const perScope = await Promise.all(scopes.map((scope) => runScope(root, scope, lintable)));
+  return [...perScope.flat(), ...inlineDisableFindings(root, lintable)];
 }

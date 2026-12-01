@@ -6,15 +6,13 @@ pre-commit:
       exclude:
         - "**/package-lock.json"
       run: npm run format:check:files -- {staged_files}
-    - name: lint
-      glob:
-        - "src/*.{js,jsx,ts,tsx,cjs,cts,mts}"
-        - "src/**/*.{js,jsx,ts,tsx,cjs,cts,mts}"
-        - "vite.config.ts"
-        - "drizzle.config.ts"
-      run: npm run lint
     - name: lint-ratchet
-      glob: "*.{ts,tsx,mjs,cjs,js}"
+      glob: "*.{ts,tsx,jsx,mts,cts,mjs,cjs,js}"
       run: npm run lint:ratchet -- --files {staged_files}
     - name: typecheck
+      glob:
+        - "*.{ts,tsx,mts,cts}"
+        - "tsconfig*.json"
+        - "package.json"
+        - "package-lock.json"
       run: npm run typecheck

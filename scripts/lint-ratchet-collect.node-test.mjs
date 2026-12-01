@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -46,6 +54,11 @@ async function inTempRepo(run) {
   }
 }
 
+function oxlintCalls(dir) {
+  const log = join(dir, "calls.txt");
+  return existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+}
+
 function write(dir, file, text) {
   mkdirSync(join(dir, file, ".."), { recursive: true });
   writeFileSync(join(dir, file), text);
@@ -58,7 +71,7 @@ function fakeOxlint(dir, { exit, stdout, stderr = "" }) {
   write(
     dir,
     "node_modules/.bin/oxlint",
-    `#!/bin/sh\ncat "${dir}/out.json"\ncat "${dir}/err.txt" >&2\nexit ${exit}\n`,
+    `#!/bin/sh\necho "$@" >> "${dir}/calls.txt"\ncat "${dir}/out.json"\ncat "${dir}/err.txt" >&2\nexit ${exit}\n`,
   );
   chmodSync(bin, 0o755);
 }
@@ -156,6 +169,88 @@ test("collects findings from every scope and the inline scan", async () => {
       "oxlint(unknown)",
       "typescript(no-unsafe-call)",
     ]);
+  });
+});
+
+test("named files go only to the scopes that own them", async () => {
+  await inTempRepo(async (dir) => {
+    for (const file of [
+      "src/a.ts",
+      "src/b.tsx",
+      "vite.config.ts",
+      "e2e/c.spec.ts",
+      "scripts/d.mjs",
+    ]) {
+      write(dir, file, "export {};\n");
+    }
+    fakeOxlint(dir, { exit: 0, stdout: JSON.stringify({ diagnostics: [] }) });
+    const files = ["src/a.ts", "src/b.tsx", "vite.config.ts", "e2e/c.spec.ts", "scripts/d.mjs"];
+    await collectDiagnostics(dir, SCOPES, files);
+    const calls = oxlintCalls(dir).map((line) => line.split(" -f json ")[1]);
+    assert.deepEqual(calls.toSorted(), [
+      "e2e/c.spec.ts",
+      "scripts/d.mjs",
+      "src/a.ts",
+      "src/a.ts src/b.tsx vite.config.ts",
+    ]);
+  });
+});
+
+test("module augmentations join the named files so route types resolve", async () => {
+  await inTempRepo(async (dir) => {
+    write(dir, "src/a.ts", "export {};\n");
+    write(dir, "src/b.tsx", "export {};\n");
+    write(dir, "src/aug.ts", 'declare module "x" {}\n');
+    write(dir, "src/router.tsx", 'declare module "@tanstack/react-router" {}\n');
+    write(dir, "src/routeTree.gen.ts", "declare module 'x' {}\n");
+    write(dir, "src/plain.ts", "export {};\n");
+    fakeOxlint(dir, { exit: 0, stdout: JSON.stringify({ diagnostics: [] }) });
+    await collectDiagnostics(dir, SCOPES, ["src/a.ts"]);
+    const calls = oxlintCalls(dir).map((line) => line.split(" -f json ")[1]);
+    assert.deepEqual(calls.toSorted(), [
+      "src/a.ts src/aug.ts",
+      "src/a.ts src/aug.ts src/router.tsx",
+    ]);
+    await collectDiagnostics(dir, SCOPES, ["src/b.tsx"]);
+    const tsxCall = oxlintCalls(dir)
+      .slice(2)
+      .map((line) => line.split(" -f json ")[1]);
+    assert.deepEqual(tsxCall, ["src/b.tsx src/aug.ts src/router.tsx"]);
+  });
+});
+
+test("each scope owns the file kinds its whole-tree run lints", () => {
+  const owner = (file) => SCOPES.filter((scope) => scope.owns(file)).map((scope) => scope.name);
+  assert.deepEqual(owner("src/a.ts"), ["node", "start"]);
+  assert.deepEqual(owner("src/a.mts"), ["node", "start"]);
+  assert.deepEqual(owner("src/b.tsx"), ["start"]);
+  assert.deepEqual(owner("src/c.jsx"), ["node", "start"]);
+  assert.deepEqual(owner("drizzle.config.ts"), ["start"]);
+  assert.deepEqual(owner("playwright.config.ts"), ["e2e"]);
+  assert.deepEqual(owner("scripts/d.mjs"), ["javascript"]);
+  assert.deepEqual(owner("bin/tools/e.js"), ["javascript"]);
+  assert.deepEqual(owner("docs/x.ts"), []);
+});
+
+test("a scope with no named file does not run, and a deleted file is not linted", async () => {
+  await inTempRepo(async (dir) => {
+    write(dir, "src/a.ts", "export {};\n");
+    fakeOxlint(dir, { exit: 0, stdout: JSON.stringify({ diagnostics: [] }) });
+    await collectDiagnostics(dir, SCOPES, ["src/a.ts", "src/gone.ts", "README.md"]);
+    assert.equal(oxlintCalls(dir).length, 2);
+    await collectDiagnostics(dir, SCOPES, []);
+    assert.equal(oxlintCalls(dir).length, 2);
+  });
+});
+
+test("the inline scan reads only the named files", async () => {
+  await inTempRepo((dir) => {
+    write(dir, "src/a.ts", "// @ts-ignore\n");
+    write(dir, "src/b.ts", "// @ts-ignore\n");
+    assert.deepEqual(
+      inlineDisableFindings(dir, ["src/b.ts"]).map((item) => item.file),
+      ["src/b.ts"],
+    );
   });
 });
 
