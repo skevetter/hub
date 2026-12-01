@@ -59,34 +59,44 @@ async function probeCrumbs(page: Page) {
   return found;
 }
 
+async function describeFocus(page: Page, step: string) {
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await page.waitForTimeout(300);
+  return page.evaluate((tag) => {
+    const element = document.activeElement;
+    const dialog = document.querySelector("[role=dialog]");
+    if (element === null || dialog === null) return { step: tag };
+    const box = element.getBoundingClientRect();
+    return {
+      step: tag,
+      name: element.getAttribute("aria-label") ?? (element.textContent ?? "").trim().slice(0, 40),
+      top: box.top,
+      bottom: box.bottom,
+      inView: box.top >= 0 && box.bottom <= innerHeight,
+      dialogScrollTop: dialog.scrollTop,
+      dialogClient: dialog.clientHeight,
+      dialogScrollHeight: dialog.scrollHeight,
+    };
+  }, step);
+}
+
 async function probePicker(page: Page, base: string) {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(base + "/settings/billing?plans=true");
   const dialog = page.getByRole("dialog");
   await dialog.waitFor();
-  const subscribe = dialog.getByRole("button", { name: "Subscribe to Pro" });
-  await subscribe.waitFor();
-  const before = await subscribe.boundingBox();
-  const reached = await tabUntilFocused(page, subscribe, 12);
-  await page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
-  await page.waitForTimeout(400);
-  const inView = await subscribe.evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    return box.top >= 0 && box.bottom <= innerHeight;
-  });
+  await dialog.getByRole("button", { name: "Subscribe to Pro" }).waitFor();
+  const steps = [await describeFocus(page, "open")];
+  for (let press = 1; press <= 4; press += 1) {
+    await page.keyboard.press("Tab");
+    steps.push(await describeFocus(page, `tab-${press}`));
+  }
+  await page.keyboard.press("Shift+Tab");
+  steps.push(await describeFocus(page, "shift-tab"));
   await page.screenshot({ path: join(OUT, `${label}-picker-320.png`) });
-  return {
-    reached,
-    viewport: page.viewportSize(),
-    subscribeBefore: before,
-    subscribeAfterTab: await subscribe.boundingBox(),
-    dialog: await dialog.boundingBox(),
-    inViewAfterTab: inView,
-    dialogScrollTop: await dialog.evaluate((element) => element.scrollTop),
-    windowScrollY: await page.evaluate(() => scrollY),
-  };
+  return { viewport: page.viewportSize(), steps };
 }
 
 test("breadcrumb rings and heights, then the Billing picker at 320 px", async ({ hub, page }) => {
