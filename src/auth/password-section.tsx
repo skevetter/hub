@@ -1,0 +1,77 @@
+import { useMutation } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useCallback, useRef, useState, type SyntheticEvent } from "react";
+import { FailureAlert } from "../components/app/failure-alert.js";
+import { FormActions } from "../components/app/form-actions.js";
+import { Section } from "../components/app/section.js";
+import { toast } from "../components/app/toast-store.js";
+import { Button } from "../components/ui/button.js";
+import { formValue } from "./account-actions.js";
+import { changePassword } from "./functions.js";
+import { PasswordFields } from "./password-fields.js";
+
+const SAVE_FALLBACK =
+  "Hub did not receive the result. Your password may not have changed; your current one still works until you see a confirmation.";
+
+function usePasswordSave() {
+  const form = useRef<HTMLFormElement>(null);
+  const command = useServerFn(changePassword);
+  const save = useMutation({
+    mutationFn: command,
+    onSuccess: (result) => {
+      if (result.status !== "ok") return;
+      form.current?.reset();
+      toast({ id: "profile-password-saved", title: "Password changed" });
+    },
+  });
+  const [mismatch, setMismatch] = useState<string>();
+  const submit = useCallback(
+    (event: SyntheticEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      const newPassword = formValue(data, "newPassword");
+      if (newPassword !== formValue(data, "confirmPassword")) {
+        setMismatch("New passwords do not match.");
+        save.reset();
+        return;
+      }
+      setMismatch(undefined);
+      save.mutate({ data: { currentPassword: formValue(data, "currentPassword"), newPassword } });
+    },
+    [save],
+  );
+  return { form, save, submit, mismatch };
+}
+
+export function PasswordSection() {
+  const { form, save, submit, mismatch } = usePasswordSave();
+  const failed = save.isError || save.data?.status === "error";
+  return (
+    <Section
+      title="Password"
+      description="Changing it signs you out on your other devices. This one stays signed in."
+    >
+      <form
+        ref={form}
+        aria-label="Change password"
+        onSubmit={submit}
+        className="grid max-w-md gap-4"
+      >
+        {failed ? (
+          <FailureAlert
+            title="Password not changed"
+            error={save.data}
+            fallback={SAVE_FALLBACK}
+            focusOnArrival
+          />
+        ) : null}
+        <PasswordFields confirmError={mismatch} />
+        <FormActions>
+          <Button type="submit" disabled={save.isPending}>
+            Change password
+          </Button>
+        </FormActions>
+      </form>
+    </Section>
+  );
+}

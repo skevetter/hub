@@ -8,22 +8,19 @@ import { PageHeader } from "../components/app/page.js";
 import { Section } from "../components/app/section.js";
 import { toast } from "../components/app/toast-store.js";
 import { Button } from "../components/ui/button.js";
-import type { Result } from "../contract/respond.js";
 import { useActiveAccount } from "./active-account.js";
 import { formValue } from "./account-actions.js";
 import { PROFILE_NAME_MAX_LENGTH, updateProfileName } from "./functions.js";
-
-type EmptyResult = Result<Record<string, never>>;
+import { PasswordSection } from "./password-section.js";
 
 const SAVE_FALLBACK =
   "Hub did not receive the result. Your name may not have changed; reload the page to check.";
 
 function useProfileNameSave() {
   const queryClient = useQueryClient();
+  const command = useServerFn(updateProfileName);
   const save = useMutation({
-    mutationFn: useServerFn(updateProfileName) as (
-      input: Parameters<typeof updateProfileName>[0],
-    ) => Promise<EmptyResult>,
+    mutationFn: command,
     onSuccess: async (result) => {
       if (result.status !== "ok") return;
       await Promise.all([
@@ -100,6 +97,7 @@ export function ProfilePanel() {
           </FormActions>
         </form>
       </Section>
+      <PasswordSection />
     </>
   );
 }
