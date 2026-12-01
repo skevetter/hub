@@ -49,7 +49,6 @@ import { SiteHeaderActions } from "../shell/site-header-actions.js";
 import { ProviderGlyph } from "../connections/provider-glyph.js";
 import { CodeEditor } from "../projects/configuration/code-editor.js";
 import { useRouteTenant } from "../projects/context.js";
-import type { Result } from "../contract/respond.js";
 import {
   newStepFormValue,
   describeTriggerEvent,
@@ -637,9 +636,7 @@ export function TriggerEditorPanel({ triggerId }: { triggerId: string }) {
   const navigate = triggerEditorRoute.useNavigate();
   const listTarget = triggerPageTarget(organizationSlug, search, search.cursor);
   const queryClient = useQueryClient();
-  const saveCommand = useServerFn(saveTrigger) as (input: {
-    data: { organizationSlug: string; triggerId?: string; yaml: string };
-  }) => Promise<Result<{ state: "complete" }>>;
+  const saveCommand = useServerFn(saveTrigger);
   const save = useMutation({
     mutationFn: saveCommand,
     onSuccess: async (result, variables) => {

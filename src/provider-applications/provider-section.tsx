@@ -54,8 +54,6 @@ export interface SectionReturn {
 type Outcome = SectionReturn;
 
 type SaveResponse = Result<ProviderApplicationSaveResult>;
-type ConnectResponse = Result<{ url: string }>;
-type VoidResponse = Result<void>;
 interface SaveMutationInput {
   data: Record<string, unknown> & { provider: string; transport?: "socket" | "webhook" };
 }
@@ -186,10 +184,9 @@ function useProviderSectionMutations({
   setReplacing: (replacing: boolean) => void;
 }) {
   const save = useSaveProviderApplication({ queryClient, activeGuide, setOutcome, setReplacing });
+  const beginProviderConnectionCommand = useServerFn(beginProviderConnection);
   const connect = useMutation({
-    mutationFn: useServerFn(beginProviderConnection) as (
-      input: Parameters<typeof beginProviderConnection>[0],
-    ) => Promise<ConnectResponse>,
+    mutationFn: beginProviderConnectionCommand,
     onSuccess: (response) => {
       if (response.status === "error") {
         setOutcome({ tone: "error", message: response.error.message });
@@ -199,8 +196,9 @@ function useProviderSectionMutations({
     },
     onError: () => setOutcome({ tone: "error", message: unreachable(guide.name) }),
   });
+  const retrySlackSocketDeliveryCommand = useServerFn(retrySlackSocketDelivery);
   const retryDelivery = useMutation({
-    mutationFn: useServerFn(retrySlackSocketDelivery) as (input: {}) => Promise<VoidResponse>,
+    mutationFn: retrySlackSocketDeliveryCommand,
     onSuccess: async (response) => {
       if (response.status === "error") {
         setOutcome({ tone: "error", message: response.error.message });

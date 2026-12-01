@@ -8,11 +8,8 @@ import { ErrorSummary } from "./account-states.js";
 import { formValue } from "./account-actions.js";
 import { FormField } from "../components/app/form-field.js";
 import { changePassword, signOut } from "./functions.js";
-import type { Result } from "../contract/respond.js";
 import type { AccountState } from "./organization-contract.js";
 import { leaveReader } from "./reader-cache.js";
-
-type EmptyResult = Result<Record<string, never>>;
 
 export function PasswordChangeEntry({
   account,
@@ -21,18 +18,16 @@ export function PasswordChangeEntry({
 }) {
   const queryClient = useQueryClient();
   const [validationError, setValidationError] = useState<string>();
+  const changePasswordCommand = useServerFn(changePassword);
   const save = useMutation({
-    mutationFn: useServerFn(changePassword) as (
-      input: Parameters<typeof changePassword>[0],
-    ) => Promise<EmptyResult>,
+    mutationFn: changePasswordCommand,
     onSuccess: async (result) => {
       if (result.status === "ok") await queryClient.invalidateQueries({ queryKey: ["account"] });
     },
   });
+  const signOutCommand = useServerFn(signOut);
   const leave = useMutation({
-    mutationFn: useServerFn(signOut) as (
-      input: Parameters<typeof signOut>[0],
-    ) => Promise<EmptyResult>,
+    mutationFn: signOutCommand,
     onSuccess: (result) => {
       if (result.status === "ok") leaveReader(queryClient);
     },

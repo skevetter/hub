@@ -10,7 +10,6 @@ import { RelativeTime } from "../components/app/relative-time.js";
 import { SummaryPanel, type SummaryRow } from "../components/app/summary-panel.js";
 import { Button } from "../components/ui/button.js";
 import { Skeleton } from "../components/ui/skeleton.js";
-import type { Result } from "../contract/respond.js";
 import { decideCliAuthorization, inspectCliAuthorization } from "./functions.js";
 
 /** What the reader is deciding about: who gets in, and how long they have to decide. */
@@ -80,11 +79,10 @@ function useCliApprovalDecision(
   snapshot: ReturnType<typeof useCliApprovalSnapshot>,
   code: string | undefined,
 ) {
+  const decideCliAuthorizationCommand = useServerFn(decideCliAuthorization);
   const decide = useMutation({
     mutationKey: ["cli-authorization-decision"],
-    mutationFn: useServerFn(decideCliAuthorization) as (
-      input: Parameters<typeof decideCliAuthorization>[0],
-    ) => Promise<Result<{ decision: "approved" | "denied" }>>,
+    mutationFn: decideCliAuthorizationCommand,
   });
   const submitDecision = useCallback(
     (event: SyntheticEvent<HTMLFormElement>) => {

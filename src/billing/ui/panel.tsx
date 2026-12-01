@@ -24,8 +24,6 @@ import {
   type SubscriptionSummary,
 } from "./presentation.js";
 
-type PortalResult = Awaited<ReturnType<typeof billingPortal>>;
-
 export function BillingPanel({ openPlans }: { openPlans: boolean }) {
   const tenant = useRouteTenant();
   const load = useServerFn(billingOverview);
@@ -174,10 +172,9 @@ function ExecutionAllowance() {
 }
 
 function PortalBand({ slug }: { slug: string }) {
+  const billingPortalCommand = useServerFn(billingPortal);
   const open = useMutation({
-    mutationFn: useServerFn(billingPortal) as (
-      input: Parameters<typeof billingPortal>[0],
-    ) => Promise<PortalResult>,
+    mutationFn: billingPortalCommand,
     onSuccess: (result) => {
       if (result.status === "ok" && result.data.url !== null) redirectTo(result.data.url);
     },

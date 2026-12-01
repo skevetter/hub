@@ -28,8 +28,6 @@ import { ACCOUNT_MUTATION_KEY, useAccountMutationError } from "./account-mutatio
 import { ForgotPasswordEntry, VerificationPendingEntry } from "./account-recovery.js";
 import { leaveReader } from "./reader-cache.js";
 
-type EmptyResult = Result<Record<string, never>>;
-type AuthenticationResult = Result<{ state: "complete" | "verificationRequired" }>;
 type AccountCommandResult = Result<{
   state: "sessionExpired" | "organizationRequired" | "complete";
 }>;
@@ -38,11 +36,10 @@ type OrganizationAccount = Extract<AccountState, { status: "organizationRequired
 
 function useLeaveAccount() {
   const queryClient = useQueryClient();
+  const signOutCommand = useServerFn(signOut);
   return useMutation({
     mutationKey: ACCOUNT_MUTATION_KEY,
-    mutationFn: useServerFn(signOut) as (
-      input: Parameters<typeof signOut>[0],
-    ) => Promise<EmptyResult>,
+    mutationFn: signOutCommand,
     onSuccess: (result) => {
       if (result.status === "ok") leaveReader(queryClient);
     },
@@ -109,10 +106,9 @@ export function AccountEntry({ account }: { account: AccountState & { status: "s
 
 function useAuthenticationMutations(setVerificationEmail: (email: string) => void) {
   const queryClient = useQueryClient();
+  const signInCommand = useServerFn(signIn);
   const signInMutation = useMutation({
-    mutationFn: useServerFn(signIn) as (
-      input: Parameters<typeof signIn>[0],
-    ) => Promise<AuthenticationResult>,
+    mutationFn: signInCommand,
     onSuccess: async (result, input) => {
       if (result.status !== "ok") return;
       if (result.data.state === "verificationRequired") {
@@ -122,10 +118,9 @@ function useAuthenticationMutations(setVerificationEmail: (email: string) => voi
       await queryClient.invalidateQueries({ queryKey: ["account"] });
     },
   });
+  const signUpCommand = useServerFn(signUp);
   const signUpMutation = useMutation({
-    mutationFn: useServerFn(signUp) as (
-      input: Parameters<typeof signUp>[0],
-    ) => Promise<AuthenticationResult>,
+    mutationFn: signUpCommand,
     onSuccess: async (result, input) => {
       if (result.status !== "ok") return;
       if (result.data.state === "verificationRequired") {
@@ -384,11 +379,10 @@ export function InvitationEntry({
 }) {
   const queryClient = useQueryClient();
   const handleResult = useAccountCommandResult(queryClient, { clearInvitation: true });
+  const acceptInvitationCommand = useServerFn(acceptInvitation);
   const accept = useMutation({
     mutationKey: ACCOUNT_MUTATION_KEY,
-    mutationFn: useServerFn(acceptInvitation) as (
-      input: Parameters<typeof acceptInvitation>[0],
-    ) => Promise<AccountCommandResult>,
+    mutationFn: acceptInvitationCommand,
     onSuccess: handleResult,
   });
   const leave = useLeaveAccount();
@@ -441,18 +435,16 @@ function useOrganizationCommands() {
   const queryClient = useQueryClient();
   const handleResult = useAccountCommandResult(queryClient);
   const handleCompletion = useAccountCommandResult(queryClient, { clearInvitation: true });
+  const selectOrganizationCommand = useServerFn(selectOrganization);
   const select = useMutation({
     mutationKey: ACCOUNT_MUTATION_KEY,
-    mutationFn: useServerFn(selectOrganization) as (
-      input: Parameters<typeof selectOrganization>[0],
-    ) => Promise<AccountCommandResult>,
+    mutationFn: selectOrganizationCommand,
     onSuccess: handleResult,
   });
+  const createOrganizationCommand = useServerFn(createOrganization);
   const createOrganizationMutation = useMutation({
     mutationKey: ACCOUNT_MUTATION_KEY,
-    mutationFn: useServerFn(createOrganization) as (
-      input: Parameters<typeof createOrganization>[0],
-    ) => Promise<AccountCommandResult>,
+    mutationFn: createOrganizationCommand,
     onSuccess: handleCompletion,
   });
   const leave = useLeaveAccount();
