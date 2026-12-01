@@ -1,7 +1,7 @@
 import { ChevronRight, Plus } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback, useState, useSyncExternalStore, type SyntheticEvent } from "react";
+import { useCallback, useState, type SyntheticEvent } from "react";
 import { AuthCard, AuthLayout } from "../components/app/auth-layout.js";
 import { AuthForm } from "../components/app/auth-form.js";
 import { failureMessage } from "../components/app/failure-alert.js";
@@ -11,6 +11,7 @@ import { TwoLine } from "../components/app/two-line.js";
 import { Button } from "../components/ui/button.js";
 import { Input } from "../components/ui/input.js";
 import { formValue } from "./account-actions.js";
+import { useAccountEntryMode } from "./account-entry-mode.js";
 import { ErrorSummary } from "./account-states.js";
 import { FormField } from "../components/app/form-field.js";
 import {
@@ -257,41 +258,6 @@ function accountEntryPresentation(
     return { title: "Sign in to Paseo Hub", description: "Your agent operations, in one place." };
   }
   return { title: "Create an account", description: "Get your agent operations in one place." };
-}
-
-const NEVER_NOTIFIES = () => () => undefined;
-
-/**
- * An invitation decides which form opens, and a sign-in request left in the history state
- * overrides it. The history state is read after hydration, so the first render matches the server.
- */
-function useAccountEntryMode(invitationContext: boolean, invitationId: string | undefined) {
-  const signInRequested = useSyncExternalStore(
-    NEVER_NOTIFIES,
-    readInvitationSignInRequest,
-    () => false,
-  );
-  const [mode, setMode] = useState<"signIn" | "signUp">(invitationContext ? "signUp" : "signIn");
-  const source =
-    invitationContext && invitationId !== undefined
-      ? `${invitationId}:${signInRequested}`
-      : undefined;
-  const [appliedSource, setAppliedSource] = useState<string>();
-  if (source !== appliedSource) {
-    setAppliedSource(source);
-    if (source !== undefined) setMode(signInRequested ? "signIn" : "signUp");
-  }
-  return [mode, setMode] as const;
-}
-
-function readInvitationSignInRequest(): boolean {
-  if (typeof window === "undefined") return false;
-  const historyState: unknown = window.history.state;
-  return (
-    historyState !== null &&
-    typeof historyState === "object" &&
-    Reflect.get(historyState, "paseoInvitationMode") === "sign-in"
-  );
 }
 
 function FooterLink({
