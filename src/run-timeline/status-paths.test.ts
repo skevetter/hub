@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, it } from "vitest";
@@ -11,6 +12,11 @@ interface Owner {
   className?: string;
   root: boolean;
   calls: Set<string>;
+}
+
+interface StoreSource {
+  path: string;
+  text: string;
 }
 
 interface StatusWrite {
@@ -219,8 +225,32 @@ function memoryStatusTables(node: ts.Node, checker: ts.TypeChecker): string[] {
   return target === undefined ? [] : recordTables(target);
 }
 
-function memorySourceFile(source: string): { file: ts.SourceFile; checker: ts.TypeChecker } {
-  const path = fileURLToPath(new URL("../db/memory.ts", import.meta.url));
+const DB_DIRECTORY = fileURLToPath(new URL("../db/", import.meta.url));
+
+async function listStoreDirectory(directory: string): Promise<string[]> {
+  try {
+    return await readdir(directory);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+async function readStoreSources(store: "pg" | "memory"): Promise<StoreSource[]> {
+  const directory = fileURLToPath(new URL(`../db/${store}/`, import.meta.url));
+  const entries = await listStoreDirectory(directory);
+  const paths = [
+    join(DB_DIRECTORY, `${store}.ts`),
+    ...entries.filter((name) => name.endsWith(".ts")).map((name) => join(directory, name)),
+  ];
+  return Promise.all(paths.map(async (path) => ({ path, text: await readFile(path, "utf8") })));
+}
+
+function memorySourceFiles(sources: StoreSource[]): {
+  files: ts.SourceFile[];
+  checker: ts.TypeChecker;
+} {
+  const texts = new Map(sources.map((source) => [source.path, source.text]));
   const options: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.NodeNext,
@@ -232,13 +262,24 @@ function memorySourceFile(source: string): { file: ts.SourceFile; checker: ts.Ty
   const host = ts.createCompilerHost(options);
   const getSourceFile = host.getSourceFile.bind(host);
   host.getSourceFile = (fileName, languageVersion, onError, shouldCreateNewSourceFile) =>
-    fileName === path
-      ? ts.createSourceFile(fileName, source, languageVersion, true, ts.ScriptKind.TS)
+    texts.has(fileName)
+      ? ts.createSourceFile(
+          fileName,
+          texts.get(fileName) ?? "",
+          languageVersion,
+          true,
+          ts.ScriptKind.TS,
+        )
       : getSourceFile(fileName, languageVersion, onError, shouldCreateNewSourceFile);
-  const program = ts.createProgram([path], options, host);
-  const file = program.getSourceFile(path);
-  assert.ok(file);
-  return { file, checker: program.getTypeChecker() };
+  const program = ts.createProgram([...texts.keys()], options, host);
+  const files = [...texts.keys()].map((path) => program.getSourceFile(path));
+  return {
+    files: files.map((file) => {
+      assert.ok(file);
+      return file;
+    }),
+    checker: program.getTypeChecker(),
+  };
 }
 
 function functionVariableName(node: ts.Node): string | undefined {
@@ -271,11 +312,11 @@ function ownerDeclaration(node: ts.Node, className: string | undefined) {
   return { name: functionVariableName(node), root: false, className };
 }
 
-function discoverOwners(file: ts.SourceFile) {
+function discoverOwners(files: ts.SourceFile[], storeClass?: string) {
   const owners = new Map<string, Owner>();
   const declarations = new Map<ts.Node, Owner>();
   function discover(node: ts.Node, className?: string): void {
-    if (ts.isClassDeclaration(node)) className = node.name?.text ?? "<anonymous>";
+    if (ts.isClassDeclaration(node)) className = storeClass ?? node.name?.text ?? "<anonymous>";
     const declaration = ownerDeclaration(node, className);
     const { name, root } = declaration;
     className = declaration.className;
@@ -293,7 +334,7 @@ function discoverOwners(file: ts.SourceFile) {
     }
     ts.forEachChild(node, (child) => discover(child, className));
   }
-  discover(file);
+  for (const file of files) discover(file);
   return { owners, declarations };
 }
 
@@ -307,15 +348,31 @@ function recordOwnerCall(owner: Owner, node: ts.CallExpression): void {
   }
 }
 
+// A store split over several files declares one class per file. Passing the files treats every
+// class in them as the same store class, so `this.method()` calls resolve across files.
+function storeClassName(input: string | StoreSource[], backend: string): string | undefined {
+  if (typeof input === "string") return undefined;
+  return backend === "memory" ? "MemoryDatabase" : "PgDatabase";
+}
+
+function parseStoreSources(input: string | StoreSource[], backend: string) {
+  const defaultPath = join(DB_DIRECTORY, backend === "memory" ? "memory.ts" : "pg.ts");
+  const sources = typeof input === "string" ? [{ path: defaultPath, text: input }] : input;
+  const memory = backend === "memory" ? memorySourceFiles(sources) : undefined;
+  const files =
+    memory?.files ??
+    sources.map((source) =>
+      ts.createSourceFile(source.path, source.text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS),
+    );
+  return { files, memory };
+}
+
 function analyzeStatusPaths(
-  source: string,
+  input: string | StoreSource[],
   backend: "postgres" | "memory" = "postgres",
 ): { writes: StatusWrite[]; uncovered: string[] } {
-  const memory = backend === "memory" ? memorySourceFile(source) : undefined;
-  const file =
-    memory?.file ??
-    ts.createSourceFile("pg.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const { owners, declarations } = discoverOwners(file);
+  const { files, memory } = parseStoreSources(input, backend);
+  const { owners, declarations } = discoverOwners(files, storeClassName(input, backend));
   const writes: StatusWrite[] = [];
   function inspect(node: ts.Node, parentOwner?: Owner): void {
     const owner = declarations.get(node) ?? parentOwner;
@@ -324,7 +381,7 @@ function analyzeStatusPaths(
     if (owner && ts.isCallExpression(node)) recordOwnerCall(owner, node);
     ts.forEachChild(node, (child) => inspect(child, owner));
   }
-  inspect(file);
+  for (const file of files) inspect(file);
   for (const root of owners.values()) {
     if (!root.root) continue;
     const visited = new Set<string>();
@@ -348,8 +405,7 @@ function analyzeStatusPaths(
 
 describe("workflow status persistence observation", () => {
   it("covers every PostgreSQL status statement and every public root reaching its helpers", async () => {
-    const source = await readFile(new URL("../db/pg.ts", import.meta.url), "utf8");
-    const { writes, uncovered } = analyzeStatusPaths(source);
+    const { writes, uncovered } = analyzeStatusPaths(await readStoreSources("pg"));
     assert.ok(
       writes.some(
         (write) =>
@@ -375,8 +431,7 @@ describe("workflow status persistence observation", () => {
   });
 
   it("covers every memory status mutation and every public root reaching its helpers", async () => {
-    const source = await readFile(new URL("../db/memory.ts", import.meta.url), "utf8");
-    const { writes, uncovered } = analyzeStatusPaths(source, "memory");
+    const { writes, uncovered } = analyzeStatusPaths(await readStoreSources("memory"), "memory");
     for (const method of OBSERVED_DATABASE_METHODS) {
       assert.ok(
         writes.some((write) => write.roots.includes(method)),
