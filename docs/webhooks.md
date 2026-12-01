@@ -496,7 +496,7 @@ restart while the database is down does not accept deliveries. A spool left on d
 at the next start.
 
 Hub retries without counting failures when PostgreSQL is starting (`57P03`), has too many
-connections (`53300`), or cannot be reached, including connection timeouts and resets. Other
+connections (`53300`), or cannot be reached because of DNS, routing, timeouts, or resets. Other
 intake errors count once per delivery per minute. Hub quarantines a delivery after five
 counted failures, or immediately if its file is corrupt. If a file cannot be read, replay
 leaves it queued and continues with other deliveries.

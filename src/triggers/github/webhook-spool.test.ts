@@ -39,33 +39,41 @@ afterEach(async () => {
 });
 
 describe("GitHub webhook disk spool", () => {
-  it("spools a live delivery when PostgreSQL returns 57P03", async () => {
-    const { path, spool } = await fixture();
-    const endpoint = source(spool, {
-      accept: async () => {
-        throw pgError("57P03");
-      },
-    });
-    assert.equal((await endpoint.handle(request("startup"))).status, 200);
-    assert.deepEqual(await files(path), [nameFor("startup")]);
-  });
+  const unavailableConnectionCodes = ["57P03", "53300", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH"];
 
-  it("keeps 57P03 deliveries beyond five counted failure windows", async () => {
-    const { path, spool } = await fixture();
-    assert.ok(await spool.append(delivery("db-starting")));
-    const clock = captureTimers();
-    const accept = vi.fn(async () => {
-      throw pgError("57P03");
-    });
-    const endpoint = source(spool, { replay: true, accept });
-    await endpoint.start(async () => undefined);
-    for (let pass = 0; pass < 8; pass++) {
-      await expectTimer(clock, pass, 60_000);
-      assert.deepEqual(await files(path), [nameFor("db-starting")]);
-      if (pass < 7) await vi.advanceTimersByTimeAsync(60_000);
-    }
-    assert.equal(accept.mock.calls.length, 8);
-  });
+  it.each(unavailableConnectionCodes)(
+    "spools a live delivery on database connection failure %s",
+    async (code) => {
+      const { path, spool } = await fixture();
+      const endpoint = source(spool, {
+        accept: async () => {
+          throw pgError(code);
+        },
+      });
+      assert.equal((await endpoint.handle(request("startup"))).status, 200);
+      assert.deepEqual(await files(path), [nameFor("startup")]);
+    },
+  );
+
+  it.each(unavailableConnectionCodes)(
+    "keeps %s deliveries beyond five counted failure windows",
+    async (code) => {
+      const { path, spool } = await fixture();
+      assert.ok(await spool.append(delivery("db-starting")));
+      const clock = captureTimers();
+      const accept = vi.fn(async () => {
+        throw pgError(code);
+      });
+      const endpoint = source(spool, { replay: true, accept });
+      await endpoint.start(async () => undefined);
+      for (let pass = 0; pass < 8; pass++) {
+        await expectTimer(clock, pass, 60_000);
+        assert.deepEqual(await files(path), [nameFor("db-starting")]);
+        if (pass < 7) await vi.advanceTimersByTimeAsync(60_000);
+      }
+      assert.equal(accept.mock.calls.length, 8);
+    },
+  );
 
   it("rejects a bad signature without writing and never logs or stores signature or secret", async () => {
     const info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
@@ -735,6 +743,11 @@ describe("GitHub spool database availability classification", () => {
     "ECONNRESET",
     "ETIMEDOUT",
     "ENOTFOUND",
+    "EAI_AGAIN",
+    "ENETUNREACH",
+    "EHOSTUNREACH",
+    "ENETDOWN",
+    "EHOSTDOWN",
   ])("recognizes %s directly and through driver causes", (code) => {
     const error = pgError(code);
     assert.ok(isSpoolableDatabaseError(error));

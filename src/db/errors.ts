@@ -114,7 +114,15 @@ function isUnavailablePgError(error: unknown): boolean {
 
 const POOL_UNAVAILABLE_MESSAGE =
   /^(?:timeout exceeded when trying to connect|connection terminated(?: unexpectedly| due to connection timeout)?|connection timeout|query read timeout)$/iu;
-const POOL_UNAVAILABLE_CODES = new Set(["57P03", "53300"]);
+const POOL_UNAVAILABLE_CODES = new Set([
+  "57P03",
+  "53300",
+  "EAI_AGAIN",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "ENETDOWN",
+  "EHOSTDOWN",
+]);
 
 export function isSpoolableDatabaseError(error: unknown): boolean {
   let current = error;
