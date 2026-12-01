@@ -961,7 +961,7 @@ export class DurableWorkflowEngine {
     return undefined;
   }
 
-  /** A running script is watched by this process; the wakeup the clock keeps adding is noise. */
+  /** A running script is watched by this process. The wakeup may hold a completion wake, so it is held back, not deleted. */
   private async prepareUnlessScriptActive(
     wakeup: WorkflowWakeupRecord,
   ): Promise<PreparedWorkflowWakeup | "deferred" | undefined> {
