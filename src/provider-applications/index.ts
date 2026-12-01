@@ -814,8 +814,9 @@ function publicIdentifiers(
       return { applicationId: configuration.applicationId };
     case "linear":
       return { clientId: configuration.clientId };
+    default:
+      throw new Error("unknown provider configuration");
   }
-  throw new Error("unknown provider configuration");
 }
 
 function withoutExpectedVersion(

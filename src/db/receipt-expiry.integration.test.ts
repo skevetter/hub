@@ -241,6 +241,8 @@ describe("native receipt writer fences", () => {
         assert.equal(before?.dropped_reason, "trigger_filters_rejected");
         await harness.database.markProviderEventDropped(id, "no_project_route", organizationId);
         break;
+      default:
+        break;
     }
     assert.deepEqual(await counts(harness, id), before);
   });
