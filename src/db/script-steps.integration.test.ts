@@ -560,6 +560,31 @@ describe.each(backends)("script step persistence (%s)", (backend, open) => {
     }
   });
 
+  it("deletes a claimed wakeup only under the lease it was claimed with", async () => {
+    const harness = await open();
+    const { database, close } = harness;
+    try {
+      const { run } = await acceptedRun(harness);
+      const now = new Date();
+      const claimed = await database.claimWorkflowWakeup(new Date(now.getTime() + 1_000), 30_000);
+      assert.ok(claimed?.leaseExpiresAt);
+      await database.wakeWorkflowRun(run.id, now);
+
+      await database.deleteWorkflowWakeup(run.id, claimed.leaseExpiresAt);
+      const kept = await database.claimWorkflowWakeup(new Date(now.getTime() + 2_000), 30_000);
+      assert.equal(kept?.triggerRunId, run.id);
+      assert.ok(kept.leaseExpiresAt);
+
+      await database.deleteWorkflowWakeup(run.id, kept.leaseExpiresAt);
+      assert.equal(
+        await database.claimWorkflowWakeup(new Date(now.getTime() + 3_000), 30_000),
+        undefined,
+      );
+    } finally {
+      await close();
+    }
+  });
+
   it("does not add a wakeup for a run a live watcher handles", async () => {
     const harness = await open();
     const { database, close } = harness;

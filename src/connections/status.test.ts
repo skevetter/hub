@@ -11,7 +11,7 @@ it("refreshes an inactive connection query before mutation settlement", async ()
   const queryClient = new QueryClient();
   const queryKey = connectionsQueryKey("alice", "acme");
   let status = "connected";
-  await queryClient.fetchQuery({ queryKey, queryFn: () => Promise.resolve(status) });
+  await queryClient.query({ queryKey, queryFn: () => Promise.resolve(status) });
 
   status = "disconnected";
   await refreshConnections(queryClient, "alice", "acme");

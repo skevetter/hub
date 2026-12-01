@@ -33,6 +33,7 @@ export const MAX_EVENT_JSON_BYTES = 100_000;
 const KILL_GRACE_MS = 60_000;
 /** A step held back by a concurrency cap is looked at again after this long. */
 const CAP_RETRY_MS = 2_000;
+const ACTIVE_WATCHER_RETRY_MS = 1_000;
 /** The sweep runs at most this often on its own. */
 const SWEEP_INTERVAL_MS = 60_000;
 /** Recording a finished script is worth waiting out a database outage for: about a minute. */
@@ -110,6 +111,21 @@ export class ScriptStepRuntime {
     return this.active.has(triggerRunId);
   }
 
+  /**
+   * A claimed wakeup for a run this process watches may carry a completion wake, so it is given
+   * back for a short pause instead of deleted. The next claim after the watcher ends sees it.
+   */
+  async releaseForActiveWatcher(wakeup: WorkflowWakeupRecord): Promise<void> {
+    if (wakeup.leaseExpiresAt === null) return;
+    const now = this.options.now();
+    await this.options.database.releaseWorkflowWakeup(
+      wakeup.triggerRunId,
+      now,
+      wakeup.leaseExpiresAt,
+      new Date(now.getTime() + ACTIVE_WATCHER_RETRY_MS),
+    );
+  }
+
   /** Runs a live watcher handles, which need no wakeup of their own. */
   activeRunIds(): string[] {
     return [...this.active.keys()];
@@ -168,13 +184,13 @@ export class ScriptStepRuntime {
       output: { daemon_id: launch.daemonId, cwd: launch.cwd },
     });
     if (started?.started !== true) {
-      await database.deleteWorkflowWakeup(run.id);
+      await database.deleteWorkflowWakeup(run.id, wakeup.leaseExpiresAt);
       return undefined;
     }
     this.recordTimelineStart(run, started);
     if (!launch.runAlreadyStarted) await this.options.notifyStarted(run.id);
     this.trackScript(launch, run, eventJson, timeoutMs);
-    await database.deleteWorkflowWakeup(run.id);
+    await database.deleteWorkflowWakeup(run.id, wakeup.leaseExpiresAt);
     return undefined;
   }
 
@@ -235,11 +251,10 @@ export class ScriptStepRuntime {
     launch: ScriptStepLaunch,
     wakeup: WorkflowWakeupRecord,
   ): Promise<"deferred" | undefined> {
-    const database: ScriptWakeupDatabase = this.options.database;
     const { run, step, stepRun } = launch;
     if (this.isActive(run.id)) {
-      await database.deleteWorkflowWakeup(run.id);
-      return undefined;
+      await this.releaseForActiveWatcher(wakeup);
+      return "deferred";
     }
     if (await this.deferUnavailableDispatch(launch.daemonId, wakeup)) return "deferred";
     let reason = SCRIPT_INTERRUPTED_REASON;
