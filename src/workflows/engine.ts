@@ -312,13 +312,13 @@ export class DurableWorkflowEngine {
     const existing = await database.findTriggerRunForOrganization(actor.organizationId, runId);
     if (existing === undefined) return { status: "run_not_found" };
     if (!canStopRun(actor, existing)) return { status: "forbidden" };
-    const cancellation = await database.cancelTriggerRun(
-      actor.organizationId,
-      runId,
-      actor.userId,
+    const cancellation = await database.cancelTriggerRun({
+      organizationId: actor.organizationId,
+      triggerRunId: runId,
+      stoppedByUserId: actor.userId,
       confirmedPeerCount,
       retryAttemptId,
-    );
+    });
     if (cancellation === undefined) return { status: "run_not_found" };
     if (cancellation.conflict !== undefined)
       return { status: "conflict", otherAttachedRunCount: cancellation.conflict };
