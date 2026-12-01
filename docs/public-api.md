@@ -36,7 +36,7 @@ that hold `runs:read`, because older builds reject that scope when authenticatin
 
 CLI login starts anonymously at `POST /api/v1/cli-authorizations` and polls at `POST /api/v1/cli-authorizations/poll`. An authenticated owner or admin explicitly approves the active organization at `/cli-login`. The expiring grant is poll-throttled and discloses its durable credential exactly once. Daemons enroll only through the short-lived, single-use token issued by the authenticated enrollment-token operation. A daemon may connect with no permissions and remain available for identity and presence only; only daemons that explicitly grant `hub.execute` are eligible workflow targets.
 
-Daemon presence follows the latest ready connection. A delayed disconnect from a replaced connection does not mark the daemon offline.
+Daemon presence follows the latest ready connection. A delayed disconnect from a replaced connection does not mark the daemon offline. The fence only holds when every Hub process that serves daemon sockets runs a version that has it, so do not overlap old and new Hub processes during a deploy. If a Hub process dies without writing offline, the row keeps the old connection id. When the first socket after the restart drops before it is ready, the daemon stays marked connected until its next successful connect.
 
 The canonical, executable operation and schema reference is served by each Hub instance at `/api/reference`; its OpenAPI 3.1 document is `/api/openapi.json`. There are no unversioned operator aliases.
 

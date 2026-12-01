@@ -56,6 +56,16 @@ describe.each(["memory", "PostgreSQL"])("%s daemon presence", (backend) => {
     assert.deepEqual(after, before);
   });
 
+  it("does not record presence for a revoked daemon", async () => {
+    assert.equal(await database.revokeDaemon(daemonId), true);
+
+    await database.setDaemonPresence(daemonId, "connected", randomUUID());
+
+    const revoked = await database.findDaemonById(daemonId);
+    assert.equal(revoked?.status, "revoked");
+    assert.equal(revoked.presence, "offline");
+  });
+
   it("closes the current connection and clears its id", async () => {
     const current = randomUUID();
     await database.setDaemonPresence(daemonId, "connected", current);

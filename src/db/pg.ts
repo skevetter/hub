@@ -2385,7 +2385,7 @@ class PgDatabase implements Database {
     if (presence === "connected") {
       await query(
         this.pool,
-        `update daemons set presence = 'connected', connection_id = $2, connected_at = now() where id = $1`,
+        `update daemons set presence = 'connected', connection_id = $2, connected_at = now() where id = $1 and status = 'active'`,
         [id, connectionId ?? null],
       );
       return;

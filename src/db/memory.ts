@@ -5218,7 +5218,7 @@ class MemoryDatabase implements Database {
   async setDaemonPresence(id: string, presence: "offline" | "connected", connectionId?: string) {
     return this.withAdvisoryLock(interactiveSessionLock, async () => {
       const value = this.daemons.get(id);
-      if (!value) return;
+      if (!value || (presence === "connected" && value.status === "revoked")) return;
       if (presence === "offline" && this.daemonConnectionIds.get(id) !== connectionId) return;
       if (presence === "connected" && connectionId !== undefined) {
         this.daemonConnectionIds.set(id, connectionId);

@@ -187,6 +187,7 @@ describe("daemon socket deadlines", () => {
     const ready = unopenedSocket();
     vi.spyOn(ready, "close").mockImplementation(() => undefined);
     registry.accept(daemon, ready, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
     const readyId = z.uuid().parse(setDaemonPresence.mock.calls[0]?.[2]);
 
     const unready = unopenedSocket();
@@ -202,11 +203,35 @@ describe("daemon socket deadlines", () => {
     socket.emit("close", 1000, Buffer.alloc(0));
   });
 
+  it("writes a replacement's connected presence only after the replaced socket's write lands", async () => {
+    const { registry, daemon, setDaemonPresence } = setup(true);
+    const firstWrite = Promise.withResolvers<void>();
+    setDaemonPresence.mockReturnValueOnce(firstWrite.promise);
+    const first = unopenedSocket();
+    vi.spyOn(first, "close").mockImplementation(() => undefined);
+    registry.accept(daemon, first, "legacy");
+    const second = unopenedSocket();
+    vi.spyOn(second, "close").mockImplementation(() => undefined);
+    registry.accept(daemon, second, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(setDaemonPresence.mock.calls.length, 1);
+
+    firstWrite.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(
+      setDaemonPresence.mock.calls.map(([, presence]) => presence),
+      ["connected", "connected"],
+    );
+    second.emit("close", 1000, Buffer.alloc(0));
+    await registry.stop();
+  });
+
   it("carries the stored presence id through a chain of unready replacements", async () => {
     const { registry, daemon, setDaemonPresence } = setup(true);
     const ready = unopenedSocket();
     vi.spyOn(ready, "close").mockImplementation(() => undefined);
     registry.accept(daemon, ready, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
     const readyId = z.uuid().parse(setDaemonPresence.mock.calls[0]?.[2]);
 
     const first = unopenedSocket();

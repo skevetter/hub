@@ -479,16 +479,22 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   private markReady(active: ActiveSocket, info?: { version: string | null }): void {
     if (active.ready) return;
     active.ready = true;
-    const write = Promise.all([
-      this.database.touchDaemon(active.daemon.id),
-      this.database.setDaemonPresence(active.daemon.id, "connected", active.connectionId),
-      info === undefined
-        ? undefined
-        : this.database.setDaemonVersion(active.daemon.id, info.version),
-    ]).then(
-      () => undefined,
-      (error: unknown) => this.report(error, "daemon.presence.connected", active.daemon.id),
-    );
+    const { id } = active.daemon;
+    // Wait for the replaced socket's connected write so two writes for one daemon cannot land
+    // out of order and leave the older connection id in the row.
+    const write = active.presenceReady
+      .then(() =>
+        Promise.allSettled([
+          this.database.touchDaemon(id),
+          this.database.setDaemonPresence(id, "connected", active.connectionId),
+          info === undefined ? undefined : this.database.setDaemonVersion(id, info.version),
+        ]),
+      )
+      .then((results) => {
+        const failed = results.find((result) => result.status === "rejected");
+        if (failed !== undefined) this.report(failed.reason, "daemon.presence.connected", id);
+        return undefined;
+      });
     active.presenceReady = write;
     this.presenceWrites.add(write);
     void write.then(() => {
