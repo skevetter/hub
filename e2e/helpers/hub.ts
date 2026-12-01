@@ -2432,7 +2432,7 @@ export class PaseoHub {
     await daemon.connect();
     const versionId = await this.installManualConfiguration(application, daemon.slug);
     const execution = await this.runManualExecution(application, versionId);
-    await this.completeExecution(application, execution.executionId, daemon);
+    await this.completeExecution(execution.executionId, daemon);
     await daemon.expectUnauthorizedRevocation();
     await daemon.revoke();
     await this.expectEnrollmentReplayDenied(application, enrollmentToken);
@@ -2762,11 +2762,7 @@ export class PaseoHub {
     return { executionId: execution.id };
   }
 
-  private async completeExecution(
-    application: BuiltApplication,
-    executionId: string,
-    daemon: ContractDaemon,
-  ): Promise<void> {
+  private async completeExecution(executionId: string, daemon: ContractDaemon): Promise<void> {
     const capability = await daemon.executionCapability(executionId);
     const client = new McpClient({ name: "paseo-hub-browser-contract", version: "1.0.0" });
     // The SDK getter returns string | undefined, unlike the exact optional Transport field.
@@ -4169,16 +4165,12 @@ class HubUser {
     const sheet = this.moreSheet();
     const mobile = (this.page.viewportSize()?.width ?? 1280) < 860;
     if (!mobile) {
-      await expect(
-        this.page.getByRole("button", { name: "Organization", exact: true }),
-      ).toContainText(name);
+      await expect(this.page.getByRole("button", { name: "Organization" })).toContainText(name);
       return;
     }
     const sheetWasOpen = await sheet.isVisible();
     if (!sheetWasOpen) await this.moreTrigger().click();
-    await expect(sheet.getByRole("button", { name: "Organization", exact: true })).toContainText(
-      name,
-    );
+    await expect(sheet.getByRole("button", { name: "Organization" })).toContainText(name);
     if (!sheetWasOpen) {
       await this.page.keyboard.press("Escape");
       await expect(sheet).toBeHidden();
@@ -4211,7 +4203,7 @@ class HubUser {
     await expect(organization).toBeFocused();
 
     await this.page.keyboard.press("Control+b");
-    await expect(identity).toBeHidden();
+    await expectClippedAway(identity);
     await expectAccessible(this.page);
     await this.page.keyboard.press("Control+b");
     await expect(identity).toBeVisible();
@@ -5620,6 +5612,18 @@ async function seedSignedDelivery(
     },
   });
   expect(response.ok()).toBe(true);
+}
+
+/** A collapsed sidebar keeps its text in the accessible name, so the text is clipped, not removed. */
+async function expectClippedAway(locator: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      locator.evaluate((node) => {
+        const { width, height } = node.getBoundingClientRect();
+        return width <= 1 && height <= 1;
+      }),
+    )
+    .toBe(true);
 }
 
 async function expectAccessible(page: Page): Promise<void> {

@@ -30,7 +30,10 @@ describe("PostgreSQL run cancellation", () => {
       },
     });
     const finish = await pg.connect();
-    const stopping = stop.database.cancelTriggerRun(run.organizationId, run.id);
+    const stopping = stop.database.cancelTriggerRun({
+      organizationId: run.organizationId,
+      triggerRunId: run.id,
+    });
     await Promise.race([entered.promise, stopping]);
     const completing = finish.database.succeedTriggerRun(run.id);
     try {
@@ -46,7 +49,10 @@ describe("PostgreSQL run cancellation", () => {
     assert.equal((await pg.database.findTriggerRunById(run.id))?.status, "canceled");
     const steps = await pg.database.listWorkflowStepRunsForTriggerRun(run.id);
     assert.equal(steps[0]?.status, "skipped");
-    const repeat = await stop.database.cancelTriggerRun(run.organizationId, run.id);
+    const repeat = await stop.database.cancelTriggerRun({
+      organizationId: run.organizationId,
+      triggerRunId: run.id,
+    });
     assert.equal(repeat?.transitioned, false);
     assert.equal(repeat?.run.status, "canceled");
     assert.equal(await pg.database.claimWorkflowWakeup(new Date(), 1000), undefined);
@@ -56,7 +62,12 @@ describe("PostgreSQL run cancellation", () => {
 
   it("refuses Stop when the confirmed attached run count changed", async () => {
     const run = await pg.createRun();
-    const stopped = await pg.database.cancelTriggerRun(run.organizationId, run.id, "stop-user", 1);
+    const stopped = await pg.database.cancelTriggerRun({
+      organizationId: run.organizationId,
+      triggerRunId: run.id,
+      stoppedByUserId: "stop-user",
+      confirmedPeerCount: 1,
+    });
     assert.equal(stopped?.conflict, 0);
     assert.equal((await pg.database.findTriggerRunById(run.id))?.status, "running");
     await pg.database.succeedTriggerRun(run.id);
@@ -73,7 +84,10 @@ describe("PostgreSQL run cancellation", () => {
        values ($1, $2, $3, $4, $5, $6, 'running')`,
       [id, run.organizationId, run.projectId, run.configurationRevisionId, step.id, TEST_DAEMON_ID],
     );
-    await pg.database.cancelTriggerRun(run.organizationId, run.id);
+    await pg.database.cancelTriggerRun({
+      organizationId: run.organizationId,
+      triggerRunId: run.id,
+    });
     const other = await pg.connect();
     const stores = [pg.database.stopInterrupts, other.database.stopInterrupts] as const;
     const granted = await Promise.all(
@@ -113,8 +127,16 @@ describe("PostgreSQL run cancellation", () => {
       "Avery",
       "avery@example.test",
     ]);
-    const canceled = await pg.database.cancelTriggerRun(run.organizationId, run.id, "stop-user");
-    await pg.database.cancelTriggerRun(run.organizationId, run.id, "ignored-user");
+    const canceled = await pg.database.cancelTriggerRun({
+      organizationId: run.organizationId,
+      triggerRunId: run.id,
+      stoppedByUserId: "stop-user",
+    });
+    await pg.database.cancelTriggerRun({
+      organizationId: run.organizationId,
+      triggerRunId: run.id,
+      stoppedByUserId: "ignored-user",
+    });
     const audit = await pg.runtime.query(
       "select actor_kind, actor_identity, created_at from audit_events where organization_id = $1 and subject_type = 'trigger_run' and subject_id = $2 and action = 'run.canceled'",
       [run.organizationId, run.id],
@@ -138,7 +160,10 @@ describe("PostgreSQL run cancellation", () => {
       deadlineAt: run.deadlineAt,
       output: { daemon_id: "offline", cwd: "/workspace" },
     });
-    const result = await pg.database.cancelTriggerRun(run.organizationId, run.id);
+    const result = await pg.database.cancelTriggerRun({
+      organizationId: run.organizationId,
+      triggerRunId: run.id,
+    });
     assert.equal(result?.run.status, "canceled");
     assert.ok(result?.run.completedAt);
     const cutoff = new Date(result.run.completedAt.getTime() + 1000);
@@ -176,7 +201,12 @@ describe("PostgreSQL run cancellation", () => {
     assert.equal(await pg.database.expireRunPayloadChunk(run.id, cutoff, now), "expiring");
     assert.equal(await pg.database.expireRunPayloadChunk(run.id, cutoff, now), "expired");
     assert.equal(
-      (await pg.database.cancelTriggerRun(run.organizationId, run.id))?.transitioned,
+      (
+        await pg.database.cancelTriggerRun({
+          organizationId: run.organizationId,
+          triggerRunId: run.id,
+        })
+      )?.transitioned,
       false,
     );
   });
@@ -189,7 +219,10 @@ async function verifyStopAfterFinish(
 ) {
   const finished = await pg.createRun();
   await finish.database.succeedTriggerRun(finished.id);
-  const afterFinish = await stop.database.cancelTriggerRun(finished.organizationId, finished.id);
+  const afterFinish = await stop.database.cancelTriggerRun({
+    organizationId: finished.organizationId,
+    triggerRunId: finished.id,
+  });
   assert.equal(afterFinish?.transitioned, false);
   assert.equal(afterFinish?.run.status, "succeeded");
 }

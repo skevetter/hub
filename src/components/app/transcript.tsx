@@ -123,8 +123,9 @@ function Entry({
           {item.label}
         </p>
       );
+    default:
+      return null;
   }
-  return null;
 }
 
 function HumanEntry({

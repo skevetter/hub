@@ -15,14 +15,17 @@ function finishedFile(file) {
   );
 }
 
+function validTimes(startTime, endTime) {
+  return Number.isFinite(startTime) && Number.isFinite(endTime) && !(endTime < startTime);
+}
+
 export function timingEntries(report, root) {
   if (!Array.isArray(report?.testResults) || !report.testResults.length) return null;
   const entries = [];
   for (const file of report.testResults) {
     if (!file || !finishedFile(file)) return null;
     const { startTime, endTime } = file;
-    if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime < startTime)
-      return null;
+    if (!validTimes(startTime, endTime)) return null;
     const path = isAbsolute(file.name) ? relative(root, file.name) : file.name;
     entries.push([path, Math.round(endTime - startTime)]);
   }
