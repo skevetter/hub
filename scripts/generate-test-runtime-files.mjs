@@ -26,6 +26,20 @@ const dynamicInputs = {
     root: ["src/config/fixtures/current-project/"],
     path: ["src/config/fixtures/current-project/"],
   },
+  "src/triggers/github/webhook-spool.test.ts": {
+    // These files are created by the tests under mkdtemp, not read from the repository.
+    root: [],
+    "join(path, name)": [],
+    'join(path, "tmp")': [],
+    checksumPath: [],
+    final: [],
+    'join(path, nameFor("quarantine"))': [],
+    'join(path, "quarantine")': [],
+    "disabled.root": [],
+    "writable.root": [],
+    quarantine: [],
+    path: [],
+  },
   "src/typography-policy.test.ts": { directory: ["src/"], path: ["src/"] },
 };
 

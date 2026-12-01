@@ -283,6 +283,7 @@ function createGitHubWebhook(
   const { database, options, configuration, githubConfiguration, spool } = registration;
   return createWebhookSource(configuration.webhookSecret, {
     spool,
+    providerApplicationId: configuration.appId,
     replay: true,
     ...(options.assertWebhookReplayReady === undefined
       ? {}
@@ -526,6 +527,7 @@ function databaseUnavailableGitHubRegistration(
   const unavailable = () => Promise.reject(new DatabaseUnavailableError());
   const webhook = createWebhookSource(configuration.webhookSecret, {
     spool,
+    providerApplicationId: configuration.appId,
     accept: unavailable,
     applyLifecycle: unavailable,
   });

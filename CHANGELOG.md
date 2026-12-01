@@ -4,7 +4,7 @@
 
 ### Added
 
-- Hub can buffer verified GitHub App webhooks on disk during a database outage and replay them when the database returns. See [GitHub App webhook buffering](docs/webhooks.md#github-app-webhook-buffering).
+- Hub buffers verified GitHub App webhooks when PostgreSQL is starting, out of connections, or otherwise unavailable. It replays them only for the same App and counts other intake failures at most once per minute before quarantine. See [GitHub App webhook buffering](docs/webhooks.md#github-app-webhook-buffering).
 
 - Optional interactive session runtime lets Hub start and steer agents on enrolled Paseo daemons, queue messages, and reconnect to the existing agent after a restart. It is off by default. See [interactive sessions](docs/interactive-sessions.md) for settings and message retention.
 

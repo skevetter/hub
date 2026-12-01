@@ -1,4 +1,4 @@
-import { isDatabaseUnavailableError } from "../../db/errors.js";
+import { isSpoolableDatabaseError } from "../../db/errors.js";
 import { logger } from "../../logger.js";
 import {
   deliveryIdentity,
@@ -17,16 +17,24 @@ export class ProviderSourceNotAcceptingError extends Error {
 const POLL_INTERVAL = 5_000;
 const RETRY_INTERVAL = 60_000;
 const MAX_ATTEMPTS = 5;
+const FAILURE_INTERVAL = 60_000;
+
+interface ReplayOptions {
+  providerApplicationId: string;
+  assertReady(): void;
+  intake(delivery: SpoolDelivery): Promise<void>;
+}
 
 export class WebhookReplayer {
-  private readonly failures = new Map<string, number>();
+  private readonly failures = new Map<string, { count: number; at: number }>();
+  private readonly lastWarning = new Map<string, number>();
   private controller: AbortController | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | undefined;
 
   constructor(
     private readonly spool: WebhookSpool,
-    private readonly intake: (delivery: SpoolDelivery) => Promise<void>,
+    private readonly options: ReplayOptions,
     private readonly log: Pick<typeof logger, "info" | "warn"> = logger,
   ) {}
 
@@ -63,48 +71,89 @@ export class WebhookReplayer {
     }
     for (const entry of entries) {
       if (signal.aborted) break;
-      if ((await this.replay(entry, signal)) === "retry") return RETRY_INTERVAL;
+      const result = await this.replay(entry, signal).catch(() => {
+        this.spool.warn("SpoolDiskError");
+      });
+      if (result === "retry") return RETRY_INTERVAL;
     }
     return POLL_INTERVAL;
   }
 
   private async replay(entry: SpoolEntry, signal: AbortSignal): Promise<"retry" | void> {
-    const delivery = entry.receivedAt === undefined ? undefined : await this.spool.read(entry.name);
+    const delivery =
+      entry.receivedAt === undefined
+        ? undefined
+        : await this.spool.read(entry.name).catch(() => undefined);
     if (signal.aborted) return;
+    try {
+      this.options.assertReady();
+    } catch (error) {
+      if (!(error instanceof ProviderSourceNotAcceptingError)) throw error;
+      this.warnReplay(error.name, delivery);
+      return "retry";
+    }
     if (delivery === undefined) {
-      await this.quarantine(entry.name, "CorruptSpoolFile");
+      await this.quarantine(entry.name, signal, "CorruptSpoolFile");
+      return;
+    }
+    if (delivery.providerApplicationId !== this.options.providerApplicationId) {
+      if (await this.spool.quarantine(entry.name, signal)) {
+        this.failures.delete(entry.name);
+        this.warnReplay("ProviderApplicationMismatch", delivery);
+      }
       return;
     }
     try {
-      await this.intake(delivery);
+      await this.options.intake(delivery);
     } catch (error) {
       return this.recordFailure(entry.name, { delivery, error, signal });
     }
     this.failures.delete(entry.name);
-    if (!signal.aborted) await this.spool.remove(entry.name);
+    if (!signal.aborted) await this.spool.remove(entry.name, signal);
   }
 
   private async recordFailure(
     name: string,
     { delivery, error, signal }: { delivery: SpoolDelivery; error: unknown; signal: AbortSignal },
   ): Promise<"retry" | void> {
-    if (isDatabaseUnavailableError(error) || error instanceof ProviderSourceNotAcceptingError) {
+    const errorClass = replayErrorName(error);
+    this.warnReplay(errorClass, delivery);
+    if (isSpoolableDatabaseError(error) || error instanceof ProviderSourceNotAcceptingError) {
       return "retry";
     }
-    const count = (this.failures.get(name) ?? 0) + 1;
-    this.failures.set(name, count);
+    const now = Date.now();
+    const previous = this.failures.get(name);
+    if (previous !== undefined && now - previous.at < FAILURE_INTERVAL) return;
+    const count = (previous?.count ?? 0) + 1;
+    this.failures.set(name, { count, at: now });
     if (!signal.aborted && count >= MAX_ATTEMPTS) {
-      await this.quarantine(name, "SpoolIntakeError", delivery);
+      await this.quarantine(name, signal, errorClass, delivery);
     }
   }
 
   private async quarantine(
     name: string,
+    signal: AbortSignal,
     errorClass: string,
     delivery?: SpoolDelivery,
   ): Promise<void> {
-    await this.spool.quarantine(name);
+    if (!(await this.spool.quarantine(name, signal, delivery === undefined))) return;
     this.failures.delete(name);
     this.log.warn({ ...deliveryIdentity(delivery), errorClass }, "GitHub webhook quarantined");
   }
+
+  private warnReplay(errorClass: string, delivery?: SpoolDelivery): void {
+    const now = Date.now();
+    for (const [name, at] of this.lastWarning) {
+      if (now - at >= FAILURE_INTERVAL) this.lastWarning.delete(name);
+    }
+    if (this.lastWarning.has(errorClass)) return;
+    this.lastWarning.set(errorClass, now);
+    this.log.warn({ ...deliveryIdentity(delivery), errorClass }, "GitHub webhook replay deferred");
+  }
+}
+
+function replayErrorName(error: unknown): string {
+  if (!(error instanceof Error)) return "NonErrorThrown";
+  return /^[A-Za-z][A-Za-z0-9_]{0,63}$/u.test(error.name) ? error.name : "Error";
 }

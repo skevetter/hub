@@ -4,7 +4,7 @@ import {
   type WebhookPayload,
   WebhookPayloadSchema,
 } from "../../auth/github-events.js";
-import { isDatabaseUnavailableError } from "../../db/errors.js";
+import { isSpoolableDatabaseError } from "../../db/errors.js";
 import type { ProviderEventAcceptance } from "../../db/types.js";
 import { reportFailure } from "../../failures/index.js";
 import { logger } from "../../logger.js";
@@ -19,6 +19,7 @@ const MAX_HEADER_LENGTH = 128;
 
 export interface WebhookSourceOptions {
   spool?: WebhookSpool;
+  providerApplicationId?: string;
   replay?: boolean;
   assertReplayReady?: () => void;
   accept(input: {
@@ -55,7 +56,7 @@ export interface WebhookEndpoint extends TriggerSource {
 
 interface VerifiedWebhook {
   body: WebhookPayload;
-  delivery: SpoolDelivery;
+  delivery: Omit<SpoolDelivery, "providerApplicationId">;
 }
 
 /**
@@ -68,16 +69,8 @@ export function createWebhookSource(
   options: WebhookSourceOptions,
 ): WebhookEndpoint {
   const handlers = new Set<TriggerHandler>();
-  const spool = options.spool;
-  const replayer =
-    spool === undefined || options.replay !== true || secret === undefined
-      ? undefined
-      : new WebhookReplayer(spool, async (delivery) => {
-          if (handlers.size === 0) throw new ProviderSourceNotAcceptingError();
-          options.assertReplayReady?.();
-          const body = WebhookPayloadSchema.parse(JSON.parse(delivery.body));
-          await handleVerifiedWebhook({ body, delivery }, options, handlers);
-        });
+  const { spool, providerApplicationId } = options;
+  const replayer = secret === undefined ? undefined : createReplayer(options, handlers);
 
   async function handle(request: Request): Promise<Response> {
     if (secret === undefined) {
@@ -90,9 +83,14 @@ export function createWebhookSource(
     try {
       return await handleVerifiedWebhook(verified, options, handlers);
     } catch (error) {
-      if (isDatabaseUnavailableError(error)) {
-        if (await spool?.append(verified.delivery)) return new Response("OK", { status: 200 });
-        if (spool?.enabled !== true) reportWebhookFailure(error, 503, request, secret);
+      if (isSpoolableDatabaseError(error)) {
+        if (
+          providerApplicationId !== undefined &&
+          (await spool?.append({ ...verified.delivery, providerApplicationId }))
+        ) {
+          return new Response("OK", { status: 200 });
+        }
+        reportWebhookFailure(error, 503, request, secret);
         return Response.json({ error: "database_unavailable" }, { status: 503 });
       }
       reportWebhookFailure(error, 500, request, secret);
@@ -113,6 +111,23 @@ export function createWebhookSource(
       await stopping;
     },
   };
+}
+
+function createReplayer(options: WebhookSourceOptions, handlers: Set<TriggerHandler>) {
+  const { spool, providerApplicationId } = options;
+  if (spool === undefined || providerApplicationId === undefined || options.replay !== true)
+    return undefined;
+  return new WebhookReplayer(spool, {
+    providerApplicationId,
+    assertReady() {
+      if (handlers.size === 0) throw new ProviderSourceNotAcceptingError();
+      options.assertReplayReady?.();
+    },
+    async intake(delivery) {
+      const body = WebhookPayloadSchema.parse(JSON.parse(delivery.body));
+      await handleVerifiedWebhook({ body, delivery }, options, handlers);
+    },
+  });
 }
 
 function reportWebhookFailure(

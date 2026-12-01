@@ -17,6 +17,7 @@ const HASH = /^[0-9a-f]{64}$/u;
 const envelope = z.object({
   v: z.literal(1),
   deliveryId: z.string().min(1).max(128),
+  providerApplicationId: z.string().min(1),
   eventType: z.string().min(1).max(128),
   signatureHash: z.string().regex(HASH),
   receivedAt: z.iso.datetime(),
@@ -82,7 +83,7 @@ export class WebhookSpool {
   async entries(): Promise<SpoolEntry[]> {
     const entries: SpoolEntry[] = [];
     for (const name of await this.finalNames()) {
-      const delivery = await this.read(name);
+      const delivery = await this.read(name).catch(() => undefined);
       entries.push({
         name,
         ...(delivery === undefined ? {} : { receivedAt: delivery.receivedAt }),
@@ -92,36 +93,51 @@ export class WebhookSpool {
   }
 
   async read(name: string): Promise<SpoolDelivery | undefined> {
-    const path = join(this.path, name);
-    const info = await this.disk.lstat(path);
-    if (!info.isFile() || info.size > MAX_ENVELOPE_BYTES) return undefined;
-    const contents = await this.disk.readFile(path, "utf8");
-    const parsed = envelope.safeParse(parseJson(contents));
-    if (!parsed.success) return undefined;
-    const { v: _version, bodySha256, ...delivery } = parsed.data;
+    const parsed = await this.readEnvelope(join(this.path, name));
+    if (parsed === undefined) return undefined;
+    const { v: _version, bodySha256, ...delivery } = parsed;
     if (bodySha256 !== sha256(delivery.body) || finalName(delivery.deliveryId) !== name) {
       return undefined;
     }
     return delivery;
   }
 
-  async remove(name: string): Promise<void> {
+  private async readEnvelope(path: string) {
+    const info = await this.disk.lstat(path);
+    if (!info.isFile() || info.size > MAX_ENVELOPE_BYTES) return undefined;
+    const contents = await this.disk.readFile(path, "utf8");
+    const parsed = envelope.safeParse(parseJson(contents));
+    return parsed.success ? parsed.data : undefined;
+  }
+
+  async remove(name: string, signal?: AbortSignal): Promise<void> {
     await withSpoolLock(this.path, async () => {
+      if (signal?.aborted === true) return;
       await this.disk.unlink(join(this.path, name)).catch(ignoreMissing);
       await this.syncDirectory(this.path);
     });
   }
 
-  async quarantine(name: string): Promise<void> {
-    await withSpoolLock(this.path, async () => {
+  async quarantine(name: string, signal: AbortSignal, onlyIfCorrupt = false): Promise<boolean> {
+    return withSpoolLock(this.path, async () => {
+      if (onlyIfCorrupt && (await this.read(name).catch(() => undefined)) !== undefined)
+        return false;
       await this.ensurePrivateDirectory(this.quarantinePath);
-      await this.disk.rename(
-        join(this.path, name),
-        join(this.quarantinePath, `${Date.now()}-${name}`),
-      );
+      if (signal.aborted) return false;
+      const moved = await this.disk
+        .rename(join(this.path, name), join(this.quarantinePath, `${Date.now()}-${name}`))
+        .then(
+          () => true,
+          (error: unknown) => {
+            ignoreMissing(error);
+            return false;
+          },
+        );
+      if (!moved) return false;
       await this.syncDirectory(this.quarantinePath);
       await this.syncDirectory(this.path);
       await this.trimQuarantine();
+      return true;
     });
   }
 
@@ -153,12 +169,21 @@ export class WebhookSpool {
     await this.ensurePrivateDirectory(this.parent);
     await this.ensurePrivateDirectory(this.path);
     const names = await this.finalNames();
-    if (!names.includes(name)) {
-      if (!(await this.fits(names, Buffer.byteLength(contents)))) {
+    const exists = names.includes(name);
+    const previous = exists ? await this.read(name) : undefined;
+    if (previous === undefined) {
+      if (
+        !(await this.fits(
+          names.filter((file) => file !== name),
+          Buffer.byteLength(contents),
+        ))
+      ) {
         this.warn("SpoolCapacityError", delivery);
         return false;
       }
-      await this.publishFile(name, contents);
+      if (!(await this.publishFile(name, contents, { exists, delivery }))) return false;
+    } else if (previous.providerApplicationId !== delivery.providerApplicationId) {
+      return false;
     }
     await this.syncDirectory(this.path);
     if (!this.initialized) {
@@ -169,7 +194,11 @@ export class WebhookSpool {
     return true;
   }
 
-  private async publishFile(name: string, contents: string): Promise<void> {
+  private async publishFile(
+    name: string,
+    contents: string,
+    { exists, delivery }: { exists: boolean; delivery: SpoolDelivery },
+  ): Promise<boolean> {
     await this.ensurePrivateDirectory(this.tmp);
     const temporary = join(this.tmp, `${randomUUID()}.tmp`);
     const handle = await this.disk.open(temporary, "wx", 0o600);
@@ -180,9 +209,23 @@ export class WebhookSpool {
       } finally {
         await handle.close();
       }
-      await this.disk.link(temporary, join(this.path, name)).catch(ignoreExists);
+      if (exists) {
+        await this.disk.rename(temporary, join(this.path, name));
+        return true;
+      }
+      return await this.linkDelivery(temporary, name, delivery.providerApplicationId);
     } finally {
-      await this.disk.unlink(temporary);
+      await this.disk.unlink(temporary).catch(ignoreMissing);
+    }
+  }
+
+  private async linkDelivery(temporary: string, name: string, appId: string): Promise<boolean> {
+    try {
+      await this.disk.link(temporary, join(this.path, name));
+      return true;
+    } catch (error) {
+      if (errorCode(error) !== "EEXIST") throw error;
+      return (await this.read(name))?.providerApplicationId === appId;
     }
   }
 
@@ -199,12 +242,30 @@ export class WebhookSpool {
     const names = (await this.names(this.quarantinePath))
       .filter((name) => /^\d+-[0-9a-f]{64}\.json$/u.test(name))
       .toSorted((a, b) => b.localeCompare(a));
-    const cutoff = Date.now() - QUARANTINE_AGE;
-    const expired = names.filter(
-      (name, i) => i >= MAX_QUARANTINE_FILES || Number(name.split("-")[0]) < cutoff,
-    );
-    for (const name of expired) await this.disk.unlink(join(this.quarantinePath, name));
-    if (expired.length > 0) await this.syncDirectory(this.quarantinePath);
+    const now = Date.now();
+    let trimmed = false;
+    for (const [index, name] of names.entries()) {
+      const ageMs = now - Number(name.split("-")[0]);
+      const reason = ageMs > QUARANTINE_AGE ? "age" : "count_cap";
+      if (reason === "count_cap" && index < MAX_QUARANTINE_FILES) continue;
+      await this.trimEntry(name, { ageMs, reason });
+      trimmed = true;
+    }
+    if (trimmed) await this.syncDirectory(this.quarantinePath);
+  }
+
+  private async trimEntry(name: string, { ageMs, reason }: { ageMs: number; reason: string }) {
+    const path = join(this.quarantinePath, name);
+    const delivery = await this.readEnvelope(path).catch(() => undefined);
+    await this.disk.unlink(path);
+    const fields =
+      delivery === undefined
+        ? { ageMs, reason: "unreadable" }
+        : {
+            ...deliveryIdentity(delivery),
+            reason,
+          };
+    this.log.warn(fields, "GitHub webhook removed from quarantine");
   }
 
   private async ensurePrivateDirectory(path: string): Promise<void> {

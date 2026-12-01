@@ -495,8 +495,14 @@ that becomes unavailable while Hub runs. Hub still needs the database to finish 
 restart while the database is down does not accept deliveries. A spool left on disk is replayed
 at the next start.
 
-Corrupt deliveries and deliveries that fail intake five times move to `quarantine/`. Hub
-keeps up to 50 quarantined files for at most seven days. Spool directories and files are private
-to the service account. Spool logs include startup status, queue depth, delivery IDs, event
-types and error classes. They omit payloads, signatures, secrets and filesystem paths.
-Capacity and disk warnings are limited to one per minute.
+Hub retries without counting failures when PostgreSQL is starting (`57P03`), has too many
+connections (`53300`), or cannot be reached, including connection timeouts and resets. Other
+intake errors count once per delivery per minute. Hub quarantines a delivery after five
+counted failures, or immediately if its file is corrupt.
+
+Hub also quarantines deliveries from a different GitHub App without replaying them. Rotating
+credentials or the webhook secret for the same App does not prevent replay. Hub keeps up to
+50 quarantined files for at most seven days and logs each removal. Spool directories and files
+are private to the service account. Spool logs omit payloads, signatures, secrets and filesystem
+paths. Hub limits capacity and disk warnings to one per minute and replay warnings to one per
+minute per error class.

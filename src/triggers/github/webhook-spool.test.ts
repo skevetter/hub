@@ -4,7 +4,7 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, describe, it, vi } from "vitest";
-import { DatabaseUnavailableError } from "../../db/errors.js";
+import { DatabaseUnavailableError, isSpoolableDatabaseError } from "../../db/errors.js";
 import type { ProviderEventAcceptance } from "../../db/types.js";
 import { logger } from "../../logger.js";
 import { readWebhookSpoolSettings } from "../../runtime-configuration/webhook-spool.js";
@@ -13,6 +13,7 @@ import { WebhookSpool, type SpoolDelivery, type SpoolFileSystem } from "./webhoo
 import { createWebhookSource, type WebhookEndpoint, type WebhookSourceOptions } from "./webhook.js";
 
 const SECRET = "spool-webhook-secret-canary";
+const APP_ID = "42";
 const BODY_CANARY = "spool-payload-canary";
 const HEADER_CANARY = "spool-extra-header-canary";
 const BODY = JSON.stringify({
@@ -38,6 +39,34 @@ afterEach(async () => {
 });
 
 describe("GitHub webhook disk spool", () => {
+  it("spools a live delivery when PostgreSQL returns 57P03", async () => {
+    const { path, spool } = await fixture();
+    const endpoint = source(spool, {
+      accept: async () => {
+        throw pgError("57P03");
+      },
+    });
+    assert.equal((await endpoint.handle(request("startup"))).status, 200);
+    assert.deepEqual(await files(path), [nameFor("startup")]);
+  });
+
+  it("keeps 57P03 deliveries beyond five counted failure windows", async () => {
+    const { path, spool } = await fixture();
+    assert.ok(await spool.append(delivery("db-starting")));
+    const clock = captureTimers();
+    const accept = vi.fn(async () => {
+      throw pgError("57P03");
+    });
+    const endpoint = source(spool, { replay: true, accept });
+    await endpoint.start(async () => undefined);
+    for (let pass = 0; pass < 8; pass++) {
+      await expectTimer(clock, pass, 60_000);
+      assert.deepEqual(await files(path), [nameFor("db-starting")]);
+      if (pass < 7) await vi.advanceTimersByTimeAsync(60_000);
+    }
+    assert.equal(accept.mock.calls.length, 8);
+  });
+
   it("rejects a bad signature without writing and never logs or stores signature or secret", async () => {
     const info = vi.spyOn(logger, "info").mockImplementation(() => undefined);
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
@@ -58,6 +87,7 @@ describe("GitHub webhook disk spool", () => {
     assert.deepEqual(JSON.parse(contents), {
       v: 1,
       deliveryId: "good",
+      providerApplicationId: APP_ID,
       eventType: "push",
       signatureHash: SIGNATURE_HASH,
       receivedAt: stored.receivedAt,
@@ -283,10 +313,15 @@ describe("GitHub webhook disk spool", () => {
       },
     };
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    const report = vi.spyOn(logger, "error").mockImplementation(() => undefined);
     const broken = await fixture({ disk });
     const endpoint = source(broken.spool);
     assert.equal((await endpoint.handle(request("eio"))).status, 503);
     assert.equal((await endpoint.handle(request("eio-again"))).status, 503);
+    assert.equal(
+      report.mock.calls.filter(([, message]) => message === "github.webhook.handle failed").length,
+      2,
+    );
     assert.deepEqual(await files(broken.path), []);
     assert.equal(warn.mock.calls.length, 1);
     assert.deepEqual(warn.mock.calls[0]?.[0], {
@@ -301,6 +336,130 @@ describe("GitHub webhook disk spool", () => {
     const disabled = await fixture({ enabled: false });
     assert.equal((await source(disabled.spool).handle(request("off"))).status, 503);
     assert.deepEqual(await fs.readdir(disabled.root), []);
+  });
+
+  it.each(["truncated", "checksum-bad"])(
+    "durably replaces a %s delivery on redelivery",
+    async (damage) => {
+      const { path, spool } = await fixture();
+      assert.ok(await spool.append(delivery("corrupt-redelivery")));
+      const name = nameFor("corrupt-redelivery");
+      const final = join(path, name);
+      const checksum = await fs.readFile(final, "utf8");
+      await fs.writeFile(
+        final,
+        damage === "truncated" ? '{"v":' : checksum.replace(BODY_CANARY, "changed"),
+      );
+      assert.equal(await spool.read(name), undefined);
+      assert.equal((await source(spool).handle(request("corrupt-redelivery"))).status, 200);
+      assert.equal((await spool.read(name))?.body, BODY);
+    },
+  );
+
+  it("checks the entry published by an EEXIST race before it returns 200", async () => {
+    const occupied = pgError("EEXIST");
+    const { path, spool } = await fixture({
+      disk: {
+        ...fs,
+        async link(from, to) {
+          if (typeof to === "string" && basename(to) === nameFor("valid-race"))
+            await fs.link(from, to);
+          else await fs.writeFile(to, '{"v":');
+          throw occupied;
+        },
+      },
+    });
+    const endpoint = source(spool);
+    assert.equal((await endpoint.handle(request("valid-race"))).status, 200);
+    assert.equal((await endpoint.handle(request("corrupt-race"))).status, 503);
+    assert.equal((await spool.read(nameFor("valid-race")))?.body, BODY);
+    assert.equal(await spool.read(nameFor("corrupt-race")), undefined);
+    assert.equal((await files(path)).length, 2);
+  });
+
+  it("returns 503 if the directory sync fails after linking the delivery", async () => {
+    let fail = true;
+    const { path, spool } = await fixture({
+      disk: {
+        ...fs,
+        async open(target, flags, mode) {
+          const handle = await fs.open(target, flags, mode);
+          if (basename(target) !== "github") return handle;
+          return {
+            close: () => handle.close(),
+            writeFile: handle.writeFile.bind(handle),
+            async sync() {
+              if (fail) throw pgError("EIO");
+              await handle.sync();
+            },
+          };
+        },
+      },
+    });
+    const endpoint = source(spool);
+    assert.equal((await endpoint.handle(request("sync-error"))).status, 503);
+    assert.deepEqual(await files(path), [nameFor("sync-error")]);
+    fail = false;
+    assert.equal((await endpoint.handle(request("sync-error"))).status, 200);
+  });
+
+  it("continues replay when one pending file cannot be statted", async () => {
+    const bad = nameFor("unreadable");
+    const { path, spool } = await fixture({
+      disk: {
+        ...fs,
+        lstat: new Proxy(fs.lstat, {
+          apply(target, receiver: unknown, args: unknown[]): unknown {
+            if (typeof args[0] === "string" && basename(args[0]) === bad) {
+              return Promise.reject(pgError("EIO"));
+            }
+            return Reflect.apply(target, receiver, args);
+          },
+        }),
+      },
+    });
+    assert.ok(await spool.append(delivery("unreadable")));
+    assert.ok(await spool.append(delivery("readable")));
+    const accept = vi.fn(async () => DROPPED);
+    const endpoint = source(spool, { replay: true, accept });
+    await endpoint.start(async () => undefined);
+    await vi.waitFor(async () => assert.deepEqual(await files(path), []));
+    assert.equal(accept.mock.calls.length, 1);
+    assert.equal((await fs.readdir(join(path, "quarantine"))).length, 1);
+  });
+
+  it("quarantines a different App's entries and replays after the same App rotates its secret", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    const { path, spool } = await fixture();
+    assert.ok(
+      await spool.append({ ...delivery("other-app"), providerApplicationId: "other-app-id" }),
+    );
+    assert.ok(
+      await spool.append({ ...delivery("also-other"), providerApplicationId: "other-app-id" }),
+    );
+    assert.equal((await source(spool).handle(request("same-app"))).status, 200);
+    const seen: string[] = [];
+    const endpoint = source(
+      spool,
+      {
+        replay: true,
+        async accept(input) {
+          seen.push(input.deliveryId);
+          return DROPPED;
+        },
+      },
+      "rotated-test-secret",
+    );
+    await endpoint.start(async () => undefined);
+    await vi.waitFor(async () => assert.deepEqual(await files(path), []));
+    assert.deepEqual(seen, ["same-app"]);
+    assert.equal((await fs.readdir(join(path, "quarantine"))).length, 2);
+    const warnings = warn.mock.calls.filter(([fields]) =>
+      JSON.stringify(fields).includes("ProviderApplicationMismatch"),
+    );
+    assert.equal(warnings.length, 1);
+    assert.match(JSON.stringify(warnings), /other-app|also-other/u);
+    assert.doesNotMatch(JSON.stringify(warnings), /other-app-id/u);
   });
 
   it("waits for handler registration before trying replay", async () => {
@@ -384,6 +543,7 @@ describe("GitHub webhook disk spool", () => {
   });
 
   it("limits quarantine to 50 files and removes files older than seven days", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
     const { path, spool } = await fixture();
     assert.ok(await spool.append(delivery("quarantine")));
     const quarantine = join(path, "quarantine");
@@ -394,11 +554,20 @@ describe("GitHub webhook disk spool", () => {
     await fs.writeFile(join(quarantine, expired), "");
     await spool.maintain();
     assert.deepEqual(await fs.readdir(quarantine), []);
-    for (const name of [...latest, `${now - 50}-${nameFor("overflow")}`]) {
+    const overflow = `${now - 50}-${nameFor("overflow")}`;
+    const envelope = await fs.readFile(join(path, nameFor("quarantine")), "utf8");
+    await fs.writeFile(join(quarantine, overflow), envelope.replace('"quarantine"', '"overflow"'));
+    for (const name of latest) {
       await fs.writeFile(join(quarantine, name), "");
     }
     await spool.maintain();
     assert.deepEqual((await fs.readdir(quarantine)).toSorted(), latest.toSorted());
+    assert.equal(warn.mock.calls.length, 2);
+    assert.match(JSON.stringify(warn.mock.calls[0]), /"ageMs":\d+,"reason":"unreadable"/u);
+    assert.deepEqual(warn.mock.calls[1], [
+      { deliveryId: "overflow", eventType: "push", reason: "count_cap" },
+      "GitHub webhook removed from quarantine",
+    ]);
   });
 
   it.each([DatabaseUnavailableError, ProviderSourceNotAcceptingError])(
@@ -430,25 +599,39 @@ describe("GitHub webhook disk spool", () => {
   );
 
   it("quarantines only after five poison failures and does not block a later delivery", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
     const { path, spool } = await fixture();
     assert.ok(await spool.append(delivery("poison")));
     assert.ok(await spool.append(delivery("healthy", "2025-01-02T00:00:00.000Z")));
     const clock = captureTimers();
     const accept = vi.fn(async (input: Parameters<WebhookSourceOptions["accept"]>[0]) => {
-      if (input.deliveryId === "poison") throw new Error(`${SECRET} ${SIGNATURE} ${BODY_CANARY}`);
+      if (input.deliveryId === "poison")
+        throw new TypeError(`${SECRET} ${SIGNATURE} ${BODY_CANARY}`);
       return DROPPED;
     });
     const endpoint = source(spool, { replay: true, accept });
     await endpoint.start(async () => undefined);
-    for (let index = 0; index < 4; index++) {
+    for (let index = 0; index < 48; index++) {
       await expectTimer(clock, index, 5000);
       assert.deepEqual(await files(path), [nameFor("poison")]);
       await vi.advanceTimersByTimeAsync(5000);
     }
-    await expectTimer(clock, 4, 5000);
+    await expectTimer(clock, 48, 5000);
     assert.deepEqual(await files(path), []);
-    assert.equal(accept.mock.calls.length, 6);
+    assert.equal(accept.mock.calls.length, 50);
     assert.equal((await fs.readdir(join(path, "quarantine"))).length, 1);
+    const attempts = warn.mock.calls.filter(
+      ([, message]) => message === "GitHub webhook replay deferred",
+    );
+    assert.equal(attempts.length, 5);
+    const [last] = warn.mock.calls.slice(-1);
+    assert.deepEqual(last, [
+      { deliveryId: "poison", eventType: "push", errorClass: "TypeError" },
+      "GitHub webhook quarantined",
+    ]);
+    for (const canary of [SECRET, SIGNATURE, BODY_CANARY, path]) {
+      assert.ok(!JSON.stringify(warn.mock.calls).includes(canary));
+    }
   });
 
   it("leaves the in-flight and following files in place on stop", async () => {
@@ -471,6 +654,117 @@ describe("GitHub webhook disk spool", () => {
     assert.equal(accept.mock.calls.length, 1);
     assert.equal((await files(path)).length, 2);
   });
+
+  it("does not let a retiring replayer delete while a candidate shares the spool", async () => {
+    const held = appendHold();
+    const { path, spool, settings } = await fixture({ disk: held.disk });
+    assert.ok(await spool.append(delivery("retiring")));
+    const intake = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const remove = vi.spyOn(spool, "remove");
+    const retiring = source(spool, {
+      replay: true,
+      async accept() {
+        intake.resolve();
+        await release.promise;
+        return DROPPED;
+      },
+    });
+    await retiring.start(async () => undefined);
+    await intake.promise;
+    const append = spool.append(delivery("lock-holder"));
+    await held.entered.promise;
+    let stopping: Promise<void> | undefined;
+    try {
+      release.resolve();
+      await vi.waitFor(() => assert.equal(remove.mock.calls.length, 1));
+      stopping = retiring.stop();
+      const candidate = source(new WebhookSpool(settings), {
+        replay: true,
+        providerApplicationId: "candidate-app",
+        assertReplayReady() {
+          throw new ProviderSourceNotAcceptingError();
+        },
+        async accept() {
+          return assert.fail("unpublished candidate must not accept a delivery");
+        },
+      });
+      await candidate.start(async () => undefined);
+    } finally {
+      release.resolve();
+      held.release.resolve();
+      await append;
+      await stopping;
+    }
+    assert.deepEqual(
+      (await files(path)).toSorted(),
+      [nameFor("lock-holder"), nameFor("retiring")].toSorted(),
+    );
+  });
+
+  it("does not move a file when quarantine was queued before abort", async () => {
+    const held = appendHold();
+    const { path, spool } = await fixture({ disk: held.disk });
+    assert.ok(await spool.append(delivery("keep-queued")));
+    const append = spool.append(delivery("lock-holder"));
+    await held.entered.promise;
+    const controller = new AbortController();
+    const moving = spool.quarantine(nameFor("keep-queued"), controller.signal);
+    controller.abort();
+    held.release.resolve();
+    assert.ok(await append);
+    assert.equal(await moving, false);
+    assert.ok((await files(path)).includes(nameFor("keep-queued")));
+  });
+});
+
+describe("GitHub spool database availability classification", () => {
+  it.each([
+    "57P03",
+    "53300",
+    "57P01",
+    "57014",
+    "08006",
+    "ECONNREFUSED",
+    "ECONNRESET",
+    "ETIMEDOUT",
+    "ENOTFOUND",
+  ])("recognizes %s directly and through driver causes", (code) => {
+    const error = pgError(code);
+    assert.ok(isSpoolableDatabaseError(error));
+    assert.ok(
+      isSpoolableDatabaseError(new Error("transaction failed", { cause: { cause: error } })),
+    );
+  });
+
+  it("recognizes a wrapped typed outage", () => {
+    assert.ok(
+      isSpoolableDatabaseError(
+        new Error("query failed", { cause: new DatabaseUnavailableError() }),
+      ),
+    );
+  });
+
+  it.each([
+    "timeout exceeded when trying to connect",
+    "Connection terminated due to connection timeout",
+    "Connection terminated unexpectedly",
+    "connection timeout",
+    "Query read timeout",
+  ])("recognizes a wrapped pool failure: %s", (message) => {
+    assert.ok(isSpoolableDatabaseError(new Error("query failed", { cause: new Error(message) })));
+  });
+
+  it.each(["42P01", "23505", "40001", "40P01", "28P01"])(
+    "keeps %s distinct from availability errors",
+    (code) => {
+      assert.equal(
+        isSpoolableDatabaseError(Object.assign(new Error("connection timeout"), { code })),
+        false,
+      );
+      assert.equal(isSpoolableDatabaseError(new TypeError("unexpected state")), false);
+    },
+  );
 });
 
 it("reads spool settings with safe positive caps and a default-on switch", () => {
@@ -502,7 +796,7 @@ it("reads spool settings with safe positive caps and a default-on switch", () =>
 
 function captureTimers() {
   const realTimeout = globalThis.setTimeout;
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   const fakeTimeout = globalThis.setTimeout;
   const delays: number[] = [];
   globalThis.setTimeout = new Proxy(fakeTimeout, {
@@ -554,12 +848,17 @@ async function assertPrivate(path: string, name: string): Promise<void> {
   assert.equal(await mode(join(path, name)), 0o600);
 }
 
-function source(spool: WebhookSpool, options: Partial<WebhookSourceOptions> = {}): WebhookEndpoint {
+function source(
+  spool: WebhookSpool,
+  options: Partial<WebhookSourceOptions> = {},
+  secret = SECRET,
+): WebhookEndpoint {
   const unavailable = () => Promise.reject(new DatabaseUnavailableError());
-  const endpoint = createWebhookSource(SECRET, {
+  const endpoint = createWebhookSource(secret, {
     accept: unavailable,
     applyLifecycle: unavailable,
     spool,
+    providerApplicationId: APP_ID,
     ...options,
   });
   cleanups.push(() => endpoint.stop());
@@ -580,7 +879,14 @@ function request(deliveryId: string, signature = SIGNATURE): Request {
 }
 
 function delivery(deliveryId: string, receivedAt = RECEIVED): SpoolDelivery {
-  return { deliveryId, eventType: "push", receivedAt, body: BODY, signatureHash: SIGNATURE_HASH };
+  return {
+    deliveryId,
+    providerApplicationId: APP_ID,
+    eventType: "push",
+    receivedAt,
+    body: BODY,
+    signatureHash: SIGNATURE_HASH,
+  };
 }
 
 function files(path: string): Promise<string[]> {
@@ -589,6 +895,26 @@ function files(path: string): Promise<string[]> {
 
 function nameFor(deliveryId: string): string {
   return `${createHash("sha256").update(deliveryId).digest("hex")}.json`;
+}
+
+function pgError(code: string): Error {
+  return Object.assign(new Error("driver failure"), { code });
+}
+
+function appendHold() {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const disk: SpoolFileSystem = {
+    ...fs,
+    async link(from, to) {
+      if (typeof to === "string" && basename(to) === nameFor("lock-holder")) {
+        entered.resolve();
+        await release.promise;
+      }
+      await fs.link(from, to);
+    },
+  };
+  return { disk, entered, release };
 }
 
 function accepted(input: Parameters<WebhookSourceOptions["accept"]>[0]): ProviderEventAcceptance {
