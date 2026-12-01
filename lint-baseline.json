@@ -394,7 +394,7 @@
       "typescript(no-non-null-assertion)": 4
     },
     "src/e2e/harness/index.ts": {
-      "typescript(no-non-null-assertion)": 5
+      "typescript(no-non-null-assertion)": 3
     },
     "src/e2e/harness/source-paseo.ts": {
       "typescript(no-non-null-assertion)": 1
@@ -410,9 +410,6 @@
     },
     "src/execution-authority/index.test.ts": {
       "typescript(no-non-null-assertion)": 1
-    },
-    "src/execution-capabilities/server.ts": {
-      "typescript(no-deprecated)": 1
     },
     "src/home/needs-you-figures.tsx": {
       "hub-ratchet(oxlint-disable)": 1
