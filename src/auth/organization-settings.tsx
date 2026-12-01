@@ -53,6 +53,7 @@ export function useOrganizationSettingsItems({
       ...(manageResources ? [{ to: `${base}/api-keys`, label: "API keys" }] : []),
       { to: `${base}/usage`, label: "Usage" },
       ...(billingShown ? [{ to: `${base}/billing`, label: "Billing" }] : []),
+      { to: `${base}/profile`, label: "Profile" },
       ...(isInstanceOperator ? [{ to: `${base}/instance`, label: "Instance", subtree: true }] : []),
     ],
     [base, billingShown, isInstanceOperator, manageResources],

@@ -46,9 +46,6 @@ import { CONTENT_ID, SkipLink } from "./skip-link.js";
 import { SiteHeaderActionsProvider } from "./site-header-actions.js";
 
 type ActiveAccount = ActiveAccountState;
-type AccountCommandResult = Result<{
-  state: "sessionExpired" | "organizationRequired" | "complete";
-}>;
 type CreateOrganizationCommandResult = Result<{
   state: "sessionExpired" | "complete";
   organizationSlug?: string;
@@ -67,22 +64,9 @@ export function DashboardShell({ account }: { account: ActiveAccount }) {
 
 function useDashboardAccountActions() {
   const navigate = useNavigate();
-  const createOrganizationCommand = useAccountCommand(
-    useServerFn(createOrganization) as (
-      input: Parameters<typeof createOrganization>[0],
-    ) => Promise<CreateOrganizationCommandResult>,
-  );
-  const signOutCommand = useAccountCommand(
-    useServerFn(signOut) as (
-      input: Parameters<typeof signOut>[0],
-    ) => Promise<Result<Record<string, never>>>,
-    { signsOut: true },
-  );
-  const selectOrganizationCommand = useAccountCommand(
-    useServerFn(selectOrganization) as (
-      input: Parameters<typeof selectOrganization>[0],
-    ) => Promise<AccountCommandResult>,
-  );
+  const createOrganizationCommand = useAccountCommand(useServerFn(createOrganization));
+  const signOutCommand = useAccountCommand(useServerFn(signOut), { signsOut: true });
+  const selectOrganizationCommand = useAccountCommand(useServerFn(selectOrganization));
   const create = useMutation({
     mutationKey: ACCOUNT_MUTATION_KEY,
     mutationFn: createOrganizationCommand,

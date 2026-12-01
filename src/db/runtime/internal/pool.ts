@@ -14,6 +14,8 @@ export interface PostgresPoolOptions {
   max?: number;
   /** How long a caller waits for a free connection. Queries keep their own 3 second limit. */
   acquireTimeoutMs?: number;
+  /** How long startup waits for another machine's migration to finish. */
+  migrationLockWaitMs?: number;
 }
 
 /** @package */

@@ -38,7 +38,6 @@ import {
   organizationTeam,
   removeMember,
 } from "./functions.js";
-import type { Result } from "../contract/respond.js";
 import { ACCOUNT_MUTATION_KEY, useAccountMutationPending } from "./account-mutation.js";
 import { INVITATION_MUTATION_KEY } from "./tenant-mutation.js";
 import type { UsageLimitsView } from "../usage/dashboard.js";
@@ -56,9 +55,6 @@ import {
   type TeamMember,
 } from "./organization-contract.js";
 
-type AccountCommandResult = Result<{
-  state: "sessionExpired" | "organizationRequired" | "complete";
-}>;
 const INVITE_FAILURE =
   "Hub did not create the invitation. Check your connection and submit it again.";
 
@@ -290,9 +286,7 @@ function useCreateInvitation(
   setRole: (role: InvitationRole) => void,
 ) {
   const refresh = useRefreshTeam(organization.id);
-  const create = useServerFn(createInvitation) as (
-    input: Parameters<typeof createInvitation>[0],
-  ) => Promise<AccountCommandResult>;
+  const create = useServerFn(createInvitation);
   // The dialog owns this request. It stays open until the invitation exists, so a refusal — a
   // duplicate address, a seat that just went — is answered where the address was typed, with the
   // address still in the field, instead of closing and reporting itself at the top of the page.
@@ -402,12 +396,8 @@ function MemberRow({ scope, member }: { scope: TeamScope; member: TeamMember }) 
 
 function useMemberCommands(scope: TeamScope, member: TeamMember) {
   const refresh = useRefreshTeam(scope.id);
-  const changeRoleCommand = useServerFn(changeMemberRole) as (
-    input: Parameters<typeof changeMemberRole>[0],
-  ) => Promise<AccountCommandResult>;
-  const removeMemberCommand = useServerFn(removeMember) as (
-    input: Parameters<typeof removeMember>[0],
-  ) => Promise<AccountCommandResult>;
+  const changeRoleCommand = useServerFn(changeMemberRole);
+  const removeMemberCommand = useServerFn(removeMember);
   const organizationSlug = scope.slug;
   const change = useMutation({
     mutationKey: ACCOUNT_MUTATION_KEY,
@@ -495,9 +485,7 @@ function InvitationActions({
   onCopyStatusChange: (status: string) => void;
 }) {
   const refresh = useRefreshTeam(scope.id);
-  const cancelCommand = useServerFn(cancelInvitation) as (
-    input: Parameters<typeof cancelInvitation>[0],
-  ) => Promise<AccountCommandResult>;
+  const cancelCommand = useServerFn(cancelInvitation);
   const cancelInvitationMutation = useMutation({
     mutationKey: ACCOUNT_MUTATION_KEY,
     mutationFn: (input: RouteInput<Parameters<typeof cancelInvitation>[0]>) =>

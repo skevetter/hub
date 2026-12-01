@@ -27,6 +27,10 @@
         "max-lines-per-function": "off",
         "typescript/no-non-null-assertion": "error"
       }
+    },
+    {
+      "files": ["e2e/**", "playwright.config.ts"],
+      "rules": { "typescript/no-unnecessary-type-assertion": "off" }
     }
   ]
 }

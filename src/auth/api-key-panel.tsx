@@ -2,14 +2,8 @@ import { useSnapshotQuery } from "../queries/index.js";
 import { KeyRound } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-  type SyntheticEvent,
-} from "react";
+import { useCallback, useMemo, useState, type ReactNode, type SyntheticEvent } from "react";
+import { useApiKeyFormState } from "./api-key-form-state.js";
 import { ConfirmMenuItem } from "../components/app/confirm-action.js";
 import { DataCell, DataRow, DataTable, DataTableSkeleton } from "../components/app/data-table.js";
 import { EmptyState } from "../components/app/empty-state.js";
@@ -236,9 +230,7 @@ function useApiKeyOperations(
     [tenant.organization.id, queryClient],
   );
   const organizationSlug = tenant.organization.slug;
-  const load = useServerFn(listApiKeys) as (
-    input: Parameters<typeof listApiKeys>[0],
-  ) => Promise<ListResult>;
+  const load = useServerFn(listApiKeys);
   const snapshot = useSnapshotQuery({
     queryKey: ["api-keys", tenant.organization.id],
     queryFn: () => load({ data: { organizationSlug } }),
@@ -726,29 +718,22 @@ function useApiKeyForm({
   canSign,
   onSubmit,
 }: Pick<ApiKeyDialogProps, "open" | "organizationSlug" | "canSign" | "onSubmit">) {
-  const [mode, setMode] = useState("bearer");
+  const {
+    mode,
+    setMode,
+    name,
+    setName,
+    actorOverride,
+    setActorOverride,
+    selectedScopes,
+    updateScope,
+    scopeError,
+    setScopeError,
+    validationError,
+    setValidationError,
+  } = useApiKeyFormState(open);
   const signing = mode === "github";
-  const [name, setName] = useState("");
-  const [actorOverride, setActorOverride] = useState<string>();
-  const [selectedScopes, setSelectedScopes] = useState<ApiKeyScope[]>([]);
-  const [scopeError, setScopeError] = useState<string>();
-  const [validationError, setValidationError] = useState<string>();
   const { snapshot, triggers } = useApiKeyTriggerChoices(organizationSlug, open);
-  const updateScope = useCallback((scope: ApiKeyScope, checked: boolean) => {
-    setSelectedScopes((scopes) =>
-      checked ? [...scopes, scope] : scopes.filter((value) => value !== scope),
-    );
-  }, []);
-  useEffect(() => {
-    if (!open) {
-      setMode("bearer");
-      setName("");
-      setActorOverride(undefined);
-      setSelectedScopes([]);
-      setScopeError(undefined);
-      setValidationError(undefined);
-    }
-  }, [open]);
   // A key with no scopes can do nothing, and the server refuses it. Say so where the choice is
   // rather than greying out the submit, which explains nothing to whoever clicks it.
   const submit = useCallback(
@@ -761,7 +746,7 @@ function useApiKeyForm({
         setValidationError,
         onSubmit,
       }),
-    [canSign, onSubmit, selectedScopes, signing],
+    [canSign, onSubmit, selectedScopes, setScopeError, setValidationError, signing],
   );
 
   return {

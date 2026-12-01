@@ -6,13 +6,10 @@ import { AuthForm } from "../components/app/auth-form.js";
 import { failureMessage } from "../components/app/failure-alert.js";
 import { ErrorSummary } from "./account-states.js";
 import { formValue } from "./account-actions.js";
-import { FormField } from "../components/app/form-field.js";
 import { changePassword, signOut } from "./functions.js";
-import type { Result } from "../contract/respond.js";
 import type { AccountState } from "./organization-contract.js";
+import { PasswordFields } from "./password-fields.js";
 import { leaveReader } from "./reader-cache.js";
-
-type EmptyResult = Result<Record<string, never>>;
 
 export function PasswordChangeEntry({
   account,
@@ -21,18 +18,16 @@ export function PasswordChangeEntry({
 }) {
   const queryClient = useQueryClient();
   const [validationError, setValidationError] = useState<string>();
+  const changePasswordCommand = useServerFn(changePassword);
   const save = useMutation({
-    mutationFn: useServerFn(changePassword) as (
-      input: Parameters<typeof changePassword>[0],
-    ) => Promise<EmptyResult>,
+    mutationFn: changePasswordCommand,
     onSuccess: async (result) => {
       if (result.status === "ok") await queryClient.invalidateQueries({ queryKey: ["account"] });
     },
   });
+  const signOutCommand = useServerFn(signOut);
   const leave = useMutation({
-    mutationFn: useServerFn(signOut) as (
-      input: Parameters<typeof signOut>[0],
-    ) => Promise<EmptyResult>,
+    mutationFn: signOutCommand,
     onSuccess: (result) => {
       if (result.status === "ok") leaveReader(queryClient);
     },
@@ -107,32 +102,7 @@ function PasswordChangeForm({
           secondaryLabel="Sign out"
           onSecondary={onSignOut}
         >
-          <FormField
-            label="Current password"
-            name="currentPassword"
-            id="current-password"
-            kind="password"
-            autoComplete="current-password"
-            required
-          />
-          <FormField
-            label="New password"
-            name="newPassword"
-            id="new-password"
-            kind="password"
-            autoComplete="new-password"
-            minLength={12}
-            required
-          />
-          <FormField
-            label="Confirm new password"
-            name="confirmPassword"
-            id="confirm-password"
-            kind="password"
-            autoComplete="new-password"
-            minLength={12}
-            required
-          />
+          <PasswordFields />
         </AuthForm>
       </AuthCard>
     </AuthLayout>

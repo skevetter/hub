@@ -1,7 +1,7 @@
 import { ChevronRight, Plus } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
+import { useCallback, useState, type SyntheticEvent } from "react";
 import { AuthCard, AuthLayout } from "../components/app/auth-layout.js";
 import { AuthForm } from "../components/app/auth-form.js";
 import { failureMessage } from "../components/app/failure-alert.js";
@@ -11,6 +11,7 @@ import { TwoLine } from "../components/app/two-line.js";
 import { Button } from "../components/ui/button.js";
 import { Input } from "../components/ui/input.js";
 import { formValue } from "./account-actions.js";
+import { useAccountEntryMode } from "./account-entry-mode.js";
 import { ErrorSummary } from "./account-states.js";
 import { FormField } from "../components/app/form-field.js";
 import {
@@ -28,8 +29,6 @@ import { ACCOUNT_MUTATION_KEY, useAccountMutationError } from "./account-mutatio
 import { ForgotPasswordEntry, VerificationPendingEntry } from "./account-recovery.js";
 import { leaveReader } from "./reader-cache.js";
 
-type EmptyResult = Result<Record<string, never>>;
-type AuthenticationResult = Result<{ state: "complete" | "verificationRequired" }>;
 type AccountCommandResult = Result<{
   state: "sessionExpired" | "organizationRequired" | "complete";
 }>;
@@ -38,11 +37,10 @@ type OrganizationAccount = Extract<AccountState, { status: "organizationRequired
 
 function useLeaveAccount() {
   const queryClient = useQueryClient();
+  const signOutCommand = useServerFn(signOut);
   return useMutation({
     mutationKey: ACCOUNT_MUTATION_KEY,
-    mutationFn: useServerFn(signOut) as (
-      input: Parameters<typeof signOut>[0],
-    ) => Promise<EmptyResult>,
+    mutationFn: signOutCommand,
     onSuccess: (result) => {
       if (result.status === "ok") leaveReader(queryClient);
     },
@@ -56,27 +54,21 @@ function useLeaveAccount() {
 export function AccountEntry({ account }: { account: AccountState & { status: "signedOut" } }) {
   const invitationContext = account.invitation !== undefined;
   const invitationId = account.invitation?.id;
-  const invitationSignInRequested = readInvitationSignInRequest();
-  const [mode, setMode] = useState<"signIn" | "signUp">(invitationContext ? "signUp" : "signIn");
+  const [mode, setMode] = useAccountEntryMode(invitationContext, invitationId);
   const [forgotPassword, setForgotPassword] = useState(false);
   const [verificationEmail, setVerificationEmail] = useState<string>();
-  useEffect(() => {
-    if (invitationContext && invitationId !== undefined) {
-      setMode(invitationSignInRequested ? "signIn" : "signUp");
-    }
-  }, [invitationContext, invitationId, invitationSignInRequested]);
   const invitationSignup = invitationContext && mode === "signUp";
   const { signInMutation, signUpMutation } = useAuthenticationMutations(setVerificationEmail);
   const busy = signInMutation.isPending || signUpMutation.isPending;
   const toggle = useCallback(() => {
     setMode((current) => (current === "signIn" ? "signUp" : "signIn"));
-  }, []);
+  }, [setMode]);
   const showForgotPassword = useCallback(() => setForgotPassword(true), []);
   const showSignIn = useCallback(() => {
     setForgotPassword(false);
     setVerificationEmail(undefined);
     setMode("signIn");
-  }, []);
+  }, [setMode]);
   const submit = useAuthenticationSubmit({ account, mode, signInMutation, signUpMutation });
   const mutation = mode === "signIn" ? signInMutation : signUpMutation;
   const message =
@@ -109,10 +101,9 @@ export function AccountEntry({ account }: { account: AccountState & { status: "s
 
 function useAuthenticationMutations(setVerificationEmail: (email: string) => void) {
   const queryClient = useQueryClient();
+  const signInCommand = useServerFn(signIn);
   const signInMutation = useMutation({
-    mutationFn: useServerFn(signIn) as (
-      input: Parameters<typeof signIn>[0],
-    ) => Promise<AuthenticationResult>,
+    mutationFn: signInCommand,
     onSuccess: async (result, input) => {
       if (result.status !== "ok") return;
       if (result.data.state === "verificationRequired") {
@@ -122,10 +113,9 @@ function useAuthenticationMutations(setVerificationEmail: (email: string) => voi
       await queryClient.invalidateQueries({ queryKey: ["account"] });
     },
   });
+  const signUpCommand = useServerFn(signUp);
   const signUpMutation = useMutation({
-    mutationFn: useServerFn(signUp) as (
-      input: Parameters<typeof signUp>[0],
-    ) => Promise<AuthenticationResult>,
+    mutationFn: signUpCommand,
     onSuccess: async (result, input) => {
       if (result.status !== "ok") return;
       if (result.data.state === "verificationRequired") {
@@ -265,16 +255,6 @@ function accountEntryPresentation(
   return { title: "Create an account", description: "Get your agent operations in one place." };
 }
 
-function readInvitationSignInRequest(): boolean {
-  if (typeof window === "undefined") return false;
-  const historyState: unknown = window.history.state;
-  return (
-    historyState !== null &&
-    typeof historyState === "object" &&
-    Reflect.get(historyState, "paseoInvitationMode") === "sign-in"
-  );
-}
-
 function FooterLink({
   busy,
   onClick,
@@ -384,11 +364,10 @@ export function InvitationEntry({
 }) {
   const queryClient = useQueryClient();
   const handleResult = useAccountCommandResult(queryClient, { clearInvitation: true });
+  const acceptInvitationCommand = useServerFn(acceptInvitation);
   const accept = useMutation({
     mutationKey: ACCOUNT_MUTATION_KEY,
-    mutationFn: useServerFn(acceptInvitation) as (
-      input: Parameters<typeof acceptInvitation>[0],
-    ) => Promise<AccountCommandResult>,
+    mutationFn: acceptInvitationCommand,
     onSuccess: handleResult,
   });
   const leave = useLeaveAccount();
@@ -441,18 +420,16 @@ function useOrganizationCommands() {
   const queryClient = useQueryClient();
   const handleResult = useAccountCommandResult(queryClient);
   const handleCompletion = useAccountCommandResult(queryClient, { clearInvitation: true });
+  const selectOrganizationCommand = useServerFn(selectOrganization);
   const select = useMutation({
     mutationKey: ACCOUNT_MUTATION_KEY,
-    mutationFn: useServerFn(selectOrganization) as (
-      input: Parameters<typeof selectOrganization>[0],
-    ) => Promise<AccountCommandResult>,
+    mutationFn: selectOrganizationCommand,
     onSuccess: handleResult,
   });
+  const createOrganizationCommand = useServerFn(createOrganization);
   const createOrganizationMutation = useMutation({
     mutationKey: ACCOUNT_MUTATION_KEY,
-    mutationFn: useServerFn(createOrganization) as (
-      input: Parameters<typeof createOrganization>[0],
-    ) => Promise<AccountCommandResult>,
+    mutationFn: createOrganizationCommand,
     onSuccess: handleCompletion,
   });
   const leave = useLeaveAccount();
