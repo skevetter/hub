@@ -2478,7 +2478,8 @@ async function notifyIndividualExecution(
       reason: failureReason ?? executionFailureReason(execution) ?? "agent_execution_failed",
       reactionState: execution.reactionState,
     });
-  } else if (execution.status === "succeeded") {
+  }
+  if (execution.status === "succeeded") {
     return notifyAgentExecutionCompleted({
       provider,
       triggerContext: execution.triggerContext,
@@ -2486,14 +2487,13 @@ async function notifyIndividualExecution(
       result: { status: "succeeded" },
       reactionState: execution.reactionState,
     });
-  } else {
-    return notifyAgentExecutionStarted({
-      provider,
-      triggerContext: execution.triggerContext,
-      outputContext: execution.outputContext,
-      reactionState: execution.reactionState,
-    });
   }
+  return notifyAgentExecutionStarted({
+    provider,
+    triggerContext: execution.triggerContext,
+    outputContext: execution.outputContext,
+    reactionState: execution.reactionState,
+  });
 }
 
 function executionFailureReason(execution: AgentExecutionRecord | undefined): string | undefined {
