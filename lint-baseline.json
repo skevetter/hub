@@ -126,7 +126,6 @@
       "eslint(no-console)": 1
     },
     "scripts/cd/verify-install.mjs": {
-      "eslint(complexity)": 1,
       "eslint(no-console)": 1
     },
     "scripts/generate-test-runtime-files.mjs": {
@@ -137,7 +136,6 @@
       "sonarjs(cognitive-complexity)": 3
     },
     "scripts/generate-test-timings.mjs": {
-      "eslint(complexity)": 1,
       "eslint(no-shadow)": 1
     },
     "scripts/test-changed.mjs": {
@@ -155,7 +153,6 @@
       "sonarjs(cognitive-complexity)": 2
     },
     "scripts/test-context.mjs": {
-      "eslint(complexity)": 1,
       "eslint(no-console)": 6
     },
     "scripts/test-parallel.mjs": {
@@ -164,9 +161,7 @@
       "react-hooks(rules-of-hooks)": 1
     },
     "scripts/test-parallel.node-test.mjs": {
-      "eslint(max-depth)": 2,
-      "eslint(no-shadow)": 3,
-      "eslint(no-unsafe-finally)": 1,
+      "eslint(no-shadow)": 2,
       "promise(always-return)": 1
     },
     "scripts/test-receipt.mjs": {
@@ -193,7 +188,6 @@
       "unicorn(no-array-reverse)": 1
     },
     "scripts/test-worker-group.mjs": {
-      "eslint(complexity)": 2,
       "eslint(no-console)": 2
     },
     "src/agent-sessions/index.test.ts": {
@@ -835,7 +829,7 @@
       "typescript(no-non-null-assertion)": 19
     },
     "src/workflows/engine.test.ts": {
-      "typescript(no-non-null-assertion)": 77
+      "typescript(no-non-null-assertion)": 75
     },
     "src/workflows/engine.ts": {
       "eslint(max-lines)": 1

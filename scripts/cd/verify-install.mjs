@@ -3,6 +3,10 @@ import { join, relative, resolve } from "node:path";
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 
+function requiredEntry(entry) {
+  return !entry.dev && !entry.optional && !entry.devOptional;
+}
+
 export function compareInstall(locked, installed) {
   const differences = [];
   for (const [path, version] of Object.entries(installed)) {
@@ -10,8 +14,7 @@ export function compareInstall(locked, installed) {
     if (entry?.version !== version || entry.dev) differences.push(path || "<root>");
   }
   for (const [path, entry] of Object.entries(locked)) {
-    if (entry.dev || entry.optional || entry.devOptional || Object.hasOwn(installed, path))
-      continue;
+    if (!requiredEntry(entry) || Object.hasOwn(installed, path)) continue;
     differences.push(path || "<root>");
   }
   return differences.sort();
