@@ -7,7 +7,8 @@ import { Section } from "../components/app/section.js";
 import { toast } from "../components/app/toast-store.js";
 import { Button } from "../components/ui/button.js";
 import { formValue } from "./account-actions.js";
-import { changePassword } from "./functions.js";
+import { useActiveAccount } from "./active-account.js";
+import { changePassword, selectOrganization } from "./functions.js";
 import { PasswordFields } from "./password-fields.js";
 
 const UNCONFIRMED_TITLE = "Password change not confirmed";
@@ -17,11 +18,15 @@ const UNCONFIRMED_MESSAGE =
 function usePasswordSave() {
   const form = useRef<HTMLFormElement>(null);
   const command = useServerFn(changePassword);
+  const selectCommand = useServerFn(selectOrganization);
+  const { organization } = useActiveAccount();
   const save = useMutation({
     mutationFn: command,
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
       if (result.status !== "ok") return;
       form.current?.reset();
+      // Changing the password replaces the session, and a new session has no active organization.
+      await selectCommand({ data: { organizationId: organization.id } });
       toast({ id: "profile-password-saved", title: "Password changed" });
     },
   });
