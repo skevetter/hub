@@ -69,6 +69,7 @@ import type { Logger } from "pino";
 import { isHubFinishExecutionToolName } from "../hub/protocol.js";
 import { inferredTurnEndResult, TURN_END_SETTLE_MS, TurnEndTracker } from "./turn-end.js";
 import { RunReplyCapture, type OnRunReplyAnswer } from "./reply-capture.js";
+import { sweepDisconnectedDaemons } from "./disconnect-sweep.js";
 
 export interface DaemonDispatchResult {
   execution: AgentExecutionRecord;
@@ -160,6 +161,7 @@ export interface DaemonDispatchLifecycleOptions {
   finishCalls?: FinishCallRegistry;
   publicBaseUrl?: string;
   completionTokenSecret?: string;
+  disconnectGraceMs?: number | undefined;
   test?: {
     logger?: Logger;
     dispatchTimeoutMs?: number;
@@ -218,12 +220,14 @@ export class DaemonDispatchLifecycle {
   private readonly turnEndTimers = new Map<string, () => void>();
   private readonly turnEndRuns = new Set<Promise<void>>();
   private readonly replyCapture: RunReplyCapture | undefined;
+  private readonly bootAt: number;
   private stopping = false;
   private stopRecoveryTimer: (() => void) | undefined;
   private stopRecoveryRun: Promise<void> | undefined;
   readonly finishCalls: FinishCallRegistry;
 
   constructor(private readonly options: DaemonDispatchLifecycleOptions) {
+    this.bootAt = this.now();
     this.finishCalls = options.finishCalls ?? new FinishCallRegistry();
     this.executionCapabilities = options.executionCapabilities ?? new OutputExecutorRegistry();
     this.providersByName = new Map(
@@ -247,9 +251,7 @@ export class DaemonDispatchLifecycle {
       return;
     this.stopRecoveryTimer = this.scheduleDeadline(async () => {
       this.stopRecoveryTimer = undefined;
-      this.stopRecoveryRun = this.recoverStopInterrupts().catch((error: unknown) =>
-        this.report(error, "daemon.execution.stop-recovery", {}),
-      );
+      this.stopRecoveryRun = this.runPeriodicRecovery();
       try {
         await this.stopRecoveryRun;
       } finally {
@@ -257,6 +259,34 @@ export class DaemonDispatchLifecycle {
         this.startStopInterruptRecovery();
       }
     }, STOP_RECOVERY_INTERVAL_MS);
+  }
+
+  private async runPeriodicRecovery(): Promise<void> {
+    await this.recoverStopInterrupts().catch((error: unknown) =>
+      this.report(error, "daemon.execution.stop-recovery", {}),
+    );
+    const graceMs = this.options.disconnectGraceMs ?? 0;
+    if (this.stopping || graceMs <= 0) return;
+    await this.sweepDisconnectedDaemons(graceMs).catch((error: unknown) =>
+      this.report(error, "daemon.execution.disconnect-sweep", {}),
+    );
+  }
+
+  private sweepDisconnectedDaemons(graceMs: number): Promise<void> {
+    const hasConnection = (daemonId: string) =>
+      this.options.connectionForDaemon(daemonId) !== undefined;
+    return sweepDisconnectedDaemons({
+      database: this.options.database,
+      hasConnection,
+      failExecution: async (executionId, daemonId) => {
+        if (this.activeExecutionDispatches.has(executionId) || hasConnection(daemonId)) return;
+        await this.failAgentExecution(executionId, "daemon_disconnected");
+      },
+      graceMs,
+      bootAt: this.bootAt,
+      now: () => this.now(),
+      logger: this.logger,
+    });
   }
 
   async stop(): Promise<void> {

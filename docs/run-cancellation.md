@@ -66,6 +66,16 @@ includes a note. Repeating the HTTP request returns current state. Use Activity 
 confirm a new interrupt for a canceled run. A caller without stop permission
 receives HTTP 403. An out-of-organization run returns HTTP 404.
 
+## When a daemon disconnects
+
+If the daemon reconnects within the grace period and the run is still active,
+Hub resumes the run. Otherwise, Hub fails it with `daemon_disconnected` once
+the grace period has elapsed. The grace period starts at the later of the
+disconnect time and Hub startup. The run's normal deadlines still apply.
+
+`PASEO_HUB_DAEMON_DISCONNECT_GRACE_MINUTES` defaults to 15 when unset or blank.
+Set it to a whole number from 1 to 60 minutes, or to `0` to turn this off.
+
 ## Roll back to build 17
 
 Rolling back below the first Stop build preserves existing data. On build 17,

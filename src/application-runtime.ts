@@ -92,6 +92,7 @@ export interface ApplicationCompositionOptions {
   providerApplications?: ProviderApplications;
   publicBaseUrl?: string;
   completionTokenSecret?: string;
+  disconnectGraceMs?: number | undefined;
   testTriggerRoutes?: boolean;
   daemonConnections?: DaemonConnections;
   githubNotifications?: GitHubNotificationsOptions;
@@ -223,6 +224,7 @@ function hubApplicationSettings(
       ? {}
       : { completionTokenSecret: options.completionTokenSecret }),
     outputRegistry,
+    disconnectGraceMs: options.disconnectGraceMs,
     ...(options.daemonConnections === undefined
       ? {}
       : { daemonConnections: options.daemonConnections }),

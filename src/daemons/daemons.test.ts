@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { DaemonDispatchFailure } from "./index.js";
+import { DaemonDispatchLifecycle } from "./lifecycle.js";
 import { DaemonResponseLostError } from "./protocol.js";
+import { ActiveDaemonRegistry } from "./registry.js";
 import { ENROLLMENT_LIFETIME_MS } from "./registration.js";
 import { HubHarness } from "./test-utils/hub-harness.js";
 import { currentProjectConfigurationFiles } from "../test-utils/current-project-configuration.js";
@@ -2011,6 +2013,121 @@ describe("daemon enrollment and execution", () => {
       (error: unknown) =>
         error instanceof DaemonDispatchFailure && error.reason === "daemon_unreachable",
     );
+  });
+
+  describe("daemon disconnect grace", () => {
+    const graceMs = 2 * 60_000;
+
+    async function settledRecovery(results: readonly { type: string; value: unknown }[]) {
+      const attempt = await vi.waitFor(() => {
+        const first = results[0];
+        assert.equal(first?.type, "return");
+        return first;
+      });
+      await attempt?.value;
+    }
+
+    async function dropDuringSpawn() {
+      const daemonId = await hub.connectDaemon();
+      hub.holdSpawnAcknowledgement();
+      const dispatch = hub.beginDispatch();
+      const lost = assert.rejects(dispatch, DaemonResponseLostError);
+      await hub.spawnBegins();
+      const execution = await hub.pendingExecution();
+      await hub.disconnectDaemon();
+      await hub.observeOfflinePresence();
+      await hub.stampDisconnectAtClock();
+      await lost;
+      return { daemonId, executionId: execution.id };
+    }
+
+    it("fails an offline run once and never re-dispatches it on reconnect", async () => {
+      await hub.restartAppWithoutDaemonReconnect(graceMs);
+      const { executionId } = await dropDuringSpawn();
+      await hub.advanceDispatchTime(graceMs);
+      await hub.failureNotified();
+      const failed = await hub.execution(executionId);
+      assert.equal(failed.status, "failed");
+      assert.deepEqual(failed.result, { status: "failed", reason: "daemon_disconnected" });
+      await hub.advanceDispatchTime(60_000);
+      assert.equal(hub.failureHookCount(), 1);
+
+      const recover = vi.spyOn(DaemonDispatchLifecycle.prototype, "recoverDaemon");
+      try {
+        const creates = hub.createdAgentRequestCount();
+        await hub.reconnectDaemon();
+        await settledRecovery(recover.mock.results);
+        assert.equal(hub.createdAgentRequestCount(), creates);
+        assert.equal((await hub.execution(executionId)).status, "failed");
+        assert.equal(hub.failureHookCount(), 1);
+      } finally {
+        recover.mockRestore();
+      }
+    });
+
+    it("re-dispatches a run on reconnect inside grace and keeps it running", async () => {
+      await hub.restartAppWithoutDaemonReconnect(graceMs);
+      const { executionId } = await dropDuringSpawn();
+      await hub.advanceDispatchTime(60_000);
+      assert.equal((await hub.execution(executionId)).status, "spawning");
+
+      await hub.reconnectDaemon();
+      await hub.waitForRecoveredExecution(executionId, "running");
+      await hub.waitForDeliveredPrompts(1);
+      await hub.advanceDispatchTime(graceMs);
+      assert.equal((await hub.execution(executionId)).status, "running");
+      assert.equal(hub.failureHookCount(), 0);
+    });
+
+    it("keeps a run if a connection becomes visible at the final failure check", async () => {
+      await hub.restartAppWithoutDaemonReconnect(graceMs);
+      const { daemonId, executionId } = await dropDuringSpawn();
+      hub.advanceDispatchClock(60_000);
+      await hub.reconnectDaemon();
+      await hub.waitForRecoveredExecution(executionId, "running");
+      await hub.waitForDeliveredPrompts(1);
+
+      const connection = vi
+        .spyOn(ActiveDaemonRegistry.prototype, "connection")
+        .mockReturnValueOnce(undefined)
+        .mockReturnValueOnce(undefined);
+      try {
+        await hub.advanceDispatchTime(graceMs);
+        assert.deepEqual(connection.mock.calls.slice(0, 3), [[daemonId], [daemonId], [daemonId]]);
+        assert.ok(connection.mock.results[2]?.value);
+        assert.equal((await hub.execution(executionId)).status, "running");
+        assert.equal(hub.failureHookCount(), 0);
+      } finally {
+        connection.mockRestore();
+      }
+    });
+
+    it("keeps a run offline past grace while its recovery is in flight", async () => {
+      await hub.restartAppWithoutDaemonReconnect(graceMs);
+      const { executionId } = await dropDuringSpawn();
+      hub.advanceDispatchClock(60_000);
+      hub.holdRecoveryRefresh(executionId);
+      try {
+        await hub.reconnectDaemon();
+        await hub.recoveryRefreshBegins();
+        await hub.disconnectDaemon();
+        await hub.observeOfflinePresence();
+        await hub.stampDisconnectAtClock();
+        await hub.advanceDispatchTime(graceMs);
+        assert.equal((await hub.execution(executionId)).status, "spawning");
+        assert.equal(hub.failureHookCount(), 0);
+      } finally {
+        hub.releaseRecoveryRefresh();
+      }
+    });
+
+    it.each([0, undefined])("keeps offline runs when the option is %j", async (grace) => {
+      if (grace !== undefined) await hub.restartAppWithoutDaemonReconnect(grace);
+      const { executionId } = await dropDuringSpawn();
+      await hub.advanceDispatchTime(graceMs * 2);
+      assert.equal((await hub.execution(executionId)).status, "spawning");
+      assert.equal(hub.failureHookCount(), 0);
+    });
   });
 
   it("claims singular durable handoff failures immediately", async () => {

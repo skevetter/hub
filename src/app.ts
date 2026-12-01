@@ -91,6 +91,7 @@ export interface HubRuntimeOptions {
   daemonClock?: DaemonClock;
   executionDeadlineClock?: ExecutionDeadlineClock;
   dispatchTimeoutMs?: number;
+  disconnectGraceMs?: number | undefined;
   browserOrganizationAccess?: BrowserOrganizationAccess;
   daemonConnections?: DaemonConnections;
   /** Polls GitHub notifications with a Hub-level token. Omitted: the source is off. */
@@ -754,6 +755,7 @@ function createAppDaemonModule(
     options.executionDeadlineClock !== undefined || options.dispatchTimeoutMs !== undefined;
   return createDaemonModule({
     database: options.database,
+    disconnectGraceMs: options.disconnectGraceMs,
     connectionForDaemon: (id) => daemonConnections.connection(id),
     executionCapabilities: outputRegistry,
     ...(options.runTimeline === undefined ? {} : { timeline: options.runTimeline }),
