@@ -116,10 +116,7 @@ test("a file that was queued or collected but never ended is unfinished", () => 
     line("start", "ok.test.ts"),
     line("end", "ok.test.ts"),
   ].join("");
-  assert.deepEqual(unfinishedFiles(text), [
-    "stuck-import.test.ts",
-    "hangs-after-collect.test.ts",
-  ]);
+  assert.deepEqual(unfinishedFiles(text), ["stuck-import.test.ts", "hangs-after-collect.test.ts"]);
 });
 
 test("the shard environment sends progress to the report directory as an absolute path", () => {
