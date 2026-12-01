@@ -7,6 +7,7 @@ import {
   RunDetailUnavailable,
   RunDetailView,
   progressMessageLabel,
+  progressMessageIsSetting,
 } from "./run-detail.js";
 import { formatAbsolute } from "../components/app/relative-time.js";
 import { timelineRows } from "./run-timeline-view.js";
@@ -245,13 +246,13 @@ describe("run timeline UI", () => {
     assert.match(markup, />Tool finished</u);
     assert.match(markup, />Tool running</u);
     const { facts, technical } = splitTechnicalDetails(markup);
-    for (const label of ["Status", "Started", "Duration", "Progress message"])
+    for (const label of ["Status", "Started", "Duration"])
       assert.ok(facts.includes(`>${label}</dt>`));
-    for (const label of ["Source", "Run ID", "Activity"]) {
+    for (const label of ["Source", "Run ID", "Activity", "Progress message"]) {
       assert.ok(technical.includes(`>${label}</dt>`));
       assert.ok(!facts.includes(`>${label}</dt>`));
     }
-    assert.match(markup, /Not posted: this Hub has progress messages off/u);
+    assert.match(technical, /Not posted: this Hub has progress messages off/u);
   });
 
   it.each([
@@ -401,6 +402,68 @@ describe("run timeline UI", () => {
         new RegExp(`>${connection}<`, "u"),
       );
     assert.equal(renderToStaticMarkup(<ConnectionPill connection={null} />), "");
+  });
+
+  it("shows repository and queue time only when meaningful", () => {
+    const base = runDetailFixture;
+    assert.match(render(base), />Repository<\/dt>/u);
+    assert.doesNotMatch(
+      render({ ...base, run: { ...base.run, repo: null } }),
+      />Repository<\/dt>/u,
+    );
+    for (const [offset, expected] of [
+      [0, false],
+      [1000, false],
+      [1001, true],
+    ] as const) {
+      const receivedAt = new Date(Date.parse(base.run.createdAt) - offset).toISOString();
+      const markup = render({ ...base, run: { ...base.run, receivedAt } });
+      assert.equal(/>Received<\/dt>/u.test(markup), expected);
+    }
+  });
+
+  it("shows a failure reason exactly once in Result or facts", () => {
+    const base = runDetailFixture;
+    const agent = base.steps[0];
+    assert.ok(agent);
+    for (const isAgent of [true, false]) {
+      const detail: RunDetailSnapshot = {
+        ...base,
+        run: { ...base.run, status: "failed", failureReason: "Unique failure reason" },
+        timeline: { ...base.timeline, status: "failed" },
+        steps: [{ ...agent, isAgent, status: "failed" }],
+      };
+      const markup = render(detail);
+      assert.equal(markup.split("Unique failure reason").length - 1, 1);
+      assert.equal(/>Failure reason<\/dt>/u.test(markup), !isAgent);
+      assert.equal(/>Result<\/h2>/u.test(markup), isAgent);
+    }
+  });
+
+  it("moves only progress settings to technical details", () => {
+    const base = runDetailFixture;
+    for (const enabled of [true, false]) {
+      const detail = { ...base, progressMessagesEnabled: enabled };
+      assert.equal(progressMessageIsSetting(detail), true);
+      const { facts, technical } = splitTechnicalDetails(render(detail));
+      assert.doesNotMatch(facts, />Progress message<\/dt>/u);
+      assert.match(technical, />Progress message<\/dt>/u);
+      assert.ok(technical.includes(progressMessageLabel(detail)));
+    }
+    const cases: RunDetailSnapshot[] = [
+      { ...base, progressUnavailable: true },
+      ...(["active", "gone", "pending", "refused"] as const).map((state) =>
+        Object.assign({}, base, {
+          progress: { provider: "github" as const, state, failure: null },
+        }),
+      ),
+    ];
+    for (const detail of cases) {
+      assert.equal(progressMessageIsSetting(detail), false);
+      const { facts, technical } = splitTechnicalDetails(render(detail));
+      assert.match(facts, />Progress message<\/dt>/u);
+      assert.doesNotMatch(technical, />Progress message<\/dt>/u);
+    }
   });
 
   it("describes progress only from the stored provider, state and fixed failure codes", () => {
