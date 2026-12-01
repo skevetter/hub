@@ -3,6 +3,13 @@ import type { SlackPickerChoices } from "../src/triggers/slack/picker-types.js";
 import { test } from "./app.js";
 import { OrganizationTriggers } from "./helpers/triggers.js";
 
+async function openSlackDraft(page: Page) {
+  await page.getByRole("link", { name: "New trigger" }).click();
+  await expect(page).toHaveURL(/\/triggers\/new\/edit$/u);
+  await expect(page.getByRole("radio", { name: "Form", exact: true })).toBeChecked();
+  await expect(page.getByRole("heading", { name: "The event" })).toBeVisible();
+}
+
 function isPickerRequest(url: URL): boolean {
   return (
     url.pathname.startsWith("/_serverFn/") &&
@@ -80,7 +87,7 @@ test("searches Slack channels by name and ID and saves only IDs", async ({ hub, 
   await page.route(isPickerRequest, (route) =>
     route.fulfill({ json: { result: { status: "ok", data: channelChoices } } }),
   );
-  await triggers.startNew();
+  await openSlackDraft(page);
   await configureSlackTrigger(triggers, daemon);
 
   await expect(page.getByText("Showing part of this workspace.", { exact: false })).toBeVisible();
@@ -108,7 +115,7 @@ test("keeps manual Slack filters usable without discovery scopes", async ({ hub,
   await hub.seedSlackConnection("owner", "other-slack", "Other Slack");
   const triggers = new OrganizationTriggers(page);
   await triggers.open();
-  await triggers.startNew();
+  await openSlackDraft(page);
   await page.getByRole("combobox", { name: "When this happens" }).click();
   await page.locator('[role="option"][data-value="slack.mention"]').click();
   await page.getByRole("combobox", { name: "Connection", exact: true }).click();
@@ -151,7 +158,7 @@ test("keeps manual Slack filters usable when choices are empty or unavailable", 
   await page.route(isPickerRequest, (route) =>
     route.fulfill({ json: { result: { status: "ok", data: choices } } }),
   );
-  await triggers.startNew();
+  await openSlackDraft(page);
   await expect(page.getByText("No channels found. Enter IDs manually.")).toBeVisible();
   const channels = page.getByLabel("Channels", { exact: true });
   const picker = page.getByRole("combobox", { name: "Add channel" });
@@ -187,7 +194,7 @@ test("ignores a late Slack picker response after switching connections", async (
   try {
     const [first] = await Promise.all([
       page.waitForRequest((request) => isPickerRequest(new URL(request.url()))),
-      triggers.startNew(),
+      openSlackDraft(page),
     ]);
     await expect(page.getByText("Loading Slack choices...")).toBeVisible();
     await connection.click();
