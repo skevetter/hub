@@ -289,7 +289,7 @@
     "src/db/memory.ts": {
       "eslint(max-lines)": 1,
       "eslint(max-params)": 2,
-      "typescript(no-non-null-assertion)": 20
+      "typescript(no-non-null-assertion)": 11
     },
     "src/db/migrations.integration.test.ts": {
       "hub-ratchet(oxlint-disable)": 1,
