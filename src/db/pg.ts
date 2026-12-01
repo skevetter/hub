@@ -2377,11 +2377,23 @@ class PgDatabase implements Database {
     await query(this.pool, `update daemons set last_seen_at = now() where id = $1`, [id]);
   }
 
-  async setDaemonPresence(id: string, presence: "offline" | "connected"): Promise<void> {
+  async setDaemonPresence(
+    id: string,
+    presence: "offline" | "connected",
+    connectionId?: string,
+  ): Promise<void> {
+    if (presence === "connected") {
+      await query(
+        this.pool,
+        `update daemons set presence = 'connected', connection_id = $2, connected_at = now() where id = $1`,
+        [id, connectionId ?? null],
+      );
+      return;
+    }
     await query(
       this.pool,
-      `update daemons set presence = $2, connected_at = case when $2 = 'connected' then now() else connected_at end, disconnected_at = case when $2 = 'offline' then now() else disconnected_at end where id = $1`,
-      [id, presence],
+      `update daemons set presence = 'offline', connection_id = null, disconnected_at = now() where id = $1 and connection_id is not distinct from $2`,
+      [id, connectionId ?? null],
     );
   }
 
@@ -2401,7 +2413,7 @@ class PgDatabase implements Database {
   async revokeDaemon(id: string): Promise<boolean> {
     return this.pool.transaction(async (client) => {
       const rows = await client.query(
-        `update daemons set status = 'revoked', presence = 'offline', disconnected_at = now()
+        `update daemons set status = 'revoked', presence = 'offline', connection_id = null, disconnected_at = now()
          where id = $1 and status = 'active' returning id`,
         [id],
       );

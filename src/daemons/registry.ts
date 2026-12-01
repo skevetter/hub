@@ -59,6 +59,7 @@ interface ActiveSocket {
   agents: DaemonAgents;
   terminals: DaemonTerminals;
   generation: number;
+  connectionId: string;
   socket: WebSocket;
   daemon: DaemonRecord;
   ready: boolean;
@@ -150,6 +151,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       ),
       terminals: new DaemonTerminals((frame) => socket.send(frame)),
       generation: ++this.generation,
+      connectionId: randomUUID(),
       socket,
       daemon,
       ready: false,
@@ -175,7 +177,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     this.active.delete(daemonId);
     this.rejectGeneration(daemonId, active.generation);
     const write = active.presenceReady.then(() =>
-      this.database.setDaemonPresence(daemonId, "offline"),
+      this.database.setDaemonPresence(daemonId, "offline", active.connectionId),
     );
     this.presenceWrites.add(write);
     void write.then(
@@ -471,7 +473,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     active.ready = true;
     const write = Promise.all([
       this.database.touchDaemon(active.daemon.id),
-      this.database.setDaemonPresence(active.daemon.id, "connected"),
+      this.database.setDaemonPresence(active.daemon.id, "connected", active.connectionId),
       info === undefined
         ? undefined
         : this.database.setDaemonVersion(active.daemon.id, info.version),

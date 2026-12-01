@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, it, vi } from "vitest";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
-import type { DaemonRecord } from "../db/types.js";
+import type { DaemonRecord, Database } from "../db/types.js";
 import { classifyFailure } from "../failures/index.js";
 import { HubDaemonHelloSchema } from "../hub/protocol.js";
 import { createLogger } from "../logger.js";
@@ -56,7 +56,7 @@ describe("daemon socket deadlines", () => {
       createdAt: now,
     };
     const stream = new FailureLogStream();
-    const setDaemonPresence = vi.fn(async (): Promise<void> => undefined);
+    const setDaemonPresence = vi.fn<Database["setDaemonPresence"]>(async () => undefined);
     const setDaemonVersion = vi.fn(
       async (_id: string, _version: string | null): Promise<void> => undefined,
     );
@@ -150,7 +150,7 @@ describe("daemon socket deadlines", () => {
   });
 
   it("reports a disconnect once per socket generation and ignores a replaced socket", async () => {
-    const { registry, daemon, socket } = setup(true);
+    const { registry, daemon, socket, setDaemonPresence } = setup(true);
     const disconnected = vi.fn<(record: DaemonRecord) => void>();
     const unsubscribe = registry.onDisconnected(disconnected);
 
@@ -170,6 +170,15 @@ describe("daemon socket deadlines", () => {
     reconnected.emit("close", 1000, Buffer.alloc(0));
     await registry.stop();
     assert.deepEqual(disconnected.mock.calls, [[daemon], [daemon]]);
+    const firstId = z.uuid().parse(setDaemonPresence.mock.calls[0]?.[2]);
+    const secondId = z.uuid().parse(setDaemonPresence.mock.calls[2]?.[2]);
+    assert.notEqual(firstId, secondId);
+    assert.deepEqual(setDaemonPresence.mock.calls, [
+      [daemon.id, "connected", firstId],
+      [daemon.id, "offline", firstId],
+      [daemon.id, "connected", secondId],
+      [daemon.id, "offline", secondId],
+    ]);
     unsubscribe();
   });
 

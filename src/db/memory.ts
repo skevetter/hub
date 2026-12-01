@@ -2283,6 +2283,7 @@ class MemoryDatabase implements Database {
   private readonly enrollmentTokens = new Map<string, EnrollmentTokenRecord>();
   private readonly cliAuthorizations = new Map<string, MemoryCliAuthorization>();
   private readonly daemons = new Map<string, DaemonRecord>();
+  private readonly daemonConnectionIds = new Map<string, string>();
   private readonly organizationEntitlements = new Map<string, OrganizationEntitlementsRecord>();
   private readonly entitlementChanges: EntitlementChangeRecord[] = [];
   private readonly organizationUsage = new Map<string, OrganizationUsageRecord>();
@@ -5214,10 +5215,16 @@ class MemoryDatabase implements Database {
       if (value) this.daemons.set(id, { ...value, lastSeenAt: new Date() });
     });
   }
-  async setDaemonPresence(id: string, presence: "offline" | "connected") {
+  async setDaemonPresence(id: string, presence: "offline" | "connected", connectionId?: string) {
     return this.withAdvisoryLock(interactiveSessionLock, async () => {
       const value = this.daemons.get(id);
       if (!value) return;
+      if (presence === "offline" && this.daemonConnectionIds.get(id) !== connectionId) return;
+      if (presence === "connected" && connectionId !== undefined) {
+        this.daemonConnectionIds.set(id, connectionId);
+      } else {
+        this.daemonConnectionIds.delete(id);
+      }
       this.daemons.set(id, {
         ...value,
         presence,
@@ -5245,6 +5252,7 @@ class MemoryDatabase implements Database {
     return this.withAdvisoryLock(interactiveSessionLock, async () => {
       const value = this.daemons.get(id);
       if (!value || value.status === "revoked") return false;
+      this.daemonConnectionIds.delete(id);
       this.daemons.set(id, {
         ...value,
         status: "revoked",

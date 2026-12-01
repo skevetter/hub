@@ -1761,7 +1761,11 @@ export interface Database
     slug: string,
   ): Promise<DaemonWriteResult>;
   touchDaemon(id: string): Promise<void>;
-  setDaemonPresence(id: string, presence: "offline" | "connected"): Promise<void>;
+  setDaemonPresence(
+    id: string,
+    presence: "offline" | "connected",
+    connectionId?: string,
+  ): Promise<void>;
   setDaemonVersion(id: string, version: string | null): Promise<void>;
   setDaemonPermissions(id: string, permissions: string[]): Promise<DaemonRecord | undefined>;
   revokeDaemon(id: string): Promise<boolean>;

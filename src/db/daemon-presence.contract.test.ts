@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { afterAll, beforeAll, beforeEach, describe, it, vi } from "vitest";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
+import { createMemoryDatabase } from "./memory.js";
+import { createDatabase } from "./pg.js";
+import { postgresDatabaseRuntime, type DatabaseRuntime } from "./runtime/index.js";
+import type { Database } from "./types.js";
+
+describe.each(["memory", "PostgreSQL"])("%s daemon presence", (backend) => {
+  const organizationId = "daemon-presence";
+  let database: Database;
+  let runtime: DatabaseRuntime | undefined;
+  let postgres: StartedPostgreSqlContainer | undefined;
+  let daemonId: string;
+
+  beforeAll(async () => {
+    if (backend === "memory") {
+      database = createMemoryDatabase({ organizationIds: [organizationId] });
+      return;
+    }
+    postgres = await testPostgresContainer().start();
+    const bundle = await postgresDatabaseRuntime(postgres.getConnectionUri());
+    runtime = bundle.runtime;
+    await runtime.migrate();
+    await runtime.query("insert into organization (id, name, slug) values ($1, $1, $1)", [
+      organizationId,
+    ]);
+    database = createDatabase(runtime, bundle.locks);
+  }, 120_000);
+
+  afterAll(async () => {
+    try {
+      await runtime?.close();
+    } finally {
+      await postgres?.stop();
+    }
+  }, 120_000);
+
+  beforeEach(async () => {
+    daemonId = await enrollDaemon(database, organizationId);
+  });
+
+  it("ignores a late close from an older connection after reconnect", async () => {
+    const older = randomUUID();
+    const current = randomUUID();
+    await database.setDaemonPresence(daemonId, "connected", older);
+    await database.setDaemonPresence(daemonId, "connected", current);
+    const before = await database.findDaemonById(daemonId);
+
+    await database.setDaemonPresence(daemonId, "offline", older);
+
+    const after = await database.findDaemonById(daemonId);
+    assert.equal(after?.presence, "connected");
+    assert.deepEqual(after, before);
+  });
+
+  it("closes the current connection and clears its id", async () => {
+    const current = randomUUID();
+    await database.setDaemonPresence(daemonId, "connected", current);
+    await database.setDaemonPresence(daemonId, "offline", current);
+    const disconnected = await database.findDaemonById(daemonId);
+    assert.equal(disconnected?.presence, "offline");
+    assert.ok(disconnected.disconnectedAt);
+    await database.setDaemonPresence(daemonId, "offline", current);
+    assert.deepEqual(await database.findDaemonById(daemonId), disconnected);
+  });
+
+  it("allows an id-less close only for legacy presence", async () => {
+    if (runtime === undefined) {
+      await database.setDaemonPresence(daemonId, "connected");
+    } else {
+      await runtime.query("update daemons set presence = 'connected' where id = $1", [daemonId]);
+    }
+    await database.setDaemonPresence(daemonId, "offline", randomUUID());
+    assert.equal((await database.findDaemonById(daemonId))?.presence, "connected");
+    await database.setDaemonPresence(daemonId, "offline");
+    assert.equal((await database.findDaemonById(daemonId))?.presence, "offline");
+
+    await database.setDaemonPresence(daemonId, "connected", randomUUID());
+    await database.setDaemonPresence(daemonId, "offline");
+    assert.equal((await database.findDaemonById(daemonId))?.presence, "connected");
+  });
+
+  it("ignores stale closes across two interleaved reconnects", async () => {
+    const first = randomUUID();
+    const second = randomUUID();
+    const third = randomUUID();
+    await database.setDaemonPresence(daemonId, "connected", first);
+    await database.setDaemonPresence(daemonId, "connected", second);
+    await database.setDaemonPresence(daemonId, "offline", first);
+    assert.equal((await database.findDaemonById(daemonId))?.presence, "connected");
+
+    await database.setDaemonPresence(daemonId, "connected", third);
+    const before = await database.findDaemonById(daemonId);
+    await database.setDaemonPresence(daemonId, "offline", second);
+    await database.setDaemonPresence(daemonId, "offline", first);
+    assert.deepEqual(await database.findDaemonById(daemonId), before);
+
+    await database.setDaemonPresence(daemonId, "offline", third);
+    assert.equal((await database.findDaemonById(daemonId))?.presence, "offline");
+  });
+
+  it.skipIf(backend !== "PostgreSQL")(
+    "checks ownership and closes in a single SQL statement",
+    async () => {
+      assert.ok(runtime);
+      const current = randomUUID();
+      await database.setDaemonPresence(daemonId, "connected", current);
+      const query = vi.spyOn(runtime, "query");
+      try {
+        await database.setDaemonPresence(daemonId, "offline", current);
+        assert.equal(query.mock.calls.length, 1);
+        const [statement, params] = query.mock.calls[0] ?? [];
+        assert.match(
+          statement ?? "",
+          /^update daemons\b.*where id = \$1 and connection_id is not distinct from \$2$/isu,
+        );
+        assert.deepEqual(params, [daemonId, current]);
+      } finally {
+        query.mockRestore();
+      }
+    },
+  );
+});
+
+async function enrollDaemon(database: Database, organizationId: string): Promise<string> {
+  const id = randomUUID();
+  const now = new Date();
+  await database.issueEnrollmentToken({
+    id,
+    verifier: id,
+    organizationId,
+    expiresAt: new Date(now.getTime() + 60_000),
+    consumedAt: null,
+  });
+  const daemon = await database.enrollDaemon({
+    daemonId: id,
+    tokenVerifier: id,
+    idempotencyKey: id,
+    serverId: id,
+    daemonPublicKey: id,
+    credentialVerifier: id,
+    permissions: ["hub.execute"],
+    now,
+  });
+  assert.ok(daemon && "id" in daemon);
+  return daemon.id;
+}
