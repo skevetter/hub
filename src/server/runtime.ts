@@ -21,6 +21,7 @@ import type { HomeDashboard } from "../home/dashboard.js";
 import type { RunStream } from "../run-stream/index.js";
 import type { InteractiveSessionService } from "../interactive-sessions/service.js";
 import type { InteractiveSessionStream } from "../interactive-sessions/stream.js";
+import type { SlackDeliveryHealth } from "../triggers/slack/source/health.js";
 
 /**
  * The public plan catalog shape is billing's own: `src/billing/public-catalog.ts` decides which
@@ -89,6 +90,7 @@ export interface ApplicationRuntime {
    * server-side guard refuses non-operators regardless of this being wired. */
   operatorConsole: OperatorConsole | null;
   providerApplications: ProviderApplications | null;
+  slackHealth?(): SlackDeliveryHealth;
   testTriggerRoutes: boolean;
   auth(request: Request): Promise<Response>;
   browserAccount?(request: Request): Promise<Response>;
@@ -165,6 +167,13 @@ export function getApplication(): Promise<ApplicationRuntime> {
 
 export async function handleAuth(request: Request): Promise<Response> {
   return (await getApplication()).auth(request);
+}
+
+export async function handleSlackHealth(): Promise<Response> {
+  const health: SlackDeliveryHealth = (await getApplication()).slackHealth?.() ?? { state: "none" };
+  const healthy =
+    health.state === "connected" || health.state === "connecting" || health.state === "none";
+  return Response.json(health, { status: healthy ? 200 : 503 });
 }
 
 export async function handleWebhook(request: Request): Promise<Response> {
