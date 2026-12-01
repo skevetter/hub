@@ -106,7 +106,7 @@
     "jsx-a11y/no-redundant-roles": "off",
     "jsx-a11y/interactive-supports-focus": "error",
 
-    "react/set-state-in-effect": "off",
+    "react/set-state-in-effect": "error",
     "react/refs": "error",
     "react/purity": "error",
     "react/hooks": "error",

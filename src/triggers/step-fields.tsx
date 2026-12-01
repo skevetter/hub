@@ -1,13 +1,6 @@
 /* oxlint-disable eslint-plugin-react-perf/jsx-no-new-function-as-prop, eslint-plugin-react-perf/jsx-no-new-object-as-prop, eslint-plugin-react-perf/jsx-no-new-array-as-prop -- the controls bind one trigger form */
 import { MessageSquareText, SquareTerminal } from "lucide-react";
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactElement,
-} from "react";
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactElement } from "react";
 
 import { CheckboxField } from "../components/app/checkbox-field.js";
 import { Combobox, type ComboboxOption } from "../components/app/combobox.js";
@@ -63,9 +56,11 @@ function stepHasError(props: StepFieldProps, fields: readonly TriggerStepField[]
  */
 export function useFlaggedOpen(flagged: boolean, initial: boolean) {
   const [open, setOpen] = useState(initial || flagged);
-  useEffect(() => {
+  const [wasFlagged, setWasFlagged] = useState(flagged);
+  if (flagged !== wasFlagged) {
+    setWasFlagged(flagged);
     if (flagged) setOpen(true);
-  }, [flagged]);
+  }
   return [open, setOpen] as const;
 }
 

@@ -7,11 +7,12 @@ import { afterDelay, PENDING_CUE_DELAY_MS } from "./pending-delay.js";
 function useDelayed(active: boolean, ms: number): boolean {
   const [elapsed, setElapsed] = useState(false);
   useEffect(() => {
-    if (!active) {
+    if (!active) return undefined;
+    const cancel = afterDelay(ms, () => setElapsed(true));
+    return () => {
+      cancel();
       setElapsed(false);
-      return undefined;
-    }
-    return afterDelay(ms, () => setElapsed(true));
+    };
   }, [active, ms]);
   return active && elapsed;
 }
