@@ -1055,7 +1055,7 @@ class PgDatabase implements Database {
           "select * from trigger_runs where id = $1",
           [id],
         );
-        const run = selected.rows[0]!;
+        const run = requireReturnedRow(selected.rows[0], "selected trigger run");
         const record = toTriggerRunRecord(run);
         if (record.outcome !== "accepted") throw new Error("trigger branch outcome conflict");
         return { run: record, created: admission.created };
@@ -1085,7 +1085,9 @@ class PgDatabase implements Database {
             "select * from trigger_runs where id = $1",
             [requiredExistingRun(marked.runId)],
           );
-          const record = toTriggerRunRecord(selected.rows[0]!);
+          const record = toTriggerRunRecord(
+            requireReturnedRow(selected.rows[0], "selected trigger run"),
+          );
           if (record.outcome !== "rejected") throw new Error("trigger branch outcome conflict");
           return { run: record, created: false };
         }
