@@ -11,6 +11,7 @@ import type { NormalizedGitHubEvent } from "../../auth/github-events.js";
 import type { GitHubAuth } from "../../auth/github.js";
 import { isAcceptedTriggerProviderMatch } from "../index.js";
 import { createUnlimitedEntitlementsService } from "../../entitlements/test-utils.js";
+import { retryAdvice } from "../../failures/index.js";
 
 describe("GitHub Phase 1 trigger provider", () => {
   it("retries reaction cleanup before posting an execution-limit notice", async () => {
@@ -398,6 +399,38 @@ describe("GitHub Phase 1 trigger provider", () => {
       },
     ]);
   });
+
+  it.each(["create", "delete"] as const)(
+    "treats reaction %s 410 as permanent while 404 settles",
+    async (operation) => {
+      let status = 404;
+      const octokit = new Octokit({
+        request: {
+          fetch: async () => Response.json({ message: "unavailable" }, { status }),
+        },
+      });
+      const reactions = createGitHubReactionClient({
+        createInstallationOctokit: async () => octokit,
+      });
+      const target = {
+        installationId: 42,
+        repo: "owner/repository",
+        subject: { kind: "issue_comment" as const, commentId: 123 },
+      };
+      const deliver = () =>
+        operation === "create"
+          ? reactions.createReaction({ ...target, content: "+1" })
+          : reactions.deleteReaction({ ...target, reactionId: 99 });
+
+      assert.equal(await deliver(), operation === "create" ? null : undefined);
+      status = 410;
+      await assert.rejects(deliver, (error: unknown) => {
+        assert.equal(Reflect.get(Object(error), "status"), 410);
+        assert.equal(retryAdvice(error).retryable, false);
+        return true;
+      });
+    },
+  );
 
   it("exposes safe issue and pull-request item context without the raw webhook", async () => {
     const { project, revision, store } = await activeConfiguration();
