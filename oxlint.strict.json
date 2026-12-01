@@ -13,6 +13,7 @@
     ],
     "sonarjs/cognitive-complexity": ["error", 15],
     "hub-strict/max-return-values": ["error", { "max": 3 }],
+    "default-case": "error",
     "typescript/switch-exhaustiveness-check": "error",
     "typescript/only-throw-error": "error",
     "typescript/return-await": "error",
@@ -21,7 +22,11 @@
     "typescript/consistent-type-imports": "error",
     "import/no-duplicates": "error",
     "import/first": "error",
-    "import/no-cycle": "error"
+    "import/no-cycle": "error",
+    "no-else-return": "error",
+    "typescript/no-import-type-side-effects": "error",
+    "unicorn/no-array-for-each": "error",
+    "import/no-default-export": "error"
   },
   "overrides": [
     {
@@ -35,6 +40,19 @@
       "rules": {
         "max-lines-per-function": "off",
         "typescript/no-non-null-assertion": "off"
+      }
+    },
+    {
+      "files": [
+        "drizzle.config.ts",
+        "playwright.config.ts",
+        "vite.config.ts",
+        "e2e/global-setup.ts",
+        "src/start-server.ts",
+        "scripts/oxlint/hub-strict-plugin.mjs"
+      ],
+      "rules": {
+        "import/no-default-export": "off"
       }
     },
     {

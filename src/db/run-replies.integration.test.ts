@@ -113,7 +113,10 @@ describe.each(["memory", "postgres"])("run reply admissions (%s)", (driver) => {
     const canceled = await createRun();
     const successful = [await createRun(), await createRun()];
     await database.failWorkflowRun(failed.id, "failed", "test");
-    await database.cancelTriggerRun(canceled.organizationId, canceled.id);
+    await database.cancelTriggerRun({
+      organizationId: canceled.organizationId,
+      triggerRunId: canceled.id,
+    });
     const input = (run: typeof failed, perHour: number) => ({
       organizationId: run.organizationId,
       runId: run.id,

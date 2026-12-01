@@ -314,15 +314,20 @@ export class OrganizationTriggers {
        where trigger_id = (select id from organization_triggers where name = $1)`,
       [name],
     );
+    // The write above is another process's edit to the clock, which may skip the database for up
+    // to 5 s (IDLE_RECHECK_MS) before its next 1 s tick sees it; the default 5 s is shorter.
     await expect
-      .poll(async () => {
-        const rows = await application.query(
-          `select r.id from trigger_runs r
-           join provider_event_receipts e on e.id = r.provider_event_receipt_id
-           where e.source = 'schedule.tick'`,
-        );
-        return rows.length;
-      })
+      .poll(
+        async () => {
+          const rows = await application.query(
+            `select r.id from trigger_runs r
+             join provider_event_receipts e on e.id = r.provider_event_receipt_id
+             where e.source = 'schedule.tick'`,
+          );
+          return rows.length;
+        },
+        { timeout: 15_000 },
+      )
       .toBe(1);
     await expect
       .poll(async () => {
