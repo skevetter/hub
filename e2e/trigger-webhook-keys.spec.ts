@@ -50,6 +50,7 @@ test("an owner creates, rotates and revokes a webhook key, and a member sees non
   await expect(keys.getByRole("row").filter({ hasText: "Expiring" })).toHaveCount(0);
   await expect(keys.getByRole("row").filter({ hasText: "Revoked" })).toHaveCount(1);
 
+  await expect(page.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
   await hub.addNewMember("owner", "member", member);
   const memberPage = hub.browserPage("member");
   await memberPage.goto(triggerUrl);
@@ -57,6 +58,7 @@ test("an owner creates, rotates and revokes a webhook key, and a member sees non
   await expect(memberPage.getByRole("heading", { name: "How to invoke" })).toBeVisible();
   await expect(memberPage.getByRole("heading", { name: "Webhook keys" })).toHaveCount(0);
   await expect(memberPage.getByRole("button", { name: "Create webhook key" })).toHaveCount(0);
+  await expect(memberPage.getByRole("link", { name: "Edit", exact: true })).toHaveCount(0);
 });
 
 test("a key whose actor the trigger refuses is created with a warning and the request never carries the key in the URL", async ({

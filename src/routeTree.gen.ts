@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as ShellRouteImport } from './routes/_shell'
 import { Route as HealthRouteImport } from './routes/health'
 import { Route as WebhookRouteImport } from './routes/webhook'
+import { Route as DotwellKnownSplatRouteImport } from './routes/[.]well-known/$'
 import { Route as ShellIndexRouteImport } from './routes/_shell/index'
 import { Route as ShellAppsRouteImport } from './routes/_shell/apps'
 import { Route as ShellCliLoginRouteImport } from './routes/_shell/cli-login'
@@ -88,6 +89,11 @@ const HealthRoute = HealthRouteImport.update({
 const WebhookRoute = WebhookRouteImport.update({
   id: '/webhook',
   path: '/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DotwellKnownSplatRoute = DotwellKnownSplatRouteImport.update({
+  id: '/.well-known/$',
+  path: '/.well-known/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShellIndexRoute = ShellIndexRouteImport.update({
@@ -451,6 +457,7 @@ export interface FileRoutesByFullPath {
   '/': typeof ShellIndexRoute
   '/health': typeof HealthRoute
   '/webhook': typeof WebhookRoute
+  '/.well-known/$': typeof DotwellKnownSplatRoute
   '/apps': typeof ShellAppsRoute
   '/cli-login': typeof ShellCliLoginRoute
   '/connections': typeof ShellConnectionsRoute
@@ -517,6 +524,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/health': typeof HealthRoute
   '/webhook': typeof WebhookRoute
+  '/.well-known/$': typeof DotwellKnownSplatRoute
   '/apps': typeof ShellAppsRoute
   '/cli-login': typeof ShellCliLoginRoute
   '/connections': typeof ShellConnectionsRoute
@@ -579,6 +587,7 @@ export interface FileRoutesById {
   '/_shell': typeof ShellRouteWithChildren
   '/health': typeof HealthRoute
   '/webhook': typeof WebhookRoute
+  '/.well-known/$': typeof DotwellKnownSplatRoute
   '/_shell/apps': typeof ShellAppsRoute
   '/_shell/cli-login': typeof ShellCliLoginRoute
   '/_shell/connections': typeof ShellConnectionsRoute
@@ -649,6 +658,7 @@ export interface FileRouteTypes {
     | '/'
     | '/health'
     | '/webhook'
+    | '/.well-known/$'
     | '/apps'
     | '/cli-login'
     | '/connections'
@@ -715,6 +725,7 @@ export interface FileRouteTypes {
   to:
     | '/health'
     | '/webhook'
+    | '/.well-known/$'
     | '/apps'
     | '/cli-login'
     | '/connections'
@@ -776,6 +787,7 @@ export interface FileRouteTypes {
     | '/_shell'
     | '/health'
     | '/webhook'
+    | '/.well-known/$'
     | '/_shell/apps'
     | '/_shell/cli-login'
     | '/_shell/connections'
@@ -845,6 +857,7 @@ export interface RootRouteChildren {
   ShellRoute: typeof ShellRouteWithChildren
   HealthRoute: typeof HealthRoute
   WebhookRoute: typeof WebhookRoute
+  DotwellKnownSplatRoute: typeof DotwellKnownSplatRoute
   ApiSplatRoute: typeof ApiSplatRoute
   ApiOpenapiDotjsonRoute: typeof ApiOpenapiDotjsonRoute
   ApiReferenceRoute: typeof ApiReferenceRoute
@@ -895,6 +908,13 @@ declare module '@tanstack/react-router' {
       path: '/webhook'
       fullPath: '/webhook'
       preLoaderRoute: typeof WebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/$': {
+      id: '/.well-known/$'
+      path: '/.well-known/$'
+      fullPath: '/.well-known/$'
+      preLoaderRoute: typeof DotwellKnownSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_shell/': {
@@ -1547,6 +1567,7 @@ const rootRouteChildren: RootRouteChildren = {
   ShellRoute: ShellRouteWithChildren,
   HealthRoute: HealthRoute,
   WebhookRoute: WebhookRoute,
+  DotwellKnownSplatRoute: DotwellKnownSplatRoute,
   ApiSplatRoute: ApiSplatRoute,
   ApiOpenapiDotjsonRoute: ApiOpenapiDotjsonRoute,
   ApiReferenceRoute: ApiReferenceRoute,

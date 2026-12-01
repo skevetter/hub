@@ -184,12 +184,8 @@ export class TriggerSteps {
         .boundingBox();
       expect(button, name).not.toBeNull();
       expect(button?.x, name).toBeGreaterThanOrEqual(row?.x ?? 0);
-      expect((button?.x ?? 0) + (button?.width ?? 0), name).toBeLessThanOrEqual(
-        (row?.x ?? 0) + (row?.width ?? 0),
-      );
-      expect((button?.x ?? 0) + (button?.width ?? 0), name).toBeLessThanOrEqual(
-        this.page.viewportSize()?.width ?? 0,
-      );
+      expect(rightEdge(button), name).toBeLessThanOrEqual(rightEdge(row));
+      expect(rightEdge(button), name).toBeLessThanOrEqual(this.page.viewportSize()?.width ?? 0);
     }
     await this.expectNoHorizontalScroll();
   }
@@ -220,4 +216,8 @@ export class TriggerSteps {
     );
     expect(overflow).toBeLessThanOrEqual(0);
   }
+}
+
+function rightEdge(box: Awaited<ReturnType<Locator["boundingBox"]>>): number {
+  return (box?.x ?? 0) + (box?.width ?? 0);
 }

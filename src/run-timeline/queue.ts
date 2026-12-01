@@ -255,13 +255,13 @@ export class RunTimelineQueue implements TimelineQueue {
       queue.dropsReady = false;
       let result: { seq: number; inserted: boolean; noticeSeq?: number } | undefined;
       try {
-        result = await this.database.recordRunTimelineDrops(
-          queue.scope.organizationId,
-          queue.scope.triggerRunId,
-          batch.count,
-          batch.at,
-          batch.id,
-        );
+        result = await this.database.recordRunTimelineDrops({
+          organizationId: queue.scope.organizationId,
+          runId: queue.scope.triggerRunId,
+          count: batch.count,
+          at: batch.at,
+          batchId: batch.id,
+        });
       } catch (error) {
         this.handleDropFailure(queue, batch, scheduled, error);
         return;

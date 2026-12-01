@@ -151,6 +151,7 @@ jobs:
       - name: Build
         run: npm run build
       - name: Run unit shard
+        timeout-minutes: 12
         env:
           TEST_SHARD_INDEX: ${{ matrix.index }}
           TEST_SHARD_TOTAL: ${{ matrix.total }}
@@ -218,7 +219,15 @@ jobs:
           npm ci
           npm run build:server
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - name: Install the browser and its system packages
+        run: |
+          for attempt in 1 2 3; do
+            npx playwright install --with-deps chromium && exit 0
+            echo "::warning::Browser install attempt $attempt of 3 failed"
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
+          done
+          echo "::error::Browser install failed after 3 attempts"
+          exit 1
       - name: Run built-app browser shard
         env:
           SHARD: ${{ matrix.index }}/${{ strategy.job-total }}
@@ -263,7 +272,15 @@ jobs:
       - run: npm ci
       - name: Install provider CLIs for bundle validation
         run: npm install -g @anthropic-ai/claude-code@2.1.226 @openai/codex@0.144.0
-      - run: npx playwright install --with-deps chromium
+      - name: Install the browser and its system packages
+        run: |
+          for attempt in 1 2 3; do
+            npx playwright install --with-deps chromium && exit 0
+            echo "::warning::Browser install attempt $attempt of 3 failed"
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
+          done
+          echo "::error::Browser install failed after 3 attempts"
+          exit 1
       - run: npm run build
       - run: npm run test:e2e:hub:source
       - name: Run the built public API contract
@@ -290,8 +307,11 @@ jobs:
         run: |
           actionlint='actionlint_1.7.7_linux_amd64.tar.gz'
           zizmor='zizmor-x86_64-unknown-linux-gnu.tar.gz'
-          curl -fsSLO "https://github.com/rhysd/actionlint/releases/download/v1.7.7/$actionlint"
-          curl -fsSLO "https://github.com/zizmorcore/zizmor/releases/download/v1.11.0/$zizmor"
+          fetch() {
+            curl -fsSLO --retry 5 --retry-all-errors --retry-max-time 45 --max-time 25 "$1"
+          }
+          fetch "https://github.com/rhysd/actionlint/releases/download/v1.7.7/$actionlint"
+          fetch "https://github.com/zizmorcore/zizmor/releases/download/v1.11.0/$zizmor"
           printf '%s  %s\n' \
             023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757 "$actionlint" \
             da35e666827cbb1e6ca98b18b7969657b9f186467bfebfa25e730aac527c36f8 "$zizmor" |
