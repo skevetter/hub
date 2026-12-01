@@ -135,13 +135,20 @@ describe("runPostgresMigrations", () => {
     );
 
     const run = runPostgresMigrations(options);
-    assert.equal(mocks.query.mock.calls.length, 0);
-    resolveConnect();
-    await Promise.resolve();
-    assert.deepEqual(mocks.query.mock.calls, [["set statement_timeout = 0"]]);
-    resolveQuery();
-    await run;
-    assert.equal(mocks.query.mock.calls.length, 4);
+    const drained = run.catch(() => undefined);
+    try {
+      assert.equal(mocks.query.mock.calls.length, 0);
+      resolveConnect();
+      await Promise.resolve();
+      assert.deepEqual(mocks.query.mock.calls, [["set statement_timeout = 0"]]);
+      resolveQuery();
+      await run;
+      assert.equal(mocks.query.mock.calls.length, 4);
+    } finally {
+      resolveConnect();
+      resolveQuery();
+      await drained;
+    }
   });
 
   it("describes the lock holder on timeout", async () => {
