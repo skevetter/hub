@@ -43,7 +43,8 @@ describe("run reply reporting", () => {
         await fixture.clock.advance(TURN_END_SETTLE_MS);
         await reporter.processAvailable();
         assert.deepEqual(fake.calls, []);
-        if (kind === "canceled") await database.cancelTriggerRun(organizationId, runId);
+        if (kind === "canceled")
+          await database.cancelTriggerRun({ organizationId, triggerRunId: runId });
         else await database.succeedTriggerRun(runId);
         await reporter.processAvailable();
         await reporter.processAvailable();
@@ -132,7 +133,7 @@ describe("run reply reporting", () => {
       assert.ok(runId);
       await fixture.endTurn("An answer from a run that then failed.");
       await fixture.clock.advance(TURN_END_SETTLE_MS);
-      await database.cancelTriggerRun(organizationId, runId);
+      await database.cancelTriggerRun({ organizationId, triggerRunId: runId });
       await reporter.processAvailable();
       await reporter.processAvailable();
       const delivery = await database.runReplies.find({ organizationId, runId });

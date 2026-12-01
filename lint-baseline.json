@@ -217,9 +217,6 @@
     "src/components/app/tab-nav.tsx": {
       "hub-ratchet(oxlint-disable)": 1
     },
-    "src/components/ui/table.tsx": {
-      "hub-ratchet(eslint-disable)": 1
-    },
     "src/config/bundle.test.ts": {
       "typescript(no-non-null-assertion)": 2
     },
@@ -288,7 +285,6 @@
     },
     "src/db/memory.ts": {
       "eslint(max-lines)": 1,
-      "eslint(max-params)": 2,
       "typescript(no-non-null-assertion)": 11
     },
     "src/db/migrations.integration.test.ts": {
@@ -297,7 +293,6 @@
     },
     "src/db/pg.ts": {
       "eslint(max-lines)": 1,
-      "eslint(max-params)": 2,
       "typescript(no-non-null-assertion)": 2
     },
     "src/db/run-replies.integration.test.ts": {
@@ -645,9 +640,6 @@
     },
     "src/run-timeline/index.test.ts": {
       "typescript(no-non-null-assertion)": 23
-    },
-    "src/run-timeline/postgres-store.ts": {
-      "eslint(max-params)": 1
     },
     "src/run-timeline/reconcile-postgres.integration.test.ts": {
       "typescript(no-non-null-assertion)": 1
