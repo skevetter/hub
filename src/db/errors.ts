@@ -139,10 +139,22 @@ export function isSpoolableDatabaseError(error: unknown): boolean {
   return false;
 }
 
-export function markPostgresUnavailable(error: unknown): void {
-  if (error instanceof Error && (isUnavailablePgError(error) || isUnavailablePoolError(error))) {
+export function markPostgresUnavailable(error: unknown, droppedClient = false): void {
+  if (
+    error instanceof Error &&
+    (isUnavailablePgError(error) ||
+      isUnavailablePoolError(error) ||
+      isDeadClientError(error, droppedClient))
+  ) {
     postgresOutages.add(error);
   }
+}
+
+function isDeadClientError(error: Error, droppedClient: boolean): boolean {
+  return (
+    droppedClient &&
+    error.message === "Client has encountered a connection error and is not queryable"
+  );
 }
 
 function isUnavailablePoolError(error: unknown): boolean {

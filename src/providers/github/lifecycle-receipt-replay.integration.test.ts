@@ -19,31 +19,87 @@ import { createGitHubLifecycle } from "./lifecycle.js";
 
 const owner = { providerApplicationId: "fixture-app", configurationVersion: 1 };
 
-it("buffers a lifecycle delivery and delays replay when Drizzle cannot acquire a client", async () => {
-  const postgres = await testPostgresContainer().start();
-  const directory = await mkdtemp(join(tmpdir(), "hub-lifecycle-spool-"));
-  try {
-    const { runtime, locks } = await postgresDatabaseRuntime(postgres.getConnectionUri(), {
-      max: 1,
-      acquireTimeoutMs: 100,
-    });
+it.each(["pool exhaustion", "connection loss"] as const)(
+  "buffers a Drizzle lifecycle delivery on %s",
+  async (fault) => {
+    const postgres = await testPostgresContainer().start();
+    const directory = await mkdtemp(join(tmpdir(), "hub-lifecycle-spool-"));
     try {
-      await runtime.migrate();
-      await verifyLifecycleSpool(runtime, createDatabase(runtime, locks), directory);
+      const { runtime, locks } = await postgresDatabaseRuntime(postgres.getConnectionUri(), {
+        max: 1,
+        acquireTimeoutMs: 100,
+      });
+      try {
+        await runtime.migrate();
+        const recover = await interruptLifecycleIntake(runtime, fault);
+        try {
+          await verifyLifecycleSpool({
+            runtime,
+            database: createDatabase(runtime, locks),
+            directory,
+            recover,
+          });
+        } finally {
+          await recover();
+        }
+      } finally {
+        await runtime.close();
+      }
     } finally {
-      await runtime.close();
+      await postgres.stop();
+      await rm(directory, { recursive: true, force: true });
     }
-  } finally {
-    await postgres.stop();
-    await rm(directory, { recursive: true, force: true });
-  }
-}, 120_000);
+  },
+  120_000,
+);
 
-async function verifyLifecycleSpool(
+async function interruptLifecycleIntake(
   runtime: DatabaseRuntime,
-  database: ReturnType<typeof createDatabase>,
-  directory: string,
-): Promise<void> {
+  fault: "pool exhaustion" | "connection loss",
+): Promise<() => Promise<void>> {
+  if (fault === "pool exhaustion") return holdOnlyClient(runtime);
+  await runtime.query(`
+    create function disconnect_receipt_writer() returns trigger language plpgsql as $$
+    begin
+      perform pg_terminate_backend(pg_backend_pid());
+      return new;
+    end;
+    $$;
+    create trigger disconnect_receipt_writer before insert on github_installation_syncs
+      for each row execute function disconnect_receipt_writer();
+  `);
+  return async () => {
+    await runtime.query(
+      "drop trigger if exists disconnect_receipt_writer on github_installation_syncs",
+    );
+  };
+}
+
+async function holdOnlyClient(runtime: DatabaseRuntime): Promise<() => Promise<void>> {
+  const release = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  const held = runtime.transaction(async () => {
+    entered.resolve();
+    await release.promise;
+  });
+  await Promise.race([entered.promise, held]);
+  return async () => {
+    release.resolve();
+    await held;
+  };
+}
+
+async function verifyLifecycleSpool({
+  runtime,
+  database,
+  directory,
+  recover,
+}: {
+  runtime: DatabaseRuntime;
+  database: ReturnType<typeof createDatabase>;
+  directory: string;
+  recover: () => Promise<void>;
+}): Promise<void> {
   const spool = new WebhookSpool({ directory, enabled: true, maxBytes: 10_000, maxFiles: 5 });
   const secret = "test-lifecycle-secret";
   const deliveryId = "postgres-lifecycle-outage";
@@ -59,24 +115,16 @@ async function verifyLifecycleSpool(
       });
     },
   });
-  const release = Promise.withResolvers<void>();
-  const entered = Promise.withResolvers<void>();
-  const held = runtime.transaction(async () => {
-    entered.resolve();
-    await release.promise;
-  });
   const timers = vi.spyOn(globalThis, "setTimeout");
   const handler = async () => assert.fail("installation event reached a trigger handler");
   try {
-    await Promise.race([entered.promise, held]);
     assert.equal((await source.handle(signedInstallation(secret, deliveryId))).status, 200);
     assert.equal((await spool.entries()).length, 1);
     await source.start(handler);
     await vi.waitFor(() => assert.ok(timers.mock.calls.some(([, delay]) => delay === 60_000)));
     assert.equal((await spool.entries()).length, 1);
     await source.stop();
-    release.resolve();
-    await held;
+    await recover();
     await source.start(handler);
     await vi.waitFor(async () => assert.deepEqual(await spool.entries(), []));
     const receipt = await runtime.query(
@@ -85,10 +133,8 @@ async function verifyLifecycleSpool(
     );
     assert.equal(receipt.rowCount, 1);
   } finally {
-    release.resolve();
-    await held;
-    await source.stop();
     timers.mockRestore();
+    await source.stop();
   }
 }
 

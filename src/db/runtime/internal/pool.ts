@@ -61,7 +61,7 @@ export class PostgresPool extends Pool {
       // oxlint-disable-next-line typescript-eslint/unbound-method
       client.query = observe(client.query, (started, args) => (error) => {
         if (!error) return;
-        markPostgresUnavailable(error);
+        markPostgresUnavailable(error, this.wasDropped(client));
         if (isReadTimeout(error)) this.unusableClients.add(client);
         this.failure(error, "query", started, queryScrubValues(args));
       });
