@@ -2079,6 +2079,23 @@ describe("daemon enrollment and execution", () => {
       assert.equal(hub.failureHookCount(), 0);
     });
 
+    it("counts the grace from Hub start when Hub restarts during the outage", async () => {
+      await hub.restartAppWithoutDaemonReconnect(graceMs);
+      const { executionId } = await dropDuringSpawn();
+      hub.advanceDispatchClock(90_000);
+      await hub.restartAppWithoutDaemonReconnect(graceMs);
+      await hub.advanceDispatchTime(90_000);
+      assert.equal((await hub.execution(executionId)).status, "spawning");
+      assert.equal(hub.failureHookCount(), 0);
+
+      await hub.reconnectDaemon();
+      await hub.waitForRecoveredExecution(executionId, "running");
+      await hub.waitForDeliveredPrompts(1);
+      await hub.advanceDispatchTime(graceMs);
+      assert.equal((await hub.execution(executionId)).status, "running");
+      assert.equal(hub.failureHookCount(), 0);
+    });
+
     it("keeps a run if a connection becomes visible at the final failure check", async () => {
       await hub.restartAppWithoutDaemonReconnect(graceMs);
       const { daemonId, executionId } = await dropDuringSpawn();
