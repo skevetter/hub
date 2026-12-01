@@ -2111,6 +2111,13 @@ describe("daemon enrollment and execution", () => {
       await hub.waitForRecoveredExecution(executionId, "running");
       await hub.waitForDeliveredPrompts(1);
 
+      const hiding = vi
+        .spyOn(ActiveDaemonRegistry.prototype, "connection")
+        .mockReturnValue(undefined);
+      await sweepTicks(2);
+      hiding.mockRestore();
+      // The daemon check, the per-run check and the early check see no connection; the
+      // check just before the terminal write sees it.
       const connection = vi
         .spyOn(ActiveDaemonRegistry.prototype, "connection")
         .mockReturnValueOnce(undefined)
