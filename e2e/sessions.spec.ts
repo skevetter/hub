@@ -1,3 +1,4 @@
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -554,6 +555,10 @@ test.describe("interactive sessions", () => {
         await page.setViewportSize({ width, height: 900 });
         await expectPageWidth(page, width);
         await expect.poll(() => horizontalOverflow(transcript)).toBe(0);
+        await expect.poll(() => verticalOverflow(transcript)).toBeGreaterThan(0);
+        await transcript.focus();
+        await expect(transcript).toBeFocused();
+        await expectAccessible(page);
       }
       for (const [screen, title] of [
         ["home", "Home"],
@@ -615,6 +620,13 @@ function instrumentSessionStream() {
       }
     }
   };
+}
+
+async function expectAccessible(page: Page) {
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
 }
 
 function horizontalOverflow(locator: Locator) {
