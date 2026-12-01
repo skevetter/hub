@@ -15,6 +15,19 @@ const UNCONFIRMED_TITLE = "Password change not confirmed";
 const UNCONFIRMED_MESSAGE =
   "Hub could not confirm whether your password changed. Sign in again with the new password. If it is rejected, try your previous one.";
 
+const RELOAD_HINT = "Reload the page or sign in again to choose your organization.";
+
+async function organizationRestored(
+  select: () => ReturnType<ReturnType<typeof useServerFn<typeof selectOrganization>>>,
+): Promise<boolean> {
+  try {
+    const result = await select();
+    return result.status === "ok" && result.data.state === "complete";
+  } catch {
+    return false;
+  }
+}
+
 function usePasswordSave() {
   const form = useRef<HTMLFormElement>(null);
   const command = useServerFn(changePassword);
@@ -26,8 +39,14 @@ function usePasswordSave() {
       if (result.status !== "ok") return;
       form.current?.reset();
       // Changing the password replaces the session, and a new session has no active organization.
-      await selectCommand({ data: { organizationId: organization.id } });
-      toast({ id: "profile-password-saved", title: "Password changed" });
+      const restored = await organizationRestored(() =>
+        selectCommand({ data: { organizationId: organization.id } }),
+      );
+      toast({
+        id: "profile-password-saved",
+        title: "Password changed",
+        ...(restored ? {} : { description: RELOAD_HINT }),
+      });
     },
   });
   const [mismatch, setMismatch] = useState<string>();
