@@ -8,12 +8,13 @@ import { ConfirmAction } from "../components/app/confirm-action.js";
 import { FollowBottom } from "../components/app/follow-bottom.js";
 import { Duration } from "../components/app/duration.js";
 import { PageHeader } from "../components/app/page.js";
-import { RelativeTime } from "../components/app/relative-time.js";
+import { formatAbsolute, RelativeTime } from "../components/app/relative-time.js";
 import { Section } from "../components/app/section.js";
 import { pillTone, runState } from "../components/app/state-label.js";
 import { StatusPill } from "../components/app/status-pill.js";
 import { SummaryPanel } from "../components/app/summary-panel.js";
 import { useRouteTenant } from "../projects/context.js";
+import { useCrumbLabel } from "../navigation/crumb-label-context.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { runDetailSnapshot, stopRun } from "./functions.js";
 import type { RunDaemonWait } from "./run-daemon-wait.js";
@@ -21,6 +22,7 @@ import type { RunConnection, RunDetailSnapshot, RunEventPage } from "./run-event
 import { RunPromptSection } from "./run-prompt.js";
 import { RunResultSection, runResult } from "./run-result.js";
 import { RunSteps } from "./run-steps.js";
+import { runSourceLabel } from "./run-source-label.js";
 import { RunTechnicalDetails } from "./run-technical-details.js";
 import {
   stopCleanupNotes,
@@ -55,29 +57,13 @@ export function RunDetailPanel({ runId }: { runId: string }) {
       return runReadResult(sequence, await load({ data: { organizationSlug, runId } }));
     },
   });
-  if (snapshot.status === "pending")
-    return (
-      <>
-        <PageHeader title="Run detail" />
-        <DataTableSkeleton label="Run timeline" columns={TIMELINE_COLUMNS} />
-      </>
-    );
+  useCrumbLabel(
+    `/o/${organizationSlug}/activity/${runId}`,
+    snapshot.status === "success" ? snapshot.data.value?.run.configuredTriggerName : undefined,
+  );
+  if (snapshot.status === "pending") return <RunDetailLoading />;
   if (snapshot.status === "error" || snapshot.data.value === null)
-    return (
-      <Section>
-        <FailureAlert
-          title="Run unavailable"
-          error={snapshot.error}
-          fallback="This run is unavailable."
-        />
-        <a
-          className="text-link hover:underline"
-          href={`/o/${encodeURIComponent(organizationSlug)}/activity`}
-        >
-          Back to activity
-        </a>
-      </Section>
-    );
+    return <RunDetailUnavailable organizationSlug={organizationSlug} error={snapshot.error} />;
   return (
     <LiveRunDetail
       key={`${organizationSlug}\0${runId}`}
@@ -85,6 +71,38 @@ export function RunDetailPanel({ runId }: { runId: string }) {
       initialSequence={snapshot.data.sequence}
       organizationSlug={organizationSlug}
     />
+  );
+}
+
+export function RunDetailLoading() {
+  return (
+    <>
+      <PageHeader title="Run detail" />
+      <DataTableSkeleton label="Run timeline" columns={TIMELINE_COLUMNS} />
+    </>
+  );
+}
+
+export function RunDetailUnavailable({
+  organizationSlug,
+  error,
+}: {
+  organizationSlug: string;
+  error: Failure;
+}) {
+  return (
+    <>
+      <PageHeader title="Run detail" />
+      <Section>
+        <FailureAlert title="Run unavailable" error={error} fallback="This run is unavailable." />
+        <a
+          className="text-link hover:underline"
+          href={`/o/${encodeURIComponent(organizationSlug)}/activity`}
+        >
+          Back to activity
+        </a>
+      </Section>
+    </>
   );
 }
 
@@ -205,17 +223,18 @@ export function RunDetailView({
     [events, timeline.droppedCount],
   );
   const terminal = timeline.status !== "running";
+  const timing = useMemo(() => runTiming(detail, timeline), [detail, timeline]);
   const summary = useMemo(
-    () => runSummaryRows(detail, timeline, connection),
-    [detail, timeline, connection],
+    () => runSummaryRows(detail, timeline, connection, timing),
+    [detail, timeline, connection, timing],
   );
   const result = useMemo(() => runResult(detail), [detail]);
   return (
     <>
       <div className="min-w-0 max-w-full overflow-hidden [&_p]:break-words">
         <PageHeader
-          title="Run detail"
-          description={`${run.source === "webhook.received" ? "Webhook" : run.provider} - ${run.configuredTriggerName}`}
+          title={run.configuredTriggerName}
+          description={`Started with ${runSourceLabel(run.source, run.provider)} on ${formatAbsolute(timing.startedAt)}`}
         >
           <StopRunAction
             detail={detail}
@@ -484,10 +503,11 @@ function runSummaryRows(
   detail: RunDetailSnapshot,
   timeline: RunEventPage,
   connection: RunConnection,
+  timing: ReturnType<typeof runTiming>,
 ) {
   const { run } = detail;
   const status = timeline.status;
-  const { startedAt, completedAt, durationMs } = runTiming(detail, timeline);
+  const { startedAt, completedAt, durationMs } = timing;
   return [
     {
       label: "Status",
