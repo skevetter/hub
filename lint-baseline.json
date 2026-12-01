@@ -327,7 +327,7 @@
     },
     "src/db/memory.ts": {
       "eslint(max-lines)": 1,
-      "eslint(max-params)": 2,
+      "eslint(max-params)": 1,
       "typescript(no-non-null-assertion)": 20
     },
     "src/db/migrations.integration.test.ts": {
@@ -336,7 +336,7 @@
     },
     "src/db/pg.ts": {
       "eslint(max-lines)": 1,
-      "eslint(max-params)": 2,
+      "eslint(max-params)": 1,
       "typescript(no-non-null-assertion)": 2
     },
     "src/db/run-replies.integration.test.ts": {

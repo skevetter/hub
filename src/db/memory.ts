@@ -144,6 +144,7 @@ import type {
   AgentExecutionOutputAttempt,
   AgentExecutionHubAcknowledgementInput,
   AgentExecutionHubAcknowledgements,
+  CancelTriggerRunInput,
   Database,
   InsertAgentExecutionInput,
   InsertMachineInput,
@@ -3968,13 +3969,8 @@ class MemoryDatabase implements Database {
     ).size;
   }
 
-  async cancelTriggerRun(
-    organizationId: string,
-    triggerRunId: string,
-    _actor?: string,
-    confirmedPeerCount?: number,
-    retryAttemptId?: string,
-  ) {
+  async cancelTriggerRun(input: CancelTriggerRunInput) {
+    const { organizationId, triggerRunId, confirmedPeerCount, retryAttemptId } = input;
     const run = this.triggerRuns.get(triggerRunId);
     if (run?.organizationId !== organizationId) return undefined;
     const noop = { run, transitioned: false, executionIds: [] };

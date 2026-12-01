@@ -108,6 +108,7 @@ import type {
   AgentExecutionRecord,
   AttachmentProvider,
   AttachmentRecord,
+  CancelTriggerRunInput,
   ConfigurationSyncAttemptRecord,
   CreateProjectInput,
   Database,
@@ -1573,23 +1574,9 @@ class PgDatabase implements Database {
     return result.rows[0];
   }
 
-  async cancelTriggerRun(
-    organizationId: string,
-    triggerRunId: string,
-    stoppedByUserId?: string,
-    confirmedPeerCount?: number,
-    retryAttemptId?: string,
-  ) {
+  async cancelTriggerRun(input: CancelTriggerRunInput) {
     try {
-      return await this.pool.transaction((client) =>
-        cancelTriggerRunOnClient(client, {
-          organizationId,
-          triggerRunId,
-          stoppedByUserId,
-          confirmedPeerCount,
-          retryAttemptId,
-        }),
-      );
+      return await this.pool.transaction((client) => cancelTriggerRunOnClient(client, input));
     } catch (error) {
       throw toDatabaseError(error);
     }
@@ -4769,15 +4756,7 @@ class PgDatabase implements Database {
   }
 }
 
-interface CancelTriggerRunOptions {
-  organizationId: string;
-  triggerRunId: string;
-  stoppedByUserId: string | undefined;
-  confirmedPeerCount: number | undefined;
-  retryAttemptId: string | undefined;
-}
-
-async function cancelTriggerRunOnClient(client: QueryHandle, input: CancelTriggerRunOptions) {
+async function cancelTriggerRunOnClient(client: QueryHandle, input: CancelTriggerRunInput) {
   const { organizationId, triggerRunId, confirmedPeerCount, retryAttemptId } = input;
   const locked = await client.query<TriggerRunRow>(
     "select * from trigger_runs where organization_id = $1 and id = $2 for update",
@@ -4819,7 +4798,7 @@ async function hasRetryableRunStopOnClient(
 
 async function applyRunStopOnClient(
   client: QueryHandle,
-  input: CancelTriggerRunOptions,
+  input: CancelTriggerRunInput,
   { ownedQuery, retrying }: { ownedQuery: string; retrying: boolean },
   noop: { run: TriggerRunRecord; transitioned: boolean; executionIds: string[] },
 ) {
@@ -4867,7 +4846,7 @@ async function applyRunStopOnClient(
 
 async function transitionRunStopOnClient(
   client: QueryHandle,
-  { organizationId, triggerRunId, stoppedByUserId }: CancelTriggerRunOptions,
+  { organizationId, triggerRunId, stoppedByUserId }: CancelTriggerRunInput,
   { approvedPeers, attemptId }: { approvedPeers: string; attemptId: string },
 ) {
   const updated = await client.query<TriggerRunRow>(
