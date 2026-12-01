@@ -67,17 +67,30 @@ it("reports rate limits with the team id without logging payload details", async
 });
 
 it("acks invalid envelopes only when their identifier is bounded", async () => {
-  const report = vi.spyOn(failures, "reportFailure");
-  try {
-    await withSocket(async ({ slack }) => {
-      slack.send({ envelope_id: "x".repeat(255) });
-      slack.send({ envelope_id: "x".repeat(256) });
-      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
-      await vi.waitFor(() => expect(slack.acks).toEqual([{ envelope_id: "x".repeat(255) }]));
-    });
-  } finally {
-    report.mockRestore();
-  }
+  await withTransport(async ({ socket, source, report }) => {
+    await connect(source);
+    emitFrame(socket, { envelope_id: "x".repeat(255) });
+    emitFrame(socket, { envelope_id: "x".repeat(256) });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(report).toHaveBeenCalledTimes(2);
+    expect(report).toHaveBeenNthCalledWith(
+      1,
+      expect.any(Error),
+      expect.objectContaining({ operation: "slack.socket.envelope.parse" }),
+      expect.objectContaining({ kind: "validation" }),
+    );
+    expect(report).toHaveBeenNthCalledWith(
+      2,
+      expect.any(Error),
+      expect.objectContaining({ operation: "slack.socket.envelope.parse" }),
+      expect.objectContaining({ kind: "validation" }),
+    );
+    expect(socket.send).toHaveBeenCalledOnce();
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({ envelope_id: "x".repeat(255) }),
+      expect.any(Function),
+    );
+  });
 });
 
 it("requires explicit retry after Slack disables the link", async () => {
