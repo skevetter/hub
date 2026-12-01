@@ -111,7 +111,7 @@ for (const scenario of ["joins", "finishes", "repeat"] as const) {
       const target = await seed(sessionId);
       const peer = startsShared ? await seed(sessionId) : undefined;
       await page.goto(`${app.origin}/o/${organizationSlug}/activity/${target}`);
-      await expect(page.getByRole("heading", { name: "Run detail", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "review", exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Stop run", exact: true }).click();
       const dialog = page.getByRole("alertdialog", { name: "Stop this run?" });
       const confirm = dialog.getByRole("button", { name: "Stop run", exact: true });
