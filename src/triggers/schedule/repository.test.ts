@@ -45,7 +45,8 @@ it("records the due wall-clock occurrence and accepts it using the same receipt"
     .mockResolvedValueOnce({ rows: [due], rowCount: 1 })
     .mockResolvedValueOnce({ rows: [], rowCount: 0 })
     .mockResolvedValueOnce({ rows: [], rowCount: 1 })
-    .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+    .mockResolvedValueOnce({ rows: [{ next_at: new Date("2026-01-03T00:00:00Z") }], rowCount: 1 });
 
   expect(await repository(query).tick(now)).toBe(1);
   const deliveryId = "schedule:trigger:2026-01-01T00:00:00.000Z";

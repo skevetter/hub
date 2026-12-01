@@ -478,6 +478,7 @@ run:
       entitlements: fixture.entitlements,
       providers: [providerMatch(fixture.configuration, fixture.revisionId)],
       workerIntervalMs: 10,
+      maintenanceIntervalMs: 10,
       logger: createLogger(stream),
       dispatchLaunchMachineIntent: async (intent) => {
         const execution = await fixture.database.findAgentExecutionByWorkflowStepRunId(
@@ -502,6 +503,43 @@ run:
       });
     } finally {
       process.off("unhandledRejection", onUnhandled);
+      await engine.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("claims on every tick but recovers on slower clocks, and processAvailable runs everything", async () => {
+    vi.useFakeTimers();
+    const fixture = await workflowFixture();
+    const { database } = fixture;
+    const claims = vi.spyOn(database, "claimWorkflowWakeup");
+    const deadlines = vi.spyOn(database, "recoverWorkflowDeadlines");
+    const wakeups = vi.spyOn(database, "recoverWorkflowWakeups");
+    const notifications = vi.spyOn(database, "claimPendingWorkflowRunTerminalNotification");
+    const { engine } = createDurableWorkflowHandler({
+      database,
+      entitlements: fixture.entitlements,
+      providers: [providerMatch(fixture.configuration, fixture.revisionId)],
+      workerIntervalMs: 10,
+      maintenanceIntervalMs: 100,
+      terminalRecoveryIntervalMs: 50,
+    });
+    try {
+      engine.start();
+      await vi.advanceTimersByTimeAsync(200);
+      assert.ok(claims.mock.calls.length >= 18, `claims ${claims.mock.calls.length}`);
+      assert.ok(deadlines.mock.calls.length <= 3, `deadlines ${deadlines.mock.calls.length}`);
+      assert.equal(wakeups.mock.calls.length, deadlines.mock.calls.length);
+      assert.ok(notifications.mock.calls.length >= 4, `notices ${notifications.mock.calls.length}`);
+      assert.ok(notifications.mock.calls.length <= 6, `notices ${notifications.mock.calls.length}`);
+      const before = [deadlines, wakeups, notifications].map((spy) => spy.mock.calls.length);
+      await engine.processAvailable();
+      const after = [deadlines, wakeups, notifications].map((spy) => spy.mock.calls.length);
+      assert.deepEqual(
+        after.map((count, index) => count - before[index]!),
+        [1, 1, 1],
+      );
+    } finally {
       await engine.stop();
       vi.useRealTimers();
     }
