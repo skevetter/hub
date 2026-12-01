@@ -357,8 +357,7 @@ function baseClassName(node: ts.ClassDeclaration): string | undefined {
   const heritage = node.heritageClauses?.find(
     (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword,
   );
-  const expression = heritage?.types[0]?.expression;
-  return expression !== undefined && ts.isIdentifier(expression) ? expression.text : undefined;
+  return heritage?.types[0]?.expression.getText(node.getSourceFile());
 }
 
 function declareClass(file: FileModel, node: ts.ClassDeclaration): ClassModel {
@@ -513,6 +512,17 @@ function creditRoots(
   }
 }
 
+// A base the analysis cannot follow (namespace member, mixin call, missing file) would make the
+// derived class look like an independent store, so a split store must resolve every base.
+function assertBasesResolve(models: Map<string, FileModel>, classes: ClassModel[]): void {
+  for (const cls of classes) {
+    assert.ok(
+      cls.base === undefined || baseOf(models, cls) !== undefined,
+      `${cls.file.path}: ${cls.name} extends ${cls.base}, which the status-path analysis cannot resolve`,
+    );
+  }
+}
+
 function parseStoreSources(input: string | StoreSource[], backend: string) {
   const defaultPath = join(DB_DIRECTORY, backend === "memory" ? "memory.ts" : "pg.ts");
   const sources = typeof input === "string" ? [{ path: defaultPath, text: input }] : input;
@@ -534,6 +544,7 @@ function analyzeStatusPaths(
 ): { writes: StatusWrite[]; uncovered: string[] } {
   const { files, memory } = parseStoreSources(input, backend);
   const { models, declarations, classes } = discoverOwners(files);
+  if (typeof input !== "string") assertBasesResolve(models, classes);
   const writes: StatusWrite[] = [];
   function inspect(node: ts.Node, parentOwner?: Owner): void {
     const owner = declarations.get(node) ?? parentOwner;
@@ -760,6 +771,23 @@ describe("workflow status persistence observation", () => {
       },
     ]);
     assert.deepEqual(result.uncovered, ["unobservedWriter -> dispatch: trigger_runs"]);
+  });
+
+  it("rejects a split store whose base class cannot be resolved", () => {
+    const sources = [
+      {
+        path: "/store/base.ts",
+        text: `export abstract class Base { write() { query('update trigger_runs set status = $1'); } }`,
+      },
+      {
+        path: "/store/store.ts",
+        text: `
+          import * as Bases from "./base.js";
+          export class Store extends Bases.Base { createWorkflowStepExecution() { this.write(); } }
+        `,
+      },
+    ];
+    assert.throws(() => analyzeStatusPaths(sources), /Store extends Bases\.Base/);
   });
 
   it("resolves this against the concrete store class and super against the parent", () => {
