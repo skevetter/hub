@@ -22,8 +22,9 @@ function useHold(onEscape: () => void) {
   const [focused, setFocused] = useState(false);
   const handlers = useMemo(
     () => ({
-      // Not onMouseEnter: React skips it when the pointer arrives from an element that is still
-      // mounted, which is how a toast that opens under a resting pointer is entered.
+      // Not onMouseEnter: React builds it from the previous element's mouseout and ignores the
+      // mouseover when that element is still mounted, so a toast opened under a resting pointer
+      // is never entered.
       onMouseOver: () => setHovered(true),
       onMouseLeave: () => setHovered(false),
       onFocus: () => setFocused(true),

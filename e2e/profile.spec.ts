@@ -85,6 +85,7 @@ test("holds a toast that a pointer enters from an element still on the page", as
   await page.clock.fastForward(TOAST_MS);
   await expect(toast).toHaveCount(0);
 });
+
 test("a member changes their own password from the Profile tab", async ({ hub, page }) => {
   const account = {
     name: "Pat",
