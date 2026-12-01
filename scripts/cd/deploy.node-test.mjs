@@ -46,6 +46,7 @@ case "$command" in
     fi
     echo '{"ok":true}' ;;
   wait\\ 60)
+    if [[ "$SLOW_WAIT" == yes ]]; then sleep 2; fi
     if [[ -n "$INTERRUPT" ]]; then kill -s "$INTERRUPT" "$DEPLOY_PID"; fi
     if ! grep -qx rollback "$RUNNER_TEMP/calls"; then
       case "$WAIT" in
@@ -197,6 +198,15 @@ test("reports quiet time and stops before backup when quiet is refused", () => {
   assert.deepEqual(result.calls, deployCalls.slice(0, 3));
   assert.equal(result.output, "");
   assert.deepEqual(phases(result), ["quiet"]);
+});
+
+test("includes the host wait in the install timing", () => {
+  const result = execute("deploy", { SLOW_WAIT: "yes" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    result.stderr,
+    /^wait \{[^\n]+\}\ndeploy-phase install elapsed_s=(?:[2-9]|\d{2,})$/mu,
+  );
 });
 
 test("skips a superseded commit before precheck", () => {

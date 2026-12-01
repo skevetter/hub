@@ -211,16 +211,13 @@ precheck() {
 }
 
 deploy() {
-  local status running started code=0
+  local status running TIMEFORMAT='deploy-phase quiet elapsed_s=%0R'
   validate_release
   status=$(logged status)
   running=$(jq -r '.commit // empty' <<< "$status")
   if [[ -n "$running" ]]; then check_running "$running"; fi
   precheck
-  started=$SECONDS
-  logged quiet 600 >/dev/null || code=$?
-  phase_elapsed quiet "$started"
-  if [[ "$code" != 0 ]]; then return "$code"; fi
+  time logged quiet 600 >/dev/null
   logged backup "$DEPLOY_VERSION" >/dev/null
   install_release
 }
