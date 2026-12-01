@@ -445,6 +445,12 @@ describe("Home getting started", () => {
     assert.doesNotMatch(markup, /Create a session profile/u);
   });
 
+  it("describes the steps once, only while sessions are off", () => {
+    assert.match(renderHome(fresh), /Connect an app and a daemon, create a trigger, and run it\./u);
+    const withSessions = renderHome({ ...fresh, sessionStarted: false }, true, 1);
+    assert.doesNotMatch(withSessions, /Connect an app and a daemon|talk to an agent/u);
+  });
+
   it("adds the session steps, with their links, while sessions are on", () => {
     const markup = renderHome(
       {

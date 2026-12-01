@@ -4667,7 +4667,7 @@ class HubUser {
       "Paseo operates Hub",
       "Managed GitHub, Slack, and Discord triggers",
       "Daemons run on your machines",
-      "Same projects, workflows, and activity",
+      "Same triggers and activity",
     ]);
     // Unlimited executions: nothing to meter, and one paid plan means nothing to change to.
     await expect(plan).not.toContainText("executions this month");
@@ -6051,7 +6051,7 @@ const FIXTURE_BILLING_PLAN_EXPECTATIONS: readonly PublicBillingPlanExpectation[]
       { key: "daemon-location", label: "Daemons run on your machines", tooltip: null },
       {
         key: "shared-model",
-        label: "Same projects, workflows, and activity",
+        label: "Same triggers and activity",
         tooltip: null,
       },
     ],
