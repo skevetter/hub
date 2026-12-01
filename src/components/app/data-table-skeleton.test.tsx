@@ -10,6 +10,12 @@ const COLUMNS: readonly DataColumn[] = [
   { header: "", align: "end" },
 ];
 
+const KEY_COLUMNS: readonly DataColumn[] = [
+  { header: "Status", lead: true },
+  { header: "Name", fill: true },
+  { header: "Last used" },
+];
+
 const EMPTY = { title: "No triggers" };
 
 function shell(markup: string): string {
@@ -67,8 +73,42 @@ describe("data table skeleton", () => {
 
     assert.match(cells[0] ?? "", /data-slot="fill-cell"[\s\S]*title="nightly-audit"/u);
     assert.match(cells[1] ?? "", /hidden md:table-cell[\s\S]*data-slot="fill-cell"/u);
-    assert.doesNotMatch(cells[2] ?? "", /fill-cell|hidden/u);
+    assert.doesNotMatch(cells[2] ?? "", /fill-cell|hidden \w+:table-cell/u);
     assert.match(cells[3] ?? "", /text-right/u);
+  });
+
+  it("stacks a table without a state block, naming every value but the first", () => {
+    const markup = renderToStaticMarkup(
+      <DataTable label="Triggers" columns={COLUMNS} isEmpty={false} empty={EMPTY}>
+        <DataRow>
+          <DataCell>nightly-audit</DataCell>
+          <DataCell>Schedule</DataCell>
+          <DataCell>Enabled</DataCell>
+          <DataCell>Actions</DataCell>
+        </DataRow>
+      </DataTable>,
+    );
+    const body = markup.slice(markup.indexOf("<tbody"));
+    const labels = [...body.matchAll(/sm:hidden">([^<]*)</gu)].map((match) => match[1]);
+
+    assert.match(body, /<tr[^>]*max-sm:flex-col/u);
+    assert.match(body, /<td[^>]*role="cell"/u);
+    assert.deepEqual(labels, ["Event", "Status"]);
+  });
+
+  it("leaves the state block and the record unnamed when a table opens with a block", () => {
+    const markup = renderToStaticMarkup(
+      <DataTable label="Keys" columns={KEY_COLUMNS} isEmpty={false} empty={EMPTY}>
+        <DataRow>
+          <DataCell>Active</DataCell>
+          <DataCell>ci</DataCell>
+          <DataCell>Today</DataCell>
+        </DataRow>
+      </DataTable>,
+    );
+    const labels = [...markup.matchAll(/sm:hidden">([^<]*)</gu)].map((match) => match[1]);
+
+    assert.deepEqual(labels, ["Last used"]);
   });
 
   it("refuses a cell that has no column to sit under", () => {

@@ -662,7 +662,7 @@ describe.each(backends)("script step persistence (%s)", (backend, open) => {
         providers: [],
         limits: { maxPerDaemon: 5, maxPerTrigger: 3 },
         now: () => new Date(),
-        canDispatchToDaemon: undefined,
+        dispatchableDaemonIds: undefined,
         report: (error) => {
           throw error;
         },

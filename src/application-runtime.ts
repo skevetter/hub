@@ -31,7 +31,7 @@ import {
 import { withInteractiveSessionAccountFeature } from "./auth/organization-access.js";
 import { resolveRouteTenant } from "./projects/access.js";
 import { capabilitiesFor } from "./auth/organization-policy.js";
-import type { DaemonDispatchLifecycleOptions } from "./daemons/lifecycle.js";
+import type { DaemonConnections } from "./daemons/index.js";
 import type { EntitlementsService } from "./entitlements/service.js";
 import { OperatorConsole } from "./operator/console.js";
 import { UsageDashboard } from "./usage/dashboard.js";
@@ -93,7 +93,7 @@ export interface ApplicationCompositionOptions {
   publicBaseUrl?: string;
   completionTokenSecret?: string;
   testTriggerRoutes?: boolean;
-  daemonConnectionForId?: DaemonDispatchLifecycleOptions["connectionForDaemon"];
+  daemonConnections?: DaemonConnections;
   githubNotifications?: GitHubNotificationsOptions;
   scriptLimits?: ScriptLimits | undefined;
   webhookOptions?: WebhookOptions | undefined;
@@ -223,9 +223,9 @@ function hubApplicationSettings(
       ? {}
       : { completionTokenSecret: options.completionTokenSecret }),
     outputRegistry,
-    ...(options.daemonConnectionForId === undefined
+    ...(options.daemonConnections === undefined
       ? {}
-      : { daemonConnectionForId: options.daemonConnectionForId }),
+      : { daemonConnections: options.daemonConnections }),
     ...(options.githubNotifications === undefined
       ? {}
       : { githubNotifications: options.githubNotifications }),

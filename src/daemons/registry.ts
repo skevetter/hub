@@ -23,7 +23,7 @@ import {
   HubDaemonServerInfoEnvelopeSchema,
 } from "../hub/protocol.js";
 import { DaemonDisconnectedError } from "./disconnected-error.js";
-import { type DaemonConnection } from "./protocol.js";
+import type { DaemonConnection, DaemonConnections } from "./protocol.js";
 import type { HubProviderSnapshot } from "../hub/protocol.js";
 
 interface PendingAgentValidationRequest {
@@ -93,7 +93,7 @@ type DaemonConnectedHandler = (daemon: DaemonRecord) => void | Promise<void>;
 type DaemonDisconnectedHandler = (daemon: DaemonRecord) => void;
 type DaemonRevokedHandler = (daemon: DaemonRecord) => void | Promise<void>;
 
-export class ActiveDaemonRegistry {
+export class ActiveDaemonRegistry implements DaemonConnections {
   private readonly active = new Map<string, ActiveSocket>();
   private readonly pendingByDaemon = new Map<string, Map<string, PendingRequest>>();
   private readonly connectedHandlers = new Set<DaemonConnectedHandler>();
@@ -206,7 +206,7 @@ export class ActiveDaemonRegistry {
 
   connection(daemonId: string): DaemonConnection | undefined {
     const active = this.active.get(daemonId);
-    if (!active?.ready || !active.daemon.permissions.includes("hub.execute")) return undefined;
+    if (active === undefined || !isDispatchable(active)) return undefined;
     return {
       agents: active.agents,
       history: active.agents,
@@ -215,6 +215,12 @@ export class ActiveDaemonRegistry {
       refreshProviderSnapshot: (options) => this.refreshProviderSnapshot(daemonId, options),
       validateAgentConfiguration: (agent) => this.validateAgentConfiguration(daemonId, agent),
     };
+  }
+
+  dispatchableDaemonIds(): readonly string[] {
+    return Array.from(this.active.values())
+      .filter(isDispatchable)
+      .map((active) => active.daemon.id);
   }
 
   validateAgentConfiguration(
@@ -732,3 +738,7 @@ export interface DaemonClock {
 const systemDaemonClock: DaemonClock = {
   nowDate: () => new Date(),
 };
+
+function isDispatchable(active: ActiveSocket): boolean {
+  return active.ready && active.daemon.permissions.includes("hub.execute");
+}

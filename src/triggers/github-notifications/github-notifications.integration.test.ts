@@ -10,7 +10,7 @@ import { createDatabase } from "../../db/pg.js";
 import { embeddedDatabaseRuntime, type DatabaseRuntimeBundle } from "../../db/runtime/index.js";
 import { createUnlimitedEntitlementsService } from "../../entitlements/test-utils.js";
 import { acceptingAgentValidator } from "../../test-utils/agent-validator.js";
-import { ScheduleTestDaemon } from "../schedule/test-daemon.js";
+import { ScheduleTestDaemon, scheduleTestDaemonConnections } from "../schedule/test-daemon.js";
 import { OrganizationTriggerStore } from "../store.js";
 import { TriggerDocumentError } from "../configuration/index.js";
 import { createGitHubNotificationsClient } from "./client.js";
@@ -533,7 +533,7 @@ ${notificationYaml("reader-only")}`,
       billing: null,
       publicBaseUrl: "http://notify.test",
       completionTokenSecret: "notify-test-secret",
-      daemonConnectionForId: (id) => (id === fixture.daemonId ? connection : undefined),
+      daemonConnections: scheduleTestDaemonConnections(fixture.daemonId, () => connection),
       githubNotifications: {
         token: TOKEN,
         pollIntervalMs: INTERVAL_MS,
@@ -586,7 +586,7 @@ ${notificationYaml("reader-only")}`,
       publicBaseUrl: "http://notify.test",
       completionTokenSecret: "notify-test-secret",
       executionDeadlineClock: { now: () => now.getTime(), schedule: () => () => {} },
-      daemonConnectionForId: (id) => (id === fixture.daemonId ? connection : undefined),
+      daemonConnections: scheduleTestDaemonConnections(fixture.daemonId, () => connection),
       githubNotifications: {
         token: TOKEN,
         pollIntervalMs: INTERVAL_MS,

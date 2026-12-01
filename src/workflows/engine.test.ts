@@ -338,27 +338,25 @@ run:
   });
 
   it("defers a step while its daemon cannot take a dispatch and runs it once the daemon is back", async () => {
-    const fixture = await workflowFixture();
+    const daemonId = randomUUID();
+    const fixture = await workflowFixture({ daemonId });
     const dispatches: string[] = [];
-    const checkedDaemons: string[] = [];
     let connected = false;
     const { handler, engine } = engineFor(fixture, dispatches, {
-      canDispatchToDaemon: (daemonId) => {
-        checkedDaemons.push(daemonId);
-        return connected;
-      },
+      dispatchableDaemonIds: () => (connected ? [daemonId] : []),
     });
 
     await handler(fixture.trigger("run"));
     await engine.processAvailable();
     await engine.processAvailable();
 
-    const run = (
-      await fixture.database.findTriggerRunsByProviderEventReceiptId(fixture.providerEventReceiptId)
-    )[0]!;
-    const deferredStep = (await fixture.database.listWorkflowStepRunsForTriggerRun(run.id))[0]!;
+    const [run] = await fixture.database.findTriggerRunsByProviderEventReceiptId(
+      fixture.providerEventReceiptId,
+    );
+    assert.ok(run);
+    const [deferredStep] = await fixture.database.listWorkflowStepRunsForTriggerRun(run.id);
+    assert.ok(deferredStep);
     assert.deepEqual(dispatches, []);
-    assert.ok(checkedDaemons.length >= 2);
     assert.equal(
       await fixture.database.findAgentExecutionByWorkflowStepRunId(deferredStep.id),
       undefined,
@@ -371,6 +369,56 @@ run:
     assert.equal(dispatches.length, 1);
     assert.ok(await fixture.database.findAgentExecutionByWorkflowStepRunId(deferredStep.id));
     await engine.stop();
+  });
+
+  it("keeps offline wakeup leases, exclusions, reconnects, and explicit wakes consistent in memory", async () => {
+    const fixture = await workflowFixture();
+    const { database } = fixture;
+    const { handler } = engineFor(fixture, []);
+    const now = new Date(Date.now() + 1_000);
+    const daemonId = randomUUID();
+    await handler(fixture.trigger("run"));
+    const wakeup = await database.claimWorkflowWakeup(now, 1_000);
+    assert.ok(wakeup?.leaseExpiresAt);
+    const nextTick = new Date(now.getTime() + 250);
+    const deferral = { daemonId, releasedAt: now, retryAt: new Date(now.getTime() + 30_000) };
+    await database.deferWorkflowWakeupForDaemon(
+      wakeup.triggerRunId,
+      wakeup.leaseExpiresAt,
+      deferral,
+    );
+
+    const connected = { dispatchableDaemonIds: [daemonId] };
+    assert.equal(await database.claimWorkflowWakeup(nextTick, 1_000), undefined);
+    assert.equal(
+      await database.claimWorkflowWakeup(nextTick, 1_000, {
+        ...connected,
+        excludedRunIds: [wakeup.triggerRunId],
+      }),
+      undefined,
+    );
+    const reclaimed = await database.claimWorkflowWakeup(nextTick, 1_000, connected);
+    assert.ok(reclaimed?.leaseExpiresAt);
+    assert.deepEqual(reclaimed.availableAt, nextTick);
+    assert.equal(reclaimed.waitingForDaemonId, null);
+
+    await database.deferWorkflowWakeupForDaemon(
+      wakeup.triggerRunId,
+      wakeup.leaseExpiresAt,
+      deferral,
+    );
+    assert.equal(await database.claimWorkflowWakeup(nextTick, 1_000, connected), undefined);
+    await database.deferWorkflowWakeupForDaemon(
+      reclaimed.triggerRunId,
+      reclaimed.leaseExpiresAt,
+      deferral,
+    );
+    await database.wakeWorkflowRun(
+      reclaimed.triggerRunId,
+      new Date(deferral.retryAt.getTime() + 1),
+    );
+    assert.equal(await database.claimWorkflowWakeup(nextTick, 1_000, connected), undefined);
+    assert.ok(await database.claimWorkflowWakeup(deferral.retryAt, 1_000));
   });
 
   it("carries provider options and startup timeout into persisted and dispatched launch intent", async () => {
@@ -2356,6 +2404,7 @@ async function workflowFixture(
     compiledConfiguration?: CompiledHubConfig;
     resolvedPromptPartials?: ResolvedPromptPartials;
     namedAgents?: Record<string, CompiledAgent>;
+    daemonId?: string;
   } = {},
 ): Promise<Fixture> {
   const database = createMemoryDatabase({ organizationIds: ["org-1"] });
@@ -2389,7 +2438,7 @@ async function workflowFixture(
         name: environment.name,
         kind: "daemon",
         daemon: environment.daemon,
-        daemonId: "daemon-1",
+        daemonId: options.daemonId ?? "daemon-1",
         cwd: environment.cwd,
         ...(environment.worktree === undefined ? {} : { worktree: environment.worktree }),
       };
@@ -2510,16 +2559,16 @@ function engineFor(
     beforeDispatch?: (intent: LaunchMachineIntent) => Promise<void>;
     now?: () => Date;
     onWorkflowRunTerminal?: (run: TriggerRunRecord) => Promise<void>;
-    canDispatchToDaemon?: (daemonId: string) => boolean;
+    dispatchableDaemonIds?: () => readonly string[];
   } = {},
 ) {
-  const { beforeDispatch, now, onWorkflowRunTerminal, canDispatchToDaemon } = options;
+  const { beforeDispatch, now, onWorkflowRunTerminal, dispatchableDaemonIds } = options;
   return createDurableWorkflowHandler({
     database: fixture.database,
     entitlements: fixture.entitlements,
     providers: [providerMatch(fixture.configuration, fixture.revisionId)],
     ...(now === undefined ? {} : { now }),
-    ...(canDispatchToDaemon === undefined ? {} : { canDispatchToDaemon }),
+    ...(dispatchableDaemonIds === undefined ? {} : { dispatchableDaemonIds }),
     ...(onWorkflowRunTerminal === undefined ? {} : { onWorkflowRunTerminal }),
     dispatchLaunchMachineIntent: async (intent) => {
       await beforeDispatch?.(intent);
