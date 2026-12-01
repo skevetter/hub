@@ -554,6 +554,28 @@ test("member screens and refusal bodies in both themes", async ({ browser, hub, 
   const memberPage = await secondPage(browser, member, world.origin);
   await sweep(memberPage, refusals(world));
   await sweep(memberPage, memberVisible(world));
+  await step("member-save-probe", async () => {
+    await memberPage.emulateMedia({ colorScheme: "dark" });
+    await memberPage.setViewportSize({ width: 1280, height: 800 });
+    await visit(memberPage, `${world.base}/triggers/${world.triggerId}/edit`);
+    await memberPage
+      .getByRole("button", { name: "Save changes" })
+      .first()
+      .click({ timeout: 5_000 });
+    await delay(2_500);
+    await memberPage.screenshot({
+      path: join(OUT, "member-save-probe-dark-1280.png"),
+      fullPage: true,
+    });
+    const texts = await memberPage
+      .locator('[role="alert"], [data-sonner-toast], main p')
+      .allInnerTexts();
+    await record({
+      probe: "member-save",
+      path: pathOf(memberPage.url()),
+      texts: texts.filter(Boolean).slice(0, 8),
+    });
+  });
   await record({ done: "member-and-refusals" });
 });
 
@@ -622,6 +644,7 @@ test.describe("billing on", () => {
     );
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.emulateMedia({ colorScheme: "light" });
+    await page.goto(`${base}/home`);
     await step("subscribe", async () => {
       await hub.subscribeToPlan("owner", "Pro");
       await hub.deliverSubscriptionWebhook("owner");
@@ -640,6 +663,7 @@ test.describe("billing on", () => {
       );
     });
     await step("invite", async () => {
+      await page.goto(`${base}/home`);
       await hub.inviteMember("owner", "gap-invited@example.com", "member");
       await sweep(
         page,
