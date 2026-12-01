@@ -159,6 +159,7 @@ async function axe(page: Page) {
       count: nodes.length,
       target: brief(nodes[0]?.target[0] ?? "", 80),
       why: brief(nodes[0]?.any[0]?.message ?? nodes[0]?.failureSummary ?? "", 140),
+      html: brief(nodes[0]?.html ?? "", 200),
     }));
 }
 
@@ -229,7 +230,15 @@ function stopProblems(state: { ring: boolean; inView: boolean }, index: number, 
   ];
 }
 
-async function tabWalk(page: Page, focusShot: string) {
+async function problemShot(page: Page, stem: string, index: number, shots: number) {
+  if (shots >= 4) return shots;
+  await attempt("problem-shot", () => page.screenshot({ path: `${stem}-focus-${index}.png` }));
+  return shots + 1;
+}
+
+async function tabWalk(page: Page, stem: string) {
+  const focusShot = `${stem}-focus.png`;
+  let shots = 0;
   await page.evaluate(() => {
     const active = document.activeElement;
     if (active instanceof HTMLElement) active.blur();
@@ -249,7 +258,9 @@ async function tabWalk(page: Page, focusShot: string) {
       seen.set(state.id, index);
       const name = await attempt("name", () => focusName(page));
       names.push(typeof name === "string" ? name : "?");
-      problems.push(...stopProblems(state, index, names.at(-1)));
+      const found = stopProblems(state, index, names.at(-1));
+      problems.push(...found);
+      if (found.length > 0) shots = await problemShot(page, stem, index, shots);
     }
   }
   const trap = sequence.findIndex(
@@ -283,9 +294,7 @@ async function capture(
   await attempt("shot", () => page.screenshot({ path: join(OUT, `${stem}.png`), fullPage: true }));
   entry["axe"] = await attempt("axe", () => axe(page));
   if (shot.walk)
-    entry["keyboard"] = await attempt("keyboard", () =>
-      tabWalk(page, join(OUT, `${stem}-focus.png`)),
-    );
+    entry["keyboard"] = await attempt("keyboard", () => tabWalk(page, join(OUT, stem)));
   await record(entry);
 }
 
