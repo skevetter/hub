@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import type { SlackPickerChoices } from "../src/triggers/slack/picker-types.js";
 import { test } from "./app.js";
 import { OrganizationTriggers } from "./helpers/triggers.js";
 
@@ -25,6 +26,76 @@ async function holdNextPickerResponse(page: Page): Promise<() => void> {
   );
   return release;
 }
+
+async function addChannelBySearch(page: Page, searchText: string, optionName: RegExp) {
+  await page.getByRole("combobox", { name: "Add channel" }).click();
+  const search = page.getByPlaceholder("Select a channel\u2026");
+  await expect(search).toBeFocused();
+  await search.fill(searchText);
+  await expect(page.getByRole("option", { name: optionName })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await search.press("Enter");
+}
+
+const channelChoices: SlackPickerChoices = {
+  workspace: { id: "T123", name: "Acme Slack" },
+  channels: [
+    { id: "C204", name: "support" },
+    { id: "C305", name: "release" },
+  ],
+  availability: "available",
+  publicChannels: true,
+  privateChannels: true,
+  partial: true,
+};
+
+async function configureSlackTrigger(triggers: OrganizationTriggers, daemon: string) {
+  await triggers.configureSlackMention({
+    name: "slack-picker-trigger",
+    connection: "company-slack",
+    daemon,
+    cwd: "/workspace/acme",
+    users: "U123",
+    agent: "opencode/gateway/vendor/model-v1",
+    mode: "full-access",
+    thinking: "high",
+    providerOptions: '{"sandbox_mode":"workspace-write"}',
+    prompt: "Handle Slack request.",
+  });
+}
+
+test("searches Slack channels by name and ID and saves only IDs", async ({ hub, page }) => {
+  await hub.signUpAs("owner", {
+    name: "Picker Owner",
+    email: "picker-owner@example.com",
+    password: "picker-owner-password",
+  });
+  await hub.createOrganization("owner", "Acme");
+  const daemon = await hub.connectProviderDaemon("owner", "Acme");
+  await hub.seedSlackConnection("owner", "company-slack", "Acme Slack");
+  const triggers = new OrganizationTriggers(page);
+  await triggers.open();
+  await page.route(isPickerRequest, (route) =>
+    route.fulfill({ json: { result: { status: "ok", data: channelChoices } } }),
+  );
+  await triggers.startNew();
+  await configureSlackTrigger(triggers, daemon);
+
+  await expect(page.getByText("Showing part of this workspace.", { exact: false })).toBeVisible();
+  const channels = page.getByLabel("Channels", { exact: true });
+  await channels.fill("C123");
+  await addChannelBySearch(page, "support", /support/u);
+  await addChannelBySearch(page, "C305", /release/u);
+  await expect(channels).toHaveValue("C123\nC204\nC305");
+  await triggers.save("slack-picker-trigger");
+  await triggers.openTrigger("slack-picker-trigger");
+  await expect(channels).toHaveValue("C123\nC204\nC305");
+  await triggers.switchToYaml();
+  await triggers.expectYamlContains("C123", "C204", "C305");
+  await expect(page.getByRole("textbox", { name: "Trigger YAML" })).not.toContainText("support");
+});
 
 test("keeps manual Slack filters usable without discovery scopes", async ({ hub, page }) => {
   await hub.signUpAs("owner", {
@@ -61,6 +132,44 @@ test("keeps manual Slack filters usable without discovery scopes", async ({ hub,
   await expect(page.getByRole("combobox", { name: "Add channel" })).toBeDisabled();
 });
 
+test("keeps manual Slack filters usable when choices are empty or unavailable", async ({
+  hub,
+  page,
+}) => {
+  await hub.signUpAs("owner", {
+    name: "Picker Owner",
+    email: "picker-owner@example.com",
+    password: "picker-owner-password",
+  });
+  await hub.createOrganization("owner", "Acme");
+  await hub.seedSlackConnection("owner", "company-slack", "Acme Slack");
+  await hub.seedSlackConnection("owner", "other-slack", "Other Slack");
+  const triggers = new OrganizationTriggers(page);
+  await triggers.open();
+
+  let choices: SlackPickerChoices = { ...channelChoices, channels: [], partial: false };
+  await page.route(isPickerRequest, (route) =>
+    route.fulfill({ json: { result: { status: "ok", data: choices } } }),
+  );
+  await triggers.startNew();
+  await expect(page.getByText("No channels found. Enter IDs manually.")).toBeVisible();
+  const channels = page.getByLabel("Channels", { exact: true });
+  const picker = page.getByRole("combobox", { name: "Add channel" });
+  await expect(picker).toBeDisabled();
+  await channels.fill("C123");
+
+  choices = { ...choices, availability: "unavailable" };
+  await page.getByRole("combobox", { name: "Connection", exact: true }).click();
+  await page.locator('[role="option"][data-value="other-slack"]').click();
+  await expect(
+    page.getByText("Slack choices unavailable. Enter channel IDs manually."),
+  ).toBeVisible();
+  await expect(picker).toBeDisabled();
+  await expect(channels).toHaveValue("C123");
+  await channels.fill("C123\nC456");
+  await expect(channels).toHaveValue("C123\nC456");
+});
+
 test("ignores a late Slack picker response after switching connections", async ({ hub, page }) => {
   await hub.signUpAs("owner", {
     name: "Picker Owner",
@@ -72,18 +181,13 @@ test("ignores a late Slack picker response after switching connections", async (
   await hub.seedSlackConnection("owner", "other-slack", "Other Slack");
   const triggers = new OrganizationTriggers(page);
   await triggers.open();
-  await triggers.startNew();
-  await page.getByRole("combobox", { name: "When this happens" }).click();
-  await page.locator('[role="option"][data-value="slack.mention"]').click();
-
   const release = await holdNextPickerResponse(page);
   const connection = page.getByRole("combobox", { name: "Connection", exact: true });
   const workspace = page.getByRole("combobox", { name: "Choose workspace" });
   try {
-    await connection.click();
     const [first] = await Promise.all([
       page.waitForRequest((request) => isPickerRequest(new URL(request.url()))),
-      page.locator('[role="option"][data-value="company-slack"]').click(),
+      triggers.startNew(),
     ]);
     await expect(page.getByText("Loading Slack choices...")).toBeVisible();
     await connection.click();
