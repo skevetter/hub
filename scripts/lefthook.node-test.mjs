@@ -20,7 +20,7 @@ function jobRuns(name, file) {
   try {
     const result = spawnSync(
       "node_modules/.bin/lefthook",
-      ["run", "pre-commit", "--job", name, "--file", file, "--no-auto-install", "--no-tty"],
+      ["run", "pre-commit", "--file", file, "--no-auto-install", "--no-tty"],
       { encoding: "utf8", env: { ...process.env, LEFTHOOK_CONFIG: config } },
     );
     assert.equal(result.status, 0, result.stderr);
