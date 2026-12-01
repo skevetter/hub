@@ -130,11 +130,7 @@
       "eslint(no-console)": 1
     },
     "scripts/generate-test-runtime-files.mjs": {
-      "eslint(complexity)": 4,
-      "eslint(max-depth)": 4,
-      "eslint(max-params)": 1,
-      "eslint(no-console)": 1,
-      "sonarjs(cognitive-complexity)": 3
+      "eslint(no-console)": 1
     },
     "scripts/generate-test-timings.mjs": {
       "eslint(complexity)": 1,
