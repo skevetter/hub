@@ -218,7 +218,15 @@ jobs:
           npm ci
           npm run build:server
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - name: Install the browser and its system packages
+        run: |
+          for attempt in 1 2 3; do
+            npx playwright install --with-deps chromium && exit 0
+            echo "::warning::Browser install attempt $attempt of 3 failed"
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
+          done
+          echo "::error::Browser install failed after 3 attempts"
+          exit 1
       - name: Run built-app browser shard
         env:
           SHARD: ${{ matrix.index }}/${{ strategy.job-total }}
@@ -263,7 +271,15 @@ jobs:
       - run: npm ci
       - name: Install provider CLIs for bundle validation
         run: npm install -g @anthropic-ai/claude-code@2.1.226 @openai/codex@0.144.0
-      - run: npx playwright install --with-deps chromium
+      - name: Install the browser and its system packages
+        run: |
+          for attempt in 1 2 3; do
+            npx playwright install --with-deps chromium && exit 0
+            echo "::warning::Browser install attempt $attempt of 3 failed"
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
+          done
+          echo "::error::Browser install failed after 3 attempts"
+          exit 1
       - run: npm run build
       - run: npm run test:e2e:hub:source
       - name: Run the built public API contract
