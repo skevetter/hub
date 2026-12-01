@@ -141,18 +141,8 @@
       "eslint(no-shadow)": 1
     },
     "scripts/test-changed.mjs": {
-      "eslint(complexity)": 3,
-      "eslint(max-lines-per-function)": 2,
-      "eslint(max-params)": 3,
       "eslint(no-console)": 11,
-      "promise(always-return)": 1,
-      "sonarjs(cognitive-complexity)": 2
-    },
-    "scripts/test-changed.node-test.mjs": {
-      "eslint(complexity)": 2,
-      "eslint(max-depth)": 4,
-      "eslint(no-unsafe-finally)": 2,
-      "sonarjs(cognitive-complexity)": 2
+      "promise(always-return)": 1
     },
     "scripts/test-context.mjs": {
       "eslint(complexity)": 1,
