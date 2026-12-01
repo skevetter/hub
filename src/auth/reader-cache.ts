@@ -27,7 +27,7 @@ export function leaveReader(queryClient: QueryClient): void {
   // Clear the previous reader's UI before navigation can start.
   flushSync(() => {
     readerChanged = true;
-    listeners.forEach((listener) => listener());
+    for (const listener of listeners) listener();
   });
   (reloads.get(queryClient) ?? reloadDocument)();
 }

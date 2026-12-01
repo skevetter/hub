@@ -953,6 +953,10 @@ test("a serial rerun owns the full-suite lock until its worker exits", async (t)
   await assert.rejects(stat(lock), { code: "ENOENT" });
 });
 
+function rethrowUnlessCode(error, code) {
+  if (error.code !== code) throw error;
+}
+
 test("TERM after the serial worker exits cannot turn its report into a pass", async (t) => {
   const { root, lock, args, options } = await parallelFixture(
     t,
@@ -985,7 +989,7 @@ test("TERM after the serial worker exits cannot turn its report into a pass", as
       try {
         writer = await open(reportPath, constants.O_WRONLY | constants.O_NONBLOCK);
       } catch (error) {
-        if (error.code !== "ENXIO") throw error;
+        rethrowUnlessCode(error, "ENXIO");
         await delay(10);
       }
     }
@@ -1180,9 +1184,9 @@ test("timings are saved only when every shard finished, even if assertions faile
 
 test("parallel shards and serial reruns fail when a passing worker leaves background children", async (t) => {
   for (const flags of [[], ["--rerun-failed"]]) {
-    await t.test(flags[0] ?? "full suite", async (t) => {
+    await t.test(flags[0] ?? "full suite", async (subtest) => {
       const { root, lock, args, options } = await parallelFixture(
-        t,
+        subtest,
         `
         const { spawn } = await import("node:child_process");
         writeFileSync(reportPath, JSON.stringify(report));
@@ -1211,7 +1215,7 @@ test("parallel shards and serial reruns fail when a passing worker leaves backgr
           try {
             process.kill(pid, "SIGKILL");
           } catch (error) {
-            if (error.code !== "ESRCH") throw error;
+            rethrowUnlessCode(error, "ESRCH");
           }
         }
       }

@@ -685,7 +685,7 @@ test("an environment-managed app is read-only, connectable, and names its variab
 
 async function openOrbitAppsWithoutSwitching(page: Page) {
   const defaultApps = page.url();
-  const organization = page.getByRole("button", { name: "Organization", exact: true });
+  const organization = page.getByRole("button", { name: "Organization" });
   await organization.click();
   const menu = page.getByRole("menu");
   const defaultName = await menu
