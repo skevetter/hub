@@ -101,15 +101,14 @@ async function rejectTransportMethod(
   logger: Pick<Logger, "warn" | "error">,
 ): Promise<void> {
   try {
-    const response = problem(
-      requestIdentifier({ headers: requestHeaders(incoming) }),
-      405,
-      "method_not_allowed",
-      "Method not allowed",
-      "This transport does not support the requested method.",
-      undefined,
-      { allow: "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS" },
-    );
+    const response = problem({
+      requestId: requestIdentifier({ headers: requestHeaders(incoming) }),
+      status: 405,
+      code: "method_not_allowed",
+      title: "Method not allowed",
+      detail: "This transport does not support the requested method.",
+      headers: { allow: "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS" },
+    });
     outgoing.statusCode = response.status;
     for (const [name, value] of response.headers) outgoing.setHeader(name, value);
     outgoing.end(await response.text());

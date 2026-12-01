@@ -36,7 +36,7 @@ function revision(directory, ref) {
   return { head, tree };
 }
 
-async function execute(args, cwd, report, log, { stdio, signal, lock }) {
+async function execute(args, { cwd, report, log, stdio, signal, lock }) {
   signal?.throwIfAborted();
   const [command, ...rest] = args;
   const child = spawn(command, rest, {
@@ -93,7 +93,7 @@ function logPath(directory, hash) {
   return join(directory, "logs", `${hash}.log`);
 }
 
-async function checkReceipt(receipt, { head, tree }, directory, root) {
+function checkReceiptHeader(receipt, { head, tree }) {
   if (receipt.version !== 4 || receipt.cleanTree !== true || !Array.isArray(receipt.commands)) {
     throw new Error("Unsupported or invalid test receipt. Record fresh evidence.");
   }
@@ -102,16 +102,24 @@ async function checkReceipt(receipt, { head, tree }, directory, root) {
     throw new Error("The test receipt does not match the requested commit and tree.");
   }
   if (receiptHash(payload) !== sha256) throw new Error("Test receipt integrity hash differs.");
+}
+
+function checkTestedRoot(entry, root) {
+  const testedRoot =
+    entry.testedRoot === null && entry.counts === null ? entry.root : entry.testedRoot;
+  if (testedRoot !== root)
+    throw new Error(`A receipt entry ran in a different worktree than ${root}.`);
+}
+
+async function checkReceipt(receipt, { head, tree }, directory, root) {
+  checkReceiptHeader(receipt, { head, tree });
   for (const entry of receipt.commands) {
     if (entry.head !== head || entry.tree !== tree)
       throw new Error("A receipt entry has a different commit or tree.");
     if (entry.root !== root)
       throw new Error(`A receipt entry ran in a different worktree than ${root}.`);
     if (entry.inProgress === true) continue;
-    const testedRoot =
-      entry.testedRoot === null && entry.counts === null ? entry.root : entry.testedRoot;
-    if (testedRoot !== root)
-      throw new Error(`A receipt entry ran in a different worktree than ${root}.`);
+    checkTestedRoot(entry, root);
     if (
       !/^[a-f0-9]{64}$/u.test(entry.logSha256 ?? "") ||
       (await fileHash(logPath(directory, entry.logSha256)).catch(() => null)) !== entry.logSha256
@@ -137,6 +145,22 @@ async function readJson(path) {
   }
 }
 
+function checkExpectedHead(head, expectedHead) {
+  if (expectedHead !== undefined && head !== expectedHead)
+    throw new Error(
+      `HEAD changed while the test runner was active (started at ${expectedHead}, now ${head}).`,
+    );
+}
+
+function summarizeResults(results) {
+  const selectedFiles = [...new Set(results.flatMap(({ files }) => files))].sort();
+  const counts = { passed: 0, failed: 0, skipped: 0 };
+  for (const result of results) {
+    for (const key of Object.keys(counts)) counts[key] += result.counts[key];
+  }
+  return { selectedFiles, counts };
+}
+
 export function publishTestMetrics(
   results,
   checks = [],
@@ -148,19 +172,17 @@ export function publishTestMetrics(
   if (!report && expectedHead === undefined) return;
   const root = realpathSync(directory);
   const head = requireGit(root, ["rev-parse", "--verify", "HEAD"]).trim();
-  if (expectedHead !== undefined && head !== expectedHead)
-    throw new Error(
-      `HEAD changed while the test runner was active (started at ${expectedHead}, now ${head}).`,
-    );
+  checkExpectedHead(head, expectedHead);
   if (!report) return;
-  const selectedFiles = [...new Set(results.flatMap(({ files }) => files))].sort();
-  const counts = { passed: 0, failed: 0, skipped: 0 };
-  for (const result of results) {
-    for (const key of Object.keys(counts)) counts[key] += result.counts[key];
-  }
+  const { selectedFiles, counts } = summarizeResults(results);
   const data = JSON.stringify({ root, head, selectedFiles, counts, checks });
   signal?.throwIfAborted();
   writeFileSync(report, data, { flag: "wx" });
+}
+
+function passingCounts(counts) {
+  const count = (value) => Number.isSafeInteger(value) && value >= 0;
+  return counts && count(counts.passed) && count(counts.skipped) && counts.failed === 0;
 }
 
 export async function readTestMetrics(path, testedRoot, testedHead) {
@@ -169,16 +191,12 @@ export async function readTestMetrics(path, testedRoot, testedHead) {
   const { root, head, selectedFiles, counts, checks } = metrics ?? {};
   const strings = (items) =>
     Array.isArray(items) && items.every((value) => typeof value === "string");
-  const count = (value) => Number.isSafeInteger(value) && value >= 0;
   if (
     typeof root !== "string" ||
     typeof head !== "string" ||
     !strings(selectedFiles) ||
     !strings(checks) ||
-    !counts ||
-    !count(counts.passed) ||
-    !count(counts.skipped) ||
-    counts.failed !== 0
+    !passingCounts(counts)
   ) {
     throw new Error("The command produced invalid or failing test metrics.");
   }
@@ -188,7 +206,7 @@ export async function readTestMetrics(path, testedRoot, testedHead) {
   return metrics;
 }
 
-async function replaceReceipt(destination, pending, { head, tree }, commands, signal) {
+async function replaceReceipt({ destination, pending }, { head, tree }, commands, signal) {
   const payload = { version: 4, head, tree, cleanTree: true, commands };
   const data = { ...payload, sha256: receiptHash(payload) };
   let published = false;
@@ -203,10 +221,104 @@ async function replaceReceipt(destination, pending, { head, tree }, commands, si
   }
 }
 
-export async function recordTestRun(directory, command, { stdio = "inherit", signal } = {}) {
-  if (!command.length) throw new Error("A test command is required.");
-  const { root, branch, head, tree } = cleanHead(directory);
+async function prepareReceipt({ receiptDir, destination, pending }, { root, head, tree }, command) {
+  const existing = await readJson(destination);
   const commit = { head, tree };
+  if (existing) await checkReceipt(existing, commit, receiptDir, root);
+  const previous = existing?.commands ?? [];
+  const commands = previous.filter(
+    (item) => JSON.stringify(item.command) !== JSON.stringify(command),
+  );
+  const repeat = commands.length !== previous.length;
+  const startedAt = new Date().toISOString();
+  if (repeat) {
+    const inProgress = { root, head, tree, command, startedAt, inProgress: true };
+    await replaceReceipt({ destination, pending }, commit, [...commands, inProgress]);
+  }
+  return { commands, repeat, startedAt };
+}
+
+async function collectTestEntry({
+  directory,
+  command,
+  repo,
+  startedAt,
+  temp,
+  run,
+  checkUnchanged,
+}) {
+  const { root, branch, head, tree } = repo;
+  const report = join(temp, "metrics.json");
+  const started = performance.now();
+  const logFile = join(temp, "command.log");
+  const log = await open(logFile, "wx", 0o600);
+  let code;
+  try {
+    code = await execute(command, { cwd: directory, report, log, ...run });
+  } finally {
+    await log.close();
+  }
+  const completedAt = new Date().toISOString();
+  const durationMs = Math.round(performance.now() - started);
+  let metrics;
+  let metricsError;
+  if (code === 0) {
+    checkUnchanged();
+    try {
+      metrics = await readTestMetrics(report, root, head);
+    } catch (error) {
+      code = 1;
+      metricsError = error;
+    }
+  }
+  metrics ??= { root, selectedFiles: [], counts: null, checks: [] };
+  const { root: testedRoot, selectedFiles, counts, checks } = metrics;
+  const entry = {
+    root,
+    testedRoot,
+    branch,
+    head,
+    tree,
+    command,
+    exitCode: code,
+    selectedFiles: [...selectedFiles].sort(),
+    counts,
+    checks,
+    durationMs,
+    startedAt,
+    completedAt,
+    nodeVersion: process.version,
+    vitestVersion:
+      (await readJson(join(directory, "node_modules/vitest/package.json")))?.version ?? null,
+    logSha256: await fileHash(logFile),
+  };
+  if (code === 0) checkUnchanged();
+  return { entry, logFile, metricsError };
+}
+
+async function copyReceiptLog(logFile, receiptDir, hash) {
+  await mkdir(join(receiptDir, "logs"), { recursive: true, mode: 0o700 });
+  await copyFile(logFile, logPath(receiptDir, hash), constants.COPYFILE_EXCL).catch(
+    async (error) => {
+      if (error.code !== "EEXIST" || (await fileHash(logPath(receiptDir, hash))) !== hash)
+        throw error;
+    },
+  );
+}
+
+function testRunResult(code, metricsError, path) {
+  if (metricsError) throw metricsError;
+  return { code, path };
+}
+
+function requireTestCommand(command) {
+  if (!command.length) throw new Error("A test command is required.");
+}
+
+export async function recordTestRun(directory, command, { stdio = "inherit", signal } = {}) {
+  requireTestCommand(command);
+  const repo = cleanHead(directory);
+  const { branch, head } = repo;
   const checkUnchanged = () => {
     const current = cleanHead(directory);
     if (current.head !== head || current.branch !== branch)
@@ -216,94 +328,32 @@ export async function recordTestRun(directory, command, { stdio = "inherit", sig
   await mkdir(receiptDir, { recursive: true });
   const destination = join(receiptDir, `${head}.json`);
   const pending = join(receiptDir, `${head}.tmp-${process.pid}`);
+  const paths = { receiptDir, destination, pending };
   const lock = await takeTestLock(join(receiptDir, `${head}.lock`), "receipt");
   let temp;
   try {
-    const existing = await readJson(destination);
-    if (existing) await checkReceipt(existing, commit, receiptDir, root);
-    const previous = existing?.commands ?? [];
-    const commands = previous.filter(
-      (item) => JSON.stringify(item.command) !== JSON.stringify(command),
-    );
-    const repeat = commands.length !== previous.length;
-    const startedAt = new Date().toISOString();
-    if (repeat) {
-      const inProgress = { root, head, tree, command, startedAt, inProgress: true };
-      await replaceReceipt(destination, pending, commit, [...commands, inProgress]);
-    }
+    const { commands, repeat, startedAt } = await prepareReceipt(paths, repo, command);
     signal?.throwIfAborted();
     checkUnchanged();
     temp = await mkdtemp(join(tmpdir(), "hub-receipt-"));
-    const report = join(temp, "metrics.json");
-    const started = performance.now();
-    const logFile = join(temp, "command.log");
-    const log = await open(logFile, "wx", 0o600);
-    let code;
-    try {
-      code = await execute(command, directory, report, log, { stdio, signal, lock });
-    } finally {
-      await log.close();
-    }
-    const completedAt = new Date().toISOString();
-    const durationMs = Math.round(performance.now() - started);
-    let metrics;
-    let metricsError;
-    if (code === 0) {
-      checkUnchanged();
-      try {
-        metrics = await readTestMetrics(report, root, head);
-      } catch (error) {
-        code = 1;
-        metricsError = error;
-      }
-    }
-    const entry = {
-      root,
-      testedRoot: metrics?.root ?? root,
-      branch,
-      head,
-      tree,
+    const { entry, logFile, metricsError } = await collectTestEntry({
+      directory,
       command,
-      exitCode: code,
-      selectedFiles: [...(metrics?.selectedFiles ?? [])].sort(),
-      counts: metrics?.counts ?? null,
-      checks: metrics?.checks ?? [],
-      durationMs,
+      repo,
       startedAt,
-      completedAt,
-      nodeVersion: process.version,
-      vitestVersion:
-        (await readJson(join(directory, "node_modules/vitest/package.json")))?.version ?? null,
-      logSha256: await fileHash(logFile),
-    };
-    if (code === 0) checkUnchanged();
-    if (code !== 0 && !repeat) {
-      if (metricsError) throw metricsError;
-      return { code, path: null };
-    }
-    await mkdir(join(receiptDir, "logs"), { recursive: true, mode: 0o700 });
-    await copyFile(logFile, logPath(receiptDir, entry.logSha256), constants.COPYFILE_EXCL).catch(
-      async (error) => {
-        if (
-          error.code !== "EEXIST" ||
-          (await fileHash(logPath(receiptDir, entry.logSha256))) !== entry.logSha256
-        )
-          throw error;
-      },
-    );
+      temp,
+      run: { stdio, signal, lock },
+      checkUnchanged,
+    });
+    const code = entry.exitCode;
+    if (code !== 0 && !repeat) return testRunResult(code, metricsError, null);
+    await copyReceiptLog(logFile, receiptDir, entry.logSha256);
     if (signal?.aborted) return { code: 1, path: null };
     await rm(temp, { recursive: true });
     temp = undefined;
-    const published = await replaceReceipt(
-      destination,
-      pending,
-      commit,
-      [...commands, entry],
-      signal,
-    );
+    const published = await replaceReceipt(paths, repo, [...commands, entry], signal);
     if (!published) return { code: 1, path: null };
-    if (metricsError) throw metricsError;
-    return { code, path: destination };
+    return testRunResult(code, metricsError, destination);
   } finally {
     try {
       if (temp) await rm(temp, { recursive: true });
@@ -311,6 +361,17 @@ export async function recordTestRun(directory, command, { stdio = "inherit", sig
       lock.release();
     }
   }
+}
+
+function checkCompletedCommands(commands) {
+  const incomplete = commands.find(
+    (entry) => entry.inProgress === true || (entry.exitCode ?? 0) !== 0,
+  );
+  if (!incomplete) return;
+  const command = incomplete.command.map((part) => JSON.stringify(part)).join(" ");
+  if (incomplete.inProgress === true)
+    throw new Error(`The latest run of ${command} did not record a completed result.`);
+  throw new Error(`The latest run of ${command} failed with exit code ${incomplete.exitCode}.`);
 }
 
 export async function verifyReceipt(directory, sha) {
@@ -322,15 +383,7 @@ export async function verifyReceipt(directory, sha) {
   const receipt = await readJson(path);
   if (!receipt) throw new Error(`No test receipt exists for ${commit.head}.`);
   await checkReceipt(receipt, commit, receiptDir, realpathSync(directory));
-  const incomplete = receipt.commands.find(
-    (entry) => entry.inProgress === true || (entry.exitCode ?? 0) !== 0,
-  );
-  if (incomplete) {
-    const command = incomplete.command.map((part) => JSON.stringify(part)).join(" ");
-    if (incomplete.inProgress === true)
-      throw new Error(`The latest run of ${command} did not record a completed result.`);
-    throw new Error(`The latest run of ${command} failed with exit code ${incomplete.exitCode}.`);
-  }
+  checkCompletedCommands(receipt.commands);
   if (lstatSync(join(receiptDir, `${commit.head}.lock`), { throwIfNoEntry: false }))
     throw new Error(
       "A test receipt writer lock exists. Retry verification after recording completes.",
@@ -339,6 +392,22 @@ export async function verifyReceipt(directory, sha) {
   if (!initial || !current || current.dev !== initial.dev || current.ino !== initial.ino)
     throw new Error("The test receipt changed during verification. Retry verification.");
   return receipt;
+}
+
+function printVerifiedReceipt(receipt) {
+  console.log(`Green test evidence for ${receipt.head} from a clean tree`);
+  for (const entry of receipt.commands) {
+    const time = (entry.durationMs / 1000).toFixed(2);
+    console.log(`  ${entry.command.map((part) => JSON.stringify(part)).join(" ")} in ${time}s`);
+    if (entry.counts) {
+      const { passed, failed, skipped } = entry.counts;
+      console.log(`    ${passed} passed, ${failed} failed, ${skipped} skipped`);
+    } else {
+      console.log("    Tested root was not confirmed by metrics.");
+    }
+    for (const file of entry.selectedFiles) console.log(`    ${file}`);
+    for (const check of entry.checks) console.log(`    ${check}`);
+  }
 }
 
 async function main(args, signal) {
@@ -353,19 +422,7 @@ async function main(args, signal) {
     printRunContext(root, `verify the test receipt for ${values.verify}`);
     const receipt = await verifyReceipt(root, values.verify);
     signal.throwIfAborted();
-    console.log(`Green test evidence for ${receipt.head} from a clean tree`);
-    for (const entry of receipt.commands) {
-      const time = (entry.durationMs / 1000).toFixed(2);
-      console.log(`  ${entry.command.map((part) => JSON.stringify(part)).join(" ")} in ${time}s`);
-      if (entry.counts) {
-        const { passed, failed, skipped } = entry.counts;
-        console.log(`    ${passed} passed, ${failed} failed, ${skipped} skipped`);
-      } else {
-        console.log("    Tested root was not confirmed by metrics.");
-      }
-      for (const file of entry.selectedFiles) console.log(`    ${file}`);
-      for (const check of entry.checks) console.log(`    ${check}`);
-    }
+    printVerifiedReceipt(receipt);
     return 0;
   }
   const command =
