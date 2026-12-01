@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { ProblemSchema } from "../public-api/contracts.js";
 import { once } from "node:events";
-import { type Server, type ServerResponse } from "node:http";
+import type { Server, ServerResponse } from "node:http";
 import { connect } from "node:net";
 import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, it, vi } from "vitest";
