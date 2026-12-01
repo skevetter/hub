@@ -11,6 +11,7 @@ import { Button } from "../components/ui/button.js";
 import { useActiveAccount } from "./active-account.js";
 import { formValue } from "./account-actions.js";
 import { PROFILE_NAME_MAX_LENGTH, updateProfileName } from "./functions.js";
+import { PasswordSection } from "./password-section.js";
 
 const SAVE_FALLBACK =
   "Hub did not receive the result. Your name may not have changed; reload the page to check.";
@@ -96,6 +97,7 @@ export function ProfilePanel() {
           </FormActions>
         </form>
       </Section>
+      <PasswordSection />
     </>
   );
 }

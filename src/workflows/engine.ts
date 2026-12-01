@@ -1,4 +1,11 @@
 import { parkWorkflowWakeup } from "./wakeup.js";
+import {
+  DEFAULT_MAINTENANCE_INTERVAL_MS,
+  DEFAULT_TERMINAL_RECOVERY_INTERVAL_MS,
+  FULL_WORKER_CYCLE,
+  WorkerCadence,
+  type WorkerCycleWork,
+} from "./worker-cadence.js";
 import type { RunTimeline } from "../run-timeline/index.js";
 import type { RunTimelineReconciler } from "../run-timeline/reconcile.js";
 import { continuationKey } from "../triggers/continuation.js";
@@ -152,6 +159,10 @@ export interface DurableWorkflowEngineOptions {
   /** How long stop() waits for a terminal notification in flight before abandoning it. */
   terminalNotificationStopGraceMs?: number;
   workerIntervalMs?: number;
+  /** How often the tick also recovers overdue deadlines and lost wakeups. */
+  maintenanceIntervalMs?: number;
+  /** How often the tick also looks for completion notifications that no event kicked. */
+  terminalRecoveryIntervalMs?: number;
   now?: () => Date;
   onWorkflowDeadlineExceeded?: (recovery: WorkflowDeadlineRecovery) => Promise<void>;
   onWorkflowExecutionsTerminal?: (
@@ -176,11 +187,13 @@ export class DurableWorkflowEngine {
   private readonly terminalNotificationStopGraceMs: number;
   private readonly abandonedTerminalNotifications = new Set<Promise<void>>();
   private readonly workerIntervalMs: number;
+  private readonly cadence: WorkerCadence;
   private readonly now: () => Date;
   private readonly scripts: ScriptStepRuntime | undefined;
   private readonly background = new Set<Promise<void>>();
   private workerTimer: NodeJS.Timeout | undefined;
   private processing: Promise<void> | undefined;
+  private processingFull = false;
   private terminalNotificationProcessing: Promise<void> | undefined;
   private terminalNotificationLease: TerminalNotificationLease | undefined;
   private terminalNotificationRecoveryRequested = false;
@@ -194,6 +207,11 @@ export class DurableWorkflowEngine {
     this.terminalNotificationStopGraceMs =
       options.terminalNotificationStopGraceMs ?? DEFAULT_TERMINAL_NOTIFICATION_STOP_GRACE_MS;
     this.workerIntervalMs = options.workerIntervalMs ?? DEFAULT_WORKER_INTERVAL_MS;
+    this.cadence = new WorkerCadence({
+      maintenanceIntervalMs: options.maintenanceIntervalMs ?? DEFAULT_MAINTENANCE_INTERVAL_MS,
+      terminalRecoveryIntervalMs:
+        options.terminalRecoveryIntervalMs ?? DEFAULT_TERMINAL_RECOVERY_INTERVAL_MS,
+    });
     this.now = options.now ?? (() => new Date());
     this.scripts =
       options.database === null ? undefined : this.createScriptRuntime(options.database);
@@ -239,7 +257,7 @@ export class DurableWorkflowEngine {
   }
 
   private startProcessing(): void {
-    void this.processAvailable().catch((error: unknown) => {
+    void this.runCycle(this.cadence.due(Date.now())).catch((error: unknown) => {
       this.report(error, "workflow.worker.recover");
     });
   }
@@ -509,39 +527,69 @@ export class DurableWorkflowEngine {
     return false;
   }
 
-  async processAvailable(): Promise<void> {
+  /** Runs every recovery step, as a direct caller expects. The worker tick runs a cheaper cycle. */
+  processAvailable(): Promise<void> {
+    const inFlight = this.processing;
+    if (inFlight === undefined || this.processingFull) return this.runCycle(FULL_WORKER_CYCLE);
+    // A cheap tick is running; wait for it so this caller still gets every recovery step.
+    return inFlight.then(
+      () => this.processAvailable(),
+      () => this.processAvailable(),
+    );
+  }
+
+  private async runCycle(work: WorkerCycleWork): Promise<void> {
     if (this.options.database === null || this.stopped) return;
     if (this.processing !== undefined) return this.processing;
-    this.processing = this.processAvailableImpl().finally(() => {
+    this.cadence.started(work, Date.now());
+    this.processingFull = work.maintenance && work.terminalRecovery;
+    this.processing = this.processAvailableImpl(work).finally(() => {
       this.processing = undefined;
     });
     return this.processing;
   }
 
-  private async processAvailableImpl(): Promise<void> {
+  private async processAvailableImpl(work: WorkerCycleWork): Promise<void> {
     const database = this.options.database;
     if (database === null) return;
-    await this.recoverWorkflowDeadlines(this.now());
-    this.kickTerminalNotificationRecovery();
-    this.scripts?.sweepIfDue();
-    await database.recoverWorkflowWakeups(this.now(), this.scripts?.activeRunIds());
+    await this.recoverBeforeClaim(database, work);
     const visited: string[] = [];
-    while (!this.stopped) {
-      const wakeup = await database.claimWorkflowWakeup(this.now(), this.leaseMs, {
-        excludedRunIds: visited,
-        dispatchableDaemonIds: this.options.dispatchableDaemonIds?.() ?? [],
-      });
-      if (wakeup === undefined) return;
-      try {
-        if ((await this.processWakeupWithRetry(wakeup)) === "deferred") {
-          visited.push(wakeup.triggerRunId);
-        }
-      } catch (error) {
-        this.report(error, "workflow.wakeup.process", {
-          triggerRunId: wakeup.triggerRunId,
-          ...retryDiagnostic(error),
+    let claimed = false;
+    try {
+      while (!this.stopped) {
+        const wakeup = await database.claimWorkflowWakeup(this.now(), this.leaseMs, {
+          excludedRunIds: visited,
+          dispatchableDaemonIds: this.options.dispatchableDaemonIds?.() ?? [],
         });
+        if (wakeup === undefined) return;
+        claimed = true;
+        await this.processClaimed(wakeup, visited);
       }
+    } finally {
+      // A claimed wakeup may have deleted a completion wake, so recovery runs again next tick.
+      if (claimed) this.cadence.expediteMaintenance();
+    }
+  }
+
+  private async processClaimed(wakeup: WorkflowWakeupRecord, visited: string[]): Promise<void> {
+    try {
+      if ((await this.processWakeupWithRetry(wakeup)) === "deferred") {
+        visited.push(wakeup.triggerRunId);
+      }
+    } catch (error) {
+      this.report(error, "workflow.wakeup.process", {
+        triggerRunId: wakeup.triggerRunId,
+        ...retryDiagnostic(error),
+      });
+    }
+  }
+
+  private async recoverBeforeClaim(database: Database, work: WorkerCycleWork): Promise<void> {
+    if (work.maintenance) await this.recoverWorkflowDeadlines(this.now());
+    if (work.terminalRecovery) this.kickTerminalNotificationRecovery();
+    this.scripts?.sweepIfDue();
+    if (work.maintenance) {
+      await database.recoverWorkflowWakeups(this.now(), this.scripts?.activeRunIds());
     }
   }
 
@@ -913,15 +961,14 @@ export class DurableWorkflowEngine {
     return undefined;
   }
 
-  /** A running script is watched by this process; the wakeup the clock keeps adding is noise. */
+  /** A running script is watched by this process. The wakeup may hold a completion wake, so it is held back, not deleted. */
   private async prepareUnlessScriptActive(
     wakeup: WorkflowWakeupRecord,
   ): Promise<PreparedWorkflowWakeup | "deferred" | undefined> {
-    if (this.scripts?.isActive(wakeup.triggerRunId) === true) {
-      await requireWorkflowDatabase(this.options.database).deleteWorkflowWakeup(
-        wakeup.triggerRunId,
-      );
-      return undefined;
+    const scripts = this.scripts;
+    if (scripts?.isActive(wakeup.triggerRunId) === true) {
+      await scripts.releaseForActiveWatcher(wakeup);
+      return "deferred";
     }
     return this.prepareWorkflowWakeup(wakeup);
   }

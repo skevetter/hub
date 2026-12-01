@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 
 /**
  * A yes or no this member chose on this browser, e.g. a card they minimized. Hub has no table for
@@ -28,16 +28,27 @@ export function memberFlagKey(name: string, organizationId: string, accountId: s
   return `hub:${name}:${organizationId}:${accountId}`;
 }
 
+const NEVER_NOTIFIES = () => () => undefined;
+
 /**
  * The stored choice is read after mount: the server cannot see it, and a first client render
  * that disagreed with the server's would be a hydration mismatch.
  */
 export function useMemberFlag(key: string, initial: boolean): [boolean, (value: boolean) => void] {
+  const stored = useSyncExternalStore(
+    NEVER_NOTIFIES,
+    () => readMemberFlag(key),
+    () => undefined,
+  );
   const [value, setValue] = useState(initial);
-  useEffect(() => {
-    const stored = readMemberFlag(key);
+  const [applied, setApplied] = useState<{ key: string; stored: boolean | undefined }>();
+  // Re-applying only when the key changes or the first stored value shows up keeps a change made
+  // in another tab from rewriting a checklist someone is reading.
+  const firstRead = applied?.stored === undefined && stored !== undefined;
+  if (applied?.key !== key || firstRead) {
+    setApplied({ key, stored });
     if (stored !== undefined) setValue(stored);
-  }, [key]);
+  }
   const change = useCallback(
     (next: boolean) => {
       setValue(next);

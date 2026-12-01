@@ -11,7 +11,7 @@ it("refreshes an inactive daemon query before mutation settlement", async () => 
   const queryClient = new QueryClient();
   const queryKey = daemonsQueryKey("alice", "acme");
   let name = "Build Studio";
-  await queryClient.fetchQuery({ queryKey, queryFn: () => Promise.resolve(name) });
+  await queryClient.query({ queryKey, queryFn: () => Promise.resolve(name) });
 
   name = "Release Studio";
   await refreshDaemons(queryClient, "alice", "acme");

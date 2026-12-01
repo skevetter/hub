@@ -1,7 +1,7 @@
 import { ChevronRight, Plus } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
+import { useCallback, useState, type SyntheticEvent } from "react";
 import { AuthCard, AuthLayout } from "../components/app/auth-layout.js";
 import { AuthForm } from "../components/app/auth-form.js";
 import { failureMessage } from "../components/app/failure-alert.js";
@@ -11,6 +11,7 @@ import { TwoLine } from "../components/app/two-line.js";
 import { Button } from "../components/ui/button.js";
 import { Input } from "../components/ui/input.js";
 import { formValue } from "./account-actions.js";
+import { useAccountEntryMode } from "./account-entry-mode.js";
 import { ErrorSummary } from "./account-states.js";
 import { FormField } from "../components/app/form-field.js";
 import {
@@ -53,27 +54,21 @@ function useLeaveAccount() {
 export function AccountEntry({ account }: { account: AccountState & { status: "signedOut" } }) {
   const invitationContext = account.invitation !== undefined;
   const invitationId = account.invitation?.id;
-  const invitationSignInRequested = readInvitationSignInRequest();
-  const [mode, setMode] = useState<"signIn" | "signUp">(invitationContext ? "signUp" : "signIn");
+  const [mode, setMode] = useAccountEntryMode(invitationContext, invitationId);
   const [forgotPassword, setForgotPassword] = useState(false);
   const [verificationEmail, setVerificationEmail] = useState<string>();
-  useEffect(() => {
-    if (invitationContext && invitationId !== undefined) {
-      setMode(invitationSignInRequested ? "signIn" : "signUp");
-    }
-  }, [invitationContext, invitationId, invitationSignInRequested]);
   const invitationSignup = invitationContext && mode === "signUp";
   const { signInMutation, signUpMutation } = useAuthenticationMutations(setVerificationEmail);
   const busy = signInMutation.isPending || signUpMutation.isPending;
   const toggle = useCallback(() => {
     setMode((current) => (current === "signIn" ? "signUp" : "signIn"));
-  }, []);
+  }, [setMode]);
   const showForgotPassword = useCallback(() => setForgotPassword(true), []);
   const showSignIn = useCallback(() => {
     setForgotPassword(false);
     setVerificationEmail(undefined);
     setMode("signIn");
-  }, []);
+  }, [setMode]);
   const submit = useAuthenticationSubmit({ account, mode, signInMutation, signUpMutation });
   const mutation = mode === "signIn" ? signInMutation : signUpMutation;
   const message =
@@ -258,16 +253,6 @@ function accountEntryPresentation(
     return { title: "Sign in to Paseo Hub", description: "Your agent operations, in one place." };
   }
   return { title: "Create an account", description: "Get your agent operations in one place." };
-}
-
-function readInvitationSignInRequest(): boolean {
-  if (typeof window === "undefined") return false;
-  const historyState: unknown = window.history.state;
-  return (
-    historyState !== null &&
-    typeof historyState === "object" &&
-    Reflect.get(historyState, "paseoInvitationMode") === "sign-in"
-  );
 }
 
 function FooterLink({
