@@ -29,7 +29,7 @@ export async function intakeSlackEvent(
   options: SlackEventIntakeOptions,
 ): Promise<void> {
   const events = await acceptSlackEvent(payload, signatureHash, handlers, options);
-  await dispatchAcceptedSlackEvents(events, handlers);
+  await startSlackDispatch(events, handlers).result;
 }
 
 /** The durable half of intake. Resolves with the events to dispatch, none for a duplicate or drop. */
@@ -67,16 +67,32 @@ export async function acceptSlackEvent(
   return acceptance.status === "accepted" ? acceptance.events : [];
 }
 
-/** Runs every handler for every accepted event. `onSettled` fires as each event finishes. */
-export async function dispatchAcceptedSlackEvents(
+export interface SlackDispatch {
+  /** Rejects as soon as one handler fails, and resolves when every handler succeeded. */
+  result: Promise<void>;
+  /** Resolves only when every handler has finished, whether it succeeded or failed. Never rejects. */
+  allSettled: Promise<void>;
+}
+
+/** Starts every handler for every accepted event. `onSettled` fires as each event finishes. */
+export function startSlackDispatch(
   events: readonly DurableProviderEvent[],
   handlers: ReadonlySet<TriggerHandler>,
   onSettled?: (event: DurableProviderEvent) => void,
-): Promise<void> {
-  await Promise.all(
-    events.map(async (event) => {
-      await Promise.all(Array.from(handlers, (handler) => handler(event)));
-      onSettled?.(event);
-    }),
-  );
+): SlackDispatch {
+  const runs = events.map((event) => {
+    const calls = Array.from(handlers, (handler) => invokeHandler(handler, event));
+    const done = Promise.all(calls).then(() => onSettled?.(event));
+    return { calls, done };
+  });
+  return {
+    result: Promise.all(runs.map((run) => run.done)).then(() => undefined),
+    allSettled: Promise.allSettled(runs.flatMap((run) => run.calls)).then(() => undefined),
+  };
+}
+
+function invokeHandler(handler: TriggerHandler, event: DurableProviderEvent): Promise<unknown> {
+  return new Promise((resolve) => {
+    resolve(handler(event));
+  });
 }

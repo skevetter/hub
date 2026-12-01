@@ -305,6 +305,29 @@ it("ignores a disconnect frame that was queued on a socket that has since been r
   });
 });
 
+it("starts no handler for an event whose accept finished as shutdown began", async () => {
+  await withTransport(async ({ accept, source, socket }) => {
+    acceptEveryEvent(accept);
+    const deliver = accept.getMockImplementation();
+    if (deliver === undefined) throw new Error("accept has no implementation");
+    const held = Promise.withResolvers<undefined>();
+    accept.mockImplementationOnce(async (input) => {
+      await held.promise;
+      return deliver(input);
+    });
+    const handler = vi.fn<TriggerHandler>(() => Promise.resolve());
+    await connect(source, handler);
+    emitFrame(socket, mentionEnvelope("first", "E-late"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    held.resolve(undefined);
+    for (let tick = 0; tick < ACCEPT_TO_DISPATCH_TICKS; tick += 1) await Promise.resolve();
+    await source.stop();
+
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
+
 it("warns about a stalled trigger handler without logging the payload, and leaves the event unacked", async () => {
   const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
   try {
@@ -416,6 +439,11 @@ it("closes the socket without an ack when a trigger handler rejects", async () =
     expect(socket.send).not.toHaveBeenCalled();
   });
 });
+
+// Microtask hops that land stop() after the accept resolved but before the frame handler continues.
+// Tuned against the implementation: one fewer hop stops before the accept settles, one more lets
+// the handler start first.
+const ACCEPT_TO_DISPATCH_TICKS = 5;
 
 function acceptEveryEvent(accept: Mock<SlackSocketSourceOptions["accept"]>) {
   accept.mockImplementation((input) => {

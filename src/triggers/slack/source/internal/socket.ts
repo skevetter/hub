@@ -8,7 +8,7 @@ import type { TriggerHandler, TriggerSource } from "../../../index.js";
 import { awaitBounded } from "./bounded.js";
 import {
   acceptSlackEvent,
-  dispatchAcceptedSlackEvents,
+  startSlackDispatch,
   SlackEventIntakeValidationError,
   type SlackEventIntakeOptions,
 } from "./intake.js";
@@ -302,7 +302,7 @@ class SlackSocketSupervisor {
         "Slack event intake did not finish in time; the event stays unacked so Slack redelivers it",
       );
     }
-    if (accepted.status !== "done") return;
+    if (accepted.status !== "done" || this.stopped) return;
     if (accepted.value.length === 0) return this.ackIfCurrent(connection, envelope.envelope_id);
     if (this.running.size >= MAX_CONCURRENT_DISPATCHES) {
       logger.warn(
@@ -338,18 +338,13 @@ class SlackSocketSupervisor {
   private async dispatchAndAck(frame: DispatchedFrame): Promise<void> {
     const { connection, envelopeId, events, eventType } = frame;
     const unsettled = new Set(events);
-    const work = dispatchAcceptedSlackEvents(events, this.handlers, (event) =>
-      unsettled.delete(event),
-    );
+    const dispatch = startSlackDispatch(events, this.handlers, (event) => unsettled.delete(event));
     // The cap counts handler work that is really still running, not the bounded wait on it.
-    const settled = work.then(
-      () => undefined,
-      () => undefined,
-    );
-    this.running.add(settled);
-    void settled.then(() => this.running.delete(settled));
+    const { allSettled } = dispatch;
+    this.running.add(allSettled);
+    void allSettled.then(() => this.running.delete(allSettled));
     try {
-      const outcome = await awaitBounded(work, {
+      const outcome = await awaitBounded(dispatch.result, {
         timeoutMs: SLACK_DISPATCH_TIMEOUT_MS,
         signal: this.shutdown.signal,
       });
