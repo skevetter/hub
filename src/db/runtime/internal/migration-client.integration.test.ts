@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -11,8 +11,19 @@ import { testPostgresContainer } from "../../../test-utils/postgres-container.js
 import { MIGRATION_LOCK_KEY, runPostgresMigrations } from "./migration-client.js";
 import { createPool } from "./pool.js";
 
+const folders: string[] = [];
+
+async function waitFor(check: () => Promise<boolean>): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (await check()) return;
+    await delay(100);
+  }
+  assert.fail("condition was not met in 10 seconds");
+}
+
 async function migrationsFolder(statements: readonly string[]): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), "hub-migrations-"));
+  folders.push(folder);
   await mkdir(join(folder, "meta"));
   await writeFile(
     join(folder, "meta", "_journal.json"),
@@ -35,14 +46,18 @@ describe("PostgreSQL migration connection", () => {
   }, 120_000);
   afterAll(async () => {
     await postgres?.stop();
+    await Promise.all(folders.map((folder) => rm(folder, { recursive: true, force: true })));
   });
 
-  async function freshDatabase(): Promise<string> {
+  async function freshDatabase(statementTimeout?: string): Promise<string> {
     const name = `migrations_${randomUUID().replaceAll("-", "")}`;
     const admin = new Client({ connectionString: postgres.getConnectionUri() });
     await admin.connect();
     try {
       await admin.query(`create database ${name}`);
+      if (statementTimeout !== undefined) {
+        await admin.query(`alter database ${name} set statement_timeout = '${statementTimeout}'`);
+      }
     } finally {
       await admin.end();
     }
@@ -52,7 +67,7 @@ describe("PostgreSQL migration connection", () => {
   }
 
   it("lets a migration statement run longer than the pool's statement timeout", async () => {
-    const connectionString = await freshDatabase();
+    const connectionString = await freshDatabase("2s");
     const pool = createPool(connectionString);
     try {
       await assert.rejects(pool.query("select pg_sleep(4)"), /timeout/u);
@@ -71,6 +86,27 @@ describe("PostgreSQL migration connection", () => {
         "select to_regclass('slow_ok') as name",
       );
       assert.equal(table.rows[0]?.name, "slow_ok");
+    } finally {
+      await check.end();
+    }
+  }, 60_000);
+
+  it("ignores a query timeout given in the connection URL", async () => {
+    const connectionString = await freshDatabase();
+    const folder = await migrationsFolder([
+      "create table url_timeout (id integer);",
+      "select pg_sleep(2);",
+    ]);
+    const url = new URL(connectionString);
+    url.searchParams.set("query_timeout", "1000");
+    await runPostgresMigrations({ connectionString: url.toString(), migrationsFolder: folder });
+    const check = new Client({ connectionString });
+    await check.connect();
+    try {
+      const table = await check.query<{ name: string | null }>(
+        "select to_regclass('url_timeout') as name",
+      );
+      assert.equal(table.rows[0]?.name, "url_timeout");
     } finally {
       await check.end();
     }
@@ -126,7 +162,12 @@ describe("PostgreSQL migration connection", () => {
         await runPostgresMigrations({ connectionString, migrationsFolder: folder });
         finished = true;
       })();
-      await delay(1_000);
+      await waitFor(async () => {
+        const waiting = await holder.query(
+          "select 1 from pg_locks where locktype = 'advisory' and not granted",
+        );
+        return waiting.rowCount === 1;
+      });
       assert.equal(finished, false);
       await holder.query("select pg_advisory_unlock(hashtextextended($1, 0))", [
         MIGRATION_LOCK_KEY,
@@ -153,10 +194,12 @@ describe("PostgreSQL migration connection", () => {
         [MIGRATION_LOCK_KEY],
       );
       assert.equal(lock.rows[0]?.acquired, true);
-      const others = await check.query<{ count: number }>(
-        "select count(*)::int as count from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()",
-      );
-      assert.equal(others.rows[0]?.count, 0);
+      await waitFor(async () => {
+        const others = await check.query(
+          "select 1 from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()",
+        );
+        return others.rowCount === 0;
+      });
     } finally {
       await check.end();
     }
