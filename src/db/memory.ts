@@ -3366,7 +3366,11 @@ class MemoryDatabase implements Database {
     });
   }
 
-  async deleteWorkflowWakeup(triggerRunId: string) {
+  async deleteWorkflowWakeup(triggerRunId: string, claimedLease?: Date | null) {
+    const current = this.workflowWakeups.get(triggerRunId);
+    if (claimedLease != null && current?.leaseExpiresAt?.getTime() !== claimedLease.getTime()) {
+      return;
+    }
     this.workflowWakeups.delete(triggerRunId);
   }
 

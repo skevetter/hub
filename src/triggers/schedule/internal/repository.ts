@@ -24,8 +24,27 @@ export class ScheduleOccurrenceConflict extends Error {
   }
 }
 
+/** An idle tick is skipped while nothing is due, but never for longer than this. */
+const IDLE_RECHECK_MS = 5_000;
+
+/** Bumped after every schedule save in this process, so a new schedule is not hidden by a stale hint. */
+let scheduleChanges = 0;
+
+interface NothingDueHint {
+  checkedAt: number;
+  nextAt: number;
+  changes: number;
+}
+
 export class ScheduleRepository implements ScheduleStore {
+  private nothingDue: NothingDueHint | undefined;
+
   constructor(private readonly runtime: DatabaseRuntime) {}
+
+  /** Call after a schedule save has committed. A tick that read the old rows then re-reads. */
+  static noteChange(): void {
+    scheduleChanges += 1;
+  }
 
   /** Called by trigger save while it holds the trigger row lock. */
   static async synchronize(
@@ -50,12 +69,46 @@ export class ScheduleRepository implements ScheduleStore {
     );
   }
 
+  /**
+   * Remembers the earliest enabled next_at the last tick saw and skips the database until then.
+   * Another process's edit or a clock jump is picked up within IDLE_RECHECK_MS.
+   */
   async tick(now: Date): Promise<number> {
-    // Lock the same owning trigger row as save, so disable/edit and occurrence acceptance serialize.
-    // Limit each transaction; other processes can take the remaining unlocked triggers.
-    return this.runtime.transaction(async (transaction) => {
-      const due = await transaction.query<DueSchedule>(
-        `select s.trigger_id, t.organization_id, t.runtime_project_id,
+    if (this.canSkip(now)) return 0;
+    const changes = scheduleChanges;
+    const checkedAt = now.getTime();
+    const { created, hint } = await this.runtime.transaction(async (transaction) => {
+      const accepted = await acceptDueSchedules(transaction, now);
+      const nextAt = await earliestNextAt(transaction);
+      return { created: accepted, hint: { checkedAt, nextAt, changes } };
+    });
+    // Published only once the transaction has committed.
+    this.nothingDue = hint;
+    return created;
+  }
+
+  private canSkip(now: Date): boolean {
+    const hint = this.nothingDue;
+    if (hint === undefined || hint.changes !== scheduleChanges) return false;
+    const at = now.getTime();
+    return at >= hint.checkedAt && at - hint.checkedAt < IDLE_RECHECK_MS && at < hint.nextAt;
+  }
+}
+
+async function earliestNextAt(transaction: QueryHandle): Promise<number> {
+  const earliest = await transaction.query<{ next_at: Date | null }>(
+    `select min(s.next_at) as next_at from trigger_schedules s
+     join organization_triggers t on t.id = s.trigger_id
+     where t.enabled and s.next_at is not null`,
+  );
+  return earliest.rows[0]?.next_at?.getTime() ?? Number.POSITIVE_INFINITY;
+}
+
+// Lock the same owning trigger row as save, so disable/edit and occurrence acceptance serialize.
+// Limit each transaction; other processes can take the remaining unlocked triggers.
+async function acceptDueSchedules(transaction: QueryHandle, now: Date): Promise<number> {
+  const due = await transaction.query<DueSchedule>(
+    `select s.trigger_id, t.organization_id, t.runtime_project_id,
           p.active_configuration_revision_id as configuration_revision_id, r.normalized_configuration,
           s.recurrence, s.next_at, s.active_run_id
         from trigger_schedules s
@@ -65,34 +118,32 @@ export class ScheduleRepository implements ScheduleStore {
         where t.enabled and s.next_at <= $1
         order by s.next_at, s.trigger_id
         for update of t, s skip locked limit 100`,
-        [now],
-      );
-      let created = 0;
-      for (const schedule of due.rows) {
-        const recurrence = RecurrenceSchema.parse(schedule.recurrence);
-        const active =
-          schedule.active_run_id === null
-            ? undefined
-            : (
-                await transaction.query<{ status: string }>(
-                  "select status from trigger_runs where id = $1",
-                  [schedule.active_run_id],
-                )
-              ).rows[0];
-        let runId = schedule.active_run_id;
-        if (active?.status !== "running") {
-          const occurrence = await enqueueOccurrence(transaction, schedule, now);
-          runId = occurrence.id;
-          if (occurrence.created) created++;
-        }
-        await transaction.query(
-          "update trigger_schedules set next_at = $2, active_run_id = $3 where trigger_id = $1",
-          [schedule.trigger_id, nextOccurrence(recurrence, now), runId],
-        );
-      }
-      return created;
-    });
+    [now],
+  );
+  let created = 0;
+  for (const schedule of due.rows) {
+    const recurrence = RecurrenceSchema.parse(schedule.recurrence);
+    const active =
+      schedule.active_run_id === null
+        ? undefined
+        : (
+            await transaction.query<{ status: string }>(
+              "select status from trigger_runs where id = $1",
+              [schedule.active_run_id],
+            )
+          ).rows[0];
+    let runId = schedule.active_run_id;
+    if (active?.status !== "running") {
+      const occurrence = await enqueueOccurrence(transaction, schedule, now);
+      runId = occurrence.id;
+      if (occurrence.created) created++;
+    }
+    await transaction.query(
+      "update trigger_schedules set next_at = $2, active_run_id = $3 where trigger_id = $1",
+      [schedule.trigger_id, nextOccurrence(recurrence, now), runId],
+    );
   }
+  return created;
 }
 
 async function enqueueOccurrence(
