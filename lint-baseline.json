@@ -292,8 +292,7 @@
       "typescript(no-non-null-assertion)": 8
     },
     "src/db/pg.ts": {
-      "eslint(max-lines)": 1,
-      "typescript(no-non-null-assertion)": 2
+      "eslint(max-lines)": 1
     },
     "src/db/run-replies.integration.test.ts": {
       "typescript(no-non-null-assertion)": 4
