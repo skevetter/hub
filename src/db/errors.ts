@@ -127,14 +127,21 @@ const POOL_UNAVAILABLE_CODES = new Set([
 export function isSpoolableDatabaseError(error: unknown): boolean {
   let current = error;
   for (let depth = 0; depth < MAX_CAUSE_DEPTH && current !== undefined; depth++) {
-    if (isDatabaseUnavailableError(current) || isUnavailablePgError(current)) return true;
-    if (isUnavailablePoolError(current)) return true;
+    if (isDatabaseUnavailableError(current)) return true;
     current =
       typeof current === "object" && current !== null && "cause" in current
         ? current.cause
         : undefined;
   }
   return false;
+}
+
+export function markPostgresUnavailable(error: unknown): unknown {
+  if (isDatabaseUnavailableError(error)) return error;
+  if (isUnavailablePgError(error) || isUnavailablePoolError(error)) {
+    return new DatabaseUnavailableError("database unavailable", { cause: error });
+  }
+  return error;
 }
 
 function isUnavailablePoolError(error: unknown): boolean {

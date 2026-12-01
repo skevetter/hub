@@ -4,7 +4,11 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, describe, it, vi } from "vitest";
-import { DatabaseUnavailableError, isSpoolableDatabaseError } from "../../db/errors.js";
+import {
+  DatabaseUnavailableError,
+  isSpoolableDatabaseError,
+  markPostgresUnavailable,
+} from "../../db/errors.js";
 import type { ProviderEventAcceptance } from "../../db/types.js";
 import { logger } from "../../logger.js";
 import { readWebhookSpoolSettings } from "../../runtime-configuration/webhook-spool.js";
@@ -47,7 +51,7 @@ describe("GitHub webhook disk spool", () => {
       const { path, spool } = await fixture();
       const endpoint = source(spool, {
         accept: async () => {
-          throw pgError(code);
+          throw markPostgresUnavailable(pgError(code));
         },
       });
       assert.equal((await endpoint.handle(request("startup"))).status, 200);
@@ -62,7 +66,7 @@ describe("GitHub webhook disk spool", () => {
       assert.ok(await spool.append(delivery("db-starting")));
       const clock = captureTimers();
       const accept = vi.fn(async () => {
-        throw pgError(code);
+        throw markPostgresUnavailable(pgError(code));
       });
       const endpoint = source(spool, { replay: true, accept });
       await endpoint.start(async () => undefined);
@@ -612,18 +616,24 @@ describe("GitHub webhook disk spool", () => {
     },
   );
 
-  it("quarantines only after five poison failures and does not block a later delivery", async () => {
+  it("quarantines a GitHub network failure after five counted attempts without blocking replay", async () => {
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
     const { path, spool } = await fixture();
     assert.ok(await spool.append(delivery("poison")));
     assert.ok(await spool.append(delivery("healthy", "2025-01-02T00:00:00.000Z")));
     const clock = captureTimers();
-    const accept = vi.fn(async (input: Parameters<WebhookSourceOptions["accept"]>[0]) => {
-      if (input.deliveryId === "poison")
-        throw new TypeError(`${SECRET} ${SIGNATURE} ${BODY_CANARY}`);
-      return DROPPED;
+    const accept = vi.fn(async () => DROPPED);
+    const endpoint = source(spool, {
+      replay: true,
+      accept,
+      async synchronizePush({ deliveryId }) {
+        if (deliveryId === "poison") {
+          throw new TypeError(`${SECRET} ${SIGNATURE} ${BODY_CANARY}`, {
+            cause: pgError("ENETUNREACH"),
+          });
+        }
+      },
     });
-    const endpoint = source(spool, { replay: true, accept });
     await endpoint.start(async () => undefined);
     for (let index = 0; index < 48; index++) {
       await expectTimer(clock, index, 5000);
@@ -748,11 +758,14 @@ describe("GitHub spool database availability classification", () => {
     "EHOSTUNREACH",
     "ENETDOWN",
     "EHOSTDOWN",
-  ])("recognizes %s directly and through driver causes", (code) => {
+  ])("recognizes %s only after the PostgreSQL boundary marks it", (code) => {
     const error = pgError(code);
-    assert.ok(isSpoolableDatabaseError(error));
+    assert.equal(isSpoolableDatabaseError(error), false);
+    const outage = markPostgresUnavailable(error);
+    assert.ok(outage instanceof DatabaseUnavailableError);
+    assert.equal(outage.cause, error);
     assert.ok(
-      isSpoolableDatabaseError(new Error("transaction failed", { cause: { cause: error } })),
+      isSpoolableDatabaseError(new Error("transaction failed", { cause: { cause: outage } })),
     );
   });
 
@@ -771,14 +784,22 @@ describe("GitHub spool database availability classification", () => {
     "connection timeout",
     "Query read timeout",
   ])("recognizes a wrapped pool failure: %s", (message) => {
-    assert.ok(isSpoolableDatabaseError(new Error("query failed", { cause: new Error(message) })));
+    const error = new Error(message);
+    assert.equal(isSpoolableDatabaseError(new Error("fetch failed", { cause: error })), false);
+    assert.ok(
+      isSpoolableDatabaseError(
+        new Error("query failed", { cause: markPostgresUnavailable(error) }),
+      ),
+    );
   });
 
   it.each(["42P01", "23505", "40001", "40P01", "28P01"])(
     "keeps %s distinct from availability errors",
     (code) => {
       assert.equal(
-        isSpoolableDatabaseError(Object.assign(new Error("connection timeout"), { code })),
+        isSpoolableDatabaseError(
+          markPostgresUnavailable(Object.assign(new Error("connection timeout"), { code })),
+        ),
         false,
       );
       assert.equal(isSpoolableDatabaseError(new TypeError("unexpected state")), false);

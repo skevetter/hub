@@ -6,7 +6,11 @@ import type { PoolClient } from "pg";
 import { runPostgresMigrations } from "./migration-client.js";
 import { createPool, type PostgresPool, type PostgresPoolOptions } from "./pool.js";
 import * as schema from "../../schema.js";
-import { DatabaseUnavailableError, toDatabaseError } from "../../errors.js";
+import {
+  DatabaseUnavailableError,
+  markPostgresUnavailable,
+  toDatabaseError,
+} from "../../errors.js";
 import type {
   DatabaseRuntime,
   DatabaseRuntimeBundle,
@@ -53,7 +57,7 @@ class PostgresRuntime implements DatabaseRuntime {
   }
 
   async transaction<T>(operation: (transaction: TransactionHandle) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
+    const client = await acquireClient(this.pool);
     const connection = new PostgresTransactionHandle(client, this.pool);
     try {
       await connection.query("begin");
@@ -139,7 +143,7 @@ class PostgresRuntime implements DatabaseRuntime {
   }
 
   async withConnection<T>(operation: (connection: LockConnection) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
+    const client = await acquireClient(this.pool);
     try {
       const result = await operation(new PostgresQueryHandle(client, this.pool));
       // Session state such as an advisory lock ended with the connection, so the operation ran
@@ -219,8 +223,20 @@ async function query<Row extends QueryRow>(
   params: readonly unknown[],
   client?: PoolClient,
 ): Promise<QueryResult<Row>> {
-  const result = await pool.runQuery<Row>(client, sql, params);
-  return { rows: result.rows, rowCount: result.rowCount ?? 0 };
+  try {
+    const result = await pool.runQuery<Row>(client, sql, params);
+    return { rows: result.rows, rowCount: result.rowCount ?? 0 };
+  } catch (error) {
+    throw markPostgresUnavailable(error);
+  }
+}
+
+async function acquireClient(pool: PostgresPool): Promise<PoolClient> {
+  try {
+    return await pool.connect();
+  } catch (error) {
+    throw markPostgresUnavailable(error);
+  }
 }
 
 function quoteIdentifier(value: string): string {
