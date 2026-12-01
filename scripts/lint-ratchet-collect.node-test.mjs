@@ -308,5 +308,6 @@ test("the length rules are off for every kind of test file", () => {
   }
   assert.equal(testFiles.rules["max-lines"], "off");
   assert.equal(testFiles.rules["max-lines-per-function"], "off");
-  assert.equal(testFiles.rules["typescript/no-non-null-assertion"], "error");
+  assert.equal(config.rules["typescript/no-non-null-assertion"], "error");
+  assert.equal(testFiles.rules["typescript/no-non-null-assertion"], undefined);
 });
