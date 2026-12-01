@@ -4358,7 +4358,11 @@ class HubUser {
   /** A non-operator reaching the operator route is refused server-side, not merely un-navigated to. */
   async expectOperatorRouteRefused(): Promise<void> {
     await this.page.goto(`${this.origin}/operator`);
+    await expect(
+      this.page.getByRole("heading", { name: "Instance operators only", level: 1 }),
+    ).toBeVisible();
     await expect(this.page.getByText("You don't have operator access.")).toBeVisible();
+    await expect(this.page.getByRole("combobox", { name: "Manage organization" })).toHaveCount(0);
   }
 
   async openOperatorConsole(): Promise<void> {
