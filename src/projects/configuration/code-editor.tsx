@@ -111,6 +111,8 @@ function modeExtensions(readOnly: boolean, label: string) {
     EditorView.contentAttributes.of({
       "aria-label": label,
       "aria-readonly": String(readOnly),
+      // A read-only view is not editable, so nothing in it takes focus and a keyboard cannot scroll it.
+      ...(readOnly ? { tabindex: "0" } : {}),
     }),
   ];
 }
