@@ -258,20 +258,50 @@ it("acks an event only after its trigger handlers finish", async () => {
   });
 });
 
-it("holds new dispatches back once too many are hung, and resumes when they time out", async () => {
+it("starts no more handlers while 32 are still running, even after they time out or on stop", async () => {
   await withTransport(async ({ accept, source, socket }) => {
     acceptEveryEvent(accept);
-    const handler = vi.fn<TriggerHandler>(() => new Promise(() => undefined));
+    const releases: Array<() => void> = [];
+    const handler = vi.fn<TriggerHandler>(() => releasableHang(releases));
     await connect(source, handler);
     for (let index = 0; index < 33; index += 1) {
       emitFrame(socket, mentionEnvelope(`envelope-${index}`, `E-${index}`));
     }
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(SLACK_DISPATCH_TIMEOUT_MS * 2);
     expect(handler).toHaveBeenCalledTimes(32);
-
-    await vi.advanceTimersByTimeAsync(SLACK_DISPATCH_TIMEOUT_MS);
-    expect(handler).toHaveBeenCalledTimes(33);
     expect(socket.send).not.toHaveBeenCalled();
+
+    releases[0]?.();
+    await vi.advanceTimersByTimeAsync(0);
+    emitFrame(socket, mentionEnvelope("envelope-32", "E-32"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(handler).toHaveBeenCalledTimes(33);
+
+    await source.stop();
+    expect(handler).toHaveBeenCalledTimes(33);
+  });
+}, 5_000);
+
+it("ignores a disconnect frame that was queued on a socket that has since been replaced", async () => {
+  await withTransport(async ({ accept, open, sockets, source, socket }) => {
+    const held = Promise.withResolvers<Awaited<ReturnType<SlackSocketSourceOptions["accept"]>>>();
+    accept.mockReturnValueOnce(held.promise);
+    acceptEveryEvent(accept);
+    await connect(source);
+    emitFrame(socket, mentionEnvelope("first", "E-held"));
+    emitFrame(socket, { type: "disconnect", reason: "link_disabled" });
+    await vi.advanceTimersByTimeAsync(0);
+
+    socket.close(1006);
+    await vi.advanceTimersByTimeAsync(531);
+    expect(open).toHaveBeenCalledTimes(2);
+    held.resolve({ status: "accepted", receiptId: "receipt-held", events: [] });
+    await vi.advanceTimersByTimeAsync(0);
+
+    sockets.at(1)?.close(1006);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(open).toHaveBeenCalledTimes(3);
+    expect(source.status().state).not.toBe("actionNeeded");
   });
 });
 
@@ -404,6 +434,12 @@ function acceptEveryEvent(accept: Mock<SlackSocketSourceOptions["accept"]>) {
     };
     return Promise.resolve({ status: "accepted", receiptId, events: [event] });
   });
+}
+
+function releasableHang(releases: Array<() => void>): Promise<undefined> {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  releases.push(() => resolve(undefined));
+  return promise;
 }
 
 function hangOn(eventId: string): TriggerHandler {

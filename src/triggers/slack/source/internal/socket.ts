@@ -31,6 +31,7 @@ const MAX_FRAME_BYTES = 1_048_576;
 export const SLACK_ACCEPT_TIMEOUT_MS = 30_000;
 /** How long Hub waits for the trigger handlers of one event before it leaves that event unacked. */
 export const SLACK_DISPATCH_TIMEOUT_MS = 30_000;
+/** Above this many handler runs still in flight, Hub leaves new events unacked instead of starting more. */
 const MAX_CONCURRENT_DISPATCHES = 32;
 
 export type SlackDeliveryStatus =
@@ -79,7 +80,7 @@ class SlackSocketSupervisor {
   private supervisor: Promise<void> | undefined;
   private wake: (() => void) | undefined;
   private readonly pending = new Set<Promise<void>>();
-  private readonly dispatching = new Set<Promise<void>>();
+  private readonly running = new Set<Promise<void>>();
   private shutdown = new AbortController();
   private failureOwned = false;
   private expectedClose = false;
@@ -259,12 +260,12 @@ class SlackSocketSupervisor {
     data: RawData,
     binary: boolean,
   ): Promise<void> {
+    // A frame queued behind a stalled accept can run after its socket was replaced; it must not touch
+    // the shared connection state or ack on a dead socket.
+    if (this.current !== connection) return;
     const frame = this.readFrame(connection, data, binary);
     if (frame === undefined) return;
-    if (frame.kind === "invalid") {
-      await this.sendAck(connection, frame.envelopeId);
-      return;
-    }
+    if (frame.kind === "invalid") return this.ackIfCurrent(connection, frame.envelopeId);
 
     const envelope = frame.envelope;
     if (envelope.type !== "events_api") return this.ackIfCurrent(connection, envelope.envelope_id);
@@ -303,7 +304,19 @@ class SlackSocketSupervisor {
     }
     if (accepted.status !== "done") return;
     if (accepted.value.length === 0) return this.ackIfCurrent(connection, envelope.envelope_id);
-    await this.waitForDispatchSlot();
+    if (this.running.size >= MAX_CONCURRENT_DISPATCHES) {
+      logger.warn(
+        {
+          provider: "slack",
+          operation: "slack.socket.dispatch_saturated",
+          eventType,
+          receiptId: accepted.value[0]?.providerEventReceiptId,
+          running: this.running.size,
+        },
+        "Too many Slack trigger handlers are still running; the event stays unacked so Slack redelivers it",
+      );
+      return;
+    }
     void this.trackIn(
       this.dispatchAndAck({
         connection,
@@ -312,7 +325,6 @@ class SlackSocketSupervisor {
         eventType,
       }),
       this.pending,
-      this.dispatching,
     );
   }
 
@@ -323,24 +335,24 @@ class SlackSocketSupervisor {
     });
   }
 
-  private async waitForDispatchSlot(): Promise<void> {
-    while (this.dispatching.size >= MAX_CONCURRENT_DISPATCHES) {
-      const outcome = await awaitBounded(Promise.race(this.dispatching), {
-        timeoutMs: SLACK_DISPATCH_TIMEOUT_MS,
-        signal: this.shutdown.signal,
-      });
-      if (outcome.status !== "done") return;
-    }
-  }
-
   private async dispatchAndAck(frame: DispatchedFrame): Promise<void> {
     const { connection, envelopeId, events, eventType } = frame;
     const unsettled = new Set(events);
+    const work = dispatchAcceptedSlackEvents(events, this.handlers, (event) =>
+      unsettled.delete(event),
+    );
+    // The cap counts handler work that is really still running, not the bounded wait on it.
+    const settled = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.running.add(settled);
+    void settled.then(() => this.running.delete(settled));
     try {
-      const outcome = await awaitBounded(
-        dispatchAcceptedSlackEvents(events, this.handlers, (event) => unsettled.delete(event)),
-        { timeoutMs: SLACK_DISPATCH_TIMEOUT_MS, signal: this.shutdown.signal },
-      );
+      const outcome = await awaitBounded(work, {
+        timeoutMs: SLACK_DISPATCH_TIMEOUT_MS,
+        signal: this.shutdown.signal,
+      });
       if (outcome.status === "timeout") {
         logger.warn(
           {
