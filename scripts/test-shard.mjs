@@ -635,7 +635,7 @@ function summaryRecord({ title, label, files, result, line, unfinishedFiles }) {
 function printUnfinished({ passed, reportDir, title, print }) {
   const unfinished = passed ? [] : readUnfinished(reportDir);
   if (unfinished.length > 0) {
-    print(`  ${title}: started and not finished: ${unfinished.map(plainLine).join(", ")}`);
+    print(`  ${title}: not finished: ${unfinished.map(plainLine).join(", ")}`);
   }
   return unfinished;
 }

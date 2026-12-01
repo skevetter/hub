@@ -101,7 +101,7 @@ With `TEST_SHARD_REPORT_DIR` set, the run writes `shard-<i>.json` (or `built-onl
 `.summary.json` next to it, `vitest.log`, `progress.log` and, after retries, `vitest.retry-<n>.log`.
 `progress.log` is written while the shard runs, one line per Vitest file event (queued, collected,
 start, end) with a timestamp and a repository-relative path. A hung or killed shard still leaves
-it, and a failed shard prints and records the files that started and did not finish. It holds no
+it, and a failed shard prints and records the files that began and did not end. It holds no
 environment values, so it is not redacted. The other files are redacted at write time and so only
 exist after Vitest exits. Values of
 environment variables whose names suggest secrets (token, key, password, URL, DSN and similar) of

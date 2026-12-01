@@ -18,12 +18,12 @@ export function recordProgress(path, event, file) {
   appendFileSync(path, `${new Date().toISOString()} ${event} ${file}\n`);
 }
 
-const PENDING = new Set(["queued", "start"]);
-const EVENTS = new Set([...PENDING, "collected", "end"]);
+const EVENTS = new Set(["queued", "collected", "start", "end"]);
 
 /**
- * Files whose last recorded event is a queue or a start, in first-seen order. A file whose
- * last event is collected failed or was skipped while loading, which the JSON report covers.
+ * Files whose last recorded event is not an end, in first-seen order. Vitest delays its start
+ * update, so a file that hangs right after collection can still be at collected. A file that
+ * failed while loading also lands here, and the JSON report names it as failed as well.
  */
 export function unfinishedFiles(text) {
   const last = new Map();
@@ -31,7 +31,7 @@ export function unfinishedFiles(text) {
     const [, event, ...name] = line.split(" ");
     if (EVENTS.has(event)) last.set(name.join(" "), event);
   }
-  return [...last].filter(([, event]) => PENDING.has(event)).map(([file]) => file);
+  return [...last].filter(([, event]) => event !== "end").map(([file]) => file);
 }
 
 export function readUnfinished(reportDir) {

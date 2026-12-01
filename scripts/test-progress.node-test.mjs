@@ -91,7 +91,7 @@ test("a stopped shard names the files that started and did not finish", async (t
     line("start", "a.test.ts") + line("end", "a.test.ts") + line("start", "b.test.ts"),
   );
   const { printed, summary } = await shardJob(directory, 1);
-  assert.match(printed, /Shard 1\/6: started and not finished: b\.test\.ts$/mu);
+  assert.match(printed, /Shard 1\/6: not finished: b\.test\.ts$/mu);
   assert.deepEqual(summary.unfinishedFiles, ["b.test.ts"]);
 });
 
@@ -106,17 +106,20 @@ test("a passing shard reports no unfinished files, and a new run clears an old p
   resetProgress(undefined);
 });
 
-test("a file that is queued but never starts is unfinished, and one that fails to load is not", () => {
+test("a file that was queued or collected but never ended is unfinished", () => {
   const text = [
     line("queued", "stuck-import.test.ts"),
-    line("queued", "broken.test.ts"),
-    line("collected", "broken.test.ts"),
+    line("queued", "hangs-after-collect.test.ts"),
+    line("collected", "hangs-after-collect.test.ts"),
     line("queued", "ok.test.ts"),
     line("collected", "ok.test.ts"),
     line("start", "ok.test.ts"),
     line("end", "ok.test.ts"),
   ].join("");
-  assert.deepEqual(unfinishedFiles(text), ["stuck-import.test.ts"]);
+  assert.deepEqual(unfinishedFiles(text), [
+    "stuck-import.test.ts",
+    "hangs-after-collect.test.ts",
+  ]);
 });
 
 test("the shard environment sends progress to the report directory as an absolute path", () => {
