@@ -62,6 +62,15 @@ const passwordChangeSchema = z.object({
   currentPassword: z.string().min(1),
   newPassword: z.string().min(PASSWORD_MIN_LENGTH),
 });
+export const PROFILE_NAME_MAX_LENGTH = 80;
+const profileNameSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(PROFILE_NAME_MAX_LENGTH)
+    .refine((value) => !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)),
+});
 const apiKeyIdSchema = z.object({ id: z.uuid() });
 const routeOrganizationSchema = z.object({ organizationSlug: organizationSlugSchema });
 const cliCredentialSummarySchema = z.object({
@@ -278,6 +287,21 @@ export const changePassword = createServerFn({ method: "POST" })
       }
       return respondWithFailure(error, accountContext("auth.change_password"), {
         fallback: "Hub couldn't change your password. Your existing password is still active.",
+      });
+    }
+  });
+
+export const updateProfileName = createServerFn({ method: "POST" })
+  .validator(profileNameSchema)
+  .handler(async ({ data }): Promise<Result<Record<string, never>>> => {
+    try {
+      const application = await getApplication();
+      if (application.updateProfileName === undefined) throw new Error("auth unavailable");
+      await application.updateProfileName(data.name, getRequest().headers);
+      return respondOk({});
+    } catch (error) {
+      return respondWithFailure(error, accountContext("auth.update_profile_name"), {
+        fallback: "Hub couldn't save your name. Your previous name is still in place.",
       });
     }
   });

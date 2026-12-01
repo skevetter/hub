@@ -397,6 +397,21 @@ describe("account and organization boundary", () => {
     assert.equal(hub.cookieMutationRejection(request), undefined);
   });
 
+  it("renames only the signed-in account, from a trusted origin", async () => {
+    const hub = await startAccounts(postgres);
+    const alice = await hub.signUp("Alice", "alice@example.com");
+    const bob = await hub.signUp("Bob", "bob@example.com");
+    await alice.createOrganization("Acme");
+    await bob.createOrganization("Bobco");
+
+    await alice.rename("Alice Liddell");
+
+    assert.equal(await alice.accountName(), "Alice Liddell");
+    assert.equal(await bob.accountName(), "Bob");
+    await assert.rejects(alice.rename("Mallory", "https://evil.example.test"));
+    await assert.rejects(alice.renameWithoutSession("Mallory"));
+    assert.equal(await alice.accountName(), "Alice Liddell");
+  });
   it("serializes concurrent last-owner role and removal attempts", async () => {
     const hub = await startAccounts(postgres);
     const alice = await hub.signUp("Alice", "alice@example.com");
@@ -905,6 +920,19 @@ class AccountBrowser {
     this.rememberCookie(response);
   }
 
+  async rename(name: string, origin = "http://localhost:3000"): Promise<void> {
+    assert.ok(this.auth.updateProfileName !== undefined);
+    await this.auth.updateProfileName(name, new Headers({ cookie: this.cookie, origin }));
+  }
+
+  async renameWithoutSession(name: string): Promise<void> {
+    assert.ok(this.auth.updateProfileName !== undefined);
+    await this.auth.updateProfileName(name, new Headers({ origin: "http://localhost:3000" }));
+  }
+
+  async accountName(): Promise<string> {
+    return (await this.requireActiveState()).account.name;
+  }
   async signIn(): Promise<void> {
     const response = await this.post("/api/auth/sign-in/email", {
       email: this.email,
