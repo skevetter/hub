@@ -262,6 +262,10 @@ export async function takeFullSuiteLock(path = fullSuiteLockPath, print = consol
   return lockHandle(pidPath, owner, "full-suite", () => removeLockDirectory(path));
 }
 
+function sameInode(current, observed) {
+  return observed && observed.dev === current.dev && observed.ino === current.ino;
+}
+
 export async function takeTestLock(path, label, print = console.log) {
   const owner = createOwner();
   const busy = () => new Error(`The ${label} lock is held at ${path}.`);
@@ -280,7 +284,7 @@ export async function takeTestLock(path, label, print = console.log) {
     const claim = await takeTestLock(`${path}.reclaim-${current.dev}-${current.ino}`, label, print);
     try {
       const observed = snapshot(path);
-      if (!observed || observed.dev !== current.dev || observed.ino !== current.ino) continue;
+      if (!sameInode(current, observed)) continue;
       await Promise.all(observed.owner.groups.map(retireGroup));
       print(`Reclaiming stale ${label} lock at ${path} from PID ${observed.owner.pid}.`);
       unlinkSync(path);
@@ -360,6 +364,47 @@ export async function runWorkerGroup(args, { cwd, env, log, lock, signal, graceM
   }
 }
 
+function watchGroupInterrupt(child, { signal, graceMs, exited }) {
+  const interrupted = Promise.withResolvers();
+  const monitor = {
+    promise: interrupted.promise,
+    /** @type {Promise<boolean> | undefined} */
+    stopping: undefined,
+    interrupt: () => {
+      const reason = testSignals.includes(signal.reason) ? signal.reason : "SIGTERM";
+      monitor.stopping ??= stopGroup(child.pid, reason, graceMs);
+      interrupted.resolve(monitor.stopping.then(() => exited));
+    },
+    close() {
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      signal?.removeEventListener("abort", monitor.interrupt);
+    },
+  };
+  signal?.addEventListener("abort", monitor.interrupt, { once: true });
+  return monitor;
+}
+
+function trackGroup(lock, child) {
+  lock?.track(child.pid);
+  return Boolean(lock);
+}
+
+function shouldWaitForBackground(result, signal) {
+  return result.exitCode === 0 && !signal?.aborted;
+}
+
+function groupResult(result, stoppedBackground) {
+  if (result.exitCode === 0 && stoppedBackground) {
+    return {
+      ...result,
+      exitCode: 1,
+      error: new Error("Background children were still running after the command exited."),
+    };
+  }
+  return result;
+}
+
 export async function waitForTestGroup(child, { signal, lock, graceMs = gracePeriod, start }) {
   const exited = new Promise((settle) => {
     child.once("error", (error) => settle({ exitCode: 1, childSignal: null, error }));
@@ -372,52 +417,35 @@ export async function waitForTestGroup(child, { signal, lock, graceMs = gracePer
   }
   // Descendants can keep the output pipes open after the leader exits.
   const drainOutput = () => Promise.race([closed, delay(exitGraceMs, undefined, { ref: false })]);
-  let stopping;
-  const interrupted = Promise.withResolvers();
-  const interrupt = () => {
-    const reason = testSignals.includes(signal.reason) ? signal.reason : "SIGTERM";
-    stopping ??= stopGroup(child.pid, reason, graceMs);
-    interrupted.resolve(stopping.then(() => exited));
-  };
-  signal?.addEventListener("abort", interrupt, { once: true });
+  const monitor = watchGroupInterrupt(child, { signal, graceMs, exited });
   let registered = false;
   let result;
   let stoppedBackground = false;
   let groupExited = false;
   try {
-    if (signal?.aborted) interrupt();
+    if (signal?.aborted) monitor.interrupt();
     else {
-      lock?.track(child.pid);
-      registered = Boolean(lock);
+      registered = trackGroup(lock, child);
       start?.();
     }
-    result = await Promise.race([exited, interrupted.promise]);
-    if (result.exitCode === 0 && !signal?.aborted) {
+    result = await Promise.race([exited, monitor.promise]);
+    if (shouldWaitForBackground(result, signal)) {
       groupExited = await waitForGroup(child.pid, backgroundGraceMs, signal);
     } else {
       await drainOutput();
     }
   } finally {
     try {
-      if (stopping) await stopping;
+      if (monitor.stopping) await monitor.stopping;
       else if (!groupExited) {
-        stopping = stopGroup(child.pid, "SIGTERM", exitGraceMs);
-        stoppedBackground = await stopping;
+        monitor.stopping = stopGroup(child.pid, "SIGTERM", exitGraceMs);
+        stoppedBackground = await monitor.stopping;
       }
       await drainOutput();
       if (registered) lock.forget(child.pid);
     } finally {
-      child.stdout?.destroy();
-      child.stderr?.destroy();
-      signal?.removeEventListener("abort", interrupt);
+      monitor.close();
     }
   }
-  if (result.exitCode === 0 && stoppedBackground) {
-    return {
-      ...result,
-      exitCode: 1,
-      error: new Error("Background children were still running after the command exited."),
-    };
-  }
-  return result;
+  return groupResult(result, stoppedBackground);
 }

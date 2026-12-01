@@ -49,19 +49,7 @@ function releaseRefs(gitCommand) {
     .map(({ ref }) => ref);
 }
 
-export function resolveBase(base, gitCommand) {
-  if (base !== undefined) {
-    const tree = gitCommand(["rev-parse", "--verify", "--end-of-options", `${base}^{tree}`]);
-    if (tree === null) throw new Error("Could not resolve --base to a Git tree.");
-    return { display: base, tree: tree.trim(), kind: "tree" };
-  }
-  const mergeBase = (ref) => gitCommand(["merge-base", "HEAD", ref])?.trim();
-  const fromRef = (ref, tree, reason) => ({
-    display: `merge base with ${ref.replace(/^refs\/(?:heads|remotes)\//u, "")}`,
-    tree,
-    kind: "commit",
-    reason,
-  });
+function baseCandidates(gitCommand) {
   const upstream = gitCommand([
     "rev-parse",
     "--abbrev-ref",
@@ -69,15 +57,18 @@ export function resolveBase(base, gitCommand) {
     "@{upstream}",
   ])?.trim();
   // Fewest commits to HEAD wins. Ties keep this order: releases by version, upstream, origin/main.
-  const candidates = [
+  return [
     ...releaseRefs(gitCommand).map((ref) => ({ ref, reason: "closest release branch" })),
     ...(upstream ? [{ ref: upstream, reason: "configured upstream" }] : []),
     { ref: "origin/main", reason: "origin/main" },
   ];
+}
+
+function closestBase(candidates, gitCommand) {
   const distances = new Map();
   let closest;
   for (const { ref, reason } of candidates) {
-    const commit = mergeBase(ref);
+    const commit = gitCommand(["merge-base", "HEAD", ref])?.trim();
     if (!commit) continue;
     if (!distances.has(commit)) {
       const count = gitCommand(["rev-list", "--count", `${commit}..HEAD`])?.trim();
@@ -87,9 +78,24 @@ export function resolveBase(base, gitCommand) {
     const distance = distances.get(commit);
     if (!closest || distance < closest.distance) closest = { ref, commit, distance, reason };
   }
+  return closest;
+}
+
+export function resolveBase(base, gitCommand) {
+  if (base !== undefined) {
+    const tree = gitCommand(["rev-parse", "--verify", "--end-of-options", `${base}^{tree}`]);
+    if (tree === null) throw new Error("Could not resolve --base to a Git tree.");
+    return { display: base, tree: tree.trim(), kind: "tree" };
+  }
+  const closest = closestBase(baseCandidates(gitCommand), gitCommand);
   if (closest) {
     const { ref, commit, distance, reason } = closest;
-    return fromRef(ref, commit, `${reason}, ${distance} commits to HEAD`);
+    return {
+      display: `merge base with ${ref.replace(/^refs\/(?:heads|remotes)\//u, "")}`,
+      tree: commit,
+      kind: "commit",
+      reason: `${reason}, ${distance} commits to HEAD`,
+    };
   }
   throw new Error("No local merge base found. Pass --base with a Git commit or branch.");
 }
@@ -105,9 +111,7 @@ function repoPath(directory, path) {
 export function selectTests(
   changes,
   discovered,
-  present,
-  safe,
-  { setupFiles = [], graphFiles = [], fixtures = runtimeFiles } = {},
+  { present, safe, setupFiles = [], graphFiles = [], fixtures = runtimeFiles },
 ) {
   const migrationChanged = changes.some((path) => path.startsWith("drizzle/"));
   const scriptsChanged = changes.some(
@@ -131,6 +135,21 @@ export function selectTests(
   }
 
   const available = new Set(discovered);
+  addRuntimeTests(tests, changes, available, fixtures);
+  const sources = addChangedTests(tests, changes, discovered);
+  const related = sources.filter((path) => present.has(path));
+  addFallbackTests(tests, discovered, sources, { safe, changes, present });
+  addGraphTests(tests, graphFiles, available);
+  return {
+    tests,
+    related,
+    migrationChanged,
+    scriptsChanged,
+    fullSuiteReason: coverageReason(discovered, tests),
+  };
+}
+
+function addRuntimeTests(tests, changes, available, fixtures) {
   for (const [input, readers] of Object.entries(fixtures)) {
     const changed = changes.find((path) =>
       input.endsWith("/") ? path.startsWith(input) : path === input,
@@ -140,21 +159,31 @@ export function selectTests(
       if (available.has(reader) && !tests.has(reader)) tests.set(reader, `runtime file ${changed}`);
     }
   }
+}
 
+function addGraphTests(tests, graphFiles, available) {
+  for (const path of graphFiles) {
+    if (available.has(path) && !tests.has(path)) tests.set(path, "module graph");
+  }
+}
+
+function addChangedTests(tests, changes, discovered) {
   const changedPaths = new Set(changes);
   const changedTests = new Set(discovered.filter((path) => changedPaths.has(path)));
   for (const path of changedTests) {
     if (!tests.has(path)) tests.set(path, "changed test file");
   }
 
-  const sources = changes.filter(
+  return changes.filter(
     (path) =>
       sourceExtensions.test(path) &&
       !changedTests.has(path) &&
       !path.startsWith("docs/") &&
       !path.startsWith("drizzle/"),
   );
-  const related = sources.filter((path) => present.has(path));
+}
+
+function addFallbackTests(tests, discovered, sources, { safe, changes, present }) {
   const fallback = (safe ? changes : sources.filter((path) => !present.has(path))).filter((path) =>
     path.startsWith("src/"),
   );
@@ -166,19 +195,12 @@ export function selectTests(
       }
     }
   }
-  for (const path of graphFiles) {
-    if (available.has(path) && !tests.has(path)) tests.set(path, "module graph");
-  }
-  return {
-    tests,
-    related,
-    migrationChanged,
-    scriptsChanged,
-    fullSuiteReason:
-      discovered.length > 0 && discovered.every((path) => tests.has(path))
-        ? "selection covers every Vitest file"
-        : undefined,
-  };
+}
+
+function coverageReason(discovered, tests) {
+  return discovered.length > 0 && discovered.every((path) => tests.has(path))
+    ? "selection covers every Vitest file"
+    : undefined;
 }
 
 async function exists(path) {
@@ -254,7 +276,7 @@ async function checkRouteTree(supervisor, rootDir, temp, env) {
   console.log(`Route tree guard passed for ${routeTree}.`);
 }
 
-async function resolveTestPlan(root, changes, present, safe, temp) {
+async function resolveTestPlan(root, changes, { present, safe, temp }) {
   const require = createRequire(join(root, "package.json"));
   const { createVitest } = await import(pathToFileURL(require.resolve("vitest/node")).href);
   const mapPath = join(root, "scripts/test-runtime-files.json");
@@ -272,12 +294,14 @@ async function resolveTestPlan(root, changes, present, safe, temp) {
     const setupFiles = ctx.projects.flatMap(({ config }) =>
       [...config.setupFiles, ...config.globalSetup].map((file) => repoPath(root, file)),
     );
-    const plan = selectTests(changes, discovered, present, safe, { setupFiles, fixtures });
+    const plan = selectTests(changes, discovered, { present, safe, setupFiles, fixtures });
     if (plan.fullSuiteReason || !plan.related.length) return plan;
     // Use the same graph query as Vitest related, then run only the resolved files.
     ctx.config.related = plan.related.map((path) => join(root, path));
     const graph = await ctx.getRelevantTestSpecifications();
-    return selectTests(changes, discovered, present, safe, {
+    return selectTests(changes, discovered, {
+      present,
+      safe,
       setupFiles,
       fixtures,
       graphFiles: graph.map(({ moduleId }) => repoPath(root, moduleId)),
@@ -287,7 +311,7 @@ async function resolveTestPlan(root, changes, present, safe, temp) {
   }
 }
 
-async function selectedVitest(supervisor, root, args, reportPath, env) {
+async function selectedVitest(supervisor, root, args, { reportPath, env }) {
   const code = await runVitest(
     supervisor,
     root,
@@ -327,6 +351,72 @@ function printTests(result, reason) {
   console.log(`  ${passed} passed, ${failed} failed, ${skipped} skipped`);
 }
 
+function printChangedPaths(root, baseRef) {
+  const base = resolveBase(baseRef, (args) => git(root, args));
+  const changes = combinePaths(
+    requireGit(root, ["diff", "--no-renames", "--name-only", "-z", base.tree, "--"]),
+    requireGit(root, ["ls-files", "--others", "--exclude-standard", "-z"]),
+  );
+  console.log(`Base: ${base.display} (${base.reason ?? "explicit --base"})`);
+  console.log(`Changed paths from ${base.display} (Git ${base.kind} ${base.tree})`);
+  for (const path of changes) console.log(`  ${path}`);
+  return changes;
+}
+
+async function runChecks(supervisor, root, plan, checks) {
+  let code = 0;
+  if (plan.migrationChanged) {
+    console.log("Running npm run db:check for drizzle changes.");
+    code |= await supervisor.run("npm", ["run", "db:check"], { cwd: root });
+    checks.push("npm run db:check");
+  }
+  if (plan.scriptsChanged) {
+    console.log("Running npm run test:scripts for package or runner changes.");
+    code |= await supervisor.run("npm", ["run", "test:scripts"], { cwd: root });
+    checks.push("npm run test:scripts");
+  }
+  return code;
+}
+
+async function runFullSuite(supervisor, root, { temp, env, head }, releaseLock) {
+  const metrics = join(temp, "full-metrics.json");
+  const runner = fileURLToPath(new URL("./test-parallel.mjs", import.meta.url));
+  releaseLock();
+  const code = await supervisor.run(process.execPath, [runner, "--root", root], {
+    cwd: root,
+    env: { ...env, HUB_TEST_RUN_REPORT: metrics },
+    // Let the parallel runner finish stopping its detached shards.
+    graceMs: 12_000,
+  });
+  if (code !== 0) return { code };
+  const fullRun = await readTestMetrics(metrics, root, head);
+  if (!fullRun?.selectedFiles.length)
+    throw new Error("The parallel runner did not publish metrics for any test files.");
+  return { code, completed: { files: fullRun.selectedFiles, counts: fullRun.counts } };
+}
+
+async function runSelectedSuite(supervisor, root, plan, { temp, env }) {
+  const direct = await selectedVitest(
+    supervisor,
+    root,
+    ["run", ...[...plan.tests.keys()].map((path) => join(root, path))],
+    { reportPath: join(temp, "direct.json"), env },
+  );
+  printTests(direct, (path) => plan.tests.get(path) ?? "Vitest path match");
+  return {
+    code: direct.code,
+    completed: { files: direct.files.map(({ path }) => path), counts: direct.counts },
+  };
+}
+
+function assertReportedFiles(tests, completed) {
+  if (!completed) return;
+  const reported = new Set(completed.files);
+  const missing = [...tests.keys()].filter((path) => !reported.has(path));
+  if (missing.length)
+    throw new Error(`Vitest did not report these selected files: ${missing.join(", ")}`);
+}
+
 async function main(signal) {
   const { values } = parseArgs({
     options: { base: { type: "string" }, safe: { type: "boolean" }, root: { type: "string" } },
@@ -336,17 +426,14 @@ async function main(signal) {
     root,
     `run Vitest files affected by changes${values.safe ? " with --safe" : ""}`,
   );
-  const base = resolveBase(values.base, (args) => git(root, args));
-  const changes = combinePaths(
-    requireGit(root, ["diff", "--no-renames", "--name-only", "-z", base.tree, "--"]),
-    requireGit(root, ["ls-files", "--others", "--exclude-standard", "-z"]),
-  );
-  console.log(`Base: ${base.display} (${base.reason ?? "explicit --base"})`);
-  console.log(`Changed paths from ${base.display} (Git ${base.kind} ${base.tree})`);
-  for (const path of changes) console.log(`  ${path}`);
+  const changes = printChangedPaths(root, values.base);
 
   let lock;
   const supervisor = supervise(signal, () => lock);
+  const releaseLock = () => {
+    lock.release();
+    lock = undefined;
+  };
   const checks = ["route tree"];
   let completed;
   let temp;
@@ -359,7 +446,7 @@ async function main(signal) {
     for (const path of changes) {
       if (await exists(join(root, path))) present.add(path);
     }
-    const plan = await resolveTestPlan(root, changes, present, values.safe, temp);
+    const plan = await resolveTestPlan(root, changes, { present, safe: values.safe, temp });
     signal.throwIfAborted();
     if (plan.fullSuiteReason) {
       console.log(
@@ -367,51 +454,13 @@ async function main(signal) {
       );
     }
 
-    let code = 0;
-    if (plan.migrationChanged) {
-      console.log("Running npm run db:check for drizzle changes.");
-      code |= await supervisor.run("npm", ["run", "db:check"], { cwd: root });
-      checks.push("npm run db:check");
-    }
-    if (plan.scriptsChanged) {
-      console.log("Running npm run test:scripts for package or runner changes.");
-      code |= await supervisor.run("npm", ["run", "test:scripts"], { cwd: root });
-      checks.push("npm run test:scripts");
-    }
-    if (code !== 0) return 1;
-    if (plan.fullSuiteReason) {
-      const metrics = join(temp, "full-metrics.json");
-      const runner = fileURLToPath(new URL("./test-parallel.mjs", import.meta.url));
-      lock.release();
-      lock = undefined;
-      const result = await supervisor.run(process.execPath, [runner, "--root", root], {
-        cwd: root,
-        env: { ...env, HUB_TEST_RUN_REPORT: metrics },
-        // Let the parallel runner finish stopping its detached shards.
-        graceMs: 12_000,
-      });
-      if (result !== 0) return result;
-      const fullRun = await readTestMetrics(metrics, root, head);
-      if (!fullRun?.selectedFiles.length)
-        throw new Error("The parallel runner did not publish metrics for any test files.");
-      completed = { files: fullRun.selectedFiles, counts: fullRun.counts };
-    } else {
-      const direct = await selectedVitest(
-        supervisor,
-        root,
-        ["run", ...[...plan.tests.keys()].map((path) => join(root, path))],
-        join(temp, "direct.json"),
-        env,
-      );
-      printTests(direct, (path) => plan.tests.get(path) ?? "Vitest path match");
-      code = direct.code;
-      completed = { files: direct.files.map(({ path }) => path), counts: direct.counts };
-    }
-    const reported = new Set(completed.files);
-    const missing = [...plan.tests.keys()].filter((path) => !reported.has(path));
-    if (missing.length)
-      throw new Error(`Vitest did not report these selected files: ${missing.join(", ")}`);
-    if (code !== 0) return code;
+    if ((await runChecks(supervisor, root, plan, checks)) !== 0) return 1;
+    const result = plan.fullSuiteReason
+      ? await runFullSuite(supervisor, root, { temp, env, head }, releaseLock)
+      : await runSelectedSuite(supervisor, root, plan, { temp, env });
+    completed = result.completed;
+    assertReportedFiles(plan.tests, completed);
+    if (result.code !== 0) return result.code;
   } finally {
     try {
       if (temp) await rm(temp, { recursive: true });
