@@ -361,7 +361,9 @@ async function openOverlay(page: Page, name: string, dialog: string) {
 }
 
 async function openAccountMenu(page: Page, email: string) {
-  await page.getByRole("button", { name: email }).first().click({ timeout: 3_000 });
+  const trigger = page.getByRole("button", { name: email }).first();
+  if (!(await trigger.isVisible())) await openMore(page);
+  await trigger.click({ timeout: 3_000 });
   await page.getByRole("menu").waitFor({ timeout: 3_000 });
 }
 
@@ -571,6 +573,9 @@ test("signed-out and no-organization screens in dark theme", async ({ hub, page 
     ],
     ["dark"],
   );
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(origin);
   await hub.signUpAs("owner", account("lonely"));
   await sweep(page, [{ group: "no-org", url: origin, ...both }]);
   await record({ done: "signed-out" });
@@ -590,7 +595,6 @@ test.describe("billing on", () => {
     await hub.createOrganization("owner", orgName);
     const origin = hub.primaryApplication().origin;
     const base = `${origin}/o/${await slugOf(hub)}`;
-    page.setDefaultTimeout(8_000);
     const themes = ["light", "dark"] as const;
     const both = { themes, walk: "both" } as const;
     const pages = (prefix: string): Screen[] => [
