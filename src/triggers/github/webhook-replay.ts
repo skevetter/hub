@@ -80,10 +80,7 @@ export class WebhookReplayer {
   }
 
   private async replay(entry: SpoolEntry, signal: AbortSignal): Promise<"retry" | void> {
-    const delivery =
-      entry.receivedAt === undefined
-        ? undefined
-        : await this.spool.read(entry.name).catch(() => undefined);
+    const delivery = entry.receivedAt === undefined ? undefined : await this.spool.read(entry.name);
     if (signal.aborted) return;
     try {
       this.options.assertReady();

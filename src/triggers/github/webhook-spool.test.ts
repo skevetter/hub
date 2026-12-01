@@ -403,14 +403,15 @@ describe("GitHub webhook disk spool", () => {
     assert.equal((await endpoint.handle(request("sync-error"))).status, 200);
   });
 
-  it("continues replay when one pending file cannot be statted", async () => {
+  it("keeps a pending file queued when it cannot be statted and replays other files", async () => {
     const bad = nameFor("unreadable");
+    let readable = false;
     const { path, spool } = await fixture({
       disk: {
         ...fs,
         lstat: new Proxy(fs.lstat, {
           apply(target, receiver: unknown, args: unknown[]): unknown {
-            if (typeof args[0] === "string" && basename(args[0]) === bad) {
+            if (!readable && typeof args[0] === "string" && basename(args[0]) === bad) {
               return Promise.reject(pgError("EIO"));
             }
             return Reflect.apply(target, receiver, args);
@@ -423,9 +424,14 @@ describe("GitHub webhook disk spool", () => {
     const accept = vi.fn(async () => DROPPED);
     const endpoint = source(spool, { replay: true, accept });
     await endpoint.start(async () => undefined);
-    await vi.waitFor(async () => assert.deepEqual(await files(path), []));
+    await vi.waitFor(async () => assert.deepEqual(await files(path), [bad]));
     assert.equal(accept.mock.calls.length, 1);
-    assert.equal((await fs.readdir(join(path, "quarantine"))).length, 1);
+
+    await endpoint.stop();
+    readable = true;
+    await endpoint.start(async () => undefined);
+    await vi.waitFor(async () => assert.deepEqual(await files(path), []));
+    assert.equal(accept.mock.calls.length, 2);
   });
 
   it("quarantines a different App's entries and replays after the same App rotates its secret", async () => {

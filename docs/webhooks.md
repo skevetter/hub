@@ -498,7 +498,8 @@ at the next start.
 Hub retries without counting failures when PostgreSQL is starting (`57P03`), has too many
 connections (`53300`), or cannot be reached, including connection timeouts and resets. Other
 intake errors count once per delivery per minute. Hub quarantines a delivery after five
-counted failures, or immediately if its file is corrupt.
+counted failures, or immediately if its file is corrupt. If a file cannot be read, replay
+leaves it queued and continues with other deliveries.
 
 Hub also quarantines deliveries from a different GitHub App without replaying them. Rotating
 credentials or the webhook secret for the same App does not prevent replay. Hub keeps up to

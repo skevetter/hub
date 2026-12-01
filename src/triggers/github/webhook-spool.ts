@@ -83,7 +83,11 @@ export class WebhookSpool {
   async entries(): Promise<SpoolEntry[]> {
     const entries: SpoolEntry[] = [];
     for (const name of await this.finalNames()) {
-      const delivery = await this.read(name).catch(() => undefined);
+      const delivery = await this.read(name).catch(() => {
+        this.warn("SpoolDiskError");
+        return null;
+      });
+      if (delivery === null) continue;
       entries.push({
         name,
         ...(delivery === undefined ? {} : { receivedAt: delivery.receivedAt }),
@@ -120,8 +124,7 @@ export class WebhookSpool {
 
   async quarantine(name: string, signal: AbortSignal, onlyIfCorrupt = false): Promise<boolean> {
     return withSpoolLock(this.path, async () => {
-      if (onlyIfCorrupt && (await this.read(name).catch(() => undefined)) !== undefined)
-        return false;
+      if (onlyIfCorrupt && (await this.read(name)) !== undefined) return false;
       await this.ensurePrivateDirectory(this.quarantinePath);
       if (signal.aborted) return false;
       const moved = await this.disk
