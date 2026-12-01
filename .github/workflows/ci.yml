@@ -151,6 +151,7 @@ jobs:
       - name: Build
         run: npm run build
       - name: Run unit shard
+        timeout-minutes: 12
         env:
           TEST_SHARD_INDEX: ${{ matrix.index }}
           TEST_SHARD_TOTAL: ${{ matrix.total }}

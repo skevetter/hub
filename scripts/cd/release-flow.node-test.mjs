@@ -338,6 +338,39 @@ test("alerts link the short SHA and dedupe checks and paused prechecks against t
   );
 });
 
+test("alerts once per commit when a required check timed out", (t) => {
+  const { dir, run, push } = fixture(t);
+  const sha = push("fix");
+  const runUrl = "https://github.com/skevetter/hub/actions/runs/123";
+  const notify = (previous = []) => {
+    const result = run("notify", ["Hub CD needs attention", runUrl, "check-cancelled"], {
+      PREVIOUS_COMMENTS: JSON.stringify(previous),
+    });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  const comments = () => readFileSync(join(dir, "comments"), "utf8").trim().split("\n");
+  notify();
+  const [first] = comments();
+  assert.match(first, /A required check timed out or was cancelled on main/u);
+  assert.ok(first.includes(`/commit/${sha})`));
+  notify([{ body: first, user: { login: "github-actions[bot]" } }]);
+  assert.equal(comments().length, 1);
+  notify([{ body: "a person replied", user: { login: "someone" } }]);
+  assert.equal(comments().length, 2);
+});
+
+test("main alerts on a timed out check but not when a person cancels the run", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/main.yml"), "utf8");
+  const notify = workflow.slice(workflow.indexOf("\n  notify:"));
+  assert.match(
+    notify,
+    /github\.event_name == 'push' && needs\.check\.result == 'cancelled' && !cancelled\(\)/u,
+  );
+  assert.match(notify, /needs\.check\.result == 'cancelled' && 'check-cancelled'/u);
+  const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+  assert.match(ci, /- name: Run unit shard\n {8}timeout-minutes: 12\n/u);
+});
+
 test("dispatch requires a main ancestor, one tag, green CI, and a matching bot release", (t) => {
   const { run, push, git } = fixture(t);
   git("update-ref", "refs/tags/v1.0.1", push("dispatch"));
