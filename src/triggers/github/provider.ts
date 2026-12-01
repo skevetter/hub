@@ -33,7 +33,7 @@ import type { NormalizedGitHubEvent } from "../../auth/github-events.js";
 import { classifyGitHubEvent, GITHUB_TRIGGER_SOURCE_NAMES } from "./classification.js";
 
 export interface GitHubReactionClient {
-  /** Returns null when the installation or reaction target is unavailable (GitHub 404). */
+  /** Returns null when the installation or reaction target is unavailable (GitHub 404 or 410). */
   createReaction(input: {
     installationId: number;
     repo: string;
@@ -109,7 +109,7 @@ export function createGitHubReactionClient(
         );
         return { id: response.data.id };
       } catch (error) {
-        // GitHub also uses 404 when this installation can no longer access the target.
+        // 404 can mean lost access and 410 means the target is gone.
         // A cosmetic reaction cannot be delivered there; settle it without retrying.
         if (isUnavailableReactionTarget(error)) return null;
         throw withReactionRetryAdvice(error);
@@ -154,7 +154,9 @@ function reactionRequestOptions(fullName: string) {
 }
 
 function isUnavailableReactionTarget(error: unknown): boolean {
-  return typeof error === "object" && error !== null && Reflect.get(error, "status") === 404;
+  if (typeof error !== "object" || error === null) return false;
+  const status: unknown = Reflect.get(error, "status");
+  return status === 404 || status === 410;
 }
 
 function withReactionRetryAdvice(error: unknown): unknown {
