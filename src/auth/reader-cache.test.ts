@@ -33,7 +33,7 @@ test("keeps tenant queries on a successful refetch for the same reader", async (
   const { client, readerChange, reload } = await setup();
   client.setQueryData(accountKey, reader("alice"));
   client.setQueryData(tenantKey, "Acme");
-  const account = await client.fetchQuery({ queryKey: accountKey, queryFn: () => reader("alice") });
+  const account = await client.query({ queryKey: accountKey, queryFn: () => reader("alice") });
 
   expect(account).toEqual(reader("alice"));
   expect(client.getQueryData(tenantKey)).toBe("Acme");
@@ -67,7 +67,7 @@ test("cancels an in-flight read when the reader changes", async () => {
   const { client, reload } = await setup();
   client.setQueryData(accountKey, reader("alice"));
   let signal: AbortSignal | undefined;
-  const read = client.fetchQuery({
+  const read = client.query({
     queryKey: tenantKey,
     queryFn: (context) => {
       signal = context.signal;
@@ -102,7 +102,7 @@ test("keeps the page and cached queries when a known reader's account refetch fa
   const error = new Error("Account read failed");
 
   await expect(
-    client.fetchQuery({ queryKey: accountKey, queryFn: () => Promise.reject(error) }),
+    client.query({ queryKey: accountKey, queryFn: () => Promise.reject(error) }),
   ).rejects.toBe(error);
 
   expect(client.getQueryState(accountKey)?.status).toBe("error");

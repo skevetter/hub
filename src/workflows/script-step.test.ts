@@ -761,6 +761,51 @@ describe("script step wakeups", () => {
   });
 });
 
+describe("script step completion wakes", () => {
+  async function pendingWakeupRunId(context: Fixture): Promise<string | undefined> {
+    const left = await context.database.claimWorkflowWakeup(
+      new Date(Date.now() + 3_600_000),
+      1_000,
+    );
+    return left?.triggerRunId;
+  }
+
+  it("keeps a completion wake that the active watcher guard claimed", async () => {
+    const context = await fixture();
+    const control = controllableRunner();
+    const { handler, engine } = engineFor(context, { scriptRunner: control.runner });
+    await handler(context.trigger);
+    await engine.processAvailable();
+    await waitFor(() => control.runs.length === 1);
+    const run = await onlyRun(context);
+
+    await context.database.wakeWorkflowRun(run.id, new Date());
+    await engine.processAvailable();
+
+    assert.equal(await pendingWakeupRunId(context), run.id);
+    await engine.stop();
+  });
+
+  it("keeps a completion wake that arrives while the script is starting", async () => {
+    const context = await fixture();
+    const control = controllableRunner();
+    const start = context.database.startWorkflowScriptStep.bind(context.database);
+    context.database.startWorkflowScriptStep = async (input) => {
+      const started = await start(input);
+      await context.database.wakeWorkflowRun((await onlyRun(context)).id, new Date());
+      return started;
+    };
+    const { handler, engine } = engineFor(context, { scriptRunner: control.runner });
+    await handler(context.trigger);
+    await engine.processAvailable();
+    await waitFor(() => control.runs.length === 1);
+    const run = await onlyRun(context);
+
+    assert.equal(await pendingWakeupRunId(context), run.id);
+    await engine.stop();
+  });
+});
+
 describe("script step database writes", () => {
   it("retries transient errors, so a script that ran is recorded as it ended", async () => {
     const context = await fixture();

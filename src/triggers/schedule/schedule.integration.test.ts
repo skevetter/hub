@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { testPostgresContainer } from "../../test-utils/postgres-container.js";
-import { beforeAll, afterAll, describe, expect, it } from "vitest";
+import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import {
   embeddedDatabaseRuntime,
   postgresDatabaseRuntime,
@@ -30,6 +30,38 @@ afterAll(async () => {
 });
 
 describe.each(["embedded", "postgres"] as const)("schedule on %s", (kind) => {
+  it("skips the database while nothing is due and wakes for a save, the due time or the recheck", async () => {
+    const fixture = await setup(kind);
+    try {
+      const { database, store } = fixture;
+      const trigger = await store.save({ yaml: scheduleYaml, userId: null });
+      const firstDue = await fixture.due();
+      const transactions = vi.spyOn(fixture.bundle.runtime, "transaction");
+      const early = firstDue.getTime() - 60_000;
+      expect(await database.schedules.tick(new Date(early))).toBe(0);
+      expect(transactions).toHaveBeenCalledTimes(1);
+      expect(await database.schedules.tick(new Date(early + 1_000))).toBe(0);
+      expect(await database.schedules.tick(new Date(early + 4_000))).toBe(0);
+      expect(transactions).toHaveBeenCalledTimes(1);
+      expect(await database.schedules.tick(new Date(early + 5_000))).toBe(0);
+      expect(transactions).toHaveBeenCalledTimes(2);
+      await store.save({ triggerId: trigger.id, yaml: scheduleYaml, userId: null });
+      transactions.mockClear();
+      expect(await database.schedules.tick(new Date(early + 5_500))).toBe(0);
+      expect(transactions).toHaveBeenCalledTimes(1);
+      expect(await database.schedules.tick(new Date(early + 5_000))).toBe(0);
+      expect(transactions).toHaveBeenCalledTimes(2);
+      expect(await database.schedules.tick(new Date(early + 5_100))).toBe(0);
+      expect(transactions).toHaveBeenCalledTimes(2);
+      expect(await database.schedules.tick(new Date(firstDue.getTime() - 1_000))).toBe(0);
+      expect(transactions).toHaveBeenCalledTimes(3);
+      expect(await database.schedules.tick(firstDue)).toBe(1);
+      expect(transactions).toHaveBeenCalledTimes(4);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   it("atomically coalesces downtime, skips overlap, preserves execution edits, and honors disable/re-enable", async () => {
     const fixture = await setup(kind);
     try {
