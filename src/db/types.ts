@@ -1540,7 +1540,8 @@ export interface Database
     options?: WorkflowWakeupClaimOptions,
   ): Promise<WorkflowWakeupRecord | undefined>;
   wakeWorkflowRun(triggerRunId: string, availableAt: Date): Promise<void>;
-  deleteWorkflowWakeup(triggerRunId: string): Promise<void>;
+  /** With `claimedLease`, deletes only the wakeup still held under that lease. */
+  deleteWorkflowWakeup(triggerRunId: string, claimedLease?: Date | null): Promise<void>;
   createWorkflowStepExecution(input: WorkflowStepExecutionInput): Promise<{
     stepRun: WorkflowStepRunRecord;
     execution: AgentExecutionRecord | undefined;

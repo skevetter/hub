@@ -1273,10 +1273,18 @@ class PgDatabase implements Database {
     await wakeWorkflowRun(this.pool, triggerRunId, availableAt);
   }
 
-  async deleteWorkflowWakeup(triggerRunId: string) {
-    await query(this.pool, `delete from workflow_wakeups where trigger_run_id = $1`, [
-      triggerRunId,
-    ]);
+  async deleteWorkflowWakeup(triggerRunId: string, claimedLease?: Date | null) {
+    if (claimedLease === undefined || claimedLease === null) {
+      await query(this.pool, `delete from workflow_wakeups where trigger_run_id = $1`, [
+        triggerRunId,
+      ]);
+      return;
+    }
+    await query(
+      this.pool,
+      `delete from workflow_wakeups where trigger_run_id = $1 and lease_expires_at = $2`,
+      [triggerRunId, claimedLease],
+    );
   }
 
   async createWorkflowStepExecution(input: WorkflowStepExecutionInput) {

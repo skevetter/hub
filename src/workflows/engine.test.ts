@@ -566,6 +566,47 @@ run:
     }
   });
 
+  it("recovers on the next tick even when a later claim in the cycle fails", async () => {
+    vi.useFakeTimers();
+    const fixture = await workflowFixture();
+    const { database } = fixture;
+    const deadlines = vi.spyOn(database, "recoverWorkflowDeadlines");
+    const realClaim = database.claimWorkflowWakeup.bind(database);
+    let claimedOne = false;
+    let failed = false;
+    vi.spyOn(database, "claimWorkflowWakeup").mockImplementation(async (...args) => {
+      const wakeup = await realClaim(...args);
+      if (wakeup !== undefined) {
+        claimedOne = true;
+        return wakeup;
+      }
+      if (claimedOne && !failed) {
+        failed = true;
+        throw new Error("claim failed");
+      }
+      return wakeup;
+    });
+    const { handler, engine } = idleWorkerEngine(fixture);
+    try {
+      engine.start();
+      await vi.advanceTimersByTimeAsync(0);
+      await handler(fixture.trigger("run"));
+      for (let tick = 0; tick < 10; tick += 1) {
+        await vi.advanceTimersByTimeAsync(10);
+        if (failed) break;
+      }
+      assert.ok(failed, "the claim never failed");
+      const first = deadlines.mock.calls.length;
+      for (let tick = 0; tick < 10 && deadlines.mock.calls.length === first; tick += 1) {
+        await vi.advanceTimersByTimeAsync(10);
+      }
+      assert.ok(deadlines.mock.calls.length > first, "no recovery after the failed cycle");
+    } finally {
+      await engine.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("makes processAvailable wait for a cheap tick, then run every recovery step", async () => {
     vi.useFakeTimers();
     const fixture = await workflowFixture();

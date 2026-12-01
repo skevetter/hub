@@ -543,42 +543,45 @@ export class DurableWorkflowEngine {
     if (this.processing !== undefined) return this.processing;
     this.cadence.started(work, Date.now());
     this.processingFull = work.maintenance && work.terminalRecovery;
-    this.processing = this.processCycle(work).finally(() => {
+    this.processing = this.processAvailableImpl(work).finally(() => {
       this.processing = undefined;
     });
     return this.processing;
   }
 
-  private async processCycle(work: WorkerCycleWork): Promise<void> {
-    if (await this.processAvailableImpl(work)) this.cadence.expediteMaintenance();
-  }
-
-  /** Resolves true when it claimed at least one wakeup. */
-  private async processAvailableImpl(work: WorkerCycleWork): Promise<boolean> {
+  private async processAvailableImpl(work: WorkerCycleWork): Promise<void> {
     const database = this.options.database;
-    if (database === null) return false;
+    if (database === null) return;
     await this.recoverBeforeClaim(database, work);
     const visited: string[] = [];
     let claimed = false;
-    while (!this.stopped) {
-      const wakeup = await database.claimWorkflowWakeup(this.now(), this.leaseMs, {
-        excludedRunIds: visited,
-        dispatchableDaemonIds: this.options.dispatchableDaemonIds?.() ?? [],
-      });
-      if (wakeup === undefined) return claimed;
-      claimed = true;
-      try {
-        if ((await this.processWakeupWithRetry(wakeup)) === "deferred") {
-          visited.push(wakeup.triggerRunId);
-        }
-      } catch (error) {
-        this.report(error, "workflow.wakeup.process", {
-          triggerRunId: wakeup.triggerRunId,
-          ...retryDiagnostic(error),
+    try {
+      while (!this.stopped) {
+        const wakeup = await database.claimWorkflowWakeup(this.now(), this.leaseMs, {
+          excludedRunIds: visited,
+          dispatchableDaemonIds: this.options.dispatchableDaemonIds?.() ?? [],
         });
+        if (wakeup === undefined) return;
+        claimed = true;
+        await this.processClaimed(wakeup, visited);
       }
+    } finally {
+      // A claimed wakeup may have deleted a completion wake, so recovery runs again next tick.
+      if (claimed) this.cadence.expediteMaintenance();
     }
-    return claimed;
+  }
+
+  private async processClaimed(wakeup: WorkflowWakeupRecord, visited: string[]): Promise<void> {
+    try {
+      if ((await this.processWakeupWithRetry(wakeup)) === "deferred") {
+        visited.push(wakeup.triggerRunId);
+      }
+    } catch (error) {
+      this.report(error, "workflow.wakeup.process", {
+        triggerRunId: wakeup.triggerRunId,
+        ...retryDiagnostic(error),
+      });
+    }
   }
 
   private async recoverBeforeClaim(database: Database, work: WorkerCycleWork): Promise<void> {
@@ -962,11 +965,10 @@ export class DurableWorkflowEngine {
   private async prepareUnlessScriptActive(
     wakeup: WorkflowWakeupRecord,
   ): Promise<PreparedWorkflowWakeup | "deferred" | undefined> {
-    if (this.scripts?.isActive(wakeup.triggerRunId) === true) {
-      await requireWorkflowDatabase(this.options.database).deleteWorkflowWakeup(
-        wakeup.triggerRunId,
-      );
-      return undefined;
+    const scripts = this.scripts;
+    if (scripts?.isActive(wakeup.triggerRunId) === true) {
+      await scripts.releaseForActiveWatcher(wakeup);
+      return "deferred";
     }
     return this.prepareWorkflowWakeup(wakeup);
   }
