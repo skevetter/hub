@@ -36,7 +36,10 @@ test("keeps guard, changed and related test reasons separate", () => {
     "src/auth/client.test.ts",
     "scripts/test-changed.mjs",
   ];
-  const plan = selectTests(changes, ["src/auth/client.test.ts"], new Set(changes), false);
+  const plan = selectTests(changes, ["src/auth/client.test.ts"], {
+    present: new Set(changes),
+    safe: false,
+  });
   assert.deepEqual(
     [...plan.tests],
     [
@@ -55,8 +58,7 @@ test("deleted modules fall back to their folders without treating sibling prefix
   const plan = selectTests(
     ["src/auth/deleted.ts"],
     ["src/auth/open.test.ts", "src/authorization/token.test.ts"],
-    new Set(),
-    false,
+    { present: new Set(), safe: false },
   );
   assert.equal(plan.tests.get("src/auth/open.test.ts"), "deleted source in src/auth");
   assert.equal(plan.tests.has("src/authorization/token.test.ts"), false);
@@ -73,8 +75,7 @@ test("safe mode includes sibling tests for dynamically loaded files", () => {
       "src/auth/client.test.ts",
       "src/auth/session.test.ts",
     ],
-    new Set(changes),
-    true,
+    { present: new Set(changes), safe: true },
   );
   assert.equal(plan.tests.get("src/config/validation.test.ts"), "safe mode for src/config");
   assert.equal(plan.tests.get("src/db/statement.test.ts"), "safe mode for src/db");
@@ -88,7 +89,7 @@ test("runtime SQL selects the migration tests outside the touched folder", () =>
   const sql = "src/db/migrations/0001_machine_model.sql";
   const readers = ["src/db/migrations.test.ts", "src/db/migrations.integration.test.ts"];
   for (const safe of [false, true]) {
-    const plan = selectTests([sql], readers, new Set([sql]), safe);
+    const plan = selectTests([sql], readers, { present: new Set([sql]), safe });
     for (const reader of readers) assert.match(plan.tests.get(reader), /runtime file/u);
   }
 });
@@ -128,8 +129,14 @@ test("the checked-in map covers Vitest runtime reads", async () => {
 test("configuration and resolved setup changes select the full suite explicitly", () => {
   const setup = "src/support/global-setup.ts";
   const discovered = ["src/typography-policy.test.ts", "src/unit.test.ts"];
+  const unlisted = { present: new Set([setup]), safe: false };
+  assert.equal(selectTests([setup], discovered, unlisted).fullSuiteReason, undefined);
   for (const path of ["package.json", "vitest.config.ts", setup]) {
-    const plan = selectTests([path], discovered, new Set([path]), false, { setupFiles: [setup] });
+    const plan = selectTests([path], discovered, {
+      present: new Set([path]),
+      safe: false,
+      setupFiles: [setup],
+    });
     assert.equal(plan.fullSuiteReason, path);
     assert.deepEqual([...plan.tests.keys()], discovered);
     assert.deepEqual(plan.related, []);
@@ -139,7 +146,11 @@ test("configuration and resolved setup changes select the full suite explicitly"
 test("coverage of the whole suite via the module graph is handed to the full runner", () => {
   const path = "src/widely-used.ts";
   const discovered = ["src/typography-policy.test.ts", "src/unit.test.ts"];
-  const plan = selectTests([path], discovered, new Set([path]), false, { graphFiles: discovered });
+  const plan = selectTests([path], discovered, {
+    present: new Set([path]),
+    safe: false,
+    graphFiles: discovered,
+  });
   assert.equal(plan.fullSuiteReason, "selection covers every Vitest file");
   assert.deepEqual([...plan.tests.keys()], discovered);
 });
@@ -276,6 +287,33 @@ test("a closer upstream or origin/main beats an older release fork point", async
   assert.match(find().display, /release\/notifications-1/u);
 });
 
+function killIfPresent(pid) {
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch (error) {
+    if (error.code !== "ESRCH") throw error;
+  }
+}
+
+function killCallerIfRunning(caller) {
+  if (caller.exitCode === null && caller.signalCode === null) caller.kill("SIGKILL");
+}
+
+async function waitForChild(caller, readMarker) {
+  let started;
+  for (let attempts = 0; !started && attempts < 400 && caller.exitCode === null; attempts++) {
+    await delay(25);
+    started = await readMarker();
+  }
+  return started;
+}
+
+function killStartedChildren(started, gone) {
+  for (const pid of [started?.leader, started?.sleeper]) {
+    if (pid && !gone(pid)) process.kill(pid, "SIGKILL");
+  }
+}
+
 test("test-changed forwards TERM, INT and HUP and waits for the full-suite child", async (t) => {
   const { root } = await changedFixture(t, {
     "scripts/test-parallel.mjs": `
@@ -314,10 +352,9 @@ test("test-changed forwards TERM, INT and HUP and waits for the full-suite child
     });
     let childPid;
     try {
-      for (let attempts = 0; !childPid && attempts < 400 && caller.exitCode === null; attempts++) {
-        await delay(25);
-        childPid = Number(await readFile(marker, "utf8").catch(() => ""));
-      }
+      childPid = await waitForChild(caller, async () =>
+        Number(await readFile(marker, "utf8").catch(() => "")),
+      );
       assert.ok(childPid, stderr || "Full-suite child did not start");
       assert.notEqual(childPid, caller.pid);
       caller.kill(signal);
@@ -327,14 +364,9 @@ test("test-changed forwards TERM, INT and HUP and waits for the full-suite child
       assert.throws(() => process.kill(-childPid, 0), { code: "ESRCH" });
       assert.equal(code, 1);
     } finally {
-      if (caller.exitCode === null && caller.signalCode === null) caller.kill("SIGKILL");
-      if (childPid && (await readFile(marker, "utf8")) === String(childPid)) {
-        try {
-          process.kill(childPid, "SIGKILL");
-        } catch (error) {
-          if (error.code !== "ESRCH") throw error;
-        }
-      }
+      killCallerIfRunning(caller);
+      if (childPid && (await readFile(marker, "utf8")) === String(childPid))
+        killIfPresent(childPid);
       await exited;
     }
   }
@@ -391,10 +423,9 @@ test("test-changed stops the selected Vitest run with its descendants and remove
       });
     let started;
     try {
-      for (let attempts = 0; !started && attempts < 400 && caller.exitCode === null; attempts++) {
-        await delay(25);
-        started = await readFile(marker, "utf8").then(JSON.parse, () => undefined);
-      }
+      started = await waitForChild(caller, () =>
+        readFile(marker, "utf8").then(JSON.parse, () => undefined),
+      );
       assert.ok(started, output || "Selected Vitest child did not start");
       const lock = join(root, "status-lock");
       assert.equal(JSON.parse(await readFile(join(lock, "pid"), "utf8")).pid, caller.pid);
@@ -411,9 +442,8 @@ test("test-changed stops the selected Vitest run with its descendants and remove
       assert.ok(gone(started.sleeper), "the grandchild survived");
       assert.deepEqual(await readdir(temp), []);
     } finally {
-      if (caller.exitCode === null && caller.signalCode === null) caller.kill("SIGKILL");
-      for (const pid of [started?.leader, started?.sleeper])
-        if (pid && !gone(pid)) process.kill(pid, "SIGKILL");
+      killCallerIfRunning(caller);
+      killStartedChildren(started, gone);
       await exited;
     }
   }
@@ -560,13 +590,7 @@ test("the changed runner fails if a passing worker leaves background children", 
     await assert.rejects(stat(lock), { code: "ENOENT" });
   } finally {
     const pid = Number(await readFile(join(root, "status-descendant"), "utf8").catch(() => ""));
-    if (pid) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch (error) {
-        if (error.code !== "ESRCH") throw error;
-      }
-    }
+    if (pid) killIfPresent(pid);
   }
 });
 

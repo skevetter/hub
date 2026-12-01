@@ -53,6 +53,20 @@ export function printRunContext(root, action) {
   return repo;
 }
 
+function ignoredAssertion(assertion) {
+  return assertion?.status === "skipped" || assertion?.status === "todo";
+}
+
+function countPassedAssertions(file, counts) {
+  if (file?.status !== "passed" || !Array.isArray(file.assertionResults)) return false;
+  for (const assertion of file.assertionResults) {
+    counts.total++;
+    if (assertion?.status === "passed") counts.passed++;
+    else if (!ignoredAssertion(assertion)) return false;
+  }
+  return true;
+}
+
 export function passedVitestReport(report) {
   if (
     report.success !== true ||
@@ -61,17 +75,11 @@ export function passedVitestReport(report) {
   )
     return false;
 
-  let passed = 0;
-  let total = 0;
+  const counts = { passed: 0, total: 0 };
   for (const file of report.testResults) {
-    if (file?.status !== "passed" || !Array.isArray(file.assertionResults)) return false;
-    for (const assertion of file.assertionResults) {
-      total++;
-      if (assertion?.status === "passed") passed++;
-      else if (assertion?.status !== "skipped" && assertion?.status !== "todo") return false;
-    }
+    if (!countPassedAssertions(file, counts)) return false;
   }
-  return report.numPassedTests === passed && report.numTotalTests === total;
+  return report.numPassedTests === counts.passed && report.numTotalTests === counts.total;
 }
 
 export function isEntrypoint(url) {
