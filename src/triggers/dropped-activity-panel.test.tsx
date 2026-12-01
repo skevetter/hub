@@ -3,6 +3,7 @@ import type * as Router from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it, vi } from "vitest";
+import { DataTable } from "../components/app/data-table.js";
 import type { DroppedEventRow } from "../db/types.js";
 import { DroppedEvent, reviewTarget } from "./dropped-activity-panel.js";
 
@@ -24,6 +25,10 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   }) => <a href={to.replace(/\$(\w+)/gu, (_, key: string) => params[key] ?? "")}>{children}</a>,
 }));
 
+// A cell finds its column through the table around it, so the row is drawn inside one.
+const columns = Array.from({ length: 6 }, (_, index) => ({ header: `Column ${String(index)}` }));
+const empty = { title: "None" };
+
 const event: DroppedEventRow = {
   id: "event",
   receivedAt: "2026-12-01T00:00:00.000Z",
@@ -39,11 +44,9 @@ describe("the review link on a dropped event", () => {
     for (const canManage of [true, false]) {
       view.canManage = canManage;
       const markup = renderToStaticMarkup(
-        <table>
-          <tbody>
-            <DroppedEvent event={event} organizationSlug="acme" />
-          </tbody>
-        </table>,
+        <DataTable label="Dropped events" columns={columns} empty={empty} isEmpty={false}>
+          <DroppedEvent event={event} organizationSlug="acme" />
+        </DataTable>,
       );
       const path = canManage ? "/o/acme/triggers/trigger-1/edit" : "/o/acme/triggers/trigger-1";
       // The row draws its guidance twice, for narrow and wide screens.
