@@ -1,3 +1,4 @@
+import type { SlackPickerCooldown, SlackMethod } from "./picker-cooldown.js";
 import type { SlackConnectionRecord } from "../../db/types.js";
 import type { SlackPickerChoices } from "./picker-types.js";
 
@@ -8,12 +9,13 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 type Availability = SlackPickerChoices["availability"];
 type ApiResult =
   | { status: "ok"; body: Record<string, unknown> }
-  | { status: Exclude<Availability, "available">; retryAfter?: number };
+  | { status: Exclude<Availability, "available">; retryAfter?: number; transient?: boolean };
 export interface PickerApiOptions {
   connection: SlackConnectionRecord;
   fetch: typeof fetch;
   signal: AbortSignal;
   now: () => number;
+  cooldown: SlackPickerCooldown;
 }
 
 function retryDelay(response: Response, now: number): number {
@@ -31,9 +33,26 @@ function logicalFailure(error: unknown, response: Response, now: number): ApiRes
   if (error === "ratelimited" || error === "rate_limited")
     return { status: "rate_limited", retryAfter: retryDelay(response, now) };
   if (
-    ["invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive"].includes(
+    ["internal_error", "fatal_error", "request_timeout", "service_unavailable"].includes(
       String(error),
     )
+  )
+    return { status: "unavailable", transient: true };
+  if (
+    [
+      "invalid_auth",
+      "not_authed",
+      "token_revoked",
+      "token_expired",
+      "account_inactive",
+      "team_access_not_granted",
+      "access_denied",
+      "ekm_access_denied",
+      "no_permission",
+      "not_allowed_token_type",
+      "enterprise_is_restricted",
+      "org_login_required",
+    ].includes(String(error))
   )
     return { status: "unauthorized" };
   return { status: "unavailable" };
@@ -41,7 +60,24 @@ function logicalFailure(error: unknown, response: Response, now: number): ApiRes
 
 export async function pickerRequest(
   options: PickerApiOptions,
-  method: "conversations.list" | "team.info",
+  method: SlackMethod,
+  params: URLSearchParams,
+): Promise<ApiResult> {
+  const permit = options.cooldown.acquire(options.connection, method);
+  if (!permit) return { status: "rate_limited" };
+  try {
+    const result = await performRequest(options, method, params);
+    if (result.status === "rate_limited" && result.retryAfter !== undefined)
+      permit.wait(result.retryAfter);
+    return result;
+  } finally {
+    permit.release();
+  }
+}
+
+async function performRequest(
+  options: PickerApiOptions,
+  method: SlackMethod,
   params: URLSearchParams,
 ): Promise<ApiResult> {
   try {
@@ -54,14 +90,13 @@ export async function pickerRequest(
     if (response.status === 429)
       return { status: "rate_limited", retryAfter: retryDelay(response, options.now()) };
     if (response.status === 401 || response.status === 403) return { status: "unauthorized" };
-    if (!response.ok) return { status: "unavailable" };
-    const body: unknown = await response.json();
+    if (!response.ok) return { status: "unavailable", transient: response.status >= 500 };
+    const body: unknown = await response.json().catch(() => null);
     if (!isRecord(body)) return { status: "unavailable" };
-    const data = body;
-    if (data["ok"] === true) return { status: "ok", body: data };
-    return logicalFailure(data["error"], response, options.now());
+    if (body["ok"] === true) return { status: "ok", body };
+    return logicalFailure(body["error"], response, options.now());
   } catch {
-    return { status: "unavailable" };
+    return { status: "unavailable", transient: true };
   }
 }
 

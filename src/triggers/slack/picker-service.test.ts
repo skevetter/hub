@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SlackConnectionRecord } from "../../db/types.js";
 import { SlackPickerService } from "./picker-service.js";
+import { SlackPickerCooldown } from "./picker-cooldown.js";
 
 const installation: SlackConnectionRecord = {
   id: "connection",
@@ -11,250 +12,249 @@ const installation: SlackConnectionRecord = {
   botUserId: "bot",
   botAccessToken: "fake-token",
   scopes: ["channels:read"],
-  providerApplicationId: null,
+  providerApplicationId: "app",
 };
-const json = (body: unknown) =>
-  new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+const json = (body: unknown) => new Response(JSON.stringify(body));
+const channel = {
+  id: "C1",
+  name: "general",
+  is_channel: true,
+  is_group: false,
+  is_private: false,
+  is_im: false,
+  is_mpim: false,
+  is_archived: false,
+};
+const page = (channels: unknown[], cursor = "") =>
+  json({ ok: true, channels, response_metadata: { next_cursor: cursor } });
 
 describe("Slack picker", () => {
-  it("uses allowed types, follows empty pages, strips fields and caches by installation", async () => {
+  it("never caches channels and clears immediate revocation", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        json({ ok: true, channels: [], response_metadata: { next_cursor: "secret-cursor" } }),
-      )
-      .mockResolvedValue(
-        json({
-          ok: true,
-          channels: [{ id: "C1", name: "general", is_private: false, extra: "secret-field" }],
-          response_metadata: { next_cursor: "" },
-        }),
-      );
+      .mockResolvedValueOnce(page([channel]))
+      .mockResolvedValueOnce(json({ ok: false, error: "token_revoked" }));
     const service = new SlackPickerService({ fetch: fetcher });
-    const [result, concurrent] = await Promise.all([
-      service.choices(installation),
-      service.choices(installation),
-    ]);
-    expect(result).toEqual({
-      workspace: { id: "T1", name: "Stored" },
-      channels: [{ id: "C1", name: "general" }],
-      availability: "available",
-      publicChannels: true,
-      privateChannels: false,
-      partial: false,
-    });
-    expect(concurrent).toEqual(result);
-    expect(JSON.stringify(result)).not.toContain("secret");
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    const input = fetcher.mock.calls[0]?.[0];
-    if (typeof input !== "string") throw new Error("expected URL string");
-    const url = new URL(input);
-    expect(url.origin).toBe("https://slack.com");
-    expect(url.searchParams.get("types")).toBe("public_channel");
-    expect(fetcher.mock.calls[0]?.[1]).toMatchObject({ method: "GET", redirect: "error" });
-    await service.choices(installation);
-    await service.choices({ ...installation, botAccessToken: "replacement" });
-    await service.choices({ ...installation, organizationId: "other" });
-    expect(fetcher).toHaveBeenCalledTimes(4);
-  });
-  it("limits repeated cursors and page count", async () => {
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockImplementation(async () =>
-        json({ ok: true, channels: [], response_metadata: { next_cursor: "same" } }),
-      );
-    const result = await new SlackPickerService({ fetch: fetcher }).choices({
-      ...installation,
-      scopes: ["groups:read"],
-    });
-    expect(result.partial).toBe(true);
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    const input = fetcher.mock.calls[0]?.[0];
-    if (typeof input !== "string") throw new Error("expected URL string");
-    expect(new URL(input).searchParams.get("types")).toBe("private_channel");
-  });
-  it("stops at five pages and filters direct messages and ungranted channels", async () => {
-    let page = 0;
-    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => {
-      page++;
-      return json({
-        ok: true,
-        channels: [
-          { id: "C1", name: "general", is_private: false },
-          { id: "D1", name: "direct", is_private: true, is_im: true },
-          { id: "G1", name: "private", is_private: true },
-        ],
-        response_metadata: { next_cursor: `page-${page}` },
-      });
-    });
-    const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
-    expect(fetcher).toHaveBeenCalledTimes(5);
-    expect(result.partial).toBe(true);
-    expect(result.channels.every((channel) => channel.id === "C1")).toBe(true);
-  });
-  it("returns no channels when a later page rejects authorization", async () => {
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        json({
-          ok: true,
-          channels: [{ id: "C1", name: "general", is_private: false }],
-          response_metadata: { next_cursor: "next" },
-        }),
-      )
-      .mockResolvedValue(json({ ok: false, error: "invalid_auth" }));
-    const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
-    expect(result).toMatchObject({ availability: "unauthorized", partial: false, channels: [] });
-  });
-  it("does not serve expired results after authorization failure", async () => {
-    let now = 0;
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        json({ ok: true, channels: [{ id: "C1", name: "a", is_private: false }] }),
-      )
-      .mockResolvedValue(json({ ok: false, error: "token_revoked" }));
-    const service = new SlackPickerService({ fetch: fetcher, now: () => now });
-    expect((await service.choices(installation)).channels).toHaveLength(1);
-    now = 300_001;
+    expect((await service.choices(installation)).channels).toEqual([{ id: "C1", name: "general" }]);
     expect(await service.choices(installation)).toMatchObject({
       channels: [],
       availability: "unauthorized",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    "missing_scope",
+    "team_access_not_granted",
+    "access_denied",
+    "ekm_access_denied",
+    "no_permission",
+    "not_allowed_token_type",
+    "enterprise_is_restricted",
+    "org_login_required",
+    "unknown_error",
+  ])("clears earlier pages for %s", async (error) => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([channel], "next"))
+      .mockResolvedValueOnce(json({ ok: false, error }));
+    const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
+    expect(result.channels).toEqual([]);
+    expect(result.partial).toBe(false);
+    if (error !== "missing_scope") expect(JSON.stringify(result)).not.toContain(error);
+  });
+  it("clears earlier pages when a later page is malformed", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([channel], "next"))
+      .mockResolvedValueOnce(json({ ok: true, channels: null }));
+    expect(await new SlackPickerService({ fetch: fetcher }).choices(installation)).toMatchObject({
+      availability: "unavailable",
+      channels: [],
       partial: false,
     });
   });
-  it("honors cooldown without retries and keeps partial results on later failure", async () => {
+  it("clears channels on immediate scope reduction", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([channel]))
+      .mockResolvedValueOnce(json({ ok: false, error: "missing_scope" }));
+    const service = new SlackPickerService({ fetch: fetcher });
+    expect((await service.choices(installation)).channels).toHaveLength(1);
+    expect(await service.choices(installation)).toMatchObject({
+      availability: "missing_scope",
+      channels: [],
+    });
+  });
+  it("follows empty pages and stops at five pages", async () => {
+    let index = 0;
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => page([], `cursor${++index}`));
+    const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    expect(result.partial).toBe(true);
+    expect(JSON.stringify(result)).not.toContain("cursor");
+  });
+  it("does not block channels when team metadata is rate limited", async () => {
     let now = 0;
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        json({
-          ok: true,
-          channels: [{ id: "C1", name: "a", is_private: false }],
-          response_metadata: { next_cursor: "next" },
-        }),
-      )
-      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "retry-after": "10" } }))
-      .mockResolvedValue(json({ ok: true, channels: [] }));
+      .mockResolvedValueOnce(page([channel]))
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "retry-after": "600" } }))
+      .mockResolvedValueOnce(page([channel]));
     const service = new SlackPickerService({ fetch: fetcher, now: () => now });
-    expect(await service.choices(installation)).toMatchObject({
-      availability: "rate_limited",
-      partial: true,
-    });
-    expect(await service.choices(installation)).toMatchObject({
-      availability: "rate_limited",
-      channels: [],
-    });
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    now = 10_000;
-    expect((await service.choices(installation)).availability).toBe("available");
+    const scoped = { ...installation, scopes: ["channels:read", "team:read"] };
+    expect((await service.choices(scoped)).channels).toHaveLength(1);
+    now = 300_001;
+    expect((await service.choices(scoped)).channels).toHaveLength(1);
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
-  it("clears earlier pages when stored discovery scopes are stale", async () => {
+  it("retains a partial page on explicit transient failure", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        json({
-          ok: true,
-          channels: [{ id: "C1", name: "general", is_private: false }],
-          response_metadata: { next_cursor: "next" },
-        }),
-      )
-      .mockResolvedValue(json({ ok: false, error: "missing_scope" }));
-    const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
-    expect(result).toMatchObject({ availability: "missing_scope", partial: false, channels: [] });
+      .mockResolvedValueOnce(page([channel], "next"))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    expect(await new SlackPickerService({ fetch: fetcher }).choices(installation)).toMatchObject({
+      availability: "unavailable",
+      partial: true,
+      channels: [{ id: "C1", name: "general" }],
+    });
   });
-  it.each(["token_revoked", "token_expired", "invalid_auth"])(
-    "clears channels when team lookup reports %s",
+  it("accepts only unambiguous scoped channels and private bot memberships", async () => {
+    const modern = { ...channel, id: "C2", name: "private", is_private: true, is_member: true };
+    const legacy = { ...modern, id: "G1", name: "legacy", is_channel: false, is_group: true };
+    const fixtures = [
+      channel,
+      modern,
+      legacy,
+      { ...modern, id: "D1" },
+      { ...modern, id: "X1" },
+      { ...legacy, is_private: false },
+      { ...modern, is_im: true },
+      { ...modern, is_im: undefined },
+      { ...modern, is_member: false },
+      { ...channel, is_channel: false },
+      { ...channel, is_private: undefined },
+    ];
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => page(fixtures));
+    const service = new SlackPickerService({ fetch: fetcher });
+    expect(
+      (await service.choices({ ...installation, scopes: ["channels:read", "groups:read"] }))
+        .channels,
+    ).toEqual([
+      { id: "C1", name: "general" },
+      { id: "C2", name: "private" },
+      { id: "G1", name: "legacy" },
+    ]);
+    expect((await service.choices(installation)).channels).toEqual([{ id: "C1", name: "general" }]);
+    expect((await service.choices({ ...installation, scopes: ["groups:read"] })).channels).toEqual([
+      { id: "C2", name: "private" },
+      { id: "G1", name: "legacy" },
+    ]);
+  });
+  it("caches verified same-team labels but fetches channels each time", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([channel]))
+      .mockResolvedValueOnce(json({ ok: true, team: { id: "T1", name: "Fresh" } }))
+      .mockResolvedValueOnce(page([]));
+    const service = new SlackPickerService({ fetch: fetcher });
+    const scoped = { ...installation, scopes: ["channels:read", "team:read"] };
+    expect((await service.choices(scoped)).workspace.name).toBe("Fresh");
+    expect(await service.choices(scoped)).toMatchObject({
+      workspace: { name: "Fresh" },
+      channels: [],
+    });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+  it.each(["missing_scope", "unavailable", "ratelimited"])(
+    "keeps channels on team metadata %s",
     async (error) => {
       const fetcher = vi
         .fn<typeof fetch>()
-        .mockResolvedValueOnce(
-          json({ ok: true, channels: [{ id: "C1", name: "general", is_private: false }] }),
-        )
+        .mockResolvedValueOnce(page([channel]))
         .mockResolvedValueOnce(json({ ok: false, error }));
       const result = await new SlackPickerService({ fetch: fetcher }).choices({
         ...installation,
         scopes: ["channels:read", "team:read"],
       });
-      expect(result).toMatchObject({ availability: "unauthorized", partial: false, channels: [] });
-    },
-  );
-  it.each(["missing_scope", "unavailable", "rate_limited"])(
-    "caches channels despite optional team %s",
-    async (failure) => {
-      const fetcher = vi
-        .fn<typeof fetch>()
-        .mockResolvedValueOnce(
-          json({ ok: true, channels: [{ id: "C1", name: "general", is_private: false }] }),
-        )
-        .mockResolvedValueOnce(
-          failure === "rate_limited"
-            ? new Response(null, { status: 429, headers: { "retry-after": "120" } })
-            : json({ ok: false, error: failure }),
-        );
-      const service = new SlackPickerService({ fetch: fetcher });
-      const connection = { ...installation, scopes: ["channels:read", "team:read"] };
-      const expected = {
+      expect(result).toMatchObject({
         availability: "available",
-        workspace: { id: "T1", name: "Stored" },
+        workspace: { name: "Stored" },
         channels: [{ id: "C1", name: "general" }],
-      };
-      expect(await service.choices(connection)).toMatchObject(expected);
-      expect(await service.choices(connection)).toMatchObject(expected);
-      expect(fetcher).toHaveBeenCalledTimes(2);
+      });
     },
   );
-  it("keeps a team cooldown separate from channel refreshes", async () => {
-    let now = 0;
+  it("discards channel pages if team metadata reports revoked authorization", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        json({ ok: true, channels: [{ id: "C1", name: "general", is_private: false }] }),
-      )
-      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "retry-after": "600" } }))
-      .mockResolvedValueOnce(
-        json({ ok: true, channels: [{ id: "C2", name: "new", is_private: false }] }),
-      );
-    const service = new SlackPickerService({ fetch: fetcher, now: () => now });
-    const connection = { ...installation, scopes: ["channels:read", "team:read"] };
-    expect((await service.choices(connection)).channels).toEqual([{ id: "C1", name: "general" }]);
-    now = 300_001;
-    expect((await service.choices(connection)).channels).toEqual([{ id: "C2", name: "new" }]);
-    expect(fetcher).toHaveBeenCalledTimes(3);
+      .mockResolvedValueOnce(page([channel]))
+      .mockResolvedValueOnce(json({ ok: false, error: "token_revoked" }));
+    expect(
+      await new SlackPickerService({ fetch: fetcher }).choices({
+        ...installation,
+        scopes: ["channels:read", "team:read"],
+      }),
+    ).toMatchObject({ availability: "unauthorized", channels: [] });
   });
-  it("uses a cooldown for logical rate limiting", async () => {
+  it("shares cooldown across credential and scope changes", async () => {
     let now = 0;
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(json({ ok: false, error: "ratelimited" }))
-      .mockResolvedValue(json({ ok: true, channels: [] }));
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "retry-after": "10" } }))
+      .mockResolvedValueOnce(page([]));
     const service = new SlackPickerService({ fetch: fetcher, now: () => now });
     expect((await service.choices(installation)).availability).toBe("rate_limited");
-    now = 59_999;
-    expect((await service.choices(installation)).availability).toBe("rate_limited");
+    expect(
+      (
+        await service.choices({
+          ...installation,
+          id: "new",
+          botAccessToken: "other",
+          teamName: "Changed",
+          scopes: ["groups:read"],
+        })
+      ).availability,
+    ).toBe("rate_limited");
     expect(fetcher).toHaveBeenCalledTimes(1);
-    now = 60_000;
+    now = 10_000;
     expect((await service.choices(installation)).availability).toBe("available");
   });
-  it("rejects ambiguous privacy and only returns granted channel types", async () => {
-    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () =>
-      json({
-        ok: true,
-        channels: [
-          { id: "C1", name: "public", is_private: false },
-          { id: "G1", name: "private", is_private: true },
-          { id: "C2", name: "unknown" },
-          { id: "C3", name: "invalid", is_private: "false" },
-        ],
-      }),
-    );
-    const service = new SlackPickerService({ fetch: fetcher });
-    expect((await service.choices(installation)).channels).toEqual([{ id: "C1", name: "public" }]);
-    expect((await service.choices({ ...installation, scopes: ["groups:read"] })).channels).toEqual([
-      { id: "G1", name: "private" },
-    ]);
+  it("reserves cooldown capacity before requests without evicting active waits", () => {
+    let now = 0;
+    const cooldown = new SlackPickerCooldown(() => now);
+    for (let i = 0; i < 100; i++) {
+      const permit = cooldown.acquire({ ...installation, teamId: `T${i}` }, "conversations.list");
+      expect(permit).toBeDefined();
+      permit?.wait(1000);
+      permit?.release();
+    }
+    expect(
+      cooldown.acquire({ ...installation, teamId: "overflow" }, "conversations.list"),
+    ).toBeUndefined();
+    expect(
+      cooldown.acquire(
+        { ...installation, teamId: "T0", botAccessToken: "other" },
+        "conversations.list",
+      ),
+    ).toBeUndefined();
+    expect(cooldown.acquire({ ...installation, teamId: "overflow" }, "team.info")).toBeDefined();
+    now = 1000;
+    expect(
+      cooldown.acquire({ ...installation, teamId: "overflow" }, "conversations.list"),
+    ).toBeDefined();
   });
-  it("bounds distinct in-flight loads while coalescing identical ones", async () => {
+  it("reserves capacity even for requests that have not returned", () => {
+    const cooldown = new SlackPickerCooldown(() => 0);
+    for (let i = 0; i < 100; i++)
+      expect(
+        cooldown.acquire({ ...installation, teamId: `T${i}` }, "conversations.list"),
+      ).toBeDefined();
+    expect(
+      cooldown.acquire({ ...installation, teamId: "overflow" }, "conversations.list"),
+    ).toBeUndefined();
+  });
+  it("coalesces identical concurrent loads and bounds distinct loads", async () => {
     const releases: ((response: Response) => void)[] = [];
     const fetcher = vi.fn<typeof fetch>().mockImplementation(
       () =>
@@ -263,33 +263,18 @@ describe("Slack picker", () => {
         }),
     );
     const service = new SlackPickerService({ fetch: fetcher });
-    const promises = Array.from({ length: 32 }, (_, index) =>
-      service.choices({ ...installation, id: String(index) }),
+    const promises = Array.from({ length: 32 }, (_, i) =>
+      service.choices({ ...installation, id: String(i) }),
     );
-    const same = service.choices({ ...installation, id: "31" });
+    const duplicate = service.choices({ ...installation, id: "0" });
     expect((await service.choices({ ...installation, id: "overflow" })).availability).toBe(
       "unavailable",
     );
     expect(fetcher).toHaveBeenCalledTimes(32);
-    for (const release of releases) release(json({ ok: true, channels: [] }));
-    expect((await same).availability).toBe("available");
+    for (const release of releases) release(page([]));
+    expect((await duplicate).availability).toBe("available");
     expect(
       (await Promise.all(promises)).every((result) => result.availability === "available"),
     ).toBe(true);
-  });
-  it("handles missing scopes and only accepts matching team names", async () => {
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(json({ ok: true, team: { id: "other", name: "Wrong" } }));
-    const result = await new SlackPickerService({ fetch: fetcher }).choices({
-      ...installation,
-      scopes: ["team:read"],
-    });
-    expect(result).toMatchObject({
-      workspace: { name: "Stored" },
-      availability: "missing_scope",
-      channels: [],
-    });
-    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });
