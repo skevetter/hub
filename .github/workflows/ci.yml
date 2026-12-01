@@ -218,6 +218,10 @@ jobs:
           npm ci
           npm run build:server
       - run: npm ci
+      - name: Make apt retry and time out quickly
+        run: |
+          printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "20";' 'Acquire::https::Timeout "20";' |
+            sudo tee /etc/apt/apt.conf.d/80-ci-network >/dev/null
       - name: Install the browser and its system packages
         run: |
           for attempt in 1 2 3; do
@@ -271,6 +275,10 @@ jobs:
       - run: npm ci
       - name: Install provider CLIs for bundle validation
         run: npm install -g @anthropic-ai/claude-code@2.1.226 @openai/codex@0.144.0
+      - name: Make apt retry and time out quickly
+        run: |
+          printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "20";' 'Acquire::https::Timeout "20";' |
+            sudo tee /etc/apt/apt.conf.d/80-ci-network >/dev/null
       - name: Install the browser and its system packages
         run: |
           for attempt in 1 2 3; do
