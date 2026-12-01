@@ -4204,6 +4204,10 @@ class HubUser {
 
     await this.page.keyboard.press("Control+b");
     await expectClippedAway(identity);
+    const navigation = this.page.getByRole("navigation", { name: "Organization" });
+    const setupLabel = navigation.getByText("Setup", { exact: true });
+    // The clipped identity settles before the Setup label's fade does.
+    await expect(setupLabel).toHaveCSS("opacity", "0");
     await expectAccessible(this.page);
     await this.page.keyboard.press("Control+b");
     await expect(identity).toBeVisible();
