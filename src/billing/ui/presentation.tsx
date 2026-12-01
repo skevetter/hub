@@ -222,7 +222,9 @@ function pastDueDetail(
   if (!canManage) {
     return `Payment failed. An owner needs to update the payment method.${cancels ?? ""}`;
   }
-  const keep = cancels === null ? ` to keep ${subscription.planName ?? "your plan"}` : "";
+  const keep = subscription.cancelAtPeriodEnd
+    ? ""
+    : ` to keep ${subscription.planName ?? "your plan"}`;
   return `Payment failed. Update your payment method in Manage billing${keep}.${cancels ?? ""}`;
 }
 
