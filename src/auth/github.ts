@@ -263,7 +263,8 @@ class GitHubAppClient {
   }
 
   private plainOctokit(auth: string, observe?: (response: Response) => void): Octokit {
-    const timed = githubTimeoutFetch(this.outboundFetch(), this.requestTimeoutMs);
+    const outbound = outboundSameOriginFetch(this.options.fetch ?? fetch);
+    const timed = githubTimeoutFetch(outbound, this.requestTimeoutMs);
     const octokit = new Octokit({
       auth,
       request: { fetch: observe === undefined ? timed : observingFetch(timed, observe) },
@@ -277,14 +278,10 @@ class GitHubAppClient {
     if (progress === undefined) return this.plainOctokit(auth);
     return new Octokit({
       auth,
-      request: { fetch: githubProgressFetch(this.outboundFetch()) },
+      request: { fetch: githubProgressFetch(this.options.fetch ?? fetch) },
       retry: { enabled: false },
       throttle: { enabled: false },
     });
-  }
-
-  private outboundFetch(): typeof fetch {
-    return outboundSameOriginFetch(this.options.fetch ?? fetch);
   }
 
   private async createAppJwt(): Promise<string> {

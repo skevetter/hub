@@ -24,7 +24,7 @@
 
 ### Fixed
 
-- GitHub Octokit calls refuse cross-origin redirects. Same-origin redirects used by renamed repositories still work for reads and replayable requests that keep their method.
+- Plain GitHub Octokit calls follow same-origin redirects for reads and replayable requests that keep their method, and refuse cross-origin redirects. GitHub progress comment requests still refuse all redirects.
 
 - Requests to `/.well-known/*` that ask for JSON now get a JSON 404 instead of a 406 from the page router, so OAuth discovery probes see "not supported" rather than a server error.
 

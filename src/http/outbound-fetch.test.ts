@@ -52,20 +52,36 @@ describe("outboundFetch", () => {
 
 const source = "https://api.example.test/repos/acme/old";
 const authorization = "Bearer installation-token-canary";
+const bodyCanary = "request-body-canary";
+const queryCanary = "query-canary";
+const fragmentCanary = "fragment-canary";
+const locationSuffix = `?q=${queryCanary}#${fragmentCanary}`;
+const post = { method: "POST", body: bodyCanary, headers: { authorization } };
 
 function inputUrl(input: RequestInfo | URL): URL {
   return new URL(input instanceof Request ? input.url : input);
 }
 
-function redirectingFetch(status: number, location: string) {
+function redirectingFetch(status: number, location?: string) {
   const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+  const headers = location === undefined ? {} : { location };
+  const response = new Response(null, { status, headers });
   const fetcher = outboundSameOriginFetch(async (input, init) => {
     calls.push({ url: inputUrl(input).href, init });
-    return calls.length === 1
-      ? new Response(null, { status, headers: { location } })
-      : new Response(null, { status: 204 });
+    return calls.length === 1 ? response : new Response(null, { status: 204 });
   });
-  return { calls, fetcher };
+  return { calls, fetcher, response };
+}
+
+async function assertRedactedRejection(request: Promise<Response>, message: string) {
+  await assert.rejects(request, (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.equal(error.message, message);
+    for (const canary of [authorization, bodyCanary, queryCanary, fragmentCanary]) {
+      assert.equal(error.message.includes(canary), false);
+    }
+    return true;
+  });
 }
 
 describe("outboundSameOriginFetch", () => {
@@ -112,7 +128,6 @@ describe("outboundSameOriginFetch", () => {
   it.each([307, 308])("replays a same-origin %i for POST", async (status) => {
     const target = "https://api.example.test/repositories/42";
     const { calls, fetcher } = redirectingFetch(status, target);
-    const post = { method: "POST", body: '{"body":"hello"}', headers: { authorization } };
 
     assert.equal((await fetcher(source, post)).status, 204);
     assert.deepEqual(calls, [
@@ -122,20 +137,57 @@ describe("outboundSameOriginFetch", () => {
   });
 
   it.each([301, 302, 303, 307, 308])("refuses a cross-origin %i", async (status) => {
-    const { calls, fetcher } = redirectingFetch(status, "//other.example.test/?query-canary");
+    const { calls, fetcher } = redirectingFetch(status, `//other.example.test/${locationSuffix}`);
 
-    await assert.rejects(fetcher(source, { headers: { authorization } }), {
-      message: "Cross-origin redirect refused",
-    });
+    await assertRedactedRejection(fetcher(source, post), "Cross-origin redirect refused");
+    assert.equal(calls.length, 1);
+  });
+
+  it.each([
+    ["HTTPS downgrade", "http://api.example.test/", "Cross-origin redirect refused"],
+    ["port change", "https://api.example.test:8443/", "Cross-origin redirect refused"],
+    ["trailing-dot host", "https://api.example.test./", "Cross-origin redirect refused"],
+    ["IP-literal host", "https://127.0.0.1/", "Cross-origin redirect refused"],
+    ["userinfo", "https://user:pass@api.example.test/", "Invalid redirect target"],
+    ["invalid URL", "https://[bad]/", "Invalid redirect target"],
+  ])("refuses a Location with %s", async (_label, target, message) => {
+    const { calls, fetcher } = redirectingFetch(307, `${target}${locationSuffix}`);
+
+    await assertRedactedRejection(fetcher(source, post), message);
+    assert.equal(calls.length, 1);
+  });
+
+  it("follows a Location whose hostname differs only by case", async () => {
+    const { calls, fetcher } = redirectingFetch(307, "https://API.Example.TEST/renamed");
+
+    assert.equal((await fetcher(source, post)).status, 204);
+    assert.deepEqual(
+      calls.map(({ url }) => url),
+      [source, "https://api.example.test/renamed"],
+    );
+  });
+
+  it("returns a 301 without a Location unchanged", async () => {
+    const { calls, fetcher, response } = redirectingFetch(301);
+
+    assert.equal(await fetcher(source), response);
+    assert.equal(calls.length, 1);
+  });
+
+  it.each([300, 304, 305, 306])("returns a %i with a Location unchanged", async (status) => {
+    const { calls, fetcher, response } = redirectingFetch(status, "/repositories/42");
+
+    assert.equal(await fetcher(source), response);
     assert.equal(calls.length, 1);
   });
 
   it.each([301, 302, 303])("refuses a same-origin %i for POST", async (status) => {
-    const { calls, fetcher } = redirectingFetch(status, "/repositories/42");
+    const { calls, fetcher } = redirectingFetch(status, `/repositories/42${locationSuffix}`);
 
-    await assert.rejects(fetcher(source, { method: "POST", body: "{}" }), {
-      message: "Redirect would change the request method",
-    });
+    await assertRedactedRejection(
+      fetcher(source, post),
+      "Redirect would change the request method",
+    );
     assert.equal(calls.length, 1);
   });
 
@@ -146,6 +198,33 @@ describe("outboundSameOriginFetch", () => {
       message: "Redirect requires a replayable request body",
     });
     assert.equal(calls.length, 1);
+  });
+
+  it("refuses to replay a Request input with a body", async () => {
+    const { calls, fetcher } = redirectingFetch(307, `/repositories/42${locationSuffix}`);
+
+    await assertRedactedRejection(
+      fetcher(new Request(source, post)),
+      "Redirect requires a replayable request body",
+    );
+    assert.equal(calls.length, 1);
+  });
+
+  it("does not send a second request if aborted between hops", async () => {
+    const controller = new AbortController();
+    const sent: string[] = [];
+    const reason = new Error("Caller aborted");
+    const fetcher = outboundSameOriginFetch(async (input, init) => {
+      init?.signal?.throwIfAborted();
+      sent.push(inputUrl(input).href);
+      controller.abort(reason);
+      return new Response(null, { status: 307, headers: { location: "/repositories/42" } });
+    });
+
+    await assert.rejects(fetcher(source, { signal: controller.signal }), {
+      message: reason.message,
+    });
+    assert.deepEqual(sent, [source]);
   });
 
   it("follows at most three hops", async () => {
@@ -159,15 +238,16 @@ describe("outboundSameOriginFetch", () => {
     assert.deepEqual(paths, ["/repos/acme/old", "/hop/1", "/hop/2", "/hop/3"]);
   });
 
-  it("checks the origin again after following a redirect", async () => {
+  it("refuses a cross-origin Location on the third redirect", async () => {
     const paths: string[] = [];
     const fetcher = outboundSameOriginFetch(async (input) => {
       paths.push(inputUrl(input).pathname);
-      const location = paths.length === 1 ? "/hop/1" : "//other.example.test/?query-canary";
+      const location =
+        paths.length < 3 ? `/hop/${paths.length}` : `//other.example.test/${locationSuffix}`;
       return new Response(null, { status: 307, headers: { location } });
     });
 
-    await assert.rejects(fetcher(source), { message: "Cross-origin redirect refused" });
-    assert.deepEqual(paths, ["/repos/acme/old", "/hop/1"]);
+    await assertRedactedRejection(fetcher(source, post), "Cross-origin redirect refused");
+    assert.deepEqual(paths, ["/repos/acme/old", "/hop/1", "/hop/2"]);
   });
 });

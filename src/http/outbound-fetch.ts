@@ -10,6 +10,10 @@ export function outboundFetch<Input>(
 const MAX_REDIRECT_HOPS = 3;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
+export function isRedirectStatus(status: number): boolean {
+  return REDIRECT_STATUSES.has(status);
+}
+
 export function outboundSameOriginFetch(request: typeof fetch): typeof fetch {
   return async (input, init) => {
     const options = { ...init, redirect: "manual" } as const;
@@ -20,9 +24,7 @@ export function outboundSameOriginFetch(request: typeof fetch): typeof fetch {
         discardRedirectBody(response);
         throw new Error("Unexpected followed redirect");
       }
-      const location = REDIRECT_STATUSES.has(response.status)
-        ? response.headers.get("location")
-        : null;
+      const location = isRedirectStatus(response.status) ? response.headers.get("location") : null;
       if (location === null) return response;
 
       discardRedirectBody(response);
