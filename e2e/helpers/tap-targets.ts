@@ -59,6 +59,29 @@ export async function hitExtent(link: Locator): Promise<{ width: number; height:
   });
 }
 
+/** Tabs to the link and returns where its focus ring is drawn, outline offset and width included. */
+export async function focusRing(
+  page: Page,
+  link: Locator,
+): Promise<{ top: number; left: number; right: number; width: number }> {
+  for (let press = 0; press < 12; press += 1) {
+    if (await link.evaluate((element) => element === document.activeElement)) break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(link).toBeFocused();
+  return link.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    const grow = Number.parseFloat(style.outlineOffset) + Number.parseFloat(style.outlineWidth);
+    return {
+      top: box.top - grow,
+      left: box.left - grow,
+      right: box.right + grow,
+      width: Number.parseFloat(style.outlineWidth),
+    };
+  });
+}
+
 export async function expectNoSidewaysScroll(page: Page) {
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

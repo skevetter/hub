@@ -6,7 +6,7 @@ import { SidebarTrigger } from "../components/ui/sidebar.js";
 import { SiteHeaderActionsTarget } from "./site-header-actions.js";
 
 export const CRUMB_LINK =
-  "truncate underline-offset-4 hover:text-foreground hover:underline focus-visible:underline";
+  "truncate leading-6 underline-offset-4 hover:text-foreground hover:underline focus-visible:underline";
 
 /**
  * Header context, not a second title. The page owns its `<h1>`; this says where that page sits,

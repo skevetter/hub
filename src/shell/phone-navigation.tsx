@@ -21,7 +21,7 @@ export const PHONE_NAV_CLASS =
   "fixed inset-x-0 bottom-0 z-20 grid h-[var(--shell-bottom-bar)] grid-cols-4 border-t border-rail-border bg-rail pb-[var(--shell-bottom-safe-area)] md:hidden";
 
 const PHONE_CRUMB_LINK =
-  "relative z-10 -mt-1.5 -mb-5.5 -mx-2 truncate px-2 pt-1.5 pb-5.5 underline-offset-4 hover:underline focus-visible:underline";
+  "relative z-10 -mt-1.5 -mb-5.5 -mx-2 truncate px-2 pt-1.5 pb-5.5 underline-offset-4 hover:underline focus-visible:underline focus-visible:-outline-offset-2";
 
 export function PhoneHeader({
   scope,
