@@ -37,6 +37,16 @@ async function gitFixture(t) {
   return { directory, git, head: git("rev-parse", "HEAD") };
 }
 
+function signalProcessIfPresent(pid, signal) {
+  try {
+    process.kill(pid, signal);
+    return true;
+  } catch (error) {
+    if (error.code !== "ESRCH") throw error;
+    return false;
+  }
+}
+
 test("records command, selected files and counts on a clean commit", async (t) => {
   const { directory, head } = await gitFixture(t);
   const command = [
@@ -137,8 +147,8 @@ test("a failed repeat replaces the green result for the same command and commit"
 
 test("a repeat invalidates its prior pass before the child runs, including if the writer dies", async (t) => {
   for (const signal of ["SIGTERM", "SIGKILL"]) {
-    await t.test(signal, async (t) => {
-      const { directory, head } = await gitFixture(t);
+    await t.test(signal, async (subtest) => {
+      const { directory, head } = await gitFixture(subtest);
       const runner = fileURLToPath(new URL("./test-receipt.mjs", import.meta.url));
       const receiptDir = join(directory, ".test-receipts");
       const temp = join(receiptDir, "tmp");
@@ -182,13 +192,7 @@ test("a repeat invalidates its prior pass before the child runs, including if th
         }
       } finally {
         if (caller.exitCode === null && caller.signalCode === null) caller.kill("SIGKILL");
-        if (worker) {
-          try {
-            process.kill(-worker, "SIGKILL");
-          } catch (error) {
-            if (error.code !== "ESRCH") throw error;
-          }
-        }
+        if (worker) signalProcessIfPresent(-worker, "SIGKILL");
         await exited;
       }
     });
@@ -395,13 +399,7 @@ test("an interrupted receipt waits for the command and removes its temp director
     await assert.rejects(readFile(lock), { code: "ENOENT" });
   } finally {
     if (caller.exitCode === null && caller.signalCode === null) caller.kill("SIGKILL");
-    if (worker) {
-      try {
-        process.kill(worker, "SIGKILL");
-      } catch (error) {
-        if (error.code !== "ESRCH") throw error;
-      }
-    }
+    if (worker) signalProcessIfPresent(worker, "SIGKILL");
     await exited;
   }
 });
@@ -530,14 +528,7 @@ test("a quiet helper can finish cleanup after its command exits", async (t) => {
     let leaderExited = false;
     for (let attempts = 0; !leaderExited && attempts < 150; attempts++) {
       const pid = Number(await readFile(exiting, "utf8").catch(() => ""));
-      if (pid) {
-        try {
-          process.kill(pid, 0);
-        } catch (error) {
-          if (error.code !== "ESRCH") throw error;
-          leaderExited = true;
-        }
-      }
+      if (pid) leaderExited = !signalProcessIfPresent(pid, 0);
       if (!leaderExited) await delay(10);
     }
     assert.ok(leaderExited, "the repeat leader did not exit");
@@ -616,13 +607,7 @@ test("a receipt fails when it must sweep descendants holding its output pipes", 
   } finally {
     if (caller.exitCode === null && caller.signalCode === null) caller.kill("SIGKILL");
     const pid = Number(await readFile(marker, "utf8").catch(() => ""));
-    if (pid) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch (error) {
-        if (error.code !== "ESRCH") throw error;
-      }
-    }
+    if (pid) signalProcessIfPresent(pid, "SIGKILL");
     await exited;
   }
 });

@@ -537,7 +537,7 @@ run:
       await engine.processAvailable();
       const after = [deadlines, wakeups, notifications].map((spy) => spy.mock.calls.length);
       assert.deepEqual(
-        after.map((count, index) => count - before[index]!),
+        after.map((count, index) => count - (before[index] ?? 0)),
         [1, 1, 1],
       );
     } finally {
@@ -2690,8 +2690,9 @@ function idleWorkerEngine(fixture: Fixture) {
     maintenanceIntervalMs: 60_000,
     terminalRecoveryIntervalMs: 60_000,
     dispatchLaunchMachineIntent: async (intent) => {
+      if (intent.workflowStepRunId === undefined) throw new Error("launch intent has no step run");
       const execution = await fixture.database.findAgentExecutionByWorkflowStepRunId(
-        intent.workflowStepRunId!,
+        intent.workflowStepRunId,
       );
       if (execution === undefined) throw new Error("workflow execution was not persisted");
       return { execution };

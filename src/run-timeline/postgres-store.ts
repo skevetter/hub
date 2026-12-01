@@ -19,6 +19,7 @@ import type {
   InsertRunProgressMessageInput,
   ProgressCredentialCooldown,
   RecordProgressCredentialCooldownInput,
+  RecordRunTimelineDropsInput,
   RunProgressLeaseInput,
   RunProgressMessage,
   RunTimelineEvent,
@@ -78,16 +79,11 @@ export class RunTimelineRepository {
     private readonly locks: Locks,
   ) {}
 
-  async recordRunTimelineDrops(
-    organizationId: string,
-    runId: string,
-    count: number,
-    at: Date,
-    batchId: string,
-  ) {
+  async recordRunTimelineDrops(input: RecordRunTimelineDropsInput) {
+    const { organizationId, runId, count, at } = input;
     if (!Number.isSafeInteger(count) || count <= 0)
       throw new RangeError("Invalid timeline drop count");
-    batchId = timelineAccountingBatchId(batchId);
+    const batchId = timelineAccountingBatchId(input.batchId);
     return this.runtime.transaction(async (transaction) => {
       const run = await transaction.query(
         `select id from trigger_runs where id = $1 and organization_id = $2 and outcome = 'accepted' and payload_expiry_state is null for key share`,

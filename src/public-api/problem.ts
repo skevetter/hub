@@ -6,15 +6,18 @@ export function requestIdentifier(request: Pick<Request, "headers">): string {
   return value !== null && /^[A-Za-z0-9._-]{1,128}$/u.test(value) ? value : randomUUID();
 }
 
-export function problem(
-  requestId: string,
-  status: number,
-  code: string,
-  title: string,
-  detail: string,
-  issues?: readonly { path: readonly (string | number)[]; message: string }[],
-  headers?: Readonly<Record<string, string>>,
-): Response {
+export interface ProblemDetails {
+  requestId: string;
+  status: number;
+  code: string;
+  title: string;
+  detail: string;
+  issues?: readonly { path: readonly (string | number)[]; message: string }[] | undefined;
+  headers?: Readonly<Record<string, string>> | undefined;
+}
+
+export function problem(details: ProblemDetails): Response {
+  const { requestId, status, code, title, detail, issues, headers } = details;
   return Response.json(
     ProblemSchema.parse({
       type: `https://paseo.sh/problems/${code.replaceAll("_", "-")}`,
