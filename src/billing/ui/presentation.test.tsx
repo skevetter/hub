@@ -174,11 +174,14 @@ it("labels intervals the way the picker shows them", () => {
 
 it("says nothing beyond the plan when there is no subscription to describe", () => {
   // Free is a plan with no subscription behind it: it is named, and nothing is dated or pending.
-  assert.deepEqual(subscriptionSummary(subscription({ planSlug: "free", planName: "Free" })), {
-    planName: "Free",
-    status: null,
-    detail: null,
-  });
+  assert.deepEqual(
+    subscriptionSummary(subscription({ planSlug: "free", planName: "Free" }), true),
+    {
+      planName: "Free",
+      status: null,
+      detail: null,
+    },
+  );
 });
 
 it("leads with the renewal date while a subscription is running", () => {
@@ -190,6 +193,7 @@ it("leads with the renewal date while a subscription is running", () => {
       currentPeriodEnd: "2026-10-01T00:00:00.000Z",
       manageable: true,
     }),
+    true,
   );
   assert.deepEqual(summary.status, { tone: "success", label: "Active" });
   // The date is the app's one absolute formatter — a billing date and the same instant in a
@@ -207,6 +211,7 @@ it("leads with the cancellation date once a subscription is set to end", () => {
       currentPeriodEnd: "2026-10-01T00:00:00.000Z",
       manageable: true,
     }),
+    true,
   );
   // A pending cancellation outranks the renewal, and it dates from the period end.
   assert.equal(summary.detail, `Cancels on ${formatAbsolute("2026-10-01T00:00:00.000Z")}.`);
@@ -214,11 +219,29 @@ it("leads with the cancellation date once a subscription is set to end", () => {
 
 it("warns on a payment problem and stays neutral on an unrecognised status", () => {
   assert.deepEqual(
-    subscriptionSummary(subscription({ planName: "Pro", status: "past_due" })).status,
+    subscriptionSummary(subscription({ planName: "Pro", status: "past_due" }), true).status,
     { tone: "warning", label: "Past due" },
   );
   assert.deepEqual(
-    subscriptionSummary(subscription({ planName: "Pro", status: "paused" })).status,
+    subscriptionSummary(subscription({ planName: "Pro", status: "paused" }), true).status,
     { tone: "neutral", label: "Paused" },
+  );
+});
+
+it("replaces the renewal date with the failed payment while a subscription is past due", () => {
+  const pastDue = subscription({
+    planSlug: "hosted",
+    planName: "Pro",
+    status: "past_due",
+    currentPeriodEnd: "2026-10-01T00:00:00.000Z",
+    manageable: true,
+  });
+  assert.equal(
+    subscriptionSummary(pastDue, true).detail,
+    "Payment failed. Update your payment method in Manage billing to keep Pro.",
+  );
+  assert.equal(
+    subscriptionSummary(pastDue, false).detail,
+    "Payment failed. An owner needs to update the payment method.",
   );
 });

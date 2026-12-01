@@ -88,13 +88,21 @@ it("offers a past due owner the billing portal", () => {
   expect(html).toContain(">Pro</p>");
   expect(html).toContain("Past due");
   expect(html).toContain("Manage billing");
+  expect(html).toContain(
+    "Payment failed. Update your payment method in Manage billing to keep Pro.",
+  );
+  expect(html).not.toContain("Renews on");
   expect(html).not.toMatch(/>Upgrade<\/button>|>Subscribe<\/button>|>Change plan<\/button>/u);
 });
 
 it.each([canceled, pastDue])("shows the plan without billing actions to a member", (overview) => {
   const html = renderBilling({ ...overview, canManage: false });
   expect(html).toContain(`>${overview.subscription.planName}</p>`);
-  if (overview.subscription.status === "past_due") expect(html).toContain("Past due");
+  if (overview.subscription.status === "past_due") {
+    expect(html).toContain("Past due");
+    expect(html).toContain("Payment failed. An owner needs to update the payment method.");
+    expect(html).not.toMatch(/Renews on|Manage billing|Update your payment method/u);
+  }
   expect(html).not.toMatch(
     /Manage billing|>Upgrade<\/button>|>Subscribe<\/button>|>Change plan<\/button>/u,
   );

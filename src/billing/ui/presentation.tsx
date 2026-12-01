@@ -171,6 +171,7 @@ export interface SubscriptionSummary {
 
 export function subscriptionSummary(
   subscription: BillingOverviewView["subscription"],
+  canManage: boolean,
 ): SubscriptionSummary {
   return {
     planName: subscription.planName,
@@ -178,7 +179,7 @@ export function subscriptionSummary(
       subscription.status === null
         ? null
         : { tone: statusTone(subscription.status), label: statusLabel(subscription.status) },
-    detail: subscriptionDetail(subscription),
+    detail: subscriptionDetail(subscription, canManage),
   };
 }
 
@@ -190,8 +191,12 @@ export const NO_PLAN = "No plan";
  * The one sentence about the subscription's next event. Only a live subscription has one: an
  * organization on Free is not counting down to anything.
  */
-function subscriptionDetail(subscription: BillingOverviewView["subscription"]): string | null {
+function subscriptionDetail(
+  subscription: BillingOverviewView["subscription"],
+  canManage: boolean,
+): string | null {
   if (!subscription.manageable) return null;
+  if (subscription.status === "past_due") return pastDueDetail(subscription, canManage);
   if (subscription.cancelAtPeriodEnd && subscription.currentPeriodEnd !== null) {
     return `Cancels on ${formatAbsolute(subscription.currentPeriodEnd)}.`;
   }
@@ -199,6 +204,15 @@ function subscriptionDetail(subscription: BillingOverviewView["subscription"]): 
     return `Renews on ${formatAbsolute(subscription.currentPeriodEnd)}.`;
   }
   return "Active subscription.";
+}
+
+/** A failed payment outranks the renewal date: the next event is not a renewal until it is fixed. */
+function pastDueDetail(
+  subscription: BillingOverviewView["subscription"],
+  canManage: boolean,
+): string {
+  if (!canManage) return "Payment failed. An owner needs to update the payment method.";
+  return `Payment failed. Update your payment method in Manage billing to keep ${subscription.planName ?? "your plan"}.`;
 }
 
 function formatAmount(price: PublicBillingPlanPrice): string {
