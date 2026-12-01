@@ -301,6 +301,7 @@ import type {
   InsertRunProgressMessageInput,
   ProgressCredentialCooldown,
   RecordProgressCredentialCooldownInput,
+  RecordRunTimelineDropsInput,
   RunProgressLeaseInput,
   RunProgressMessage,
   RunTimelineEvent,
@@ -2416,16 +2417,11 @@ class MemoryDatabase implements Database {
     }
   }
 
-  async recordRunTimelineDrops(
-    organizationId: string,
-    runId: string,
-    count: number,
-    at: Date,
-    batchId: string,
-  ) {
+  async recordRunTimelineDrops(input: RecordRunTimelineDropsInput) {
+    const { organizationId, runId, count, at } = input;
     if (!Number.isSafeInteger(count) || count <= 0)
       throw new RangeError("Invalid timeline drop count");
-    batchId = timelineAccountingBatchId(batchId);
+    const batchId = timelineAccountingBatchId(input.batchId);
     const run = this.triggerRuns.get(runId);
     if (!isOpenTimelineRun(run, organizationId)) return undefined;
     let state = this.runTimelineStates.get(runId);
@@ -2448,10 +2444,7 @@ class MemoryDatabase implements Database {
     return this.recordTimelineDropBatch(state, { organizationId, runId, count, at, batchId });
   }
 
-  private recordTimelineDropBatch(
-    state: RunTimelineState,
-    batch: { organizationId: string; runId: string; count: number; at: Date; batchId: string },
-  ) {
+  private recordTimelineDropBatch(state: RunTimelineState, batch: RecordRunTimelineDropsInput) {
     const { organizationId, runId, count, at, batchId } = batch;
     const batchIds = this.runTimelineAccountingBatchIds.get(runId) ?? [];
     if (batchIds.includes(batchId)) {
