@@ -1462,7 +1462,7 @@ function problem(
   requestId: string,
   { status, code, title, detail, issues, headers }: OperationProblem,
 ): Response {
-  const response = problemResponse(requestId, status, code, title, detail, issues, headers);
+  const response = problemResponse({ requestId, status, code, title, detail, issues, headers });
   responseMetadata.set(response, { code, duplicate: null });
   return response;
 }
