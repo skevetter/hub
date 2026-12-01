@@ -12,7 +12,7 @@ import { PasswordFields } from "./password-fields.js";
 
 const UNCONFIRMED_TITLE = "Password change not confirmed";
 const UNCONFIRMED_MESSAGE =
-  "Hub could not confirm whether your password changed. Sign in again with the new password; if that fails, your current one still works.";
+  "Hub could not confirm whether your password changed. Sign in again with the new password. If it is rejected, try your previous one.";
 
 function usePasswordSave() {
   const form = useRef<HTMLFormElement>(null);
