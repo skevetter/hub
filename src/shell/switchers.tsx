@@ -52,7 +52,7 @@ export function OrganizationSwitcher({
   return (
     <>
       <SidebarSwitcher
-        label="Organization"
+        level="Organization"
         media={organization.name.trim().charAt(0).toUpperCase()}
         primary={organization.name}
         secondary={ROLE_LABELS[role] ?? role}
@@ -194,7 +194,6 @@ export function AccountMenu({
 }) {
   return (
     <SidebarSwitcher
-      label={email}
       side="top"
       tone="accent"
       media={initials(name, email)}

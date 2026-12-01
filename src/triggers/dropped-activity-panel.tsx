@@ -406,6 +406,7 @@ function DropGuidance({
   event: DroppedEventRow;
   organizationSlug: string;
 }) {
+  const { capabilities } = useRouteTenant();
   const { text, action } = providerEventDropReasonHint(
     event.reason,
     event.source,
@@ -422,13 +423,17 @@ function DropGuidance({
   return (
     <p className="whitespace-normal wrap-anywhere">
       {text}{" "}
-      {action === "create" ? (
+      {action === "create" && capabilities.manageResources ? (
         <Link className="text-link hover:underline" {...create}>
           Create one
         </Link>
       ) : null}
       {action === "review" ? (
-        <ReviewTriggerLink organizationSlug={organizationSlug} event={event} />
+        <ReviewTriggerLink
+          organizationSlug={organizationSlug}
+          event={event}
+          canEdit={capabilities.manageResources}
+        />
       ) : null}
       {action === "connections" ? (
         <Link className="text-link hover:underline" {...connections}>
@@ -442,26 +447,33 @@ function DropGuidance({
 function ReviewTriggerLink({
   organizationSlug,
   event,
+  canEdit,
 }: {
   organizationSlug: string;
   event: DroppedEventRow;
+  canEdit: boolean;
 }) {
-  const target =
-    event.triggerId === null
-      ? linkOptions({
-          to: "/o/$organizationSlug/triggers",
-          params: { organizationSlug },
-          search: { provider: event.provider },
-        })
-      : linkOptions({
-          to: "/o/$organizationSlug/triggers/$triggerId/edit",
-          params: { organizationSlug, triggerId: event.triggerId },
-        });
+  const target = reviewTarget(organizationSlug, event, canEdit);
   return (
     <Link className="text-link hover:underline" {...target}>
       Review trigger filters
     </Link>
   );
+}
+
+// A member can read a trigger's filters but not save them, so their link stops at the read view.
+export function reviewTarget(organizationSlug: string, event: DroppedEventRow, canEdit: boolean) {
+  if (event.triggerId === null) {
+    return linkOptions({
+      to: "/o/$organizationSlug/triggers",
+      params: { organizationSlug },
+      search: { provider: event.provider },
+    });
+  }
+  const params = { organizationSlug, triggerId: event.triggerId };
+  return canEdit
+    ? linkOptions({ to: "/o/$organizationSlug/triggers/$triggerId/edit", params })
+    : linkOptions({ to: "/o/$organizationSlug/triggers/$triggerId", params });
 }
 
 function pageTarget(

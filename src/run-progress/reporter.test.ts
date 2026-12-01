@@ -396,7 +396,7 @@ describe("run progress reporter", () => {
     const seeded = await f.seed();
     f.start();
     await f.clock.advanceTo(0);
-    await f.store.cancelTriggerRun(ORGANIZATION, seeded.run.id);
+    await f.store.cancelTriggerRun({ organizationId: ORGANIZATION, triggerRunId: seeded.run.id });
     f.bus.publish(seeded.run.id, 1000);
     await f.clock.advanceTo(180_000);
     assert.deepEqual(
