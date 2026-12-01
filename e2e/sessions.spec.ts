@@ -550,6 +550,14 @@ test.describe("interactive sessions", () => {
       });
       assistant(daemon, agent, long);
       await expect(page.getByText(long, { exact: true })).toBeVisible();
+      for (let step = 0; step < 24; step += 1) {
+        daemon.emitTimeline(agent, {
+          type: "tool_call",
+          callId: `overflow-${step}`,
+          name: "read_file",
+          status: "completed",
+        });
+      }
       const transcript = page.getByRole("region", { name: "Session transcript" });
       for (const width of [390, 1280]) {
         await page.setViewportSize({ width, height: 900 });
