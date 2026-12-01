@@ -5,13 +5,15 @@ import { createPool } from "./pool.js";
 
 describe("database pool options", () => {
   it("keeps today's values when nothing is set", () => {
-    assert.deepEqual(readDatabasePoolOptions({}), { max: 10, acquireTimeoutMs: 3_000 });
+    const defaults = { max: 10, acquireTimeoutMs: 3_000, migrationLockWaitMs: 300_000 };
+    assert.deepEqual(readDatabasePoolOptions({}), defaults);
     assert.deepEqual(
       readDatabasePoolOptions({
         PASEO_HUB_DATABASE_POOL_MAX: " ",
         PASEO_HUB_DATABASE_ACQUIRE_TIMEOUT_MS: "",
+        PASEO_HUB_DATABASE_MIGRATION_LOCK_WAIT_MS: " ",
       }),
-      { max: 10, acquireTimeoutMs: 3_000 },
+      defaults,
     );
   });
 
@@ -21,7 +23,17 @@ describe("database pool options", () => {
         PASEO_HUB_DATABASE_POOL_MAX: "25",
         PASEO_HUB_DATABASE_ACQUIRE_TIMEOUT_MS: "15000",
       }),
-      { max: 25, acquireTimeoutMs: 15_000 },
+      { max: 25, acquireTimeoutMs: 15_000, migrationLockWaitMs: 300_000 },
+    );
+    assert.equal(
+      readDatabasePoolOptions({ PASEO_HUB_DATABASE_MIGRATION_LOCK_WAIT_MS: "1000" })
+        .migrationLockWaitMs,
+      1_000,
+    );
+    assert.equal(
+      readDatabasePoolOptions({ PASEO_HUB_DATABASE_MIGRATION_LOCK_WAIT_MS: "3600000" })
+        .migrationLockWaitMs,
+      3_600_000,
     );
     assert.equal(readDatabasePoolOptions({ PASEO_HUB_DATABASE_POOL_MAX: "1" }).max, 1);
     assert.equal(readDatabasePoolOptions({ PASEO_HUB_DATABASE_POOL_MAX: "100" }).max, 100);
@@ -45,6 +57,9 @@ describe("database pool options", () => {
       ["PASEO_HUB_DATABASE_ACQUIRE_TIMEOUT_MS", "999", "1000 to 60000"],
       ["PASEO_HUB_DATABASE_ACQUIRE_TIMEOUT_MS", "60001", "1000 to 60000"],
       ["PASEO_HUB_DATABASE_ACQUIRE_TIMEOUT_MS", "3s", "1000 to 60000"],
+      ["PASEO_HUB_DATABASE_MIGRATION_LOCK_WAIT_MS", "999", "1000 to 3600000"],
+      ["PASEO_HUB_DATABASE_MIGRATION_LOCK_WAIT_MS", "3600001", "1000 to 3600000"],
+      ["PASEO_HUB_DATABASE_MIGRATION_LOCK_WAIT_MS", "5m", "1000 to 3600000"],
     ] as const) {
       assert.throws(
         () => readDatabasePoolOptions({ [name]: value }),
