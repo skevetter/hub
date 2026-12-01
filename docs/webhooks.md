@@ -471,3 +471,32 @@ new appropriate keys and reconfigure senders; this cleanup does not restore revo
 See the [public API](public-api.md) for the API reference, and
 [GitHub notification triggers](github-notifications.md) for polling notifications instead of
 receiving events from your own sender.
+
+## GitHub App webhook buffering
+
+This applies to Hub's GitHub App integration, separate from the signed trigger URLs above.
+During a database outage, Hub can acknowledge a verified GitHub App delivery with `200` after
+saving it to disk. When storage returns, Hub replays it through the usual intake path with the
+original receipt time. A replay can reach the workflow handler again with the same receipt ID.
+The workflow engine uses that ID to avoid creating a second run.
+
+The spool is on by default and creates `webhook-spool/github/` under the Hub data directory
+on the first buffered delivery. For a VPS service using `/var/lib/paseo-hub/data`, the spool is
+`/var/lib/paseo-hub/data/webhook-spool/github/`. For containers, mount a persistent volume owned
+by UID 1000 and point `PASEO_HUB_DATA_DIR` at it. Without a writable data directory, Hub still
+returns `503 database_unavailable` during an outage, as it does if the spool is full, disabled,
+or hits a disk error.
+
+Set `PASEO_HUB_WEBHOOK_SPOOL=off` to disable buffering and replay. The pending spool defaults to
+64 MiB and 2,000 files. Override either cap with a positive whole number using
+`PASEO_HUB_WEBHOOK_SPOOL_MAX_BYTES` or `PASEO_HUB_WEBHOOK_SPOOL_MAX_FILES`. A single delivery
+is still limited to 1 MiB. Use one Hub process per spool directory. Buffering covers a database
+that becomes unavailable while Hub runs. Hub still needs the database to finish starting, so a
+restart while the database is down does not accept deliveries. A spool left on disk is replayed
+at the next start.
+
+Corrupt deliveries and deliveries that fail intake five times move to `quarantine/`. Hub
+keeps up to 50 quarantined files for at most seven days. Spool directories and files are private
+to the service account. Spool logs include startup status, queue depth, delivery IDs, event
+types and error classes. They omit payloads, signatures, secrets and filesystem paths.
+Capacity and disk warnings are limited to one per minute.

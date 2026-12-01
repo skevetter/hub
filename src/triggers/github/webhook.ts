@@ -12,11 +12,15 @@ import { readBoundedRequestBody } from "../../http/request-body.js";
 import type { TriggerHandler, TriggerSource } from "../index.js";
 import type { ProviderEventDropReasonCode } from "../drop-reason.js";
 import { logProviderEventIntake } from "../audit.js";
+import { ProviderSourceNotAcceptingError, WebhookReplayer } from "./webhook-replay.js";
+import { MAX_WEBHOOK_BYTES, type SpoolDelivery, type WebhookSpool } from "./webhook-spool.js";
 
-const MAX_WEBHOOK_BYTES = 1_048_576;
 const MAX_HEADER_LENGTH = 128;
 
 export interface WebhookSourceOptions {
+  spool?: WebhookSpool;
+  replay?: boolean;
+  assertReplayReady?: () => void;
   accept(input: {
     installationId: number;
     repositoryId?: number;
@@ -51,9 +55,7 @@ export interface WebhookEndpoint extends TriggerSource {
 
 interface VerifiedWebhook {
   body: WebhookPayload;
-  deliveryId: string;
-  eventType: string;
-  signatureHash: string;
+  delivery: SpoolDelivery;
 }
 
 /**
@@ -66,6 +68,16 @@ export function createWebhookSource(
   options: WebhookSourceOptions,
 ): WebhookEndpoint {
   const handlers = new Set<TriggerHandler>();
+  const spool = options.spool;
+  const replayer =
+    spool === undefined || options.replay !== true || secret === undefined
+      ? undefined
+      : new WebhookReplayer(spool, async (delivery) => {
+          if (handlers.size === 0) throw new ProviderSourceNotAcceptingError();
+          options.assertReplayReady?.();
+          const body = WebhookPayloadSchema.parse(JSON.parse(delivery.body));
+          await handleVerifiedWebhook({ body, delivery }, options, handlers);
+        });
 
   async function handle(request: Request): Promise<Response> {
     if (secret === undefined) {
@@ -78,22 +90,12 @@ export function createWebhookSource(
     try {
       return await handleVerifiedWebhook(verified, options, handlers);
     } catch (error) {
-      reportFailure(
-        error,
-        {
-          operation: "github.webhook.handle",
-          component: "triggers",
-          provider: "github",
-          status: isDatabaseUnavailableError(error) ? 503 : 500,
-        },
-        {
-          status: isDatabaseUnavailableError(error) ? 503 : 500,
-          scrubValues: secret === undefined ? [] : [secret],
-        },
-      );
       if (isDatabaseUnavailableError(error)) {
+        if (await spool?.append(verified.delivery)) return new Response("OK", { status: 200 });
+        if (spool?.enabled !== true) reportWebhookFailure(error, 503, request, secret);
         return Response.json({ error: "database_unavailable" }, { status: 503 });
       }
+      reportWebhookFailure(error, 500, request, secret);
       return Response.json({ error: "webhook_processing_failed" }, { status: 500 });
     }
   }
@@ -102,11 +104,29 @@ export function createWebhookSource(
     handle,
     async start(nextHandler: TriggerHandler): Promise<void> {
       handlers.add(nextHandler);
+      void spool?.announce();
+      replayer?.start();
     },
     async stop(): Promise<void> {
+      const stopping = replayer?.stop();
       handlers.clear();
+      await stopping;
     },
   };
+}
+
+function reportWebhookFailure(
+  error: unknown,
+  status: number,
+  request: Request,
+  secret: string,
+): void {
+  const signature = request.headers.get("X-Hub-Signature-256");
+  reportFailure(
+    error,
+    { operation: "github.webhook.handle", component: "triggers", provider: "github", status },
+    { status, scrubValues: signature === null ? [secret] : [secret, signature] },
+  );
 }
 
 async function handleVerifiedWebhook(
@@ -114,7 +134,10 @@ async function handleVerifiedWebhook(
   options: WebhookSourceOptions,
   handlers: Set<TriggerHandler>,
 ): Promise<Response> {
-  const { body, deliveryId, eventType, signatureHash } = verified;
+  const {
+    body,
+    delivery: { deliveryId, eventType, signatureHash, receivedAt },
+  } = verified;
   const installationId = body.installation?.id;
   if (typeof installationId !== "number") {
     reportGitHubRejection("installation_id_missing", 400);
@@ -125,7 +148,7 @@ async function handleVerifiedWebhook(
     return handleLifecycle(options, verified, installationId, eventType);
   }
 
-  const event = normalizeWebhookEvent({ body, deliveryId, eventType });
+  const event = normalizeWebhookEvent({ body, deliveryId, eventType, receivedAt });
   let response: Promise<Response> | undefined;
   if (event === undefined) {
     logger.info({ deliveryId, eventType }, "skipping webhook event without repo or installation");
@@ -135,7 +158,7 @@ async function handleVerifiedWebhook(
       signatureHash,
       source: `github.${eventType}`,
       payload: body,
-      receivedAt: new Date(),
+      receivedAt: new Date(receivedAt),
       dropReason: "no_trigger_for_source",
     });
     logProviderEventIntake({
@@ -177,9 +200,9 @@ function webhookAcceptanceInput(
   return {
     installationId: event.installationId,
     repositoryId: event.repositoryId,
-    deliveryId: verified.deliveryId,
-    signatureHash: verified.signatureHash,
-    source: `github.${verified.eventType}`,
+    deliveryId: verified.delivery.deliveryId,
+    signatureHash: verified.delivery.signatureHash,
+    source: `github.${verified.delivery.eventType}`,
     repo: event.repo,
     payload: event,
     receivedAt: new Date(event.createdAt),
@@ -194,8 +217,8 @@ function logNormalizedIntake(
 ): void {
   logProviderEventIntake({
     provider: "github",
-    source: `github.${verified.eventType}`,
-    deliveryId: verified.deliveryId,
+    source: `github.${verified.delivery.eventType}`,
+    deliveryId: verified.delivery.deliveryId,
     repository: event.repo,
     resourceId: String(event.repositoryId),
     acceptance,
@@ -242,8 +265,18 @@ function verifyCapturedWebhook(
     return new Response("Bad Request", { status: 400 });
   }
 
-  const body = parseWebhookBody(captured, secret, signature);
-  return body instanceof Response ? body : { body, deliveryId, eventType, signatureHash };
+  const parsed = parseWebhookBody(captured, secret, signature);
+  if (parsed instanceof Response) return parsed;
+  return {
+    body: parsed.body,
+    delivery: {
+      body: parsed.raw,
+      deliveryId,
+      eventType,
+      signatureHash,
+      receivedAt: new Date().toISOString(),
+    },
+  };
 }
 
 function isWebhookHeader(value: string | undefined): value is string {
@@ -254,11 +287,13 @@ function parseWebhookBody(
   captured: Uint8Array,
   secret: string,
   signature: string,
-): WebhookPayload | Response {
+): { body: WebhookPayload; raw: string } | Response {
   let rawJson: unknown;
+  let raw: string;
 
   try {
-    rawJson = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(captured));
+    raw = new TextDecoder("utf-8", { fatal: true }).decode(captured);
+    rawJson = JSON.parse(raw);
   } catch (error) {
     reportFailure(
       error,
@@ -277,7 +312,7 @@ function parseWebhookBody(
     return Response.json({ error: "invalid webhook payload", issues }, { status: 400 });
   }
 
-  return parsedBody.data;
+  return { body: parsedBody.data, raw };
 }
 
 /** A refused delivery is an unsigned one (401), an unconfigured endpoint (503), or malformed. */
@@ -316,17 +351,17 @@ async function handleLifecycle(
   await options.applyLifecycle({
     installationId,
     event: eventType,
-    deliveryId: webhook.deliveryId,
-    signatureHash: webhook.signatureHash,
-    source: `github.${webhook.eventType}`,
+    deliveryId: webhook.delivery.deliveryId,
+    signatureHash: webhook.delivery.signatureHash,
+    source: `github.${webhook.delivery.eventType}`,
     payload: webhook.body,
-    receivedAt: new Date(),
+    receivedAt: new Date(webhook.delivery.receivedAt),
   });
   logger.info(
     {
       provider: "github",
-      source: `github.${webhook.eventType}`,
-      deliveryId: webhook.deliveryId,
+      source: `github.${webhook.delivery.eventType}`,
+      deliveryId: webhook.delivery.deliveryId,
       installationId,
     },
     "provider lifecycle event accepted",
@@ -367,6 +402,7 @@ export function normalizeWebhookEvent(options: {
   body: WebhookPayload;
   deliveryId: string;
   eventType: string;
+  receivedAt?: string;
 }): NormalizedGitHubEvent | undefined {
   const repo = options.body.repository?.full_name;
   const repositoryId = options.body.repository?.id;
@@ -391,6 +427,6 @@ export function normalizeWebhookEvent(options: {
     repositoryId,
     installationId,
     payload: options.body,
-    createdAt: new Date().toISOString(),
+    createdAt: options.receivedAt ?? new Date().toISOString(),
   };
 }

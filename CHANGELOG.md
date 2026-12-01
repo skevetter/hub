@@ -4,6 +4,8 @@
 
 ### Added
 
+- Hub can buffer verified GitHub App webhooks on disk during a database outage and replay them when the database returns. See [GitHub App webhook buffering](docs/webhooks.md#github-app-webhook-buffering).
+
 - Optional interactive session runtime lets Hub start and steer agents on enrolled Paseo daemons, queue messages, and reconnect to the existing agent after a restart. It is off by default. See [interactive sessions](docs/interactive-sessions.md) for settings and message retention.
 
 - Optional run timeline capture records redacted lifecycle and tool events, persisted step outcomes, and sealed run summaries. Durable queues, byte budgets, reconciliation and expiry tombstones preserve terminal state. Capture is off by default. Source progress messages are not yet provided. API keys can include the separate `runs:read` scope.
