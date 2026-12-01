@@ -50,7 +50,7 @@ for (const screen of ["list", "detail"] as const) {
     await signInReader(hub, page, owner);
     const url = screen === "list" ? list : detail;
     await page.goto(url);
-    await expect(page.getByRole("button", { name: owner.email, exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: owner.email })).toBeVisible();
     await expect(page.getByText(sessionTitle, { exact: true }).first()).toBeVisible();
     await capture(page, screen, "01-reader-a");
 
@@ -114,7 +114,7 @@ async function expectOldDocumentCleared(page: Page, url: string) {
     await route.continue();
   });
   try {
-    await page.getByRole("button", { name: owner.email, exact: true }).click();
+    await page.getByRole("button", { name: owner.email }).click();
     await page.getByRole("menuitem", { name: "Sign out" }).click({ noWaitAfter: true });
     await expect.poll(() => oldView).toBeDefined();
     expect(oldView, "the original document must show Loading before it is replaced").toBe(
@@ -205,7 +205,7 @@ async function signInReader(hub: PaseoHub, page: Page, account: typeof owner) {
   await form.getByLabel("Email").fill(account.email);
   await form.getByLabel("Password").fill(account.password);
   await form.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("button", { name: account.email, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: account.email })).toBeVisible();
   await page.unroute(serverFunctions);
 }
 

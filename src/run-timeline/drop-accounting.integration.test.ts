@@ -138,7 +138,13 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
     const counts = Array.from({ length: 40 }, (_, index) => index + 1);
     const results = await Promise.all(
       counts.map((count) =>
-        database.recordRunTimelineDrops(ORGANIZATION, run.id, count, new Date(), randomUUID()),
+        database.recordRunTimelineDrops({
+          organizationId: ORGANIZATION,
+          runId: run.id,
+          count,
+          at: new Date(),
+          batchId: randomUUID(),
+        }),
       ),
     );
     const state = await database.readRunTimelineState(ORGANIZATION, run.id);
@@ -155,13 +161,13 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
     );
     const notice = rows[1]!;
     assert.equal(notice.kind, "truncated");
-    const again = await database.recordRunTimelineDrops(
-      ORGANIZATION,
-      run.id,
-      7,
-      new Date(),
-      randomUUID(),
-    );
+    const again = await database.recordRunTimelineDrops({
+      organizationId: ORGANIZATION,
+      runId: run.id,
+      count: 7,
+      at: new Date(),
+      batchId: randomUUID(),
+    });
     assert.deepEqual(again, { seq: 2, inserted: false });
     assert.deepEqual(await database.listRunTimelineEvents(ORGANIZATION, run.id, PAGE), rows);
     assert.equal((await database.readRunTimelineState(ORGANIZATION, run.id))?.droppedCount, 827);
@@ -175,7 +181,13 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
     const run = await harness.createRun();
     const at = new Date("2026-11-16T10:00:00.000Z");
     assert.deepEqual(
-      await database.recordRunTimelineDrops(ORGANIZATION, run.id, 12, at, randomUUID()),
+      await database.recordRunTimelineDrops({
+        organizationId: ORGANIZATION,
+        runId: run.id,
+        count: 12,
+        at,
+        batchId: randomUUID(),
+      }),
       { seq: 1, inserted: true },
     );
     const state = await database.readRunTimelineState(ORGANIZATION, run.id);
@@ -203,19 +215,25 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
       const run = await harness.createRun();
       await database.appendRunTimelineEvent(event(run.id));
       if (withNotice)
-        await database.recordRunTimelineDrops(ORGANIZATION, run.id, 2, new Date(), randomUUID());
+        await database.recordRunTimelineDrops({
+          organizationId: ORGANIZATION,
+          runId: run.id,
+          count: 2,
+          at: new Date(),
+          batchId: randomUUID(),
+        });
       await database.appendRunTimelineEvent(event(run.id, "run_finished"));
       const before = await database.readRunTimelineState(ORGANIZATION, run.id);
       const rows = await database.listRunTimelineEvents(ORGANIZATION, run.id, PAGE);
       assert.ok(before?.sealedSeq);
       const batchId = randomUUID();
-      const result = await database.recordRunTimelineDrops(
-        ORGANIZATION,
-        run.id,
-        11,
-        new Date(),
+      const result = await database.recordRunTimelineDrops({
+        organizationId: ORGANIZATION,
+        runId: run.id,
+        count: 11,
+        at: new Date(),
         batchId,
-      );
+      });
       assert.deepEqual(result, { seq: before.eventCount, inserted: false });
       assert.deepEqual(await database.readRunTimelineState(ORGANIZATION, run.id), {
         ...before,
@@ -224,7 +242,13 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
       assert.deepEqual(await database.listRunTimelineEvents(ORGANIZATION, run.id, PAGE), rows);
       const notice = rows.find((row) => row.kind === "truncated");
       assert.deepEqual(
-        await database.recordRunTimelineDrops(ORGANIZATION, run.id, 11, new Date(), batchId),
+        await database.recordRunTimelineDrops({
+          organizationId: ORGANIZATION,
+          runId: run.id,
+          count: 11,
+          at: new Date(),
+          batchId,
+        }),
         {
           seq: before.eventCount,
           inserted: false,
@@ -242,7 +266,13 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
   it("refuses expired state without changing counters, tombstones, events, or seals", async () => {
     const run = await harness.createRun();
     const batchId = randomUUID();
-    await database.recordRunTimelineDrops(ORGANIZATION, run.id, 4, new Date(), batchId);
+    await database.recordRunTimelineDrops({
+      organizationId: ORGANIZATION,
+      runId: run.id,
+      count: 4,
+      at: new Date(),
+      batchId,
+    });
     await database.appendRunTimelineEvent(event(run.id, "run_finished"));
     const ended = await database.failWorkflowRun(run.id, "failed", "agent_execution_failed");
     assert.ok(ended?.run.completedAt);
@@ -251,11 +281,23 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
     const before = await database.readRunTimelineState(ORGANIZATION, run.id);
     assert.deepEqual(before?.expiredAt, cutoff);
     assert.equal(
-      await database.recordRunTimelineDrops(ORGANIZATION, run.id, 20, new Date(), randomUUID()),
+      await database.recordRunTimelineDrops({
+        organizationId: ORGANIZATION,
+        runId: run.id,
+        count: 20,
+        at: new Date(),
+        batchId: randomUUID(),
+      }),
       undefined,
     );
     assert.equal(
-      await database.recordRunTimelineDrops(ORGANIZATION, run.id, 4, new Date(), batchId),
+      await database.recordRunTimelineDrops({
+        organizationId: ORGANIZATION,
+        runId: run.id,
+        count: 4,
+        at: new Date(),
+        batchId,
+      }),
       undefined,
     );
     if (harness.pooled) {
@@ -276,37 +318,43 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
   it("refuses foreign organizations and unknown references without opening or mutating state", async () => {
     const run = await harness.createRun();
     assert.equal(
-      await database.recordRunTimelineDrops(
-        "foreign-organization",
-        run.id,
-        2,
-        new Date(),
-        randomUUID(),
-      ),
+      await database.recordRunTimelineDrops({
+        organizationId: "foreign-organization",
+        runId: run.id,
+        count: 2,
+        at: new Date(),
+        batchId: randomUUID(),
+      }),
       undefined,
     );
     assert.equal(
-      await database.recordRunTimelineDrops(
-        ORGANIZATION,
-        randomUUID(),
-        2,
-        new Date(),
-        randomUUID(),
-      ),
+      await database.recordRunTimelineDrops({
+        organizationId: ORGANIZATION,
+        runId: randomUUID(),
+        count: 2,
+        at: new Date(),
+        batchId: randomUUID(),
+      }),
       undefined,
     );
     assert.equal(await database.readRunTimelineState(ORGANIZATION, run.id), undefined);
-    await database.recordRunTimelineDrops(ORGANIZATION, run.id, 3, new Date(), randomUUID());
+    await database.recordRunTimelineDrops({
+      organizationId: ORGANIZATION,
+      runId: run.id,
+      count: 3,
+      at: new Date(),
+      batchId: randomUUID(),
+    });
     const before = await database.readRunTimelineState(ORGANIZATION, run.id);
     const rows = await database.listRunTimelineEvents(ORGANIZATION, run.id, PAGE);
     assert.equal(
-      await database.recordRunTimelineDrops(
-        "foreign-organization",
-        run.id,
-        50,
-        new Date(),
-        randomUUID(),
-      ),
+      await database.recordRunTimelineDrops({
+        organizationId: "foreign-organization",
+        runId: run.id,
+        count: 50,
+        at: new Date(),
+        batchId: randomUUID(),
+      }),
       undefined,
     );
     assert.deepEqual(await database.readRunTimelineState(ORGANIZATION, run.id), before);
@@ -317,7 +365,13 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
     const run = await harness.createRun();
     for (const count of [0, -1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
       await assert.rejects(
-        database.recordRunTimelineDrops(ORGANIZATION, run.id, count, new Date(), randomUUID()),
+        database.recordRunTimelineDrops({
+          organizationId: ORGANIZATION,
+          runId: run.id,
+          count,
+          at: new Date(),
+          batchId: randomUUID(),
+        }),
         RangeError,
       );
     }
@@ -329,18 +383,36 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
     const batchId = randomUUID();
     const nextBatchId = randomUUID();
     assert.deepEqual(
-      await database.recordRunTimelineDrops(ORGANIZATION, run.id, 3, new Date(), batchId),
+      await database.recordRunTimelineDrops({
+        organizationId: ORGANIZATION,
+        runId: run.id,
+        count: 3,
+        at: new Date(),
+        batchId,
+      }),
       { seq: 1, inserted: true },
     );
     const notice = await database.listRunTimelineEvents(ORGANIZATION, run.id, PAGE);
     assert.deepEqual(
-      await database.recordRunTimelineDrops(ORGANIZATION, run.id, 5, new Date(), nextBatchId),
+      await database.recordRunTimelineDrops({
+        organizationId: ORGANIZATION,
+        runId: run.id,
+        count: 5,
+        at: new Date(),
+        batchId: nextBatchId,
+      }),
       { seq: 1, inserted: false },
     );
     const before = await database.readRunTimelineState(ORGANIZATION, run.id);
     assert.equal(before?.droppedCount, 8);
     assert.deepEqual(
-      await database.recordRunTimelineDrops(ORGANIZATION, run.id, 3, new Date(), batchId),
+      await database.recordRunTimelineDrops({
+        organizationId: ORGANIZATION,
+        runId: run.id,
+        count: 3,
+        at: new Date(),
+        batchId,
+      }),
       { seq: 1, inserted: false, noticeSeq: notice[0]!.seq },
     );
     assert.deepEqual(await database.readRunTimelineState(ORGANIZATION, run.id), before);
@@ -354,20 +426,38 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
       [nextBatchId, 5],
     ] as const) {
       assert.deepEqual(
-        await database.recordRunTimelineDrops(ORGANIZATION, run.id, count, new Date(), id),
+        await database.recordRunTimelineDrops({
+          organizationId: ORGANIZATION,
+          runId: run.id,
+          count,
+          at: new Date(),
+          batchId: id,
+        }),
         { seq: sealed.eventCount, inserted: false, noticeSeq: notice[0]!.seq },
       );
       assert.deepEqual(await database.readRunTimelineState(ORGANIZATION, run.id), sealed);
     }
     const finalBatchId = randomUUID();
     assert.deepEqual(
-      await database.recordRunTimelineDrops(ORGANIZATION, run.id, 7, new Date(), finalBatchId),
+      await database.recordRunTimelineDrops({
+        organizationId: ORGANIZATION,
+        runId: run.id,
+        count: 7,
+        at: new Date(),
+        batchId: finalBatchId,
+      }),
       { seq: sealed.eventCount, inserted: false },
     );
     const finalState = { ...sealed, droppedCount: 15 };
     assert.deepEqual(await database.readRunTimelineState(ORGANIZATION, run.id), finalState);
     assert.deepEqual(
-      await database.recordRunTimelineDrops(ORGANIZATION, run.id, 7, new Date(), finalBatchId),
+      await database.recordRunTimelineDrops({
+        organizationId: ORGANIZATION,
+        runId: run.id,
+        count: 7,
+        at: new Date(),
+        batchId: finalBatchId,
+      }),
       { seq: sealed.eventCount, inserted: false, noticeSeq: notice[0]!.seq },
     );
     assert.deepEqual(await database.readRunTimelineState(ORGANIZATION, run.id), finalState);
@@ -395,7 +485,13 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
     const batchId = randomUUID();
     const results = await Promise.all(
       Array.from({ length: 20 }, () =>
-        database.recordRunTimelineDrops(ORGANIZATION, run.id, 3, new Date(), batchId),
+        database.recordRunTimelineDrops({
+          organizationId: ORGANIZATION,
+          runId: run.id,
+          count: 3,
+          at: new Date(),
+          batchId,
+        }),
       ),
     );
     assert.equal(results.filter((result) => result?.inserted).length, 1);
@@ -426,18 +522,36 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
     assert.ok(initial.stepEndBytes > 0);
     const batchIds = Array.from({ length: 17 }, () => randomUUID());
     for (const batchId of batchIds)
-      await database.recordRunTimelineDrops(ORGANIZATION, run.id, 1, new Date(), batchId);
+      await database.recordRunTimelineDrops({
+        organizationId: ORGANIZATION,
+        runId: run.id,
+        count: 1,
+        at: new Date(),
+        batchId,
+      });
     const before = await database.readRunTimelineState(ORGANIZATION, run.id);
     assert.deepEqual(before, { ...initial, eventCount: 3, droppedCount: 17 });
     const rows = await database.listRunTimelineEvents(ORGANIZATION, run.id, PAGE);
     for (const batchId of [batchIds[1]!, batchIds[16]!]) {
       assert.deepEqual(
-        await database.recordRunTimelineDrops(ORGANIZATION, run.id, 1, new Date(), batchId),
+        await database.recordRunTimelineDrops({
+          organizationId: ORGANIZATION,
+          runId: run.id,
+          count: 1,
+          at: new Date(),
+          batchId,
+        }),
         { seq: 3, inserted: false, noticeSeq: rows.find((row) => row.kind === "truncated")!.seq },
       );
       assert.deepEqual(await database.readRunTimelineState(ORGANIZATION, run.id), before);
     }
-    await database.recordRunTimelineDrops(ORGANIZATION, run.id, 1, new Date(), batchIds[0]!);
+    await database.recordRunTimelineDrops({
+      organizationId: ORGANIZATION,
+      runId: run.id,
+      count: 1,
+      at: new Date(),
+      batchId: batchIds[0]!,
+    });
     assert.deepEqual(await database.readRunTimelineState(ORGANIZATION, run.id), {
       ...before,
       droppedCount: 18,
@@ -457,18 +571,30 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
     const secondRun = await harness.createRun();
     const batchId = randomUUID();
     assert.equal(
-      await database.recordRunTimelineDrops(
-        "foreign-organization",
-        firstRun.id,
-        3,
-        new Date(),
+      await database.recordRunTimelineDrops({
+        organizationId: "foreign-organization",
+        runId: firstRun.id,
+        count: 3,
+        at: new Date(),
         batchId,
-      ),
+      }),
       undefined,
     );
     assert.equal(await database.readRunTimelineState(ORGANIZATION, firstRun.id), undefined);
-    await database.recordRunTimelineDrops(ORGANIZATION, firstRun.id, 3, new Date(), batchId);
-    await database.recordRunTimelineDrops(ORGANIZATION, secondRun.id, 7, new Date(), batchId);
+    await database.recordRunTimelineDrops({
+      organizationId: ORGANIZATION,
+      runId: firstRun.id,
+      count: 3,
+      at: new Date(),
+      batchId,
+    });
+    await database.recordRunTimelineDrops({
+      organizationId: ORGANIZATION,
+      runId: secondRun.id,
+      count: 7,
+      at: new Date(),
+      batchId,
+    });
     assert.equal((await database.readRunTimelineState(ORGANIZATION, firstRun.id))?.droppedCount, 3);
     assert.equal(
       (await database.readRunTimelineState(ORGANIZATION, secondRun.id))?.droppedCount,
@@ -476,13 +602,13 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
     );
     const before = await database.readRunTimelineState(ORGANIZATION, firstRun.id);
     assert.equal(
-      await database.recordRunTimelineDrops(
-        "foreign-organization",
-        firstRun.id,
-        3,
-        new Date(),
+      await database.recordRunTimelineDrops({
+        organizationId: "foreign-organization",
+        runId: firstRun.id,
+        count: 3,
+        at: new Date(),
         batchId,
-      ),
+      }),
       undefined,
     );
     assert.deepEqual(await database.readRunTimelineState(ORGANIZATION, firstRun.id), before);
@@ -502,26 +628,34 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
     ]) {
       await assert.rejects(async () => {
         const result: unknown = Reflect.apply(record, undefined, [
-          ORGANIZATION,
-          run.id,
-          3,
-          new Date(),
-          batchId,
+          {
+            organizationId: ORGANIZATION,
+            runId: run.id,
+            count: 3,
+            at: new Date(),
+            batchId,
+          },
         ]);
         await result;
       }, RangeError);
     }
     assert.equal(await database.readRunTimelineState(ORGANIZATION, run.id), undefined);
     const batchId = randomUUID();
-    await database.recordRunTimelineDrops(
-      ORGANIZATION,
-      run.id,
-      3,
-      new Date(),
-      batchId.toUpperCase(),
-    );
+    await database.recordRunTimelineDrops({
+      organizationId: ORGANIZATION,
+      runId: run.id,
+      count: 3,
+      at: new Date(),
+      batchId: batchId.toUpperCase(),
+    });
     assert.deepEqual(
-      await database.recordRunTimelineDrops(ORGANIZATION, run.id, 3, new Date(), batchId),
+      await database.recordRunTimelineDrops({
+        organizationId: ORGANIZATION,
+        runId: run.id,
+        count: 3,
+        at: new Date(),
+        batchId,
+      }),
       { seq: 1, inserted: false, noticeSeq: 1 },
     );
     assert.equal((await database.readRunTimelineState(ORGANIZATION, run.id))?.droppedCount, 3);
@@ -575,7 +709,13 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
         [run.id],
       );
       const batchId = randomUUID();
-      await database.recordRunTimelineDrops(ORGANIZATION, run.id, 3, new Date(), batchId);
+      await database.recordRunTimelineDrops({
+        organizationId: ORGANIZATION,
+        runId: run.id,
+        count: 3,
+        at: new Date(),
+        batchId,
+      });
       await runtime.query(
         "update run_timeline_state set dropped_count = dropped_count + 1 where trigger_run_id = $1",
         [run.id],
@@ -584,7 +724,13 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
       assert.equal(before?.droppedCount, 6);
       assert.equal(before?.byteCount, 0);
       assert.deepEqual(
-        await database.recordRunTimelineDrops(ORGANIZATION, run.id, 3, new Date(), batchId),
+        await database.recordRunTimelineDrops({
+          organizationId: ORGANIZATION,
+          runId: run.id,
+          count: 3,
+          at: new Date(),
+          batchId,
+        }),
         { seq: 1, inserted: false, noticeSeq: 1 },
       );
       assert.deepEqual(await database.readRunTimelineState(ORGANIZATION, run.id), before);
@@ -661,23 +807,23 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
             },
           });
           assert.notEqual(first.pid, second.pid);
-          const a = first.database.recordRunTimelineDrops(
-            ORGANIZATION,
-            run.id,
-            3,
-            new Date(),
+          const a = first.database.recordRunTimelineDrops({
+            organizationId: ORGANIZATION,
+            runId: run.id,
+            count: 3,
+            at: new Date(),
             batchId,
-          );
+          });
           pending.push(a);
           void a.catch(() => undefined);
           await waitForBarrier(firstRead.promise, a);
-          const b = second.database.recordRunTimelineDrops(
-            ORGANIZATION,
-            run.id,
-            sameBatch ? 3 : 5,
-            new Date(),
-            sameBatch ? batchId : randomUUID(),
-          );
+          const b = second.database.recordRunTimelineDrops({
+            organizationId: ORGANIZATION,
+            runId: run.id,
+            count: sameBatch ? 3 : 5,
+            at: new Date(),
+            batchId: sameBatch ? batchId : randomUUID(),
+          });
           pending.push(b);
           void b.catch(() => undefined);
           const observed = await harness.pooled.waitForLockOrRead(second.pid, () => secondRead);
@@ -728,13 +874,13 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
         pending.push(expiry);
         void expiry.catch(() => undefined);
         await waitForBarrier(locked.promise, expiry);
-        const increment = writer.database.recordRunTimelineDrops(
-          ORGANIZATION,
-          run.id,
-          9,
-          new Date(),
-          randomUUID(),
-        );
+        const increment = writer.database.recordRunTimelineDrops({
+          organizationId: ORGANIZATION,
+          runId: run.id,
+          count: 9,
+          at: new Date(),
+          batchId: randomUUID(),
+        });
         pending.push(increment);
         void increment.catch(() => undefined);
         await waitForBarrier(selecting.promise, increment);
@@ -749,13 +895,13 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
         assert.equal(tombstone?.sealedSeq, null);
         assert.deepEqual(await database.listRunTimelineEvents(ORGANIZATION, run.id, PAGE), []);
         assert.equal(
-          await writer.database.recordRunTimelineDrops(
-            ORGANIZATION,
-            run.id,
-            2,
-            new Date(),
-            randomUUID(),
-          ),
+          await writer.database.recordRunTimelineDrops({
+            organizationId: ORGANIZATION,
+            runId: run.id,
+            count: 2,
+            at: new Date(),
+            batchId: randomUUID(),
+          }),
           undefined,
         );
         assert.deepEqual(await database.readRunTimelineState(ORGANIZATION, run.id), tombstone);
@@ -786,13 +932,13 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
         });
         const retention = await connect();
         assert.notEqual(writer.pid, retention.pid);
-        const increment = writer.database.recordRunTimelineDrops(
-          ORGANIZATION,
-          run.id,
-          13,
-          new Date(),
-          randomUUID(),
-        );
+        const increment = writer.database.recordRunTimelineDrops({
+          organizationId: ORGANIZATION,
+          runId: run.id,
+          count: 13,
+          at: new Date(),
+          batchId: randomUUID(),
+        });
         pending.push(increment);
         void increment.catch(() => undefined);
         await waitForBarrier(locked.promise, increment);
@@ -810,13 +956,13 @@ describe.each(backends)("durable timeline drop accounting (%s)", (name, open) =>
         const expired = await database.readRunTimelineState(ORGANIZATION, run.id);
         assert.deepEqual(expired, { ...captured, expiredAt: cutoff });
         assert.equal(
-          await writer.database.recordRunTimelineDrops(
-            ORGANIZATION,
-            run.id,
-            2,
-            new Date(),
-            randomUUID(),
-          ),
+          await writer.database.recordRunTimelineDrops({
+            organizationId: ORGANIZATION,
+            runId: run.id,
+            count: 2,
+            at: new Date(),
+            batchId: randomUUID(),
+          }),
           undefined,
         );
         assert.deepEqual(await database.readRunTimelineState(ORGANIZATION, run.id), expired);
