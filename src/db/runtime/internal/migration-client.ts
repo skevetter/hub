@@ -117,7 +117,8 @@ async function lockHolder(client: Client): Promise<string> {
     }>(
       `select locks.pid, activity.state, activity.query_start
        from pg_locks locks left join pg_stat_activity activity on activity.pid = locks.pid
-       where locks.locktype = 'advisory' and locks.granted
+       where locks.locktype = 'advisory' and locks.granted and locks.objsubid = 1
+         and locks.database = (select oid from pg_database where datname = current_database())
          and ((locks.classid::bigint << 32) | locks.objid::bigint) = hashtextextended($1, 0)
        limit 1`,
       [MIGRATION_LOCK_KEY],

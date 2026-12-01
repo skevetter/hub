@@ -201,19 +201,41 @@ describe("PostgreSQL migration connection", () => {
     const connectionString = await freshDatabase();
     const folder = await migrationsFolder(["create table never_created (id integer);"]);
     const holder = new Client({ connectionString });
-    await holder.connect();
+    const otherDatabase = new Client({ connectionString: await freshDatabase() });
+    const twoIntegerKey = new Client({ connectionString });
+    await Promise.all([holder.connect(), otherDatabase.connect(), twoIntegerKey.connect()]);
     try {
       await holder.query("select pg_advisory_lock(hashtextextended($1, 0))", [MIGRATION_LOCK_KEY]);
+      // Same key bits in another database and in the two-integer namespace must not be named.
+      await otherDatabase.query("select pg_advisory_lock(hashtextextended($1, 0))", [
+        MIGRATION_LOCK_KEY,
+      ]);
+      await twoIntegerKey.query(
+        `select pg_advisory_lock((h >> 32)::int, ((h << 32) >> 32)::int)
+         from (select hashtextextended($1, 0) as h) as key`,
+        [MIGRATION_LOCK_KEY],
+      );
+      const holderPid = await holder.query<{ pid: number }>("select pg_backend_pid() as pid");
       await assert.rejects(
         runPostgresMigrations({ connectionString, migrationsFolder: folder, lockWaitMs: 1_000 }),
-        /Timed out after 1000 ms waiting for the migration lock, held by backend pid \d+ \(state/u,
+        (error: unknown) => {
+          assert.ok(error instanceof Error);
+          assert.match(
+            error.message,
+            new RegExp(
+              `^Timed out after 1000 ms waiting for the migration lock, held by backend pid ${holderPid.rows[0]?.pid} \\(state`,
+              "u",
+            ),
+          );
+          return true;
+        },
       );
       const created = await holder.query<{ name: string | null }>(
         "select to_regclass('never_created') as name",
       );
       assert.equal(created.rows[0]?.name, null);
     } finally {
-      await holder.end();
+      await Promise.all([holder.end(), otherDatabase.end(), twoIntegerKey.end()]);
     }
   }, 60_000);
 

@@ -38,7 +38,8 @@ URL is ignored for migrations.
 
 Machines that start together migrate one at a time, using a PostgreSQL advisory lock. A machine
 that waits longer than `PASEO_HUB_DATABASE_MIGRATION_LOCK_WAIT_MS` stops with an error that names
-the session holding the lock. Once it holds the lock, a statement that waits more than 30 seconds
+the session holding the lock, if it is still visible when Hub looks. Before this setting, a
+machine waited without a limit. Once it holds the lock, a statement that waits more than 30 seconds
 for a table lock, for example behind an idle transaction, fails instead of blocking every query
 on that table. The migration is then retried on the next start.
 
