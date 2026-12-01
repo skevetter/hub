@@ -162,7 +162,7 @@ test("keeps manual Slack filters usable when choices are empty or unavailable", 
   await page.getByRole("combobox", { name: "Connection", exact: true }).click();
   await page.locator('[role="option"][data-value="other-slack"]').click();
   await expect(
-    page.getByText("Slack choices unavailable. Enter channel IDs manually."),
+    page.getByText("Slack choices are unavailable. Enter channel IDs manually."),
   ).toBeVisible();
   await expect(picker).toBeDisabled();
   await expect(channels).toHaveValue("C123");
