@@ -170,18 +170,8 @@
       "promise(always-return)": 1
     },
     "scripts/test-receipt.mjs": {
-      "eslint(complexity)": 6,
-      "eslint(max-lines-per-function)": 1,
-      "eslint(max-params)": 2,
       "eslint(no-console)": 9,
-      "promise(always-return)": 1,
-      "sonarjs(cognitive-complexity)": 2
-    },
-    "scripts/test-receipt.node-test.mjs": {
-      "eslint(complexity)": 2,
-      "eslint(max-depth)": 5,
-      "eslint(no-shadow)": 1,
-      "eslint(no-unsafe-finally)": 3
+      "promise(always-return)": 1
     },
     "scripts/test-shard.mjs": {
       "eslint(no-console)": 1,
@@ -835,7 +825,7 @@
       "typescript(no-non-null-assertion)": 19
     },
     "src/workflows/engine.test.ts": {
-      "typescript(no-non-null-assertion)": 77
+      "typescript(no-non-null-assertion)": 75
     },
     "src/workflows/engine.ts": {
       "eslint(max-lines)": 1
