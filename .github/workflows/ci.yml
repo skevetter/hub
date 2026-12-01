@@ -223,7 +223,7 @@ jobs:
           for attempt in 1 2 3; do
             npx playwright install --with-deps chromium && exit 0
             echo "::warning::Browser install attempt $attempt of 3 failed"
-            sleep $((attempt * 20))
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
           done
           echo "::error::Browser install failed after 3 attempts"
           exit 1
@@ -276,7 +276,7 @@ jobs:
           for attempt in 1 2 3; do
             npx playwright install --with-deps chromium && exit 0
             echo "::warning::Browser install attempt $attempt of 3 failed"
-            sleep $((attempt * 20))
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
           done
           echo "::error::Browser install failed after 3 attempts"
           exit 1
