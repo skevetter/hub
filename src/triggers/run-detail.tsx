@@ -227,11 +227,11 @@ export function RunDetailView({
   );
   const terminal = timeline.status !== "running";
   const timing = useMemo(() => runTiming(detail, timeline), [detail, timeline]);
-  const summary = useMemo(
-    () => runSummaryRows(detail, timeline, connection, timing),
-    [detail, timeline, connection, timing],
-  );
   const result = useMemo(() => runResult(detail), [detail]);
+  const summary = useMemo(
+    () => runSummaryRows({ detail, timeline, connection, timing, result }),
+    [detail, timeline, connection, timing, result],
+  );
   return (
     <>
       <div className="min-w-0 max-w-full overflow-hidden [&_p]:break-words">
@@ -502,12 +502,19 @@ function CanceledRunNotice({ details }: { details: RunDetailSnapshot["stopDetail
   );
 }
 
-function runSummaryRows(
-  detail: RunDetailSnapshot,
-  timeline: RunEventPage,
-  connection: RunConnection,
-  timing: ReturnType<typeof runTiming>,
-) {
+function runSummaryRows({
+  detail,
+  timeline,
+  connection,
+  timing,
+  result,
+}: {
+  detail: RunDetailSnapshot;
+  timeline: RunEventPage;
+  connection: RunConnection;
+  timing: ReturnType<typeof runTiming>;
+  result: ReturnType<typeof runResult>;
+}) {
   const { run } = detail;
   const status = timeline.status;
   const { startedAt, completedAt, durationMs } = timing;
@@ -544,7 +551,7 @@ function runSummaryRows(
     ...(completedAt === null
       ? []
       : [{ label: "Completed", value: <RelativeTime value={completedAt} /> }]),
-    ...(run.failureReason === null || runResult(detail).kind === "failed"
+    ...(run.failureReason === null || result.kind === "failed"
       ? []
       : [{ label: "Failure reason", value: run.failureReason }]),
   ];

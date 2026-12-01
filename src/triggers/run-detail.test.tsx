@@ -420,6 +420,11 @@ describe("run timeline UI", () => {
       const markup = render({ ...base, run: { ...base.run, receivedAt } });
       assert.equal(/>Received<\/dt>/u.test(markup), expected);
     }
+    const missingReceived = { ...base.run };
+    Reflect.deleteProperty(missingReceived, "receivedAt");
+    for (const run of [{ ...base.run, receivedAt: "invalid" }, missingReceived]) {
+      assert.doesNotMatch(render({ ...base, run }), />Received<\/dt>/u);
+    }
   });
 
   it("shows a failure reason exactly once in Result or facts", () => {
