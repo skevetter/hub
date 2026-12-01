@@ -1,6 +1,11 @@
+import { parseDocument } from "yaml";
+import { isScriptStep, TriggerDocumentSchema } from "./configuration/schema.js";
+import { normalizeSteps } from "./configuration/steps.js";
+
 interface RunNowOptions {
   enabled: boolean;
   manual: boolean;
+  script: boolean;
   noCallers: boolean;
   blockers: readonly string[];
   canManage: boolean;
@@ -9,6 +14,7 @@ interface RunNowOptions {
 export function runNowBlockedReason({
   enabled,
   manual,
+  script,
   noCallers,
   blockers,
   canManage,
@@ -21,6 +27,9 @@ export function runNowBlockedReason({
   if (!manual) {
     return "Run now is only for triggers with a manual event. This one starts when its configured event arrives.";
   }
+  if (script) {
+    return "Run now is unavailable for a trigger that runs a script. Start it from the API with a key.";
+  }
   if (noCallers) {
     return canManage
       ? "Run now is unavailable because no one is allowed to run this trigger. Add allowed users in Edit."
@@ -30,4 +39,13 @@ export function runNowBlockedReason({
     return `Run now is unavailable because this trigger is blocked: ${blockers[0]}.`;
   }
   return null;
+}
+
+export function triggerHasScriptStep(yaml: string): boolean {
+  try {
+    const parsed = TriggerDocumentSchema.safeParse(parseDocument(yaml).toJS());
+    return parsed.success && normalizeSteps(parsed.data).steps.some(isScriptStep);
+  } catch {
+    return false;
+  }
 }

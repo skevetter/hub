@@ -24,7 +24,7 @@ import {
 } from "./read-runs.js";
 import { TriggerReadSteps } from "./read-steps.js";
 import { TriggerInvocation, canInvokeManually } from "./read-invocation.js";
-import { runNowBlockedReason } from "./run-now-reason.js";
+import { runNowBlockedReason, triggerHasScriptStep } from "./run-now-reason.js";
 
 type Trigger = TriggerSnapshot["triggers"][number];
 type TriggerState = NonNullable<Parameters<typeof PageHeader>[0]["status"]>;
@@ -78,13 +78,7 @@ function TriggerReadView({
   const manual = canInvokeManually(trigger.yaml);
   const state = triggerState(trigger);
   const runner = useManualRun(scope);
-  const reason = runNowBlockedReason({
-    enabled: trigger.enabled,
-    manual,
-    noCallers: trigger.draft?.manualNoCallers === true,
-    blockers: trigger.blockers,
-    canManage,
-  });
+  const reason = triggerRunReason(trigger, manual, canManage);
   const description =
     describeTriggerYaml(trigger.yaml) ??
     `When ${triggerEventClause(trigger.event)}, run the configured action on the configured daemon.`;
@@ -124,6 +118,17 @@ function TriggerReadView({
       </StickyActions>
     </>
   );
+}
+
+function triggerRunReason(trigger: Trigger, manual: boolean, canManage: boolean) {
+  return runNowBlockedReason({
+    enabled: trigger.enabled,
+    manual,
+    script: triggerHasScriptStep(trigger.yaml),
+    noCallers: trigger.draft?.manualNoCallers === true,
+    blockers: trigger.blockers,
+    canManage,
+  });
 }
 
 type ManualRun = ReturnType<typeof useManualRun>;

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { runNowBlockedReason } from "./run-now-reason.js";
+import { runNowBlockedReason, triggerHasScriptStep } from "./run-now-reason.js";
 
-const ready = { enabled: true, manual: true, noCallers: false, blockers: [], canManage: true };
+const ready = {
+  enabled: true,
+  manual: true,
+  script: false,
+  noCallers: false,
+  blockers: [],
+  canManage: true,
+};
 
 describe("run now blocked reason", () => {
   it.each([
@@ -12,13 +19,28 @@ describe("run now blocked reason", () => {
     ],
   ])("explains an off trigger to manager %s first", (canManage, expected) => {
     expect(
-      runNowBlockedReason({ ...ready, enabled: false, manual: false, noCallers: true, canManage }),
+      runNowBlockedReason({
+        ...ready,
+        enabled: false,
+        manual: false,
+        script: true,
+        noCallers: true,
+        canManage,
+      }),
     ).toBe(expected);
   });
 
   it("explains a non-manual trigger before other blockers", () => {
-    expect(runNowBlockedReason({ ...ready, manual: false, noCallers: true })).toBe(
+    expect(runNowBlockedReason({ ...ready, manual: false, script: true, noCallers: true })).toBe(
       "Run now is only for triggers with a manual event. This one starts when its configured event arrives.",
+    );
+  });
+
+  it("explains a script before audience and conversion blockers", () => {
+    expect(
+      runNowBlockedReason({ ...ready, script: true, noCallers: true, blockers: ["other"] }),
+    ).toBe(
+      "Run now is unavailable for a trigger that runs a script. Start it from the API with a key.",
     );
   });
 
@@ -48,5 +70,23 @@ describe("run now blocked reason", () => {
 
   it.each([true, false])("returns null for an available trigger for manager %s", (canManage) => {
     expect(runNowBlockedReason({ ...ready, canManage })).toBeNull();
+  });
+});
+
+describe("script step detection", () => {
+  const prefix = "name: task\non:\n  manual.run: {}\n";
+  it.each([
+    [`${prefix}run:\n  target: { daemon: devbox, cwd: /work }\n  script: echo ok\n`, true],
+    [
+      `${prefix}target: { daemon: devbox, cwd: /work }\nsteps:\n  - id: build\n    script: echo ok\n  - id: review\n    agent: { provider: codex }\n    prompt: Review\n`,
+      true,
+    ],
+    [
+      `${prefix}run:\n  target: { daemon: devbox, cwd: /work }\n  agent: { provider: codex }\n  prompt: Review\n`,
+      false,
+    ],
+    ["invalid: [", false],
+  ])("checks authored YAML", (yaml, expected) => {
+    expect(triggerHasScriptStep(yaml)).toBe(expected);
   });
 });

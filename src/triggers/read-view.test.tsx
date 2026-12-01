@@ -41,7 +41,7 @@ vi.mock("./read-runs.js", () => ({
 vi.mock("./read-steps.js", () => ({ TriggerReadSteps: () => null }));
 vi.mock("./read-invocation.js", () => ({
   TriggerInvocation: () => null,
-  canInvokeManually: (yaml: string) => yaml === "manual",
+  canInvokeManually: (yaml: string) => yaml === "manual" || yaml.includes("manual.run"),
 }));
 vi.mock("./configuration/describe.js", () => ({
   describeTriggerYaml: () => "Description",
@@ -63,6 +63,14 @@ describe("trigger read run action", () => {
       "Run now is only for triggers with a manual event. This one starts when its configured event arrives.",
     ],
     [
+      {
+        enabled: true,
+        yaml: "name: task\non:\n  manual.run: {}\nrun:\n  target: { daemon: devbox, cwd: /work }\n  script: echo ok\n",
+        draft: null,
+      },
+      "Run now is unavailable for a trigger that runs a script. Start it from the API with a key.",
+    ],
+    [
       { enabled: true, yaml: "manual", draft: { manualNoCallers: true, daemon: "box", cwd: "/" } },
       "Run now is unavailable because no one is allowed to run this trigger. Add allowed users in Edit.",
     ],
@@ -74,6 +82,9 @@ describe("trigger read run action", () => {
     expect(html).toContain('aria-describedby="run-reason-phone"');
     expect(html).toContain('id="run-reason-desktop"');
     expect(html).toContain('id="run-reason-phone"');
+    expect(
+      html.match(/<button[^>]*disabled=""[^>]*aria-describedby="run-reason-(?:desktop|phone)"/gu),
+    ).toHaveLength(2);
   });
 
   it("shows no reason for an enabled manual trigger", () => {
