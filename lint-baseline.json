@@ -574,9 +574,6 @@
     "src/public-api/index.ts": {
       "eslint(max-lines)": 1
     },
-    "src/public-api/problem.ts": {
-      "eslint(max-params)": 1
-    },
     "src/public-api/receipt-expiry.integration.test.ts": {
       "typescript(no-non-null-assertion)": 1
     },
@@ -835,7 +832,7 @@
       "typescript(no-non-null-assertion)": 19
     },
     "src/workflows/engine.test.ts": {
-      "typescript(no-non-null-assertion)": 77
+      "typescript(no-non-null-assertion)": 75
     },
     "src/workflows/engine.ts": {
       "eslint(max-lines)": 1
