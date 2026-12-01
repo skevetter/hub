@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import ProgressReporter from "./vitest-progress-reporter.mjs";
+import { ProgressReporter } from "./vitest-progress-reporter.mjs";
 import { PROGRESS_FILE, progressPath, resetProgress, unfinishedFiles } from "./test-progress.mjs";
 import { shardEnvironment } from "./test-parallel.mjs";
 import { runShardJob } from "./test-shard.mjs";
@@ -126,37 +126,36 @@ test("the shard environment sends progress to the report directory as an absolut
   assert.equal(without.HUB_TEST_PROGRESS_FILE, `/run/shard-1/${PROGRESS_FILE}`);
 });
 
-test("real Vitest calls the reporter for every file event", (t) => {
+test("the Vitest config emits progress, JSON, and human-readable results for a shard", (t) => {
   const directory = workDirectory(t);
-  writeFileSync(join(directory, "a.test.mjs"), 'test("a", () => {});\n');
   const progress = join(directory, PROGRESS_FILE);
+  const report = join(directory, "results.json");
   const repository = join(import.meta.dirname, "..");
+  const file = "src/db/runtime/internal/pool-options.test.ts";
   const result = spawnSync(
     process.execPath,
-    [
-      join(repository, "node_modules/vitest/vitest.mjs"),
-      "run",
-      "--root",
-      directory,
-      "--globals",
-      `--reporter=${join(import.meta.dirname, "vitest-progress-reporter.mjs")}`,
-    ],
+    [join(repository, "node_modules/vitest/vitest.mjs"), "run", `--outputFile=${report}`, file],
     {
-      cwd: directory,
+      cwd: repository,
       env: { ...process.env, HUB_TEST_PROGRESS_FILE: progress },
       encoding: "utf8",
       timeout: 60_000,
     },
   );
   assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /Test Files\s+1 passed/u);
+  const json = JSON.parse(readFileSync(report, "utf8"));
+  assert.equal(json.success, true);
+  assert.deepEqual(
+    json.testResults.map((entry) => entry.name),
+    [join(repository, file)],
+  );
   const events = readFileSync(progress, "utf8")
     .trim()
     .split("\n")
     .map((entry) => entry.split(" ").slice(1).join(" "));
-  assert.deepEqual(events, [
-    "queued a.test.mjs",
-    "collected a.test.mjs",
-    "start a.test.mjs",
-    "end a.test.mjs",
-  ]);
+  assert.deepEqual(
+    events,
+    ["queued", "collected", "start", "end"].map((event) => `${event} ${file}`),
+  );
 });

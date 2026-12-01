@@ -2,7 +2,6 @@ import { createReadStream, mkdirSync, renameSync, rmSync, writeFileSync } from "
 import { mkdir, mkdtemp, open, readFile, rm, stat } from "node:fs/promises";
 import { availableParallelism, homedir, loadavg, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
   isEntrypoint,
@@ -27,7 +26,6 @@ import { progressPath, resetProgress } from "./test-progress.mjs";
 import { runWorkerGroup, takeFullSuiteLock, watchTestSignals } from "./test-worker-group.mjs";
 
 const failedListVersion = 1;
-const progressReporter = fileURLToPath(new URL("./vitest-progress-reporter.mjs", import.meta.url));
 
 function comparePaths(a, b) {
   if (a === b) return 0;
@@ -304,9 +302,6 @@ export async function executeFiles({
   const run = await invoke(
     [
       "run",
-      "--reporter=json",
-      "--reporter=default",
-      `--reporter=${progressReporter}`,
       `--outputFile=${reportPath}`,
       ...timeoutFlags,
       ...files.map((file) => join(root, file)),

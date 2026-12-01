@@ -6,7 +6,7 @@ import { recordProgress } from "./test-progress.mjs";
  * Vitest prints a file only when it finishes. This notes each queue, start and end, so a hang
  * names its file. Queued fires before setup files and imports run, which start does not cover.
  */
-export default class ProgressReporter {
+export class ProgressReporter {
   onTestModuleQueued(module) {
     this.note("queued", module);
   }
