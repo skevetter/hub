@@ -5,7 +5,6 @@ import { runWithFailureTracking } from "../../../failures/index.js";
 import { createLogger, logger } from "../../../logger.js";
 import { FailureLogStream } from "../../../test-utils/failure-logs.js";
 import {
-  DEFAULT_MIGRATION_LOCK_WAIT_MS,
   MIGRATION_LOCK_KEY,
   runPostgresMigrations,
   withoutQueryTimeout,
@@ -90,7 +89,7 @@ describe("withoutQueryTimeout", () => {
 
 describe("runPostgresMigrations", () => {
   it.each([
-    [options, DEFAULT_MIGRATION_LOCK_WAIT_MS, 30_000],
+    [options, 300_000, 30_000],
     [{ ...options, lockWaitMs: 123, statementLockWaitMs: 456 }, 123, 456],
   ])("sets timeouts and locks before migrating", async (input, lockWait, statementWait) => {
     await runPostgresMigrations(input);
@@ -121,6 +120,30 @@ describe("runPostgresMigrations", () => {
     assert.equal(mocks.end.mock.calls.length, 1);
   });
 
+  it("waits for connection and the first query before proceeding", async () => {
+    let resolveConnect = () => {};
+    let resolveQuery = () => {};
+    mocks.connect.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveConnect = resolve;
+      }),
+    );
+    mocks.query.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        resolveQuery = resolve;
+      }),
+    );
+
+    const run = runPostgresMigrations(options);
+    assert.equal(mocks.query.mock.calls.length, 0);
+    resolveConnect();
+    await Promise.resolve();
+    assert.deepEqual(mocks.query.mock.calls, [["set statement_timeout = 0"]]);
+    resolveQuery();
+    await run;
+    assert.equal(mocks.query.mock.calls.length, 4);
+  });
+
   it("describes the lock holder on timeout", async () => {
     const error = Object.assign(new Error("lock"), { code: "55P03" });
     rejectLock(error, async () => ({
@@ -147,7 +170,7 @@ describe("runPostgresMigrations", () => {
   });
 
   it("rethrows other lock errors unchanged", async () => {
-    const error = new Error("lock failed");
+    const error = Object.assign(new Error("lock failed"), { code: "57014" });
     rejectLock(error);
     const { run } = trackedRun();
     await assert.rejects(run, (actual) => actual === error);
