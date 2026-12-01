@@ -203,8 +203,10 @@ describe("PostgreSQL migration connection", () => {
     const holder = new Client({ connectionString });
     const otherDatabase = new Client({ connectionString: await freshDatabase() });
     const twoIntegerKey = new Client({ connectionString });
-    await Promise.all([holder.connect(), otherDatabase.connect(), twoIntegerKey.connect()]);
     try {
+      await holder.connect();
+      await otherDatabase.connect();
+      await twoIntegerKey.connect();
       await holder.query("select pg_advisory_lock(hashtextextended($1, 0))", [MIGRATION_LOCK_KEY]);
       // Same key bits in another database and in the two-integer namespace must not be named.
       await otherDatabase.query("select pg_advisory_lock(hashtextextended($1, 0))", [
