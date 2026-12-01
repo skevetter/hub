@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterAll, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { testPostgresContainer } from "../test-utils/postgres-container.js";
+import { DatabaseUnavailableError } from "./errors.js";
 import { createMemoryDatabase } from "./memory.js";
 import { createDatabase } from "./pg.js";
 import { postgresDatabaseRuntime, type DatabaseRuntime } from "./runtime/index.js";
@@ -147,6 +148,35 @@ describe.each(["memory", "PostgreSQL"])("%s daemon presence", (backend) => {
   });
 
   it.skipIf(backend !== "PostgreSQL")(
+    "rolls back a connected update when its acknowledgement is lost",
+    async () => {
+      const postgresRuntime = runtime;
+      assert.ok(postgresRuntime);
+      const former = randomUUID();
+      const replacement = randomUUID();
+      await database.setDaemonPresence(daemonId, "connected", former);
+
+      const failure = new DatabaseUnavailableError("database query timed out");
+      const statements: string[] = [];
+      const intercept = loseUpdateAcknowledgement(postgresRuntime, failure, statements);
+      try {
+        await assert.rejects(
+          database.setDaemonPresence(daemonId, "connected", replacement),
+          failure,
+        );
+      } finally {
+        intercept.mockRestore();
+      }
+
+      assert.deepEqual(statements, ["rollback"]);
+      await database.setDaemonPresence(daemonId, "offline", replacement);
+      assert.equal((await database.findDaemonById(daemonId))?.presence, "connected");
+      await database.setDaemonPresence(daemonId, "offline", former);
+      assert.equal((await database.findDaemonById(daemonId))?.presence, "offline");
+    },
+  );
+
+  it.skipIf(backend !== "PostgreSQL")(
     "waits for a possible owner to commit before comparing",
     async () => {
       assert.ok(runtime);
@@ -180,6 +210,27 @@ describe.each(["memory", "PostgreSQL"])("%s daemon presence", (backend) => {
     },
   );
 });
+
+function loseUpdateAcknowledgement(runtime: DatabaseRuntime, failure: Error, statements: string[]) {
+  const transaction = runtime.transaction.bind(runtime);
+  return vi.spyOn(runtime, "transaction").mockImplementationOnce((operation) =>
+    transaction(async (client) => {
+      const query = client.query.bind(client);
+      const intercepted = vi.spyOn(client, "query").mockImplementationOnce(async (sql, params) => {
+        await query(sql, params);
+        throw failure;
+      });
+      try {
+        return await operation(client);
+      } finally {
+        intercepted.mockImplementation(async (sql, params) => {
+          statements.push(sql);
+          return query(sql, params);
+        });
+      }
+    }),
+  );
+}
 
 async function enrollDaemon(database: Database, organizationId: string): Promise<string> {
   const id = randomUUID();
