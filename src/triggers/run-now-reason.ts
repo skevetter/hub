@@ -24,7 +24,7 @@ export function runNowBlockedReason({
     return "Run now is only for triggers with a manual event. This one starts when its configured event arrives.";
   }
   if (script) {
-    return "Run now is unavailable for a trigger that runs a script. Start it from the API with a key.";
+    return "Run now is unavailable for a trigger that runs a script. Start it from the API with a key bound to an allowed actor.";
   }
   if (noCallers) {
     return canManage

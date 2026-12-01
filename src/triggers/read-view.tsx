@@ -213,14 +213,9 @@ function RunStatus({
   id: string;
 }) {
   const result = run.data;
-  if (reason !== null)
-    return (
-      <StatusLine>
-        <span id={id}>{reason}</span>
-      </StatusLine>
-    );
   return (
     <StatusLine>
+      {reason !== null ? <span id={id}>{reason} </span> : null}
       {result?.status === "ok" ? (
         <>
           Run started.{" "}

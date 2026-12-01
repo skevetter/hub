@@ -1,8 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TriggerReadPanel } from "./read-view.js";
 
 const state = vi.hoisted(() => ({
+  result: undefined as
+    | undefined
+    | { status: "ok"; data: { runId: string } }
+    | { status: "error"; error: { message: string } },
   trigger: {
     id: "t1",
     name: "Test",
@@ -18,7 +22,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@tanstack/react-query", () => ({
-  useMutation: () => ({ isPending: false, isError: false, mutate: () => {} }),
+  useMutation: () => ({ isPending: false, isError: false, data: state.result, mutate: () => {} }),
   useQueryClient: () => ({ invalidateQueries: () => {} }),
 }));
 vi.mock("@tanstack/react-router", () => ({
@@ -35,7 +39,7 @@ vi.mock("../queries/index.js", () => ({
   }),
 }));
 vi.mock("./read-runs.js", () => ({
-  RunLink: () => null,
+  RunLink: ({ children }: { children: React.ReactNode }) => <a href="/runs/run1">{children}</a>,
   TriggerReadRuns: () => null,
   triggerReadRunsKey: () => [],
 }));
@@ -54,6 +58,10 @@ function renderTrigger() {
 }
 
 describe("trigger read run action", () => {
+  beforeEach(() => {
+    state.result = undefined;
+    state.trigger.blockers = [];
+  });
   it.each([
     [
       { enabled: false, yaml: "manual", runsScript: false, draft: null },
@@ -70,7 +78,7 @@ describe("trigger read run action", () => {
         runsScript: true,
         draft: null,
       },
-      "Run now is unavailable for a trigger that runs a script. Start it from the API with a key.",
+      "Run now is unavailable for a trigger that runs a script. Start it from the API with a key bound to an allowed actor.",
     ],
     [
       {
@@ -80,6 +88,16 @@ describe("trigger read run action", () => {
         draft: { manualNoCallers: true, daemon: "box", cwd: "/" },
       },
       "Run now is unavailable because no one is allowed to run this trigger. Add allowed users in Edit.",
+    ],
+    [
+      {
+        enabled: true,
+        yaml: "manual",
+        runsScript: false,
+        draft: null,
+        blockers: ["trigger has multiple steps", "run is conditional"],
+      },
+      "Run now is unavailable because this trigger is blocked: trigger has multiple steps.",
     ],
   ])("shows and associates the reason in both layouts", (trigger, reason) => {
     Object.assign(state.trigger, trigger);
@@ -99,5 +117,34 @@ describe("trigger read run action", () => {
     const html = renderTrigger();
     expect(html).not.toContain("Run now is unavailable");
     expect(html).not.toContain("aria-describedby");
+    const buttons = html.match(/<button\b[^>]*>Run now<\/button>/gu);
+    expect(buttons).toHaveLength(2);
+    expect(buttons?.every((button) => !/\sdisabled(?:[=>\s])/u.test(button))).toBe(true);
+  });
+
+  it("keeps a started run link beside the unavailable reason", () => {
+    Object.assign(state.trigger, {
+      enabled: false,
+      yaml: "manual",
+      runsScript: false,
+      draft: null,
+    });
+    state.result = { status: "ok", data: { runId: "run1" } };
+    const html = renderTrigger();
+    expect(html.split("Run now is unavailable because this trigger is off.")).toHaveLength(3);
+    expect(html.split('Run started. <a href="/runs/run1">View run</a>')).toHaveLength(3);
+  });
+
+  it("keeps a run error beside the unavailable reason", () => {
+    Object.assign(state.trigger, {
+      enabled: false,
+      yaml: "manual",
+      runsScript: false,
+      draft: null,
+    });
+    state.result = { status: "error", error: { message: "Run failed." } };
+    const html = renderTrigger();
+    expect(html.split("Run now is unavailable because this trigger is off.")).toHaveLength(3);
+    expect(html.split("Run failed.")).toHaveLength(3);
   });
 });

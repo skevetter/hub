@@ -40,7 +40,7 @@ describe("run now blocked reason", () => {
     expect(
       runNowBlockedReason({ ...ready, script: true, noCallers: true, blockers: ["other"] }),
     ).toBe(
-      "Run now is unavailable for a trigger that runs a script. Start it from the API with a key.",
+      "Run now is unavailable for a trigger that runs a script. Start it from the API with a key bound to an allowed actor.",
     );
   });
 
