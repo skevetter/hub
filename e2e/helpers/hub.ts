@@ -4207,7 +4207,7 @@ class HubUser {
     await expect(organization).toBeFocused();
 
     await this.page.keyboard.press("Control+b");
-    await expect(identity).toBeHidden();
+    await expectClippedAway(identity);
     await expectAccessible(this.page);
     await this.page.keyboard.press("Control+b");
     await expect(identity).toBeVisible();
@@ -5616,6 +5616,18 @@ async function seedSignedDelivery(
     },
   });
   expect(response.ok()).toBe(true);
+}
+
+/** A collapsed sidebar keeps its text in the accessible name, so the text is clipped, not removed. */
+async function expectClippedAway(locator: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      locator.evaluate((node) => {
+        const { width, height } = node.getBoundingClientRect();
+        return width <= 1 && height <= 1;
+      }),
+    )
+    .toBe(true);
 }
 
 async function expectAccessible(page: Page): Promise<void> {
