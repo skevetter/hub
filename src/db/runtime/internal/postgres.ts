@@ -30,7 +30,7 @@ export async function createPostgresRuntime(
 ): Promise<DatabaseRuntimeBundle> {
   await ensureDatabaseExists(connectionString);
   const pool = createPool(connectionString, poolOptions);
-  const runtime = new PostgresRuntime(pool, connectionString);
+  const runtime = new PostgresRuntime(pool, connectionString, poolOptions.migrationLockWaitMs);
   return {
     runtime,
     locks: postgresLocks((operation) => runtime.withConnection(operation)),
@@ -43,6 +43,7 @@ class PostgresRuntime implements DatabaseRuntime {
   constructor(
     private readonly pool: PostgresPool,
     private readonly connectionString: string,
+    private readonly migrationLockWaitMs?: number,
   ) {
     this.database = drizzle(pool, { schema });
   }
@@ -91,6 +92,7 @@ class PostgresRuntime implements DatabaseRuntime {
     await runPostgresMigrations({
       connectionString: this.connectionString,
       migrationsFolder: MIGRATIONS_FOLDER,
+      lockWaitMs: this.migrationLockWaitMs,
     });
   }
 

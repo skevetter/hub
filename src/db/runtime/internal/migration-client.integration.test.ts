@@ -8,18 +8,25 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { testPostgresContainer } from "../../../test-utils/postgres-container.js";
-import { MIGRATION_LOCK_KEY, runPostgresMigrations } from "./migration-client.js";
+import {
+  MIGRATION_LOCK_KEY,
+  runPostgresMigrations,
+  withoutQueryTimeout,
+} from "./migration-client.js";
 import { createPool } from "./pool.js";
 
 const folders: string[] = [];
 
 async function waitFor(check: () => Promise<boolean>): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
     if (await check()) return;
     await delay(100);
   }
   assert.fail("condition was not met in 10 seconds");
 }
+
+const ignore = () => undefined;
 
 async function migrationsFolder(statements: readonly string[]): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), "hub-migrations-"));
@@ -150,30 +157,94 @@ describe("PostgreSQL migration connection", () => {
     }
   }, 60_000);
 
+  async function waitForUngrantedMigrationLock(session: Client): Promise<void> {
+    await waitFor(async () => {
+      const waiting = await session.query(
+        `select 1 from pg_locks
+         where locktype = 'advisory' and not granted
+           and database = (select oid from pg_database where datname = current_database())
+           and ((classid::bigint << 32) | objid::bigint) = hashtextextended($1, 0)`,
+        [MIGRATION_LOCK_KEY],
+      );
+      return waiting.rowCount === 1;
+    });
+  }
+
   it("waits while another session holds the migration lock", async () => {
     const connectionString = await freshDatabase();
     const folder = await migrationsFolder(["create table waited (id integer);"]);
     const holder = new Client({ connectionString });
     await holder.connect();
+    let running: Promise<void> | undefined;
     try {
       await holder.query("select pg_advisory_lock(hashtextextended($1, 0))", [MIGRATION_LOCK_KEY]);
       let finished = false;
-      const running = (async () => {
+      running = (async () => {
         await runPostgresMigrations({ connectionString, migrationsFolder: folder });
         finished = true;
       })();
-      await waitFor(async () => {
-        const waiting = await holder.query(
-          "select 1 from pg_locks where locktype = 'advisory' and not granted",
-        );
-        return waiting.rowCount === 1;
-      });
+      running.catch(ignore);
+      await waitForUngrantedMigrationLock(holder);
       assert.equal(finished, false);
       await holder.query("select pg_advisory_unlock(hashtextextended($1, 0))", [
         MIGRATION_LOCK_KEY,
       ]);
       await running;
       assert.equal(finished, true);
+    } finally {
+      await holder.end();
+      await running?.catch(ignore);
+    }
+  }, 60_000);
+
+  it("gives up waiting for the migration lock and names the holder", async () => {
+    const connectionString = await freshDatabase();
+    const folder = await migrationsFolder(["create table never_created (id integer);"]);
+    const holder = new Client({ connectionString });
+    await holder.connect();
+    try {
+      await holder.query("select pg_advisory_lock(hashtextextended($1, 0))", [MIGRATION_LOCK_KEY]);
+      await assert.rejects(
+        runPostgresMigrations({ connectionString, migrationsFolder: folder, lockWaitMs: 1_000 }),
+        /Timed out after 1000 ms waiting for the migration lock, held by backend pid \d+ \(state/u,
+      );
+      const created = await holder.query<{ name: string | null }>(
+        "select to_regclass('never_created') as name",
+      );
+      assert.equal(created.rows[0]?.name, null);
+    } finally {
+      await holder.end();
+    }
+  }, 60_000);
+
+  it("fails a migration statement that waits too long for a table lock", async () => {
+    const connectionString = await freshDatabase();
+    const folder = await migrationsFolder(["alter table blocked add column extra integer;"]);
+    const holder = new Client({ connectionString });
+    await holder.connect();
+    try {
+      await holder.query("create table blocked (id integer)");
+      await holder.query("begin");
+      await holder.query("lock table blocked in access exclusive mode");
+      const started = Date.now();
+      await assert.rejects(
+        runPostgresMigrations({
+          connectionString,
+          migrationsFolder: folder,
+          statementLockWaitMs: 1_000,
+        }),
+        (error: unknown) => {
+          assert.ok(error instanceof Error);
+          assert.match(String(error.cause), /lock timeout/u);
+          return true;
+        },
+      );
+      assert.ok(Date.now() - started < 30_000);
+      await holder.query("rollback");
+      const columns = await holder.query(
+        "select 1 from information_schema.columns where table_name = 'blocked' and column_name = 'extra'",
+      );
+      assert.equal(columns.rowCount, 0);
     } finally {
       await holder.end();
     }
@@ -189,19 +260,37 @@ describe("PostgreSQL migration connection", () => {
     const check = new Client({ connectionString });
     await check.connect();
     try {
-      const lock = await check.query<{ acquired: boolean }>(
-        "select pg_try_advisory_lock(hashtextextended($1, 0)) as acquired",
-        [MIGRATION_LOCK_KEY],
-      );
-      assert.equal(lock.rows[0]?.acquired, true);
       await waitFor(async () => {
         const others = await check.query(
           "select 1 from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()",
         );
         return others.rowCount === 0;
       });
+      const lock = await check.query<{ acquired: boolean }>(
+        "select pg_try_advisory_lock(hashtextextended($1, 0)) as acquired",
+        [MIGRATION_LOCK_KEY],
+      );
+      assert.equal(lock.rows[0]?.acquired, true);
     } finally {
       await check.end();
     }
   }, 60_000);
+});
+
+describe("withoutQueryTimeout", () => {
+  it("removes only the query_timeout pair and leaves the rest as written", () => {
+    const base = "postgresql://hub:p%2Bss%40w@db.internal:5432/hub";
+    assert.equal(withoutQueryTimeout(base), base);
+    assert.equal(withoutQueryTimeout(`${base}?query_timeout=1000`), base);
+    assert.equal(
+      withoutQueryTimeout(
+        `${base}?application_name=Hub%20Worker&query_timeout=1000&sslmode=require`,
+      ),
+      `${base}?application_name=Hub%20Worker&sslmode=require`,
+    );
+    assert.equal(
+      withoutQueryTimeout(`${base}?host=/var/run/postgresql&options=-c%20lock_timeout%3D5s`),
+      `${base}?host=/var/run/postgresql&options=-c%20lock_timeout%3D5s`,
+    );
+  });
 });
