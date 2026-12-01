@@ -7,7 +7,7 @@ import { createMemoryDatabase } from "../db/memory.js";
 import { CliAuthorizations } from "../cli-authorizations/index.js";
 import { createLogger } from "../logger.js";
 import { createPublicApi } from "../public-api/index.js";
-import type { PublicOperations } from "../public-operations/index.js";
+import type { PublicOperations } from "../public-operations/types.js";
 import { createSlackWebhookSource } from "../triggers/slack/webhook.js";
 import { createFetchServer } from "./node-server.js";
 import { registerResponseFinishCleanup } from "./response-lifecycle.js";

@@ -22,8 +22,6 @@ import { receiveWebhook as dispatchWebhook } from "./webhook.js";
 import { publicManualIdentity } from "./manual-replay.js";
 import { createManualRunDispatcher, type DispatchResolvedManualRun } from "./manual-dispatch.js";
 
-export type * from "./types.js";
-
 export function createPublicOperations(
   repository: PublicOperationRepository,
   capabilities: PublicOperationCapabilities,
