@@ -8,6 +8,11 @@ it("keeps the run timeline defaults", () => {
   expect(html).toContain("max-h-96");
 });
 
+it("lets keyboard users scroll the timeline", () => {
+  const html = renderToStaticMarkup(<FollowBottom version={1}>Event</FollowBottom>);
+  expect(html).toContain('tabindex="0"');
+});
+
 it("supports a transcript label and height", () => {
   const html = renderToStaticMarkup(
     <FollowBottom version={1} label="Session transcript" maxHeight="50vh">

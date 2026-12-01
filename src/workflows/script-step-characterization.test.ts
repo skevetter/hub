@@ -190,7 +190,10 @@ describe("script step runtime characterization", () => {
       const runtime = new ScriptStepRuntime(options);
       await runtime.start(launch, wakeup);
       await ready.promise;
-      await database.cancelTriggerRun(launch.run.organizationId, launch.run.id);
+      await database.cancelTriggerRun({
+        organizationId: launch.run.organizationId,
+        triggerRunId: launch.run.id,
+      });
       await runtime.stop();
       const step = await database.findWorkflowStepRunById(launch.stepRun.id);
       const handle = {

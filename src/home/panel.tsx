@@ -458,6 +458,7 @@ interface StepContext {
   base: string;
   operator: boolean;
   profiles: ProfileAvailability;
+  /** The organization capability that also decides who can create triggers. */
   canManageProfiles: boolean;
   /** This Hub's address as the browser sees it; absent in a server render. */
   origin: string | undefined;
@@ -470,7 +471,7 @@ function stepPresentation(
 ): StepPresentation {
   if (step.key === "app") return appStep(step.state, snapshot, context.base, context.operator);
   if (step.key === "daemon") return daemonStep(step.state, snapshot, context.origin);
-  if (step.key === "trigger") return triggerStep(step.state, snapshot, context.base);
+  if (step.key === "trigger") return triggerStep(step.state, snapshot, context);
   if (step.key === "profile") return profileStep(step.state, context);
   if (step.key === "session") return sessionStep(step.state, context);
   return runStep(step.state, snapshot, context.base);
@@ -627,7 +628,7 @@ function daemonStep(
 function triggerStep(
   state: Extract<ChecklistStep, { key: "trigger" }>["state"],
   snapshot: HomeSnapshot,
-  base: string,
+  { base, canManageProfiles: canManage }: StepContext,
 ): StepPresentation {
   const title = SETUP_STEP_TITLES.trigger;
   if (state === "done") {
@@ -636,6 +637,9 @@ function triggerStep(
       hint: snapshot.triggers.map(({ name }) => name).join(", "),
       status: DONE,
     };
+  }
+  if (!canManage) {
+    return { title, hint: "Ask an organization admin to create a trigger.", status: TO_DO };
   }
   return {
     title,

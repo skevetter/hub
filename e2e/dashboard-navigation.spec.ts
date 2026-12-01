@@ -119,9 +119,7 @@ test("operators enter instance settings without leaving the organization shell",
     page.getByRole("navigation", { name: "Instance settings" }).getByRole("link"),
   ).toHaveText(["Apps", "Operator"]);
   await expect(page.getByRole("combobox", { name: "Manage organization" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Organization", exact: true })).toContainText(
-    "Acme",
-  );
+  await expect(page.getByRole("button", { name: "Organization" })).toContainText("Acme");
   await page.screenshot({ path: `${SHOTS}/07-instance-scope.png`, fullPage: true });
 
   await page.goto(new URL("/apps", page.url()).href);
