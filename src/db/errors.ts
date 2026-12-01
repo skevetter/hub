@@ -123,11 +123,14 @@ const POOL_UNAVAILABLE_CODES = new Set([
   "ENETDOWN",
   "EHOSTDOWN",
 ]);
+// Keep driver provenance without changing the error seen by pg or diagnostics.
+const postgresOutages = new WeakSet<Error>();
 
 export function isSpoolableDatabaseError(error: unknown): boolean {
   let current = error;
   for (let depth = 0; depth < MAX_CAUSE_DEPTH && current !== undefined; depth++) {
     if (isDatabaseUnavailableError(current)) return true;
+    if (current instanceof Error && postgresOutages.has(current)) return true;
     current =
       typeof current === "object" && current !== null && "cause" in current
         ? current.cause
@@ -136,12 +139,10 @@ export function isSpoolableDatabaseError(error: unknown): boolean {
   return false;
 }
 
-export function markPostgresUnavailable(error: unknown): unknown {
-  if (isDatabaseUnavailableError(error)) return error;
-  if (isUnavailablePgError(error) || isUnavailablePoolError(error)) {
-    return new DatabaseUnavailableError("database unavailable", { cause: error });
+export function markPostgresUnavailable(error: unknown): void {
+  if (error instanceof Error && (isUnavailablePgError(error) || isUnavailablePoolError(error))) {
+    postgresOutages.add(error);
   }
-  return error;
 }
 
 function isUnavailablePoolError(error: unknown): boolean {

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Pool } from "pg";
 import type { PoolClient, QueryResultRow } from "pg";
-import { DatabaseUnavailableError } from "../../errors.js";
+import { DatabaseUnavailableError, markPostgresUnavailable } from "../../errors.js";
 import { reportFailure } from "../../../failures/index.js";
 import { errorForLog } from "../../../logger.js";
 
@@ -51,14 +51,17 @@ export class PostgresPool extends Pool {
     this.connect = observe(this.connect, (started) => {
       const phase = this.queryPhase.getStore();
       return (error) => {
-        if (error) this.failure(error, "acquire", started);
-        else if (phase !== undefined) phase.value = "query";
+        if (error) {
+          markPostgresUnavailable(error);
+          this.failure(error, "acquire", started);
+        } else if (phase !== undefined) phase.value = "query";
       };
     });
     this.on("connect", (client) => {
       // oxlint-disable-next-line typescript-eslint/unbound-method
       client.query = observe(client.query, (started, args) => (error) => {
         if (!error) return;
+        markPostgresUnavailable(error);
         if (isReadTimeout(error)) this.unusableClients.add(client);
         this.failure(error, "query", started, queryScrubValues(args));
       });
@@ -80,6 +83,7 @@ export class PostgresPool extends Pool {
     this.on("connect", (client) => {
       client.on("error", (error) => {
         if (idleSince.has(client)) return;
+        markPostgresUnavailable(error);
         // pg can report the same drop twice, once for the server's message and once for the socket.
         const alreadyReported = this.droppedClients.has(client);
         this.droppedClients.add(client);

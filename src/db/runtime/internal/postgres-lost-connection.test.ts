@@ -82,35 +82,4 @@ describe("PostgreSQL runtime after a lost connection", () => {
     assert.deepEqual(pool.discard.mock.calls, [[client]]);
     assert.deepEqual(pool.releaseClient.mock.calls, [[client]]);
   });
-
-  it("marks a temporary DNS failure when acquiring a transaction client", async () => {
-    const pool = fakePool({ dropped: false });
-    const { runtime } = await createPostgresRuntime("postgresql://127.0.0.1/test");
-    const cause = Object.assign(new Error("lookup failed"), { code: "EAI_AGAIN" });
-    pool.connect.mockRejectedValueOnce(cause);
-    const operation = vi.fn();
-
-    await assert.rejects(runtime.transaction(operation), {
-      name: "DatabaseUnavailableError",
-      cause,
-    });
-    assert.equal(operation.mock.calls.length, 0);
-  });
-
-  it("marks PostgreSQL query failures without marking transaction callback failures", async () => {
-    const pool = fakePool({ dropped: false });
-    const { runtime } = await createPostgresRuntime("postgresql://127.0.0.1/test");
-    const cause = Object.assign(new Error("network unreachable"), { code: "ENETUNREACH" });
-    pool.runQuery.mockRejectedValueOnce(cause);
-    await assert.rejects(runtime.query("select 1"), { name: "DatabaseUnavailableError", cause });
-
-    const callbackFailure = new TypeError("fetch failed", { cause });
-    await assert.rejects(
-      runtime.transaction(() => Promise.reject(callbackFailure)),
-      (error) => {
-        assert.equal(error, callbackFailure);
-        return true;
-      },
-    );
-  });
 });

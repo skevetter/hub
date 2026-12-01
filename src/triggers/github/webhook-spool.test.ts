@@ -51,7 +51,7 @@ describe("GitHub webhook disk spool", () => {
       const { path, spool } = await fixture();
       const endpoint = source(spool, {
         accept: async () => {
-          throw markPostgresUnavailable(pgError(code));
+          throw databaseDriverOutage(code);
         },
       });
       assert.equal((await endpoint.handle(request("startup"))).status, 200);
@@ -66,7 +66,7 @@ describe("GitHub webhook disk spool", () => {
       assert.ok(await spool.append(delivery("db-starting")));
       const clock = captureTimers();
       const accept = vi.fn(async () => {
-        throw markPostgresUnavailable(pgError(code));
+        throw databaseDriverOutage(code);
       });
       const endpoint = source(spool, { replay: true, accept });
       await endpoint.start(async () => undefined);
@@ -761,11 +761,9 @@ describe("GitHub spool database availability classification", () => {
   ])("recognizes %s only after the PostgreSQL boundary marks it", (code) => {
     const error = pgError(code);
     assert.equal(isSpoolableDatabaseError(error), false);
-    const outage = markPostgresUnavailable(error);
-    assert.ok(outage instanceof DatabaseUnavailableError);
-    assert.equal(outage.cause, error);
+    markPostgresUnavailable(error);
     assert.ok(
-      isSpoolableDatabaseError(new Error("transaction failed", { cause: { cause: outage } })),
+      isSpoolableDatabaseError(new Error("transaction failed", { cause: { cause: error } })),
     );
   });
 
@@ -786,22 +784,16 @@ describe("GitHub spool database availability classification", () => {
   ])("recognizes a wrapped pool failure: %s", (message) => {
     const error = new Error(message);
     assert.equal(isSpoolableDatabaseError(new Error("fetch failed", { cause: error })), false);
-    assert.ok(
-      isSpoolableDatabaseError(
-        new Error("query failed", { cause: markPostgresUnavailable(error) }),
-      ),
-    );
+    markPostgresUnavailable(error);
+    assert.ok(isSpoolableDatabaseError(new Error("query failed", { cause: error })));
   });
 
   it.each(["42P01", "23505", "40001", "40P01", "28P01"])(
     "keeps %s distinct from availability errors",
     (code) => {
-      assert.equal(
-        isSpoolableDatabaseError(
-          markPostgresUnavailable(Object.assign(new Error("connection timeout"), { code })),
-        ),
-        false,
-      );
+      const error = Object.assign(new Error("connection timeout"), { code });
+      markPostgresUnavailable(error);
+      assert.equal(isSpoolableDatabaseError(error), false);
       assert.equal(isSpoolableDatabaseError(new TypeError("unexpected state")), false);
     },
   );
@@ -939,6 +931,12 @@ function nameFor(deliveryId: string): string {
 
 function pgError(code: string): Error {
   return Object.assign(new Error("driver failure"), { code });
+}
+
+function databaseDriverOutage(code: string): Error {
+  const error = pgError(code);
+  markPostgresUnavailable(error);
+  return error;
 }
 
 function appendHold() {
