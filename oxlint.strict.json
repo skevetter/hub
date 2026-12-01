@@ -13,6 +13,7 @@
     ],
     "sonarjs/cognitive-complexity": ["error", 15],
     "hub-strict/max-return-values": ["error", { "max": 3 }],
+    "default-case": "error",
     "typescript/switch-exhaustiveness-check": "error",
     "typescript/only-throw-error": "error",
     "typescript/return-await": "error",

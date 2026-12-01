@@ -2243,8 +2243,9 @@ function assertIdleRefreshEvent(
     case "turn_started":
     case "attention_required":
       return;
+    default:
+      assertNeverAgentStreamEvent(event);
   }
-  assertNeverAgentStreamEvent(event);
 }
 
 function finishExecutionToolCall(event: DaemonAgentStreamEvent) {
