@@ -36,12 +36,31 @@ function DialogOverlay({
   );
 }
 
+/**
+ * Radix moves focus around a short dialog without scrolling, so Tab can land on a control that sits
+ * below the visible part of a scrolling dialog. Bring a keyboard-focused control into view.
+ */
+function scrollFocusIntoView(event: React.FocusEvent<HTMLDivElement>) {
+  const { target } = event;
+  if (target instanceof HTMLElement && target.matches(":focus-visible")) {
+    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+}
+
 function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & { showCloseButton?: boolean }) {
+  const handleFocus = React.useCallback(
+    (event: React.FocusEvent<HTMLDivElement>) => {
+      onFocus?.(event);
+      scrollFocusIntoView(event);
+    },
+    [onFocus],
+  );
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -55,6 +74,7 @@ function DialogContent({
           className,
         )}
         {...props}
+        onFocus={handleFocus}
       >
         {children}
         {showCloseButton ? (

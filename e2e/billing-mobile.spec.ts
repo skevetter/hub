@@ -1,3 +1,4 @@
+import { expect } from "@playwright/test";
 import { test } from "./app.js";
 
 // A customer first meets the Free plan card. The upgrade picker must not push the page sideways
@@ -25,5 +26,18 @@ test("the Free plan and its upgrade picker fit a phone", async ({ hub, page }) =
   await test.step("the plan picker fits the viewport", async () => {
     await hub.expectPlanPickerFitsPhone("owner");
     await page.screenshot({ path: `${SCREENSHOT_DIR}/02-plan-picker.png`, fullPage: true });
+  });
+
+  await test.step("Tab to Subscribe scrolls it into view on a short phone", async () => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const dialog = page.getByRole("dialog");
+    const subscribe = dialog.getByRole("button", { name: "Subscribe to Pro" });
+    await dialog.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await dialog.getByRole("button", { name: "Close" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(subscribe).toBeFocused();
+    await expect(subscribe).toBeInViewport();
   });
 });
