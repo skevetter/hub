@@ -103,18 +103,29 @@ export async function focusRing(
   });
 }
 
-/** WCAG contrast ratio of two computed `rgb()` colours. */
+function opaqueChannels(color: string): [number, number, number] {
+  const channels = (color.match(/[\d.]+/gu) ?? []).map(Number);
+  const [red, green, blue, alpha = 1] = channels;
+  if (red === undefined || green === undefined || blue === undefined || alpha < 1) {
+    throw new Error(`Expected an opaque rgb() colour, got ${color}`);
+  }
+  return [red, green, blue];
+}
+
+function relativeLuminance(color: string): number {
+  const [red, green, blue] = opaqueChannels(color).map((channel) => {
+    const unit = channel / 255;
+    return unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * (red ?? 0) + 0.7152 * (green ?? 0) + 0.0722 * (blue ?? 0);
+}
+
+/** WCAG contrast ratio of two computed opaque `rgb()` colours. */
 export function contrastRatio(first: string, second: string): number {
-  const luminance = (color: string) => {
-    const [red = 0, green = 0, blue = 0] = (color.match(/[\d.]+/gu) ?? []).slice(0, 3).map(Number);
-    const linear = [red, green, blue].map((channel) => {
-      const unit = channel / 255;
-      return unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * (linear[0] ?? 0) + 0.7152 * (linear[1] ?? 0) + 0.0722 * (linear[2] ?? 0);
-  };
-  const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a);
-  return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
+  const [light = 0, dark = 0] = [relativeLuminance(first), relativeLuminance(second)].sort(
+    (left, right) => right - left,
+  );
+  return (light + 0.05) / (dark + 0.05);
 }
 
 export async function expectNoSidewaysScroll(page: Page) {
