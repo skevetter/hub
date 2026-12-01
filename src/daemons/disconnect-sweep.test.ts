@@ -1,21 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DaemonRecord } from "../db/types.js";
-import { sweepDisconnectedDaemons } from "./disconnect-sweep.js";
+import { DisconnectSweep } from "./disconnect-sweep.js";
 
 const MINUTE = 60_000;
 const GRACE = 15 * MINUTE;
-const BOOT = 30 * MINUTE;
-const DISCONNECT = BOOT + MINUTE;
+const START = 1_000 * MINUTE;
 
 type Presence = Pick<DaemonRecord, "presence" | "disconnectedAt">;
 
-function fixture() {
+function fixture(daemonPresence: Presence = { presence: "connected", disconnectedAt: null }) {
   const executions = new Map<string, string | null>([
     ["first", "daemon"],
     ["second", "daemon"],
   ]);
-  const daemon: Presence = { presence: "offline", disconnectedAt: new Date(DISCONNECT) };
-  const now = vi.fn(() => DISCONNECT + GRACE + MINUTE);
+  const clock = { now: START };
+  const daemon = { ...daemonPresence };
   const database = {
     findPendingAgentExecutions: vi.fn(async () =>
       Array.from(executions, ([id, daemonId]) => ({ id, daemonId })),
@@ -27,26 +26,42 @@ function fixture() {
     executions.delete(id);
   });
   const logger = { warn: vi.fn(), error: vi.fn() };
-  return {
-    executions,
-    daemon,
-    options: { database, hasConnection, failExecution, graceMs: GRACE, bootAt: BOOT, now, logger },
+  const timers: Array<() => Promise<void>> = [];
+  const options = {
+    database,
+    hasConnection,
+    failExecution,
+    graceMs: GRACE,
+    now: () => clock.now,
+    logger,
+    schedule: vi.fn((callback: () => Promise<void>) => {
+      timers.push(callback);
+      return () => undefined;
+    }),
   };
+  return { executions, daemon, clock, timers, options, sweep: new DisconnectSweep(options) };
 }
 
 describe("disconnected daemon sweep", () => {
-  it("keeps runs before grace elapses", async () => {
-    const { options } = fixture();
-    options.now.mockReturnValue(DISCONNECT + GRACE - 1);
-    await sweepDisconnectedDaemons(options);
+  it("starts the grace at the first sweep that sees the daemon without a connection", async () => {
+    const { clock, options, sweep } = fixture();
+    await sweep.sweep();
+    clock.now = START + GRACE - 1;
+    await sweep.sweep();
     expect(options.failExecution).not.toHaveBeenCalled();
     expect(options.logger.warn).not.toHaveBeenCalled();
+
+    clock.now = START + GRACE;
+    await sweep.sweep();
+    expect(options.failExecution).toHaveBeenCalledTimes(2);
   });
 
   it("fails both runs once and logs one warning for the daemon", async () => {
-    const { options } = fixture();
-    await sweepDisconnectedDaemons(options);
-    await sweepDisconnectedDaemons(options);
+    const { clock, options, sweep } = fixture();
+    await sweep.sweep();
+    clock.now = START + GRACE + MINUTE;
+    await sweep.sweep();
+    await sweep.sweep();
     expect(options.failExecution.mock.calls).toEqual([
       ["first", "daemon"],
       ["second", "daemon"],
@@ -57,67 +72,141 @@ describe("disconnected daemon sweep", () => {
     );
   });
 
-  it("keeps runs with a live connection even if the row reports an old outage", async () => {
-    const { options } = fixture();
+  it("does not count an old stored outage from before this process saw it", async () => {
+    const { clock, daemon, options, sweep } = fixture();
+    daemon.presence = "offline";
+    daemon.disconnectedAt = new Date(START - 2 * GRACE);
+    await sweep.sweep();
+    expect(options.failExecution).not.toHaveBeenCalled();
+
+    clock.now = START + GRACE;
+    await sweep.sweep();
+    expect(options.failExecution).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts at a stored disconnect that is later than the first observation", async () => {
+    const { clock, daemon, options, sweep } = fixture();
+    await sweep.sweep();
+    daemon.presence = "offline";
+    daemon.disconnectedAt = new Date(START + 10 * MINUTE);
+    clock.now = START + GRACE;
+    await sweep.sweep();
+    expect(options.failExecution).not.toHaveBeenCalled();
+
+    clock.now = START + 10 * MINUTE + GRACE;
+    await sweep.sweep();
+    expect(options.failExecution).toHaveBeenCalledTimes(2);
+  });
+
+  it("restarts the grace when a connection is seen", async () => {
+    const { clock, options, sweep } = fixture();
+    await sweep.sweep();
+    clock.now = START + 5 * MINUTE;
     options.hasConnection.mockReturnValue(true);
-    await sweepDisconnectedDaemons(options);
+    await sweep.sweep();
+    options.hasConnection.mockReturnValue(false);
+    clock.now = START + 6 * MINUTE;
+    await sweep.sweep();
+
+    clock.now = START + GRACE + 5 * MINUTE;
+    await sweep.sweep();
+    expect(options.failExecution).not.toHaveBeenCalled();
+    clock.now = START + GRACE + 6 * MINUTE;
+    await sweep.sweep();
+    expect(options.failExecution).toHaveBeenCalledTimes(2);
+  });
+
+  it("forgets daemons that no longer have pending runs", async () => {
+    const { clock, executions, options, sweep } = fixture();
+    await sweep.sweep();
+    const held = new Map(executions);
+    executions.clear();
+    clock.now = START + 10 * MINUTE;
+    await sweep.sweep();
+    for (const [id, daemonId] of held) executions.set(id, daemonId);
+
+    clock.now = START + GRACE;
+    await sweep.sweep();
     expect(options.failExecution).not.toHaveBeenCalled();
   });
 
-  it.each(["offline", "connected"] as const)(
-    "starts the grace at Hub boot for a stale %s row",
-    async (presence) => {
-      const { daemon, options } = fixture();
-      daemon.presence = presence;
-      daemon.disconnectedAt = new Date(BOOT - GRACE);
-      options.now.mockReturnValue(BOOT + GRACE - 1);
-      await sweepDisconnectedDaemons(options);
-      expect(options.failExecution).not.toHaveBeenCalled();
-
-      options.now.mockReturnValue(BOOT + GRACE);
-      await sweepDisconnectedDaemons(options);
-      expect(options.failExecution).toHaveBeenCalledTimes(2);
-    },
-  );
-
-  it("rechecks the daemon and its live connection before failing runs", async () => {
-    const { daemon, options } = fixture();
-    options.database.findDaemonById.mockResolvedValueOnce(daemon).mockResolvedValueOnce({
-      ...daemon,
-      disconnectedAt: new Date(options.now()),
-    });
-    await sweepDisconnectedDaemons(options);
+  it("re-checks the daemon before each run so a reconnect after the first check saves them", async () => {
+    const { clock, options, sweep } = fixture();
+    await sweep.sweep();
+    clock.now = START + GRACE;
+    options.hasConnection.mockReturnValueOnce(false).mockReturnValue(true);
+    await sweep.sweep();
+    expect(options.logger.warn).toHaveBeenCalledOnce();
     expect(options.failExecution).not.toHaveBeenCalled();
-
-    options.hasConnection.mockReturnValueOnce(false).mockReturnValueOnce(true);
-    await sweepDisconnectedDaemons(options);
-    expect(options.failExecution).not.toHaveBeenCalled();
-    expect(options.logger.warn).not.toHaveBeenCalled();
   });
 
   it("skips unassigned runs and missing daemons and continues after a failure", async () => {
-    const { daemon, executions, options } = fixture();
+    const { clock, executions, options, sweep } = fixture();
     executions.set("unassigned", null);
     executions.set("missing", "missing");
     options.database.findDaemonById.mockImplementation(async (id) =>
-      id === "daemon" ? daemon : undefined,
+      id === "daemon" ? { presence: "connected", disconnectedAt: null } : undefined,
     );
     const error = new Error("write failed");
     options.failExecution.mockRejectedValueOnce(error);
-    await sweepDisconnectedDaemons(options);
+    await sweep.sweep();
+    clock.now = START + GRACE;
+    await sweep.sweep();
 
     expect(options.failExecution.mock.calls).toEqual([
       ["first", "daemon"],
       ["second", "daemon"],
     ]);
-    expect(options.database.findDaemonById.mock.calls).toEqual([
-      ["daemon"],
-      ["daemon"],
-      ["missing"],
-    ]);
     expect(options.logger.error).toHaveBeenCalledExactlyOnceWith(
       { err: error, daemonId: "daemon", executionId: "first" },
       "failed to settle offline run",
     );
+  });
+
+  it("settles runs together so one held run does not delay the others", async () => {
+    const { clock, options, sweep } = fixture();
+    await sweep.sweep();
+    clock.now = START + GRACE;
+    options.failExecution.mockImplementationOnce(() => new Promise<void>(() => undefined));
+    const held = sweep.sweep();
+    await vi.waitFor(() => expect(options.failExecution).toHaveBeenCalledTimes(2));
+    void held;
+  });
+
+  it("reschedules after a sweep ends and drains a running sweep on stop", async () => {
+    const { timers, options, sweep } = fixture();
+    sweep.start();
+    sweep.start();
+    expect(timers).toHaveLength(1);
+
+    let release = () => {};
+    options.database.findPendingAgentExecutions.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve([]))),
+    );
+    const firing = timers[0]?.();
+    await vi.waitFor(() => expect(options.database.findPendingAgentExecutions).toHaveBeenCalled());
+    expect(timers).toHaveLength(1);
+
+    let stopped = false;
+    const stopping = sweep.stop().then(() => (stopped = true));
+    await Promise.resolve();
+    expect(stopped).toBe(false);
+    release();
+    await Promise.all([firing, stopping]);
+    expect(stopped).toBe(true);
+    expect(timers).toHaveLength(1);
+  });
+
+  it("logs a failed sweep and keeps running", async () => {
+    const { timers, options, sweep } = fixture();
+    const error = new Error("database down");
+    options.database.findPendingAgentExecutions.mockRejectedValueOnce(error);
+    sweep.start();
+    await timers[0]?.();
+    expect(options.logger.error).toHaveBeenCalledExactlyOnceWith(
+      { err: error },
+      "disconnect sweep failed",
+    );
+    expect(timers).toHaveLength(2);
   });
 });

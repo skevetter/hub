@@ -440,7 +440,7 @@ function createRuntimeLifecycle(
         daemonModule?.lifecycle.recoverAgentExecutionDeadlines(),
         daemonModule?.lifecycle.recoverPendingHubActions(),
       ]);
-      daemonModule?.lifecycle.startStopInterruptRecovery();
+      daemonModule?.lifecycle.startPeriodicRecovery();
       if (interactiveSessions !== null) await interactiveSessions.begin();
       workflowEngine.start();
       activeSources = [

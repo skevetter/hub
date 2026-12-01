@@ -70,8 +70,12 @@ receives HTTP 403. An out-of-organization run returns HTTP 404.
 
 If the daemon reconnects within the grace period and the run is still active,
 Hub resumes the run. Otherwise, Hub fails it with `daemon_disconnected` once
-the grace period has elapsed. The grace period starts at the later of the
-disconnect time and Hub startup. The run's normal deadlines still apply.
+the daemon has had no usable connection for the whole grace period. Hub checks
+once a minute and starts the count at the later of the stored disconnect time
+and the first check that found the daemon without a connection. A Hub restart
+therefore restarts the count, and a run can fail up to a minute after the grace
+period ends. A connected daemon that cannot take new runs counts as having no
+usable connection. The run's normal deadlines still apply.
 
 `PASEO_HUB_DAEMON_DISCONNECT_GRACE_MINUTES` defaults to 15 when unset or blank.
 Set it to a whole number from 1 to 60 minutes, or to `0` to turn this off.
