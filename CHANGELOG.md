@@ -24,9 +24,13 @@
 
 ### Fixed
 
+- Requests to `/.well-known/*` that ask for JSON now get a JSON 404 instead of a 406 from the page router, so OAuth discovery probes see "not supported" rather than a server error.
+
 - Database migrations run on their own connection with no statement timeout, so a migration statement that takes longer than three seconds is no longer cancelled at startup. Machines that start together migrate one at a time. A machine stops waiting for another machine's migration after five minutes, set with `PASEO_HUB_DATABASE_MIGRATION_LOCK_WAIT_MS`. See [database pool](docs/database-pool.md).
 
 - The workflow worker does less database work when idle. Runs waiting for an offline daemon resume when it reconnects and still time out at their deadlines.
+
+- An idle Hub reads the database about half as often. The worker checks for overdue deadlines and lost wakeups every 5 seconds instead of every tick, looks for unsent completion notifications every second, and the schedule clock skips the database until a schedule is due. A deadline or a lost wakeup is noticed up to 5 seconds later.
 
 - Failed Slack, Discord, and GitHub completion notifications wait for the provider's `Retry-After` or a longer backoff with jitter. Hub stops after eight attempts, or immediately if the provider rejects the request permanently.
 

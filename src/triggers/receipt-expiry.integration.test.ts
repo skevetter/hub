@@ -33,7 +33,7 @@ import { notificationYaml, thread } from "./github-notifications/test-fixture.js
 import { createLinearWebhookSource } from "./linear/webhook.js";
 import { createLinearTriggerProvider } from "./linear/provider.js";
 import { createManualRunProvider } from "./manual/provider.js";
-import { ScheduleOccurrenceConflict } from "./schedule/internal/repository.js";
+import { ScheduleOccurrenceConflict, ScheduleRepository } from "./schedule/internal/repository.js";
 import { scheduleYaml } from "./schedule/test-fixture.js";
 import { createSlackEventSource } from "./slack/source/index.js";
 import { createSlackWebhookSource } from "./slack/webhook.js";
@@ -764,7 +764,8 @@ run:
       "update trigger_schedules set next_at = $2, active_run_id = null where trigger_id = $1",
       [trigger.id, due],
     );
-    assert.equal(await database.schedules.tick(due), 0);
+    // The SQL edits above bypass the repository, so each tick uses one that has no remembered state.
+    assert.equal(await new ScheduleRepository(runtime).tick(due), 0);
     assert.deepEqual(
       (await database.findTriggerRunsByProviderEventReceiptId(receipt.id)).map(({ id }) => id),
       [original.id],
@@ -774,7 +775,7 @@ run:
       [trigger.id, due],
     );
     await runtime.query("delete from trigger_runs where id = $1", [original.id]);
-    await assert.rejects(database.schedules.tick(due), ScheduleOccurrenceConflict);
+    await assert.rejects(new ScheduleRepository(runtime).tick(due), ScheduleOccurrenceConflict);
     assert.deepEqual(await database.findTriggerRunsByProviderEventReceiptId(receipt.id), []);
   });
 

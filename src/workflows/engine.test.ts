@@ -478,6 +478,7 @@ run:
       entitlements: fixture.entitlements,
       providers: [providerMatch(fixture.configuration, fixture.revisionId)],
       workerIntervalMs: 10,
+      maintenanceIntervalMs: 10,
       logger: createLogger(stream),
       dispatchLaunchMachineIntent: async (intent) => {
         const execution = await fixture.database.findAgentExecutionByWorkflowStepRunId(
@@ -502,6 +503,134 @@ run:
       });
     } finally {
       process.off("unhandledRejection", onUnhandled);
+      await engine.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("claims on every tick but recovers on slower clocks, and processAvailable runs everything", async () => {
+    vi.useFakeTimers();
+    const fixture = await workflowFixture();
+    const { database } = fixture;
+    const claims = vi.spyOn(database, "claimWorkflowWakeup");
+    const deadlines = vi.spyOn(database, "recoverWorkflowDeadlines");
+    const wakeups = vi.spyOn(database, "recoverWorkflowWakeups");
+    const notifications = vi.spyOn(database, "claimPendingWorkflowRunTerminalNotification");
+    const { engine } = createDurableWorkflowHandler({
+      database,
+      entitlements: fixture.entitlements,
+      providers: [providerMatch(fixture.configuration, fixture.revisionId)],
+      workerIntervalMs: 10,
+      maintenanceIntervalMs: 100,
+      terminalRecoveryIntervalMs: 50,
+    });
+    try {
+      engine.start();
+      await vi.advanceTimersByTimeAsync(200);
+      assert.ok(claims.mock.calls.length >= 18, `claims ${claims.mock.calls.length}`);
+      assert.ok(deadlines.mock.calls.length >= 2, `deadlines ${deadlines.mock.calls.length}`);
+      assert.ok(deadlines.mock.calls.length <= 3, `deadlines ${deadlines.mock.calls.length}`);
+      assert.equal(wakeups.mock.calls.length, deadlines.mock.calls.length);
+      assert.ok(notifications.mock.calls.length >= 4, `notices ${notifications.mock.calls.length}`);
+      assert.ok(notifications.mock.calls.length <= 6, `notices ${notifications.mock.calls.length}`);
+      const before = [deadlines, wakeups, notifications].map((spy) => spy.mock.calls.length);
+      await engine.processAvailable();
+      const after = [deadlines, wakeups, notifications].map((spy) => spy.mock.calls.length);
+      assert.deepEqual(
+        after.map((count, index) => count - before[index]!),
+        [1, 1, 1],
+      );
+    } finally {
+      await engine.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("recovers on the next tick after a cycle claimed a wakeup, even between maintenance runs", async () => {
+    vi.useFakeTimers();
+    const fixture = await workflowFixture();
+    const deadlines = vi.spyOn(fixture.database, "recoverWorkflowDeadlines");
+    const { handler, engine } = idleWorkerEngine(fixture);
+    try {
+      engine.start();
+      await vi.advanceTimersByTimeAsync(0);
+      await handler(fixture.trigger("run"));
+      const first = deadlines.mock.calls.length;
+      for (let tick = 0; tick < 10 && deadlines.mock.calls.length === first; tick += 1) {
+        await vi.advanceTimersByTimeAsync(10);
+      }
+      assert.ok(deadlines.mock.calls.length > first, "no recovery after the claimed wakeup");
+    } finally {
+      await engine.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("recovers on the next tick even when a later claim in the cycle fails", async () => {
+    vi.useFakeTimers();
+    const fixture = await workflowFixture();
+    const { database } = fixture;
+    const deadlines = vi.spyOn(database, "recoverWorkflowDeadlines");
+    const realClaim = database.claimWorkflowWakeup.bind(database);
+    let claimedOne = false;
+    let failed = false;
+    vi.spyOn(database, "claimWorkflowWakeup").mockImplementation(async (...args) => {
+      const wakeup = await realClaim(...args);
+      if (wakeup !== undefined) {
+        claimedOne = true;
+        return wakeup;
+      }
+      if (claimedOne && !failed) {
+        failed = true;
+        throw new Error("claim failed");
+      }
+      return wakeup;
+    });
+    const { handler, engine } = idleWorkerEngine(fixture);
+    try {
+      engine.start();
+      await vi.advanceTimersByTimeAsync(0);
+      await handler(fixture.trigger("run"));
+      for (let tick = 0; tick < 10; tick += 1) {
+        await vi.advanceTimersByTimeAsync(10);
+        if (failed) break;
+      }
+      assert.ok(failed, "the claim never failed");
+      const first = deadlines.mock.calls.length;
+      for (let tick = 0; tick < 10 && deadlines.mock.calls.length === first; tick += 1) {
+        await vi.advanceTimersByTimeAsync(10);
+      }
+      assert.ok(deadlines.mock.calls.length > first, "no recovery after the failed cycle");
+    } finally {
+      await engine.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("makes processAvailable wait for a cheap tick, then run every recovery step", async () => {
+    vi.useFakeTimers();
+    const fixture = await workflowFixture();
+    const { database } = fixture;
+    const deadlines = vi.spyOn(database, "recoverWorkflowDeadlines");
+    const wakeups = vi.spyOn(database, "recoverWorkflowWakeups");
+    const { engine } = idleWorkerEngine(fixture);
+    try {
+      engine.start();
+      await vi.advanceTimersByTimeAsync(0);
+      const gate = Promise.withResolvers<undefined>();
+      vi.spyOn(database, "claimWorkflowWakeup").mockImplementationOnce(() => gate.promise);
+      await vi.advanceTimersByTimeAsync(10);
+      const before = [deadlines.mock.calls.length, wakeups.mock.calls.length];
+      const full = engine.processAvailable();
+      await vi.advanceTimersByTimeAsync(10);
+      assert.deepEqual([deadlines.mock.calls.length, wakeups.mock.calls.length], before);
+      gate.resolve(undefined);
+      await full;
+      assert.deepEqual(
+        [deadlines.mock.calls.length, wakeups.mock.calls.length],
+        before.map((count) => count + 1),
+      );
+    } finally {
       await engine.stop();
       vi.useRealTimers();
     }
@@ -2550,6 +2679,24 @@ async function assertMaterializedIntent(intent: LaunchMachineIntent, fixture: Fi
       : undefined,
     `trigger-${execution.id}`,
   );
+}
+
+function idleWorkerEngine(fixture: Fixture) {
+  return createDurableWorkflowHandler({
+    database: fixture.database,
+    entitlements: fixture.entitlements,
+    providers: [providerMatch(fixture.configuration, fixture.revisionId)],
+    workerIntervalMs: 10,
+    maintenanceIntervalMs: 60_000,
+    terminalRecoveryIntervalMs: 60_000,
+    dispatchLaunchMachineIntent: async (intent) => {
+      const execution = await fixture.database.findAgentExecutionByWorkflowStepRunId(
+        intent.workflowStepRunId!,
+      );
+      if (execution === undefined) throw new Error("workflow execution was not persisted");
+      return { execution };
+    },
+  });
 }
 
 function engineFor(

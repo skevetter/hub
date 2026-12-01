@@ -59,6 +59,75 @@ export async function hitExtent(link: Locator): Promise<{ width: number; height:
   });
 }
 
+/**
+ * Tabs to the link and returns where its focus ring is drawn, outline offset and width included,
+ * with the ring colour, the nearest painted background behind the link and the box of its nav.
+ */
+export async function focusRing(
+  page: Page,
+  link: Locator,
+): Promise<{
+  top: number;
+  left: number;
+  right: number;
+  bottom: number;
+  width: number;
+  color: string;
+  background: string;
+  frame: { top: number; left: number; right: number; bottom: number };
+}> {
+  for (let press = 0; press < 12; press += 1) {
+    if (await link.evaluate((element) => element === document.activeElement)) break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(link).toBeFocused();
+  return link.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    const grow = Number.parseFloat(style.outlineOffset) + Number.parseFloat(style.outlineWidth);
+    let surface: Element | null = element;
+    while (surface !== null && getComputedStyle(surface).backgroundColor === "rgba(0, 0, 0, 0)") {
+      surface = surface.parentElement;
+    }
+    const frame = (element.closest("nav") ?? element).getBoundingClientRect();
+    return {
+      top: box.top - grow,
+      left: box.left - grow,
+      right: box.right + grow,
+      bottom: box.bottom + grow,
+      frame: { top: frame.top, left: frame.left, right: frame.right, bottom: frame.bottom },
+      width: Number.parseFloat(style.outlineWidth),
+      color: style.outlineColor,
+      background: surface === null ? "" : getComputedStyle(surface).backgroundColor,
+    };
+  });
+}
+
+function opaqueChannels(color: string): [number, number, number] {
+  const channels = (color.match(/[\d.]+/gu) ?? []).map(Number);
+  const [red, green, blue, alpha = 1] = channels;
+  if (red === undefined || green === undefined || blue === undefined || alpha < 1) {
+    throw new Error(`Expected an opaque rgb() colour, got ${color}`);
+  }
+  return [red, green, blue];
+}
+
+function relativeLuminance(color: string): number {
+  const [red, green, blue] = opaqueChannels(color).map((channel) => {
+    const unit = channel / 255;
+    return unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * (red ?? 0) + 0.7152 * (green ?? 0) + 0.0722 * (blue ?? 0);
+}
+
+/** WCAG contrast ratio of two computed opaque `rgb()` colours. */
+export function contrastRatio(first: string, second: string): number {
+  const [light = 0, dark = 0] = [relativeLuminance(first), relativeLuminance(second)].sort(
+    (left, right) => right - left,
+  );
+  return (light + 0.05) / (dark + 0.05);
+}
+
 export async function expectNoSidewaysScroll(page: Page) {
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
