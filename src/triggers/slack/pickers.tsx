@@ -63,6 +63,15 @@ export function choiceStatus(choices: Choices): string {
   return partial;
 }
 
+export function channelPickerOptions(channels: SlackPickerChoices["channels"] | undefined) {
+  return (channels ?? []).map((channel) => ({
+    value: channel.id,
+    label: channel.name,
+    keywords: [channel.name],
+    detail: channel.id,
+  }));
+}
+
 function useOptions(choices: Choices) {
   const available = typeof choices === "object" ? choices : undefined;
   const workspace = available?.workspace;
@@ -71,16 +80,7 @@ function useOptions(choices: Choices) {
     () => (workspace ? [{ value: workspace.id, label: workspace.name }] : []),
     [workspace],
   );
-  const channelOptions = useMemo(
-    () =>
-      (channels ?? []).map((channel) => ({
-        value: channel.id,
-        label: channel.name,
-        keywords: [channel.id],
-        detail: channel.id,
-      })),
-    [channels],
-  );
+  const channelOptions = useMemo(() => channelPickerOptions(channels), [channels]);
   return { workspaceOptions, channelOptions };
 }
 

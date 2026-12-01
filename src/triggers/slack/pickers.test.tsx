@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { appendChannel, choiceStatus } from "./pickers.js";
+import { appendChannel, channelPickerOptions, choiceStatus } from "./pickers.js";
 import type { SlackPickerChoices } from "./picker-types.js";
 
 const available: SlackPickerChoices = {
@@ -13,6 +13,12 @@ const available: SlackPickerChoices = {
 };
 
 describe("Slack picker helpers", () => {
+  it("matches a channel name while its stored value remains the ID", () => {
+    const [option] = channelPickerOptions([{ id: "C123", name: "support" }]);
+    assert.equal(option?.value, "C123");
+    assert.ok(option?.keywords.includes("support"));
+  });
+
   it("appends IDs without changing existing lines or adding duplicates", () => {
     assert.equal(appendChannel("", "C1"), "C1");
     assert.equal(appendChannel(" C1 \nC2", "C1"), " C1 \nC2");
