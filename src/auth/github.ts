@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import jwt from "jsonwebtoken";
 import { Octokit } from "octokit";
 import { z } from "zod";
+import { outboundSameOriginFetch } from "../http/outbound-fetch.js";
 import { logger } from "../logger.js";
 import { githubProgressFetch } from "./github-progress-fetch.js";
 import { GITHUB_APP_PERMISSION_VOCABULARY } from "../config/github-authority.js";
@@ -262,7 +263,7 @@ class GitHubAppClient {
   }
 
   private plainOctokit(auth: string, observe?: (response: Response) => void): Octokit {
-    const timed = githubTimeoutFetch(this.options.fetch ?? fetch, this.requestTimeoutMs);
+    const timed = githubTimeoutFetch(this.outboundFetch(), this.requestTimeoutMs);
     const octokit = new Octokit({
       auth,
       request: { fetch: observe === undefined ? timed : observingFetch(timed, observe) },
@@ -276,10 +277,14 @@ class GitHubAppClient {
     if (progress === undefined) return this.plainOctokit(auth);
     return new Octokit({
       auth,
-      request: { fetch: githubProgressFetch(this.options.fetch ?? fetch) },
+      request: { fetch: githubProgressFetch(this.outboundFetch()) },
       retry: { enabled: false },
       throttle: { enabled: false },
     });
+  }
+
+  private outboundFetch(): typeof fetch {
+    return outboundSameOriginFetch(this.options.fetch ?? fetch);
   }
 
   private async createAppJwt(): Promise<string> {
