@@ -314,7 +314,7 @@ function createGitHubReactionFixture() {
     visible: () => visibleGitHubReactions(reactions),
     calls: () => ({
       created: reactions.created.map((reaction) => reaction.content),
-      deleted: reactions.deleted,
+      deleted: [...reactions.deleted],
     }),
   };
 }
@@ -604,6 +604,10 @@ async function captureOfflineNotification<Calls>(args: {
   };
   args.link.connected = true;
   await args.lifecycle.recoverPendingHubActions(TEST_DAEMON_ID);
+  assert.equal(
+    (await args.database.readRunStopDetails(args.run.organizationId, args.run.id))?.cleanupState,
+    "confirmed",
+  );
   return snapshot;
 }
 
