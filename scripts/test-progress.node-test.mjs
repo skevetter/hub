@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { stripVTControlCharacters } from "node:util";
 
 import { ProgressReporter } from "./vitest-progress-reporter.mjs";
 import { PROGRESS_FILE, progressPath, resetProgress, unfinishedFiles } from "./test-progress.mjs";
@@ -143,7 +144,7 @@ test("the Vitest config emits progress, JSON, and human-readable results for a s
     },
   );
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.match(result.stdout, /Test Files\s+1 passed/u);
+  assert.match(stripVTControlCharacters(result.stdout), /Test Files\s+1 passed/u);
   const json = JSON.parse(readFileSync(report, "utf8"));
   assert.equal(json.success, true);
   assert.deepEqual(
