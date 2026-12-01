@@ -196,6 +196,7 @@ test("the More sheet buttons keep their visible text in their accessible name", 
     .getByRole("button", { name: "More" })
     .click();
   const sheet = page.getByRole("dialog", { name: "More" });
-  await expect(sheet.getByRole("button", { name: "Organization" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /Acme.*Organization$/ })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: owner.email })).toBeVisible();
   await expectLabelsContainVisibleText(page);
 });

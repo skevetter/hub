@@ -111,7 +111,7 @@ async function enroll(hub: PaseoHub, profileAdmin?: string) {
 /** The desktop rail, the phone More sheet and the command menu all list Setup destinations. */
 async function expectProfilesDestination(page: Page, shown: boolean) {
   const count = shown ? 1 : 0;
-  const organization = { name: "Organization" } as const;
+  const organization = { name: "Organization", exact: true } as const;
   const profiles = (scope: Locator) => scope.getByRole("link", { name: "Profiles", exact: true });
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(profiles(page.getByRole("navigation", organization))).toHaveCount(count);
