@@ -6,9 +6,9 @@ import { AuthForm } from "../components/app/auth-form.js";
 import { failureMessage } from "../components/app/failure-alert.js";
 import { ErrorSummary } from "./account-states.js";
 import { formValue } from "./account-actions.js";
-import { FormField } from "../components/app/form-field.js";
 import { changePassword, signOut } from "./functions.js";
 import type { AccountState } from "./organization-contract.js";
+import { PasswordFields } from "./password-fields.js";
 import { leaveReader } from "./reader-cache.js";
 
 export function PasswordChangeEntry({
@@ -102,32 +102,7 @@ function PasswordChangeForm({
           secondaryLabel="Sign out"
           onSecondary={onSignOut}
         >
-          <FormField
-            label="Current password"
-            name="currentPassword"
-            id="current-password"
-            kind="password"
-            autoComplete="current-password"
-            required
-          />
-          <FormField
-            label="New password"
-            name="newPassword"
-            id="new-password"
-            kind="password"
-            autoComplete="new-password"
-            minLength={12}
-            required
-          />
-          <FormField
-            label="Confirm new password"
-            name="confirmPassword"
-            id="confirm-password"
-            kind="password"
-            autoComplete="new-password"
-            minLength={12}
-            required
-          />
+          <PasswordFields />
         </AuthForm>
       </AuthCard>
     </AuthLayout>
