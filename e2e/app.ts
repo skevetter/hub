@@ -11,8 +11,10 @@ import { test as base, type TestInfo } from "@playwright/test";
 import { z } from "zod";
 import { PaseoHub, type BuiltApplication, type BuiltApplicationOptions } from "./helpers/hub.js";
 import { SourcePaseo } from "./helpers/source-paseo.js";
-import type { BrowserDiscordEvent } from "../src/e2e/harness/browser-providers.js";
-import type { BrowserProviderScenario } from "../src/e2e/harness/browser-providers.js";
+import type {
+  BrowserDiscordEvent,
+  BrowserProviderScenario,
+} from "../src/e2e/harness/browser-providers.js";
 import type { FixtureBillingProduct } from "../src/e2e/harness/browser-billing.js";
 import { ProjectExternalFacts } from "./helpers/projects/external.js";
 
@@ -110,39 +112,16 @@ class BuiltApplications {
   private readonly sourcePaseos: SourcePaseo[] = [];
 
   async start(options: BuiltApplicationOptions = {}): Promise<BuiltApplication> {
-    const dataDirectory = await mkdtemp(join(tmpdir(), "paseo-e2e-pglite-"));
-    const portLease = await reservePort();
-    const reverseProxyPortLease = options.reverseProxy === true ? await reservePort() : undefined;
-    const port = portLease.port;
-    const reverseProxyPort = reverseProxyPortLease?.port;
-    const tls =
-      options.https === true || options.reverseProxy === true ? await createTestTls() : undefined;
-    const publicPort = reverseProxyPort ?? port;
-    const origin = `${tls === undefined ? "http" : "https"}://127.0.0.1:${publicPort}`;
-    const machineKeyFile = join(tmpdir(), `paseo-e2e-machine-key-${randomUUID()}`);
-    const childEnvironment = applicationEnvironment({
-      dataDirectory,
-      origin,
-      ...(options.reverseProxy === true ? {} : { appUrl: origin }),
-      port,
-      machineKeyFile,
-      ...(options.https === true && tls !== undefined ? { tls } : {}),
-      ...options,
-    });
-    const spawnServer = () =>
-      // Node 24 wasm code GC crash under PGlite: https://github.com/nodejs/node/issues/66366
-      spawn(process.execPath, ["--no-wasm-code-gc", "dist/e2e/harness/browser-child.js"], {
-        cwd: process.cwd(),
-        env: childEnvironment,
-        stdio: ["pipe", "pipe", "pipe", "ipc"],
-      });
-    let server = spawnServer();
+    const prepared = await prepareApplication(options);
+    const { dataDirectory, portLease, reverseProxyPortLease, tls, origin } = prepared;
+    const { machineKeyFile, environment } = prepared;
+    let server = spawnApplicationServer(environment);
     let serverPortHandoff = handoffPortWhenRequested(server, portLease);
     const output: string[] = [];
     const proxy =
       reverseProxyPortLease === undefined || tls === undefined
         ? undefined
-        : await startReverseProxy(reverseProxyPortLease, port, tls);
+        : await startReverseProxy(reverseProxyPortLease, portLease.port, tls);
     const application: RunningApplication = {
       origin,
       machineKey: "",
@@ -155,34 +134,7 @@ class BuiltApplications {
       ...(proxy === undefined ? {} : { proxy }),
       ...(tls === undefined ? {} : { tlsRoot: tls.root }),
       logs: () => output.join(""),
-      deliverDiscord: (event: BrowserDiscordEvent) => deliverDiscord(server, event),
-      setGitHubConfiguration: (input: {
-        repositoryId: number;
-        commitSha: string;
-        files?: readonly { path: string; content: string }[];
-      }) => deliverCommand(server, { type: "github-configuration", ...input }),
-      setBillingProduct: (product: FixtureBillingProduct) =>
-        deliverCommand(server, { type: "billing-product", product }),
-      cancelSubscription: (organizationId: string) =>
-        deliverCommand(server, { type: "billing-cancel-subscription", organizationId }),
-      failNextAccountSetup: () => deliverCommand(server, { type: "fail-next-account-setup" }),
-      accountEmail: async (email, kind) => {
-        const link = await deliverCommandForData(server, {
-          type: "account-email-link",
-          email,
-          kind,
-        });
-        return z.object({ url: z.string().url(), count: z.number().int() }).parse(link);
-      },
-      issueDaemonEnrollment: (verifier: string) =>
-        deliverCommand(server, { type: "daemon-enrollment-token", verifier }),
-      prepareSlackSocketWorkflow: () => deliverCommand(server, { type: "slack-socket-prepare" }),
-      deliverSlackSocketMention: (eventId: string) =>
-        deliverCommand(server, { type: "slack-socket-deliver", eventId }),
-      slackSocketEvidence: async (eventId: string) =>
-        slackSocketEvidenceSchema.parse(
-          await deliverCommandForData(server, { type: "slack-socket-inspect", eventId }),
-        ),
+      ...applicationCommands(() => server),
       query: async (sql, params = []) => {
         const rows = await deliverCommandForData(server, { type: "database-query", sql, params });
         if (!Array.isArray(rows)) throw new Error("database query returned invalid rows");
@@ -195,7 +147,7 @@ class BuiltApplications {
       restart: async () => {
         await stopServer(server);
         await portLease.reacquire();
-        server = spawnServer();
+        server = spawnApplicationServer(environment);
         serverPortHandoff = handoffPortWhenRequested(server, portLease);
         application.server = server;
         await serverPortHandoff;
@@ -244,6 +196,76 @@ class BuiltApplications {
   }
 }
 
+async function prepareApplication(options: BuiltApplicationOptions) {
+  const dataDirectory = await mkdtemp(join(tmpdir(), "paseo-e2e-pglite-"));
+  const portLease = await reservePort();
+  const reverseProxyPortLease = options.reverseProxy === true ? await reservePort() : undefined;
+  const port = portLease.port;
+  const reverseProxyPort = reverseProxyPortLease?.port;
+  const tls =
+    options.https === true || options.reverseProxy === true ? await createTestTls() : undefined;
+  const publicPort = reverseProxyPort ?? port;
+  const origin = `${tls === undefined ? "http" : "https"}://127.0.0.1:${publicPort}`;
+  const machineKeyFile = join(tmpdir(), `paseo-e2e-machine-key-${randomUUID()}`);
+  const environment = applicationEnvironment({
+    dataDirectory,
+    origin,
+    ...(options.reverseProxy === true ? {} : { appUrl: origin }),
+    port,
+    machineKeyFile,
+    ...(options.https === true && tls !== undefined ? { tls } : {}),
+    ...options,
+  });
+  return {
+    dataDirectory,
+    portLease,
+    reverseProxyPortLease,
+    tls,
+    origin,
+    machineKeyFile,
+    environment,
+  };
+}
+
+function spawnApplicationServer(environment: NodeJS.ProcessEnv): ChildProcess {
+  // Node 24 wasm code GC crash under PGlite: https://github.com/nodejs/node/issues/66366
+  return spawn(process.execPath, ["--no-wasm-code-gc", "dist/e2e/harness/browser-child.js"], {
+    cwd: process.cwd(),
+    env: environment,
+    stdio: ["pipe", "pipe", "pipe", "ipc"],
+  });
+}
+
+function applicationCommands(server: () => ChildProcess) {
+  return {
+    deliverDiscord: (event: BrowserDiscordEvent) => deliverDiscord(server(), event),
+    setGitHubConfiguration: (input: Parameters<BuiltApplication["setGitHubConfiguration"]>[0]) =>
+      deliverCommand(server(), { type: "github-configuration", ...input }),
+    setBillingProduct: (product: FixtureBillingProduct) =>
+      deliverCommand(server(), { type: "billing-product", product }),
+    cancelSubscription: (organizationId: string) =>
+      deliverCommand(server(), { type: "billing-cancel-subscription", organizationId }),
+    failNextAccountSetup: () => deliverCommand(server(), { type: "fail-next-account-setup" }),
+    accountEmail: async (email: string, kind: Parameters<BuiltApplication["accountEmail"]>[1]) => {
+      const link = await deliverCommandForData(server(), {
+        type: "account-email-link",
+        email,
+        kind,
+      });
+      return z.object({ url: z.url(), count: z.number().int() }).parse(link);
+    },
+    issueDaemonEnrollment: (verifier: string) =>
+      deliverCommand(server(), { type: "daemon-enrollment-token", verifier }),
+    prepareSlackSocketWorkflow: () => deliverCommand(server(), { type: "slack-socket-prepare" }),
+    deliverSlackSocketMention: (eventId: string) =>
+      deliverCommand(server(), { type: "slack-socket-deliver", eventId }),
+    slackSocketEvidence: async (eventId: string) =>
+      slackSocketEvidenceSchema.parse(
+        await deliverCommandForData(server(), { type: "slack-socket-inspect", eventId }),
+      ),
+  };
+}
+
 interface RunningApplication extends BuiltApplication {
   dataDirectory: string;
   portLeases: readonly PortLease[];
@@ -275,33 +297,18 @@ interface ApplicationEnvironmentInput {
 }
 
 function applicationEnvironment(input: ApplicationEnvironmentInput): NodeJS.ProcessEnv {
-  const browserAuthEnabled = input.browserAuth !== false;
   const environment: NodeJS.ProcessEnv = {
     ...process.env,
     PORT: String(input.port),
     PASEO_HUB_BIND: "127.0.0.1",
-    PASEO_REGISTRATION_MODE:
-      input.registrationMode ?? (input.bootstrap === undefined ? "open" : "invite_only"),
-    PASEO_ORGANIZATION_CREATION:
-      input.organizationCreation ?? (input.bootstrap === undefined ? "open" : "disabled"),
-    PASEO_HUB_AUTH_SECRET: browserAuthEnabled
-      ? "phase-zero-playwright-secret-at-least-32-characters"
-      : `phase-zero-isolated-disabled-auth-${randomUUID()}`,
-    PASEO_BROWSER_AUTH_ENABLED: String(browserAuthEnabled),
-    PASEO_MACHINE_AUTH_ENABLED: String(input.machineAuth !== false),
+    ...applicationAuthVariables(input),
     PASEO_E2E_MACHINE_KEY_FILE: input.machineKeyFile,
     PASEO_E2E_DATABASE_PROFILE: input.databaseProfile ?? "legacy",
     GITHUB_WEBHOOK_SECRET: "phase-zero-webhook-secret",
     PASEO_E2E_SLACK_SIGNING_SECRET: "phase-zero-slack-webhook-secret",
     STRIPE_WEBHOOK_SECRET: "whsec_phase_zero_fixture_secret",
     PASEO_BROWSER_BILLING_SCENARIO: input.billing === true ? "configured" : "unconfigured",
-    PASEO_BROWSER_PROVIDER_SCENARIO:
-      input.providerScenario ??
-      (input.providerConnections === false
-        ? "not-configured"
-        : input.githubApprovalRequired === true
-          ? "approval"
-          : "connected"),
+    PASEO_BROWSER_PROVIDER_SCENARIO: input.providerScenario ?? defaultProviderScenario(input),
     PASEO_BROWSER_PROVIDER_APPS: input.providerApplications === true ? "dynamic" : "static",
     ...(input.reverseProxy === true
       ? { PASEO_HUB_TRUSTED_CLIENT_IP_HEADER: "x-paseo-e2e-client-ip" }
@@ -323,6 +330,26 @@ function applicationEnvironment(input: ApplicationEnvironmentInput): NodeJS.Proc
   if (input.appUrl === undefined) delete environment["PASEO_HUB_APP_URL"];
   else environment["PASEO_HUB_APP_URL"] = input.appUrl;
   return environment;
+}
+
+function applicationAuthVariables(input: ApplicationEnvironmentInput): NodeJS.ProcessEnv {
+  const browserAuthEnabled = input.browserAuth !== false;
+  return {
+    PASEO_REGISTRATION_MODE:
+      input.registrationMode ?? (input.bootstrap === undefined ? "open" : "invite_only"),
+    PASEO_ORGANIZATION_CREATION:
+      input.organizationCreation ?? (input.bootstrap === undefined ? "open" : "disabled"),
+    PASEO_HUB_AUTH_SECRET: browserAuthEnabled
+      ? "phase-zero-playwright-secret-at-least-32-characters"
+      : `phase-zero-isolated-disabled-auth-${randomUUID()}`,
+    PASEO_BROWSER_AUTH_ENABLED: String(browserAuthEnabled),
+    PASEO_MACHINE_AUTH_ENABLED: String(input.machineAuth !== false),
+  };
+}
+
+function defaultProviderScenario(input: ApplicationEnvironmentInput): BrowserProviderScenario {
+  if (input.providerConnections === false) return "not-configured";
+  return input.githubApprovalRequired === true ? "approval" : "connected";
 }
 
 interface TestTls {
