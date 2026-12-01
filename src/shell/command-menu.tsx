@@ -131,7 +131,6 @@ export function CommandSearchButton({ phone = false }: { phone?: boolean }) {
   }
   return (
     <SidebarMenuButton
-      aria-label="Search"
       aria-haspopup="dialog"
       aria-keyshortcuts="Meta+K Control+K"
       tooltip="Search"
@@ -140,7 +139,10 @@ export function CommandSearchButton({ phone = false }: { phone?: boolean }) {
     >
       <Search aria-hidden="true" />
       <span>Search</span>
-      <kbd className="ml-auto font-mono text-xs group-data-[collapsible=icon]:hidden">
+      <kbd
+        aria-hidden="true"
+        className="ml-auto font-mono text-xs group-data-[collapsible=icon]:hidden"
+      >
         {SHORTCUT}
       </kbd>
     </SidebarMenuButton>

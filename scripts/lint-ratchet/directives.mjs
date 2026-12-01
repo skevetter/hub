@@ -64,13 +64,13 @@ function commentLines(range, text) {
 
 function rangeFindings(file, sourceFile, range) {
   const findings = [];
-  commentLines(range, sourceFile.text).forEach((line, index) => {
+  for (const [index, line] of commentLines(range, sourceFile.text).entries()) {
     const kind = DIRECTIVE.exec(index === 0 ? line.text.replace(OPENER, "") : line.text)?.[1];
-    if (kind === undefined) return;
+    if (kind === undefined) continue;
     const row = sourceFile.getLineAndCharacterOfPosition(range.pos + line.offset).line + 1;
     const message = `inline suppression: ${kind}`;
     findings.push({ file, rule: `hub-ratchet(${kind})`, line: row, column: 1, message });
-  });
+  }
   return findings;
 }
 

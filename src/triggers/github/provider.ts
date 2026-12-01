@@ -7,10 +7,10 @@ import {
   UpstreamFailure,
 } from "../../failures/index.js";
 import type { JsonValue } from "../../config/compiler.js";
-import {
-  type TriggerProvider,
-  type TriggerProviderMatch,
-  type TriggerProviderReactionState,
+import type {
+  TriggerProvider,
+  TriggerProviderMatch,
+  TriggerProviderReactionState,
 } from "../index.js";
 import type { GitHubAuth } from "../../auth/github.js";
 import {

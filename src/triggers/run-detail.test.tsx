@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it } from "vitest";
-import { ConnectionPill, RunDetailView, progressMessageLabel } from "./run-detail.js";
+import {
+  ConnectionPill,
+  RunDetailLoading,
+  RunDetailUnavailable,
+  RunDetailView,
+  progressMessageLabel,
+} from "./run-detail.js";
+import { formatAbsolute } from "../components/app/relative-time.js";
 import { timelineRows } from "./run-timeline-view.js";
 import { emptyTimeline, runDetailFixture, runEvent } from "./test-utils/run-detail.js";
 import type { RunDetailSnapshot } from "./run-events.js";
@@ -19,6 +26,34 @@ function splitTechnicalDetails(markup: string) {
 }
 
 describe("run timeline UI", () => {
+  it("titles runs with the trigger name and how and when they started", () => {
+    const scenarios = [
+      { provider: "manual", source: "manual.run", label: "Run now" },
+      { provider: "manual", source: "webhook.received", label: "Webhook" },
+      { provider: "schedule", source: "schedule.tick", label: "Schedule" },
+    ] as const;
+    for (const { provider, source, label } of scenarios) {
+      const startedAt = "2026-11-16T09:00:00.000Z";
+      const detail = {
+        ...runDetailFixture,
+        run: { ...runDetailFixture.run, provider, source, configuredTriggerName: "deploy" },
+        steps: runDetailFixture.steps.map((step) => ({ ...step, startedAt })),
+      };
+      const markup = render(detail);
+      assert.match(markup, /<h1[^>]*>deploy<\/h1>/u);
+      assert.ok(markup.includes(`Started with ${label} on ${formatAbsolute(startedAt)}`));
+    }
+  });
+
+  it("keeps the fallback title while loading or unavailable", () => {
+    assert.match(renderToStaticMarkup(<RunDetailLoading />), /<h1[^>]*>Run detail<\/h1>/u);
+    const markup = renderToStaticMarkup(
+      <RunDetailUnavailable organizationSlug="test" error={undefined} />,
+    );
+    assert.match(markup, /<h1[^>]*>Run detail<\/h1>/u);
+    assert.match(markup, /Run unavailable/u);
+  });
+
   it("shows the stored reply refusal even when the run timeline is off", () => {
     const detail = {
       ...runDetailFixture,
@@ -58,6 +93,22 @@ describe("run timeline UI", () => {
       }),
       /Waiting for daemon/u,
     );
+  });
+
+  it("names a failed or timed out run as the list does, with the exact status beside it", () => {
+    const status = (value: "failed" | "timed_out" | "succeeded") =>
+      render({ ...runDetailFixture, timeline: { ...runDetailFixture.timeline, status: value } });
+    assert.match(status("failed"), /Did not finish.*Failed/u);
+    assert.match(status("timed_out"), /Did not finish.*Timed out/u);
+    assert.doesNotMatch(status("succeeded"), /Did not finish/u);
+  });
+
+  it("writes the finished event's status as a sentence, not the machine value", () => {
+    const [row] = timelineRows(
+      [runEvent(1, "run_finished", { status: "timed_out", failure: "deadline" })],
+      0,
+    );
+    assert.equal(row?.detail, "Timed out - deadline");
   });
 
   it("shows the stopping person's name and the current cleanup outcome", () => {
@@ -184,7 +235,7 @@ describe("run timeline UI", () => {
       ...runDetailFixture,
       run: { ...runDetailFixture.run, provider: "manual", source: "webhook.received" },
     });
-    assert.match(markup, /Webhook - /u);
+    assert.match(markup, /Started with Webhook on /u);
     assert.doesNotMatch(splitTechnicalDetails(markup).facts, />Event<\/dt>/u);
   });
 

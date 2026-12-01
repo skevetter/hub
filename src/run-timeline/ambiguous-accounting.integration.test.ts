@@ -99,8 +99,8 @@ describe.each(backends)("idempotent retained accounting (%s)", (_name, open) => 
       const record = database.recordRunTimelineDrops.bind(database);
       const write = vi
         .spyOn(database, "recordRunTimelineDrops")
-        .mockImplementationOnce(async (...args) => {
-          if (committed) await record(...args);
+        .mockImplementationOnce(async (input) => {
+          if (committed) await record(input);
           throw new Error("Accounting acknowledgement unavailable");
         });
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
@@ -132,10 +132,10 @@ describe.each(backends)("idempotent retained accounting (%s)", (_name, open) => 
         assert.equal(state?.droppedCount, 3);
         assert.equal(state?.sealedSeq, sealed?.sealedSeq);
         assert.deepEqual(
-          write.mock.calls.map((call) => call[2]),
+          write.mock.calls.map(([{ count }]) => count),
           [3, 3],
         );
-        assert.equal(write.mock.calls[0]?.[4], write.mock.calls[1]?.[4]);
+        assert.equal(write.mock.calls[0]?.[0].batchId, write.mock.calls[1]?.[0].batchId);
         const rows = await database.listRunTimelineEvents(ORGANIZATION, run.id, {
           afterSeq: 0,
           limit: 5110,
@@ -189,14 +189,14 @@ describe.each(backends)("idempotent retained accounting (%s)", (_name, open) => 
       const release = Promise.withResolvers<void>();
       const write = vi
         .spyOn(database, "recordRunTimelineDrops")
-        .mockImplementationOnce(async (...args) => {
-          if (committed) await record(...args);
+        .mockImplementationOnce(async (input) => {
+          if (committed) await record(input);
           throw new Error("Accounting acknowledgement unavailable");
         })
-        .mockImplementationOnce(async (...args) => {
+        .mockImplementationOnce(async (input) => {
           entered.resolve();
           await release.promise;
-          return record(...args);
+          return record(input);
         });
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
       const bus = new RunTimelineBus();
@@ -218,7 +218,7 @@ describe.each(backends)("idempotent retained accounting (%s)", (_name, open) => 
           queue.recordDrops(scope, 1);
           assert.equal(await queue.flush(), true);
         }
-        assert.equal(new Set(write.mock.calls.slice(2).map((call) => call[4])).size, 21);
+        assert.equal(new Set(write.mock.calls.slice(2).map(([{ batchId }]) => batchId)).size, 21);
         assert.equal((await database.readRunTimelineState(ORGANIZATION, run.id))?.droppedCount, 63);
         await vi.advanceTimersByTimeAsync(300_000);
         assert.equal(write.mock.calls.length, 23);
@@ -241,10 +241,10 @@ describe.each(backends)("idempotent retained accounting (%s)", (_name, open) => 
           controls.push(queue.run(scope, async () => undefined));
         }
         assert.deepEqual(
-          write.mock.calls.map((call) => call[2]),
+          write.mock.calls.map(([{ count }]) => count),
           [3, 3],
         );
-        assert.equal(write.mock.calls[0]?.[4], write.mock.calls[1]?.[4]);
+        assert.equal(write.mock.calls[0]?.[0].batchId, write.mock.calls[1]?.[0].batchId);
         assert.equal(
           (await database.readRunTimelineState(ORGANIZATION, run.id))?.droppedCount ?? 0,
           committed ? 3 : 0,
@@ -253,10 +253,10 @@ describe.each(backends)("idempotent retained accounting (%s)", (_name, open) => 
         await Promise.all(controls);
         assert.equal(await queue.flush(), true);
         assert.deepEqual(
-          write.mock.calls.map((call) => call[2]),
+          write.mock.calls.map(([{ count }]) => count),
           [3, 3, 40],
         );
-        assert.notEqual(write.mock.calls[0]?.[4], write.mock.calls[2]?.[4]);
+        assert.notEqual(write.mock.calls[0]?.[0].batchId, write.mock.calls[2]?.[0].batchId);
         assert.equal((await database.readRunTimelineState(ORGANIZATION, run.id))?.droppedCount, 43);
         await verifyAdditionalDrops();
       } finally {
