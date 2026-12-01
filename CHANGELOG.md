@@ -28,6 +28,8 @@
 
 - The workflow worker does less database work when idle. Runs waiting for an offline daemon resume when it reconnects and still time out at their deadlines.
 
+- An idle Hub reads the database about half as often. The worker checks for overdue deadlines and lost wakeups every 5 seconds instead of every tick, looks for unsent completion notifications every second, and the schedule clock skips the database until a schedule is due. A deadline or a lost wakeup is noticed up to 5 seconds later.
+
 - Failed Slack, Discord, and GitHub completion notifications wait for the provider's `Retry-After` or a longer backoff with jitter. Hub stops after eight attempts, or immediately if the provider rejects the request permanently.
 
 - Run timelines retain stored history and order configuration evidence by request issuance across delayed reads.
