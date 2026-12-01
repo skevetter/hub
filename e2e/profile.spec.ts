@@ -90,5 +90,5 @@ test("a member changes their own password from the Profile tab", async ({ hub, p
   await signIn.getByLabel("Email").fill(account.email);
   await signIn.getByLabel("Password").fill(replacement);
   await signIn.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Profile", level: 1 })).toBeVisible();
 });

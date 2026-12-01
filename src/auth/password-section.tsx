@@ -10,8 +10,9 @@ import { formValue } from "./account-actions.js";
 import { changePassword } from "./functions.js";
 import { PasswordFields } from "./password-fields.js";
 
-const SAVE_FALLBACK =
-  "Hub did not receive the result. Your password may not have changed; your current one still works until you see a confirmation.";
+const UNCONFIRMED_TITLE = "Password change not confirmed";
+const UNCONFIRMED_MESSAGE =
+  "Hub could not confirm whether your password changed. Sign in again with the new password; if that fails, your current one still works.";
 
 function usePasswordSave() {
   const form = useRef<HTMLFormElement>(null);
@@ -59,9 +60,9 @@ export function PasswordSection() {
       >
         {failed ? (
           <FailureAlert
-            title="Password not changed"
+            title={save.isError ? UNCONFIRMED_TITLE : "Password not changed"}
             error={save.data}
-            fallback={SAVE_FALLBACK}
+            fallback={UNCONFIRMED_MESSAGE}
             focusOnArrival
           />
         ) : null}
