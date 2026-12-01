@@ -17,5 +17,6 @@ COPY --from=build /app/dist/ dist/
 COPY --from=build /app/.output/ .output/
 COPY --from=build /app/drizzle/ drizzle/
 
+USER 1000:1000
 EXPOSE 3000
 CMD ["npm", "start"]
