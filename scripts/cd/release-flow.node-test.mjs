@@ -357,6 +357,9 @@ test("alerts once per commit when a required check timed out", (t) => {
   assert.equal(comments().length, 1);
   notify([{ body: "a person replied", user: { login: "someone" } }]);
   assert.equal(comments().length, 2);
+  push("next fix");
+  notify([{ body: first, user: { login: "github-actions[bot]" } }]);
+  assert.equal(comments().length, 3);
 });
 
 test("main alerts on a timed out check but not when a person cancels the run", () => {
