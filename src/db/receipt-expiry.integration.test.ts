@@ -241,6 +241,8 @@ describe("native receipt writer fences", () => {
         assert.equal(before?.dropped_reason, "trigger_filters_rejected");
         await harness.database.markProviderEventDropped(id, "no_project_route", organizationId);
         break;
+      default:
+        break;
     }
     assert.deepEqual(await counts(harness, id), before);
   });
@@ -464,7 +466,7 @@ it("keeps the original memory-store step when usage reservation cancels the run 
   const consume = database.consumeOrganizationUsage.bind(database);
   const hook = vi.spyOn(database, "consumeOrganizationUsage").mockImplementation(async (usage) => {
     const reserved = await consume(usage);
-    await database.cancelTriggerRun(organizationId, input.triggerRunId);
+    await database.cancelTriggerRun({ organizationId, triggerRunId: input.triggerRunId });
     assert.equal(steps.delete(step.id), true);
     return reserved;
   });
@@ -489,7 +491,7 @@ it.each(["canceled", "running"] as const)(
       .mockImplementation(async (execution) => {
         const inserted = await insert(execution);
         if (status === "canceled")
-          await database.cancelTriggerRun(organizationId, input.triggerRunId);
+          await database.cancelTriggerRun({ organizationId, triggerRunId: input.triggerRunId });
         assert.equal(steps.delete(step.id), true);
         return inserted;
       });

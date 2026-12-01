@@ -37,7 +37,7 @@ function reachedScripts(scripts) {
   while (grew) {
     const text = [...shipped].map((name) => scripts[name]).join("\n");
     const found = Object.keys(scripts).filter((name) => !shipped.has(name) && text.includes(name));
-    found.forEach((name) => shipped.add(name));
+    for (const name of found) shipped.add(name);
     grew = found.length > 0;
   }
   return shipped;
