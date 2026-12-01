@@ -441,27 +441,29 @@ describe("agent execution PostgreSQL repository", () => {
         return { run, execution };
       };
       const first = await start("deadline-partial-a");
+      now = new Date("2026-08-05T12:00:01.000Z");
       const second = await start("deadline-partial-b");
-      now = new Date("2026-08-05T12:00:06.000Z");
+      now = new Date("2026-08-05T12:00:07.000Z");
       await peer.query(
         `create function fail_recovery_for_test() returns trigger language plpgsql as $$
          begin raise exception 'recovery blocked for test'; end $$`,
       );
       await peer.query(
         `create trigger fail_recovery_for_test before update on agent_executions
-         for each row when (old.id = '${second.execution.id}') execute function fail_recovery_for_test()`,
+         for each row when (old.id = '${first.execution.id}') execute function fail_recovery_for_test()`,
       );
-      const recovered = await fixture.database.recoverWorkflowDeadlines(now);
-      assert.deepEqual(recovered, [
-        { triggerRunId: first.run.id, executionIds: [first.execution.id] },
-      ]);
-      assert.equal((await fixture.database.findTriggerRunById(first.run.id))?.status, "timed_out");
-      assert.equal((await fixture.database.findTriggerRunById(second.run.id))?.status, "running");
-      await peer.query("drop trigger fail_recovery_for_test on agent_executions");
       assert.deepEqual(await fixture.database.recoverWorkflowDeadlines(now), [
         { triggerRunId: second.run.id, executionIds: [second.execution.id] },
       ]);
+      assert.equal((await fixture.database.findTriggerRunById(first.run.id))?.status, "running");
+      assert.equal((await fixture.database.findTriggerRunById(second.run.id))?.status, "timed_out");
+      await peer.query("drop trigger fail_recovery_for_test on agent_executions");
+      assert.deepEqual(await fixture.database.recoverWorkflowDeadlines(now), [
+        { triggerRunId: first.run.id, executionIds: [first.execution.id] },
+      ]);
     } finally {
+      await peer.query("drop trigger if exists fail_recovery_for_test on agent_executions");
+      await peer.query("drop function if exists fail_recovery_for_test()");
       await peer.close();
       await fixture.database.close();
     }
