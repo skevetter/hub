@@ -45,6 +45,41 @@ it("acknowledges malformed and rate-limited envelopes without durable intake", a
   });
 });
 
+it("reports rate limits with the team id without logging payload details", async () => {
+  const warn = vi.spyOn(logger, "warn");
+  try {
+    await withSocket(async ({ slack, accept }) => {
+      slack.send({
+        type: "events_api",
+        envelope_id: "rate",
+        payload: { type: "app_rate_limited", team_id: "T1", secret: "private" },
+      });
+      await vi.waitFor(() => expect(slack.acks).toEqual([{ envelope_id: "rate" }]));
+      expect(accept).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(
+        { provider: "slack", operation: "slack.socket.rate_limited", teamId: "T1" },
+        "Slack is delaying events for a workspace",
+      );
+    });
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+it("acks invalid envelopes only when their identifier is bounded", async () => {
+  const report = vi.spyOn(failures, "reportFailure");
+  try {
+    await withSocket(async ({ slack }) => {
+      slack.send({ envelope_id: "x".repeat(255) });
+      slack.send({ envelope_id: "x".repeat(256) });
+      await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(slack.acks).toEqual([{ envelope_id: "x".repeat(255) }]));
+    });
+  } finally {
+    report.mockRestore();
+  }
+});
+
 it("requires explicit retry after Slack disables the link", async () => {
   await withSocket(async ({ slack, source }) => {
     slack.send({ type: "disconnect", reason: "link_disabled" });
