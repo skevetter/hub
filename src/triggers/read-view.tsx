@@ -24,6 +24,7 @@ import {
 } from "./read-runs.js";
 import { TriggerReadSteps } from "./read-steps.js";
 import { TriggerInvocation, canInvokeManually } from "./read-invocation.js";
+import { runNowBlockedReason } from "./run-now-reason.js";
 
 type Trigger = TriggerSnapshot["triggers"][number];
 type TriggerState = NonNullable<Parameters<typeof PageHeader>[0]["status"]>;
@@ -77,7 +78,13 @@ function TriggerReadView({
   const manual = canInvokeManually(trigger.yaml);
   const state = triggerState(trigger);
   const runner = useManualRun(scope);
-  const canRun = manual && state.label === "On";
+  const reason = runNowBlockedReason({
+    enabled: trigger.enabled,
+    manual,
+    noCallers: trigger.draft?.manualNoCallers === true,
+    blockers: trigger.blockers,
+    canManage,
+  });
   const description =
     describeTriggerYaml(trigger.yaml) ??
     `When ${triggerEventClause(trigger.event)}, run the configured action on the configured daemon.`;
@@ -88,7 +95,7 @@ function TriggerReadView({
         title={trigger.name}
         description={description}
         state={state}
-        canRun={canRun}
+        reason={reason}
         canManage={canManage}
         runner={runner}
       />
@@ -107,8 +114,13 @@ function TriggerReadView({
         <TriggerFacts trigger={trigger} />
       </div>
       <StickyActions>
-        <RunStatus scope={scope} run={runner.run} />
-        <RunNowButton canRun={canRun} runner={runner} className="max-md:h-11" />
+        <RunStatus scope={scope} run={runner.run} reason={reason} id="run-reason-phone" />
+        <RunNowButton
+          reason={reason}
+          reasonId="run-reason-phone"
+          runner={runner}
+          className="max-md:h-11"
+        />
       </StickyActions>
     </>
   );
@@ -121,7 +133,7 @@ function TriggerReadHeader({
   title,
   description,
   state,
-  canRun,
+  reason,
   canManage,
   runner,
 }: {
@@ -129,7 +141,7 @@ function TriggerReadHeader({
   title: string;
   description: string;
   state: TriggerState;
-  canRun: boolean;
+  reason: string | null;
   canManage: boolean;
   runner: ManualRun;
 }) {
@@ -138,7 +150,12 @@ function TriggerReadHeader({
   return (
     <div>
       <PageHeader title={title} description={description} status={state}>
-        <RunNowButton canRun={canRun} runner={runner} className="max-md:hidden" />
+        <RunNowButton
+          reason={reason}
+          reasonId="run-reason-desktop"
+          runner={runner}
+          className="max-md:hidden"
+        />
         {canManage ? (
           <Button variant="outline" asChild>
             <Link to="/o/$organizationSlug/triggers/$triggerId/edit" params={scope} search={search}>
@@ -148,18 +165,20 @@ function TriggerReadHeader({
         ) : null}
       </PageHeader>
       <div className="max-md:hidden">
-        <RunStatus scope={scope} run={runner.run} />
+        <RunStatus scope={scope} run={runner.run} reason={reason} id="run-reason-desktop" />
       </div>
     </div>
   );
 }
 
 function RunNowButton({
-  canRun,
+  reason,
+  reasonId,
   runner: { run, startRun },
   className,
 }: {
-  canRun: boolean;
+  reason: string | null;
+  reasonId: string;
   runner: ManualRun;
   className: string;
 }) {
@@ -167,8 +186,9 @@ function RunNowButton({
     <Button
       className={className}
       onClick={startRun}
-      disabled={!canRun || run.isPending}
+      disabled={reason !== null || run.isPending}
       aria-busy={run.isPending}
+      aria-describedby={reason === null ? undefined : reasonId}
     >
       {run.isPending ? <Spinner /> : null}
       Run now
@@ -176,8 +196,24 @@ function RunNowButton({
   );
 }
 
-function RunStatus({ scope, run }: { scope: TriggerReadScope; run: ManualRun["run"] }) {
+function RunStatus({
+  scope,
+  run,
+  reason,
+  id,
+}: {
+  scope: TriggerReadScope;
+  run: ManualRun["run"];
+  reason: string | null;
+  id: string;
+}) {
   const result = run.data;
+  if (reason !== null)
+    return (
+      <StatusLine>
+        <span id={id}>{reason}</span>
+      </StatusLine>
+    );
   return (
     <StatusLine>
       {result?.status === "ok" ? (
