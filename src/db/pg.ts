@@ -655,13 +655,8 @@ class PgDatabase implements Database {
   private readonly timeline;
   appendRunTimelineEvent: RunTimelineStore["appendRunTimelineEvent"] = (input) =>
     this.timeline.appendRunTimelineEvent(input);
-  recordRunTimelineDrops: RunTimelineStore["recordRunTimelineDrops"] = (
-    organizationId,
-    runId,
-    count,
-    at,
-    batchId,
-  ) => this.timeline.recordRunTimelineDrops(organizationId, runId, count, at, batchId);
+  recordRunTimelineDrops: RunTimelineStore["recordRunTimelineDrops"] = (input) =>
+    this.timeline.recordRunTimelineDrops(input);
   listRunTimelineEvents: RunTimelineStore["listRunTimelineEvents"] = (
     organizationId,
     runId,
