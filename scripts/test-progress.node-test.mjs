@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +7,7 @@ import { test } from "node:test";
 
 import ProgressReporter from "./vitest-progress-reporter.mjs";
 import { PROGRESS_FILE, progressPath, resetProgress, unfinishedFiles } from "./test-progress.mjs";
+import { shardEnvironment } from "./test-parallel.mjs";
 import { runShardJob } from "./test-shard.mjs";
 
 function workDirectory(t) {
@@ -102,4 +104,59 @@ test("a passing shard reports no unfinished files, and a new run clears an old p
   resetProgress(directory);
   assert.throws(() => readFileSync(join(directory, PROGRESS_FILE)), { code: "ENOENT" });
   resetProgress(undefined);
+});
+
+test("a file that is queued but never starts is unfinished, and one that fails to load is not", () => {
+  const text = [
+    line("queued", "stuck-import.test.ts"),
+    line("queued", "broken.test.ts"),
+    line("collected", "broken.test.ts"),
+    line("queued", "ok.test.ts"),
+    line("collected", "ok.test.ts"),
+    line("start", "ok.test.ts"),
+    line("end", "ok.test.ts"),
+  ].join("");
+  assert.deepEqual(unfinishedFiles(text), ["stuck-import.test.ts"]);
+});
+
+test("the shard environment sends progress to the report directory as an absolute path", () => {
+  const withReports = shardEnvironment("/run/shard-1", { TEST_SHARD_REPORT_DIR: "/out" });
+  assert.equal(withReports.HUB_TEST_PROGRESS_FILE, `/out/${PROGRESS_FILE}`);
+  const without = shardEnvironment("/run/shard-1", {});
+  assert.equal(without.HUB_TEST_PROGRESS_FILE, `/run/shard-1/${PROGRESS_FILE}`);
+});
+
+test("real Vitest calls the reporter for every file event", (t) => {
+  const directory = workDirectory(t);
+  writeFileSync(join(directory, "a.test.mjs"), 'test("a", () => {});\n');
+  const progress = join(directory, PROGRESS_FILE);
+  const repository = join(import.meta.dirname, "..");
+  const result = spawnSync(
+    process.execPath,
+    [
+      join(repository, "node_modules/vitest/vitest.mjs"),
+      "run",
+      "--root",
+      directory,
+      "--globals",
+      `--reporter=${join(import.meta.dirname, "vitest-progress-reporter.mjs")}`,
+    ],
+    {
+      cwd: directory,
+      env: { ...process.env, HUB_TEST_PROGRESS_FILE: progress },
+      encoding: "utf8",
+      timeout: 60_000,
+    },
+  );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const events = readFileSync(progress, "utf8")
+    .trim()
+    .split("\n")
+    .map((entry) => entry.split(" ").slice(1).join(" "));
+  assert.deepEqual(events, [
+    "queued a.test.mjs",
+    "collected a.test.mjs",
+    "start a.test.mjs",
+    "end a.test.mjs",
+  ]);
 });
