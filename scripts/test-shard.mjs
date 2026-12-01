@@ -10,6 +10,8 @@ import { readFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join, relative } from "node:path";
 
+import { readUnfinished } from "./test-progress.mjs";
+
 export const BUILT_SERVER_KEY = ".output/server/";
 export const RETRY_CAP = 5;
 export const DEFAULT_SHARD_TOTAL = 6;
@@ -615,7 +617,7 @@ function rootPaths(root) {
   }
 }
 
-function summaryRecord({ title, label, files, result, line }) {
+function summaryRecord({ title, label, files, result, line, unfinishedFiles }) {
   return {
     title,
     label,
@@ -625,8 +627,17 @@ function summaryRecord({ title, label, files, result, line }) {
     counts: result.counts,
     retried: result.retried ?? [],
     failedFiles: result.failedFiles,
+    unfinishedFiles,
     line,
   };
+}
+
+function printUnfinished({ passed, reportDir, title, print }) {
+  const unfinished = passed ? [] : readUnfinished(reportDir);
+  if (unfinished.length > 0) {
+    print(`  ${title}: started and not finished: ${unfinished.map(plainLine).join(", ")}`);
+  }
+  return unfinished;
 }
 
 /** Runs one shard (or the built-only group), prints annotations, writes artifacts. Returns the exit code. */
@@ -655,11 +666,19 @@ export async function runShardJob(options) {
   print(line);
   if (result.diagnostic) print(`  ${title}: ${plainLine(result.diagnostic)}`);
   for (const file of result.failedFiles) print(`  ${title}: ${plainLine(file)}`);
+  const unfinished = printUnfinished({ passed, reportDir, title, print });
   for (const annotation of retryAnnotations(result)) print(annotation);
   const exitCode = result.tooManyRetries ? 1 : result.exitCode;
   const scrubber = { values: sensitiveValues(options.env, options.host), roots: rootPaths(root) };
   if (reportDir) {
-    const summary = summaryRecord({ title, label, files: files.length, result, line });
+    const summary = summaryRecord({
+      title,
+      label,
+      files: files.length,
+      result,
+      line,
+      unfinishedFiles: unfinished,
+    });
     const logs = result.logs.map((path, index) => [
       index === 0 ? "vitest.log" : `vitest.retry-${index}.log`,
       path,
