@@ -134,6 +134,53 @@ describe("workflow-owned provider reactions", () => {
     assert.equal(result.run.status, "succeeded");
   });
 
+  it.each(["stop", "stop_offline"] as const)(
+    "removes the GitHub reaction when a workflow is canceled (%s)",
+    async (outcome) => {
+      const result = await runTwoStepWorkflow(createGitHubReactionFixture(), { outcome });
+
+      assert.equal(result.run.status, "canceled");
+      assert.deepEqual(result.visible(), []);
+      assert.deepEqual(result.calls(), { created: ["eyes"], deleted: [1] });
+      assert.equal(result.run.reactionState, null);
+      if (outcome === "stop_offline") {
+        assert.deepEqual(result.offlineNotification, {
+          visible: [],
+          calls: { created: ["eyes"], deleted: [1] },
+          reactionState: null,
+        });
+      }
+    },
+  );
+
+  it.each([
+    ["timed_out", "workflow_timed_out"],
+    ["failed", "workflow_failed"],
+  ] as const)("passes the fallback reason for a %s workflow", async (status, reason) => {
+    const result = await runTwoStepWorkflow(createGitHubReactionFixture());
+    const onAgentExecutionFailed = vi.fn<NonNullable<TriggerProvider["onAgentExecutionFailed"]>>(
+      async () => null,
+    );
+    const provider: TriggerProvider = {
+      name: "github",
+      eventNames: ["manual.test"],
+      match: async () => [],
+      onAgentExecutionFailed,
+    };
+    const lifecycle = createDaemonDispatchLifecycle({
+      database: createMemoryDatabase(),
+      connectionForDaemon: () => undefined,
+      providers: [provider],
+    });
+    try {
+      await lifecycle.notifyWorkflowRunTerminal({ ...result.run, status, failureReason: null });
+      assert.equal(onAgentExecutionFailed.mock.calls.length, 1);
+      assert.equal(onAgentExecutionFailed.mock.calls[0]?.[2], reason);
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
   it.each(["step_failure", "timeout", "prelaunch_failure"] as const)(
     "converges %s to one terminal workflow reaction",
     async (outcome) => {
@@ -267,7 +314,7 @@ function createGitHubReactionFixture() {
     visible: () => visibleGitHubReactions(reactions),
     calls: () => ({
       created: reactions.created.map((reaction) => reaction.content),
-      deleted: reactions.deleted,
+      deleted: [...reactions.deleted],
     }),
   };
 }
@@ -503,6 +550,15 @@ async function runTwoStepWorkflow<
     now = new Date();
     await engine.processAvailable();
     await new Promise<void>((resolve) => setImmediate(resolve));
+    const offlineNotification = await captureOfflineNotification({
+      options,
+      peer,
+      database,
+      run,
+      link,
+      input,
+      lifecycle,
+    });
     await engine.stop();
     await lifecycle.stop();
     const terminalRun = await database.findTriggerRunById(run.id);
@@ -513,6 +569,7 @@ async function runTwoStepWorkflow<
       steps: (await database.listWorkflowStepRunsForTriggerRun(run.id)).map(({ status }) => status),
       controls,
       released,
+      offlineNotification,
       visible: input.visible,
       calls: input.calls,
     };
@@ -521,6 +578,37 @@ async function runTwoStepWorkflow<
     await lifecycle.stop();
     throw error;
   }
+}
+
+async function captureOfflineNotification<Calls>(args: {
+  options: WorkflowScenarioOptions;
+  peer: AcceptedTriggerRunRecord | undefined;
+  database: Database;
+  run: AcceptedTriggerRunRecord;
+  link: { connected: boolean };
+  input: { visible: () => readonly string[]; calls: () => Calls };
+  lifecycle: DaemonDispatchLifecycle;
+}) {
+  if (args.options.outcome !== "stop_offline" || args.peer !== undefined) return undefined;
+  const delivered = await waitFor(async () => {
+    const current = await args.database.findTriggerRunById(args.run.id);
+    return current?.outcome === "accepted" && current.terminalNotificationDeliveredAt !== null
+      ? current
+      : undefined;
+  });
+  assert.equal(args.link.connected, false);
+  const snapshot = {
+    visible: args.input.visible(),
+    calls: args.input.calls(),
+    reactionState: delivered.reactionState,
+  };
+  args.link.connected = true;
+  await args.lifecycle.recoverPendingHubActions(TEST_DAEMON_ID);
+  assert.equal(
+    (await args.database.readRunStopDetails(args.run.organizationId, args.run.id))?.cleanupState,
+    "confirmed",
+  );
+  return snapshot;
 }
 
 function makeInterruptWire(retry: WorkflowScenarioOptions["retry"], controls: string[]) {
@@ -769,12 +857,14 @@ async function exerciseStop({
       (await database.findPendingHubActions()).map(({ id }) => id),
       [execution.id],
     );
-    link.connected = true;
-    await lifecycle.recoverPendingHubActions(TEST_DAEMON_ID);
-    assert.equal(
-      (await database.readRunStopDetails(organizationId, run.id))?.cleanupState,
-      "confirmed",
-    );
+    if (peer !== undefined) {
+      link.connected = true;
+      await lifecycle.recoverPendingHubActions(TEST_DAEMON_ID);
+      assert.equal(
+        (await database.readRunStopDetails(organizationId, run.id))?.cleanupState,
+        "confirmed",
+      );
+    }
   }
   if (peer !== undefined) await assertSharedInterrupt(database, lifecycle, peer.id, controls);
 }
