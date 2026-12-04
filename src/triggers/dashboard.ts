@@ -955,7 +955,8 @@ async function triggerView({
   const event = triggerEvent(revision.yaml, lastTriggered?.source);
   const legacy = trigger.format === "legacy_multistep";
   const draft = legacy ? null : editableDraft(revision.yaml);
-  const formEvent = draft?.event ?? event;
+  // The draft projects the event from the resolved document, so only a manager may rely on it.
+  const formEvent = canManage ? (draft?.event ?? event) : event;
   const source: ExecutionSource = {
     draft,
     readable: canManage ? undefined : triggerStepsView(revision.yaml, { detail: false }),
@@ -971,7 +972,11 @@ async function triggerView({
     recentRuns,
     event: formEvent,
     provider: triggerProvider(formEvent, lastTriggered?.provider),
-    description: describeTriggerYaml(revision.yaml, { namedCallers: canManage }) ?? null,
+    description:
+      describeTriggerYaml(revision.yaml, {
+        namedCallers: canManage,
+        hideSharedEventKeys: !canManage,
+      }) ?? null,
     eventSummary: eventSummaryView({ draft, event: formEvent, yaml: revision.yaml, canManage }),
     target: triggerTarget(source),
     action: triggerAction(source, trigger.format),
@@ -990,8 +995,9 @@ function eventSummaryView(options: {
   canManage: boolean;
 }) {
   const { draft, event, yaml, canManage } = options;
-  const summary = describeTriggerEvent(draft, event);
-  if (canManage || summary.detail === undefined) return summary;
+  if (canManage) return describeTriggerEvent(draft, event);
+  const summary = describeTriggerEvent(draft?.event === event ? draft : null, event);
+  if (summary.detail === undefined) return summary;
   const field = draft?.event === "schedule.tick" ? "recurrence" : "connection";
   const literal = literalPathReader(yaml)?.(["on", event, field]) === true;
   return literal ? summary : { kind: summary.kind };

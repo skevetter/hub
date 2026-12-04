@@ -128,6 +128,18 @@ const ALIASED_EVENT_YAMLS = [
   `${eventKeyYaml({ name: "anchored-key", run: "", key: "&note internal.customer" })}run:\n${RUN}\n  env: { NOTE: *note }\n  prompt: Go.\n`,
 ];
 
+// One event, whose key the env also reuses: the editor draft would put the shared text back.
+const SOLE_ANCHORED_EVENT_YAML = `name: sentinel-sole-event
+on:
+  &event schedule.tick :
+    recurrence: { start: "2026-01-01T08:15:00", rule: "FREQ=DAILY", timezone: UTC }
+run:
+  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+  agent: { provider: codex, mode: full-access }
+  env: { NOTE: *event }
+  prompt: Go.
+`;
+
 // Two events leave no editor draft, so the event comes from the stored document alone.
 const QUOTED_EVENT_YAML = `name: sentinel-quoted
 on:
@@ -199,7 +211,8 @@ describe("trigger views by role", () => {
     | "aliasedSchedule"
     | "aliasedTimezone"
     | "aliasedConnection"
-    | "quoted",
+    | "quoted"
+    | "soleEvent",
     string
   > = {
     agent: "",
@@ -210,6 +223,7 @@ describe("trigger views by role", () => {
     aliasedTimezone: "",
     aliasedConnection: "",
     quoted: "",
+    soleEvent: "",
   };
   const aliasedEvents: string[] = [];
 
@@ -225,6 +239,7 @@ describe("trigger views by role", () => {
       ["aliasedTimezone", ALIASED_TIMEZONE_YAML],
       ["aliasedConnection", ALIASED_CONNECTION_YAML],
       ["quoted", QUOTED_EVENT_YAML],
+      ["soleEvent", SOLE_ANCHORED_EVENT_YAML],
     ] as const) {
       ids[key] = (await store.save({ yaml, userId: "user-owner" })).id;
     }
@@ -351,6 +366,20 @@ describe("trigger views by role", () => {
       );
       expect(shown).not.toContain("internal.customer");
     }
+  });
+
+  it("keeps a sole event key that env reuses from a member, and shows it to a manager", async () => {
+    const view = async (user: string) =>
+      (await dashboardFor(user).readSnapshot(request(), "acme", ids.soleEvent)).triggers[0];
+    const member = JSON.stringify(await view("user-member"));
+    expect(member).not.toContain("schedule.tick");
+    expect(member).not.toContain("Schedule");
+    expect(member).not.toContain("08:15");
+    expect(await view("user-owner")).toMatchObject({
+      event: "schedule.tick",
+      provider: "schedule",
+      eventSummary: { kind: "Schedule", detail: "Every day at 08:15 (UTC)" },
+    });
   });
 
   it("reads a quoted event key from the parsed document", async () => {

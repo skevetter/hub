@@ -267,6 +267,12 @@ function describeListQualifier(
   return `${prefix} ${format.format(value)}`;
 }
 
+interface DescribeYamlOptions {
+  namedCallers?: boolean;
+  /** Leaves out an event name the document also reuses elsewhere, for a reader who cannot see it. */
+  hideSharedEventKeys?: boolean;
+}
+
 /**
  * A sentence for the trigger. `namedCallers: false` leaves out who may start it, for a reader who
  * cannot manage the trigger and so must not learn its allowlist. Whether the trigger can match at
@@ -274,11 +280,11 @@ function describeListQualifier(
  */
 export function describeTriggerYaml(
   yaml: string,
-  { namedCallers = true }: { namedCallers?: boolean } = {},
+  { namedCallers = true, hideSharedEventKeys = false }: DescribeYamlOptions = {},
 ): string | undefined {
   if (yaml.trim() === "") return undefined;
   try {
-    const read = readLiteralDocument(yaml);
+    const read = readLiteralDocument(yaml, hideSharedEventKeys);
     if (read === undefined) return undefined;
     const parsed = TriggerDocumentSchema.safeParse(read.document.toJS());
     if (!parsed.success) return undefined;
@@ -302,11 +308,16 @@ export function literalPathReader(yaml: string): Literal | undefined {
   }
 }
 
-function readLiteralDocument(yaml: string): { document: Document; literal: Literal } | undefined {
+function readLiteralDocument(
+  yaml: string,
+  hideSharedEventKeys = false,
+): { document: Document; literal: Literal } | undefined {
   const document = parseDocument(yaml, { compat: ["timestamp"] });
   if (document.errors.length > 0) return undefined;
   const targets = collectAliasTargets(document);
-  return { document, literal: (path) => isLiteralAt(document, path, targets) };
+  const literal: Literal = (path) =>
+    isLiteralAt({ document, path, aliasTargets: targets, hideSharedEventKeys });
+  return { document, literal };
 }
 
 function collectAliasTargets(document: Document): Set<Node> {
@@ -336,17 +347,20 @@ function isSharedKey(document: Document, event: string | number, aliasTargets: S
   return pair !== undefined && isNode(pair.key) && aliasTargets.has(pair.key);
 }
 
-function isLiteralAt(
-  document: Document,
-  path: readonly (string | number)[],
-  aliasTargets: Set<Node>,
-): boolean {
+function isLiteralAt(options: {
+  document: Document;
+  path: readonly (string | number)[];
+  aliasTargets: Set<Node>;
+  hideSharedEventKeys: boolean;
+}): boolean {
+  const { document, path, aliasTargets, hideSharedEventKeys } = options;
   let node: unknown = document.contents;
   for (const key of path) node = childNode(node, key, aliasTargets);
   if (!isNode(node)) return false;
   // Event names are safe when the authored mapping key is literal, even if the rule is opaque.
-  if (path.length === 2 && path[0] === "on")
-    return !isSharedKey(document, path[1] ?? "", aliasTargets);
+  if (path.length === 2 && path[0] === "on") {
+    return !hideSharedEventKeys || !isSharedKey(document, path[1] ?? "", aliasTargets);
+  }
   let literal = true;
   visit(node, (_key, value) => {
     if (isNode(value) && (isAlias(value) || aliasTargets.has(value))) {
