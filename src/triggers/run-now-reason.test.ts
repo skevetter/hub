@@ -7,7 +7,7 @@ const ready = {
   script: false,
   noCallers: false,
   legacy: false,
-  eligibility: null,
+  eligibility: { eligible: true } as const,
   canManage: true,
 };
 
@@ -94,6 +94,12 @@ describe("run now blocked reason", () => {
   ] as const)("explains the server's %s answer", (reason, expected) => {
     expect(runNowBlockedReason({ ...ready, eligibility: { eligible: false, reason } })).toBe(
       expected,
+    );
+  });
+
+  it("says so when the server could not decide", () => {
+    expect(runNowBlockedReason({ ...ready, eligibility: null })).toBe(
+      "Run now is unavailable because Hub could not check whether you can run this trigger. Reload the page to try again.",
     );
   });
 

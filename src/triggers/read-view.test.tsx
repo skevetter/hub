@@ -65,7 +65,7 @@ describe("trigger read run action", () => {
   beforeEach(() => {
     state.result = undefined;
     state.trigger.blockers = [];
-    state.trigger.runNow = null;
+    state.trigger.runNow = { eligible: true };
     Object.assign(state.trigger, {
       manual: true,
       manualOnly: true,
@@ -90,6 +90,10 @@ describe("trigger read run action", () => {
     [
       { enabled: true, noCallers: true },
       "Run now is unavailable because no one is allowed to run this trigger. Add allowed users in Edit.",
+    ],
+    [
+      { enabled: true, runNow: null },
+      "Run now is unavailable because Hub could not check whether you can run this trigger. Reload the page to try again.",
     ],
     [
       { enabled: true, runNow: { eligible: false, reason: "actor_forbidden" } },

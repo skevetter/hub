@@ -44,6 +44,7 @@ import type { DispatchResolvedManualRun } from "../public-operations/manual-disp
 import type { DispatchManualRunResult } from "../public-operations/types.js";
 import type { ManualDispatchIdentity } from "../public-operations/manual-replay.js";
 import { readRunNowTarget, runNowEligibility, type RunNowEligibility } from "./run-now-target.js";
+import { logger } from "../logger.js";
 import { z } from "zod";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -379,15 +380,24 @@ export class TriggerDashboard {
     };
   }
 
-  /** What dispatch would do for this viewer; null when the trigger has no manual event to run. */
+  /** What dispatch would do for this viewer; null when the trigger is off, not manual, or this Hub could not tell. */
   private async runNowFor(
     trigger: OrganizationTriggerRecord,
     { enabled, manual }: { enabled: boolean; manual: boolean },
     viewer: RunNowViewer,
   ): Promise<RunNowEligibility | null> {
     if (!enabled || !manual) return null;
-    if (!(await viewer.emailAllowed())) return { eligible: false, reason: "unverified_email" };
-    return runNowEligibility(await readRunNowTarget(this.database, trigger), viewer.identity);
+    try {
+      if (!(await viewer.emailAllowed())) return { eligible: false, reason: "unverified_email" };
+      return runNowEligibility(await readRunNowTarget(this.database, trigger), viewer.identity);
+    } catch (error) {
+      // One unreadable answer must not take the whole list down; the page then says it could not check.
+      logger.warn(
+        { operation: "trigger_run_now.eligibility", triggerId: trigger.id, err: error },
+        "could not decide Run now eligibility",
+      );
+      return null;
+    }
   }
 
   private async hasVerifiedActorEmail(userId: string, email: string): Promise<boolean> {

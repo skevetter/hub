@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { createHubApplication } from "../app.js";
 import type { AuthServer } from "../auth/server.js";
 import { createMemoryDatabase } from "../db/memory.js";
+import { logger } from "../logger.js";
 import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
@@ -253,6 +254,35 @@ describe("Run now", () => {
     const shown = await runNow(trigger.id);
     expect(shown).toStrictEqual({ eligible: false, reason: "unverified_email" });
     expect(JSON.stringify(shown)).not.toContain(email);
+  });
+
+  it("keeps the trigger list when the active configuration cannot be read", async () => {
+    const trigger = await save();
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    const read = vi
+      .spyOn(hub.database, "findActiveProjectConfiguration")
+      .mockRejectedValue(new Error("database down"));
+    try {
+      expect(await runNow(trigger.id)).toBeNull();
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      read.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  it("keeps the trigger list when the mail verification lookup fails", async () => {
+    const query = vi
+      .fn<NonNullable<TriggerDashboardOptions["databaseQuery"]>["query"]>()
+      .mockRejectedValue(new Error("database down"));
+    useAccount(memberId, email, { verifiedActorEmailRequired: true, databaseQuery: { query } });
+    const trigger = await save({ actor: email });
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      expect(await runNow(trigger.id)).toBeNull();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("leaves Run now undecided for a trigger that is off or not manual", async () => {

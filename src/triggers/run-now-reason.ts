@@ -22,6 +22,9 @@ const ELIGIBILITY_REASONS = {
   unverified_email: "Run now is unavailable until you verify your email.",
 } as const;
 
+const ELIGIBILITY_UNKNOWN =
+  "Run now is unavailable because Hub could not check whether you can run this trigger. Reload the page to try again.";
+
 interface RunNowOptions {
   enabled: boolean;
   manual: boolean;
@@ -55,9 +58,8 @@ export function runNowBlockedReason({
     return "Run now is unavailable for a trigger that runs a script. Start it from the API with a key bound to an allowed actor.";
   }
   if (noCallers) return noCallersReason(legacy, canManage);
-  return eligibility === null || eligibility.eligible
-    ? null
-    : ELIGIBILITY_REASONS[eligibility.reason];
+  if (eligibility === null) return ELIGIBILITY_UNKNOWN;
+  return eligibility.eligible ? null : ELIGIBILITY_REASONS[eligibility.reason];
 }
 
 function noCallersReason(legacy: boolean, canManage: boolean): string {
