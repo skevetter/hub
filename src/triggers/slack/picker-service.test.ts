@@ -28,6 +28,43 @@ const channel = {
 const page = (channels: unknown[], cursor = "") =>
   json({ ok: true, channels, response_metadata: { next_cursor: cursor } });
 
+function spyOnConsole() {
+  return (["log", "info", "warn", "error", "debug"] as const).map((method) =>
+    vi.spyOn(console, method).mockImplementation(() => undefined),
+  );
+}
+function tokenOutcomes(
+  token: string,
+): Array<(input: Parameters<typeof fetch>[0]) => Promise<Response>> {
+  return [
+    async (input) =>
+      typeof input === "string" && input.includes("team.info")
+        ? json({ ok: true, team: { id: "T1", name: "Fresh" } })
+        : page([channel], "next"),
+    async () => json({ ok: false, error: `token_revoked ${token}` }),
+    async () => new Response(null, { status: 500 }),
+    async () => {
+      throw new Error(`socket closed for ${token}`);
+    },
+  ];
+}
+function internalKeys(service: SlackPickerService): string {
+  return ["cache", "pending"]
+    .map((name) => {
+      const value: unknown = Reflect.get(service, name);
+      return value instanceof Map ? JSON.stringify([...value.keys()]) : "";
+    })
+    .join();
+}
+function expectTokenOnlyInHeader(fetcher: ReturnType<typeof vi.fn<typeof fetch>>, token: string) {
+  for (const [input, init] of fetcher.mock.calls) {
+    if (typeof input !== "string") throw new Error("expected URL string");
+    expect(input).not.toContain(token);
+    expect(JSON.stringify(init?.body ?? null)).not.toContain(token);
+    expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${token}`);
+  }
+}
+
 describe("Slack picker", () => {
   it("never caches channels and clears immediate revocation", async () => {
     const fetcher = vi
@@ -256,6 +293,34 @@ describe("Slack picker", () => {
       });
     },
   );
+  it("stops after a cursor repeats from an earlier page, not only the last one", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([], "A"))
+      .mockResolvedValueOnce(page([], "B"))
+      .mockResolvedValueOnce(page([], "A"));
+    const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(result.partial).toBe(true);
+  });
+  it("caps the combined list at 1000 when a later page crosses it", async () => {
+    const batch = (from: number) =>
+      Array.from({ length: 600 }, (_, index) => ({
+        ...channel,
+        id: `C${from + index}`,
+        name: `channel-${from + index}`,
+      }));
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page(batch(1), "page-two"))
+      .mockResolvedValueOnce(page(batch(601), "page-three"))
+      .mockResolvedValueOnce(page(batch(1201)));
+    const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
+    expect(result.channels).toHaveLength(1000);
+    expect(result.channels.at(-1)).toEqual({ id: "C1000", name: "channel-1000" });
+    expect(result.partial).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
   it("stops after seeing the same cursor twice", async () => {
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => page([], "same"));
     const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
@@ -376,6 +441,29 @@ describe("Slack picker", () => {
     expect(result.channels.at(-1)).toEqual({ id: "C1000", name: "channel-1000" });
     expect(result.partial).toBe(true);
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it("keeps the bot token to the authorization header across success and failure", async () => {
+    const token = "xoxb-sentinel-0123456789";
+    const granted = {
+      ...installation,
+      botAccessToken: token,
+      scopes: ["channels:read", "team:read"],
+    };
+    const logs = spyOnConsole();
+    try {
+      for (const [index, outcome] of tokenOutcomes(token).entries()) {
+        const fetcher = vi.fn<typeof fetch>().mockImplementation(outcome);
+        const service = new SlackPickerService({ fetch: fetcher });
+        const result = await service.choices(granted);
+        expect(JSON.stringify(result)).not.toContain(token);
+        expect(internalKeys(service)).not.toContain(token);
+        if (index === 0) expect(internalKeys(service)).not.toBe("");
+        expectTokenOnlyInHeader(fetcher, token);
+      }
+      expect(JSON.stringify(logs.flatMap((log) => log.mock.calls))).not.toContain(token);
+    } finally {
+      for (const log of logs) log.mockRestore();
+    }
   });
   it("caches verified same-team labels but fetches channels each time", async () => {
     const fetcher = vi
