@@ -1111,6 +1111,20 @@ run:
       return id;
     }
 
+    async function redeem(tokenId: string, now: Date): Promise<boolean> {
+      const enrolled = await createDatabase(runtime, locks).enrollDaemon({
+        daemonId: randomUUID(),
+        idempotencyKey: randomUUID(),
+        tokenVerifier: `cli-token-${tokenId}`,
+        serverId: randomUUID(),
+        daemonPublicKey: "test-public-key",
+        credentialVerifier: "test-credential-verifier",
+        permissions: ["hub.execute"],
+        now,
+      });
+      return enrolled !== undefined;
+    }
+
     async function expired(tokenId: string): Promise<boolean> {
       const result = await runtime.query<{ expired: boolean }>(
         `select expires_at <= clock_timestamp() as expired from daemon_enrollment_tokens where id = $1`,
@@ -1148,11 +1162,17 @@ run:
           [consumed],
         );
 
+        const laggingClock = new Date(Date.now() - 60_000);
+
         await revoke(credential);
 
         assert.equal(await expired(pending), true);
         assert.equal(await expired(consumed), false);
         assert.equal(await expired(otherPending), false);
+        // A redemption timestamp from before the revocation, or from a lagging Hub clock, must
+        // not revive the token.
+        assert.equal(await redeem(otherPending, laggingClock), true);
+        assert.equal(await redeem(pending, laggingClock), false);
       },
     );
   });

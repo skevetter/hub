@@ -111,9 +111,10 @@ export class OrganizationCliCredentials {
       [organizationId, userId],
     );
     // A separate statement: it must see a token that an issuance committed while the update
-    // above waited for that issuance to release the credential row.
+    // above waited for that issuance to release the credential row. The epoch expiry keeps the
+    // token unredeemable for a redemption timestamp taken before revocation or by a skewed clock.
     await client.query(
-      `update daemon_enrollment_tokens set expires_at = least(expires_at, now())
+      `update daemon_enrollment_tokens set expires_at = to_timestamp(0)
        where organization_id = $1 and consumed_at is null
          and issued_by_cli_credential_id in (
            select id from organization_cli_credentials
@@ -148,7 +149,7 @@ export class OrganizationCliCredentials {
       if (result.rowCount !== 1) return false;
       // A separate statement: see revokeForMember.
       await handle.query(
-        `update daemon_enrollment_tokens set expires_at = least(expires_at, now())
+        `update daemon_enrollment_tokens set expires_at = to_timestamp(0)
          where issued_by_cli_credential_id = $1 and organization_id = $2 and consumed_at is null`,
         [id, organizationId],
       );
