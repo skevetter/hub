@@ -179,6 +179,27 @@ describe("Slack picker", () => {
     expect(result.partial).toBe(true);
     expect(JSON.stringify(result)).not.toContain("cursor");
   });
+  it("sends no cursor first, then exactly the cursor Slack returned", async () => {
+    const cursors = ["dXNlcjpVMDYx+Nk/ZU=", "bmV4dDpUMjM0="];
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([channel], cursors[0]))
+      .mockResolvedValueOnce(page([{ ...channel, id: "C2", name: "random" }], cursors[1]))
+      .mockResolvedValueOnce(page([{ ...channel, id: "C3", name: "dev" }]));
+    const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
+    const urls = fetcher.mock.calls.map(([input]) => {
+      if (typeof input !== "string") throw new Error("expected URL string");
+      return input;
+    });
+    expect(urls.map((url) => new URL(url).searchParams.get("cursor"))).toEqual([
+      null,
+      cursors[0],
+      cursors[1],
+    ]);
+    expect(urls[1]).toContain("cursor=dXNlcjpVMDYx%2BNk%2FZU%3D");
+    expect(result.channels.map((entry) => entry.id)).toEqual(["C1", "C2", "C3"]);
+    expect(result.partial).toBe(false);
+  });
   it("stops after seeing the same cursor twice", async () => {
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => page([], "same"));
     const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
