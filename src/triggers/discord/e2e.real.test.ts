@@ -10,8 +10,17 @@ import { createDiscordGatewaySource } from "./gateway.js";
 import type { ExternalTrigger, TriggerSource } from "../index.js";
 
 const SHOULD_RUN = process.env["RUN_DISCORD_REAL_E2E"] === "1";
-const TEST_CHANNEL_ID = process.env["DISCORD_TEST_CHANNEL_ID"] ?? "1506251032320282736";
-const TEST_GUILD_ID = process.env["DISCORD_TEST_GUILD_ID"] ?? "1481169421832814616";
+
+function requireEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (value === undefined || value === "") {
+    throw new Error(`${name} required for RUN_DISCORD_REAL_E2E=1`);
+  }
+  return value;
+}
+
+const TEST_CHANNEL_ID = SHOULD_RUN ? requireEnv("DISCORD_TEST_CHANNEL_ID") : "";
+const TEST_GUILD_ID = SHOULD_RUN ? requireEnv("DISCORD_TEST_GUILD_ID") : "";
 const TEST_TIMEOUT_MS = 60_000;
 
 describe.skipIf(!SHOULD_RUN)("Discord real E2E", () => {

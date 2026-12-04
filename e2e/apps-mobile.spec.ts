@@ -43,13 +43,13 @@ test("the whole app setup journey completes at phone width", async ({ hub }) => 
     );
     await surface.shoot(SHOTS, "apps-18-copy-confirmed.mobile");
 
-    await github.fill({ ...WORKING_CREDENTIALS.GitHub, "Private key": "wrong-key" });
+    await github.fillFields({ ...WORKING_CREDENTIALS.GitHub, "Private key": "wrong-key" });
     await github.save();
     await github.expectFocusedError(/GitHub rejected the Private key for this App\./u);
     await surface.expectNothingClipped();
     await surface.shoot(SHOTS, "apps-04-github-verify-failed.mobile");
 
-    await github.fill({ ...WORKING_CREDENTIALS.GitHub, ...GITHUB_EVENT_CREDENTIALS });
+    await github.fillFields({ ...WORKING_CREDENTIALS.GitHub, ...GITHUB_EVENT_CREDENTIALS });
     await github.save();
     await github.expectFocusedResult("GitHub accepted this App.");
     await github.expectStatus("Verified");
