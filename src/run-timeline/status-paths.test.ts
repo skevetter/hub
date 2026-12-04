@@ -1,20 +1,50 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import type { Dirent } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { describe, it } from "vitest";
+import { describe, it, onTestFinished } from "vitest";
 import { OBSERVED_DATABASE_METHODS } from "./observed-database.js";
+
+interface Call {
+  kind: "free" | "this" | "super";
+  name: string;
+}
 
 interface Owner {
   id: string;
+  display: string;
   name: string;
-  className?: string;
+  file: FileModel;
+  cls?: ClassModel;
   root: boolean;
-  calls: Set<string>;
+  calls: Call[];
+}
+
+interface ClassModel {
+  name: string;
+  file: FileModel;
+  base?: string;
+  methods: Map<string, Owner>;
+}
+
+interface FileModel {
+  path: string;
+  functions: Map<string, Owner>;
+  classes: Map<string, ClassModel>;
+  imports: Map<string, { path: string; name: string }>;
+}
+
+interface StoreSource {
+  path: string;
+  text: string;
 }
 
 interface StatusWrite {
   owner: string;
+  ownerId: string | undefined;
   table: string;
   roots: string[];
 }
@@ -219,8 +249,37 @@ function memoryStatusTables(node: ts.Node, checker: ts.TypeChecker): string[] {
   return target === undefined ? [] : recordTables(target);
 }
 
-function memorySourceFile(source: string): { file: ts.SourceFile; checker: ts.TypeChecker } {
-  const path = fileURLToPath(new URL("../db/memory.ts", import.meta.url));
+const DB_DIRECTORY = fileURLToPath(new URL("../db/", import.meta.url));
+
+async function listStoreDirectory(directory: string): Promise<Dirent[]> {
+  try {
+    return await readdir(directory, { recursive: true, withFileTypes: true });
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+async function readStoreSources(
+  store: "pg" | "memory",
+  dbDirectory = DB_DIRECTORY,
+): Promise<StoreSource[]> {
+  const directory = join(dbDirectory, store);
+  const entries = await listStoreDirectory(directory);
+  const paths = [
+    join(dbDirectory, `${store}.ts`),
+    ...entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+      .map((entry) => join(entry.parentPath, entry.name)),
+  ];
+  return Promise.all(paths.map(async (path) => ({ path, text: await readFile(path, "utf8") })));
+}
+
+function memorySourceFiles(sources: StoreSource[]): {
+  files: ts.SourceFile[];
+  checker: ts.TypeChecker;
+} {
+  const texts = new Map(sources.map((source) => [source.path, source.text]));
   const options: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.NodeNext,
@@ -232,13 +291,24 @@ function memorySourceFile(source: string): { file: ts.SourceFile; checker: ts.Ty
   const host = ts.createCompilerHost(options);
   const getSourceFile = host.getSourceFile.bind(host);
   host.getSourceFile = (fileName, languageVersion, onError, shouldCreateNewSourceFile) =>
-    fileName === path
-      ? ts.createSourceFile(fileName, source, languageVersion, true, ts.ScriptKind.TS)
+    texts.has(fileName)
+      ? ts.createSourceFile(
+          fileName,
+          texts.get(fileName) ?? "",
+          languageVersion,
+          true,
+          ts.ScriptKind.TS,
+        )
       : getSourceFile(fileName, languageVersion, onError, shouldCreateNewSourceFile);
-  const program = ts.createProgram([path], options, host);
-  const file = program.getSourceFile(path);
-  assert.ok(file);
-  return { file, checker: program.getTypeChecker() };
+  const program = ts.createProgram([...texts.keys()], options, host);
+  const files = [...texts.keys()].map((path) => program.getSourceFile(path));
+  return {
+    files: files.map((file) => {
+      assert.ok(file);
+      return file;
+    }),
+    checker: program.getTypeChecker(),
+  };
 }
 
 function functionVariableName(node: ts.Node): string | undefined {
@@ -252,7 +322,7 @@ function functionVariableName(node: ts.Node): string | undefined {
   return undefined;
 }
 
-function ownerDeclaration(node: ts.Node, className: string | undefined) {
+function ownerDeclaration(node: ts.Node, cls: ClassModel | undefined) {
   if (
     ts.isMethodDeclaration(node) &&
     node.name &&
@@ -263,79 +333,237 @@ function ownerDeclaration(node: ts.Node, className: string | undefined) {
         modifier.kind === ts.SyntaxKind.PrivateKeyword ||
         modifier.kind === ts.SyntaxKind.ProtectedKeyword,
     );
-    return { name: node.name.text, root, className };
+    return { name: node.name.text, root, cls, method: true };
   }
   if (ts.isFunctionDeclaration(node)) {
-    return { name: node.name?.text, root: false, className: undefined };
+    return { name: node.name?.text, root: false, cls: undefined, method: false };
   }
-  return { name: functionVariableName(node), root: false, className };
+  return { name: functionVariableName(node), root: false, cls, method: false };
 }
 
-function discoverOwners(file: ts.SourceFile) {
-  const owners = new Map<string, Owner>();
-  const declarations = new Map<ts.Node, Owner>();
-  function discover(node: ts.Node, className?: string): void {
-    if (ts.isClassDeclaration(node)) className = node.name?.text ?? "<anonymous>";
-    const declaration = ownerDeclaration(node, className);
-    const { name, root } = declaration;
-    className = declaration.className;
-    if (name !== undefined) {
-      const id = className === undefined ? name : `${className}.${name}`;
-      const owner: Owner = {
-        id,
-        name,
-        root,
-        calls: new Set(),
-        ...(className === undefined ? {} : { className }),
-      };
-      owners.set(id, owner);
-      declarations.set(node, owner);
+function importBindings(file: ts.SourceFile): Map<string, { path: string; name: string }> {
+  const bindings = new Map<string, { path: string; name: string }>();
+  for (const statement of file.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
+      continue;
     }
-    ts.forEachChild(node, (child) => discover(child, className));
+    const named = statement.importClause?.namedBindings;
+    if (!named || !ts.isNamedImports(named)) continue;
+    const path = resolve(
+      dirname(file.fileName),
+      statement.moduleSpecifier.text.replace(/\.js$/u, ".ts"),
+    );
+    for (const element of named.elements) {
+      bindings.set(element.name.text, { path, name: (element.propertyName ?? element.name).text });
+    }
   }
-  discover(file);
-  return { owners, declarations };
+  return bindings;
+}
+
+function baseClassName(node: ts.ClassDeclaration): string | undefined {
+  const heritage = node.heritageClauses?.find(
+    (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword,
+  );
+  return heritage?.types[0]?.expression.getText(node.getSourceFile());
+}
+
+function declareClass(file: FileModel, node: ts.ClassDeclaration): ClassModel {
+  const base = baseClassName(node);
+  const cls: ClassModel = { name: node.name?.text ?? "<anonymous>", file, methods: new Map() };
+  if (base !== undefined) cls.base = base;
+  file.classes.set(cls.name, cls);
+  return cls;
+}
+
+function declareOwner(
+  file: FileModel,
+  declaration: ReturnType<typeof ownerDeclaration>,
+  id: string,
+): Owner | undefined {
+  const { name, root, cls, method } = declaration;
+  if (name === undefined) return undefined;
+  const display = cls === undefined ? name : `${cls.name}.${name}`;
+  const owner: Owner = { id, display, name, file, root, calls: [] };
+  if (cls) owner.cls = cls;
+  if (method && cls) cls.methods.set(name, owner);
+  else if (cls === undefined) file.functions.set(name, owner);
+  return owner;
+}
+
+// Owners are keyed by declaration, never by name: two files may each declare a helper called
+// `dispatch`, and a derived class may override a base method.
+function discoverOwners(files: ts.SourceFile[]) {
+  const models = new Map<string, FileModel>();
+  const declarations = new Map<ts.Node, Owner>();
+  const classes: ClassModel[] = [];
+  function discover(node: ts.Node, file: FileModel, inherited?: ClassModel): void {
+    const declared = ts.isClassDeclaration(node) ? declareClass(file, node) : undefined;
+    if (declared) classes.push(declared);
+    const declaration = ownerDeclaration(node, declared ?? inherited);
+    const owner = declareOwner(file, declaration, `${file.path}#${declarations.size}`);
+    if (owner) declarations.set(node, owner);
+    ts.forEachChild(node, (child) => discover(child, file, declaration.cls));
+  }
+  for (const source of files) {
+    const file: FileModel = {
+      path: source.fileName,
+      functions: new Map(),
+      classes: new Map(),
+      imports: importBindings(source),
+    };
+    models.set(file.path, file);
+    discover(source, file);
+  }
+  return { models, declarations, classes };
 }
 
 function recordOwnerCall(owner: Owner, node: ts.CallExpression): void {
-  if (ts.isIdentifier(node.expression)) owner.calls.add(node.expression.text);
-  if (
-    ts.isPropertyAccessExpression(node.expression) &&
-    node.expression.expression.kind === ts.SyntaxKind.ThisKeyword
-  ) {
-    owner.calls.add(`${owner.className}.${node.expression.name.text}`);
+  const callee = node.expression;
+  if (ts.isIdentifier(callee)) owner.calls.push({ kind: "free", name: callee.text });
+  if (!ts.isPropertyAccessExpression(callee)) return;
+  if (callee.expression.kind === ts.SyntaxKind.ThisKeyword) {
+    owner.calls.push({ kind: "this", name: callee.name.text });
+  }
+  if (callee.expression.kind === ts.SyntaxKind.SuperKeyword) {
+    owner.calls.push({ kind: "super", name: callee.name.text });
   }
 }
 
+function baseOf(models: Map<string, FileModel>, cls: ClassModel): ClassModel | undefined {
+  if (cls.base === undefined) return undefined;
+  const local = cls.file.classes.get(cls.base);
+  if (local) return local;
+  const binding = cls.file.imports.get(cls.base);
+  return binding ? models.get(binding.path)?.classes.get(binding.name) : undefined;
+}
+
+function lookupMethod(
+  models: Map<string, FileModel>,
+  cls: ClassModel | undefined,
+  name: string,
+): Owner | undefined {
+  for (let current = cls; current; current = baseOf(models, current)) {
+    const method = current.methods.get(name);
+    if (method) return method;
+  }
+  return undefined;
+}
+
+function lookupFree(models: Map<string, FileModel>, file: FileModel, name: string) {
+  const local = file.functions.get(name);
+  if (local) return local;
+  const binding = file.imports.get(name);
+  return binding ? models.get(binding.path)?.functions.get(binding.name) : undefined;
+}
+
+function resolveCall(
+  models: Map<string, FileModel>,
+  leaf: ClassModel,
+  owner: Owner,
+  call: Call,
+): Owner | undefined {
+  if (call.kind === "free") return lookupFree(models, owner.file, call.name);
+  if (owner.cls === undefined) return undefined;
+  if (call.kind === "this") return lookupMethod(models, leaf, call.name);
+  return lookupMethod(models, baseOf(models, owner.cls), call.name);
+}
+
+function reachableOwners(models: Map<string, FileModel>, leaf: ClassModel, start: Owner) {
+  const visited = new Set<Owner>();
+  const pending = [start];
+  for (let owner = pending.pop(); owner; owner = pending.pop()) {
+    if (visited.has(owner)) continue;
+    visited.add(owner);
+    for (const call of owner.calls) {
+      const target = resolveCall(models, leaf, owner, call);
+      if (target) pending.push(target);
+    }
+  }
+  return visited;
+}
+
+// A leaf class is one no other analyzed class extends. Its public methods, own or inherited and
+// not overridden by a non-public one, are the entry roots.
+function entryRoots(models: Map<string, FileModel>, leaf: ClassModel): Owner[] {
+  const names = new Set<string>();
+  for (let cls: ClassModel | undefined = leaf; cls; cls = baseOf(models, cls)) {
+    for (const name of cls.methods.keys()) names.add(name);
+  }
+  return [...names].flatMap((name) => {
+    const owner = lookupMethod(models, leaf, name);
+    return owner?.root ? [owner] : [];
+  });
+}
+
+function leafClasses(models: Map<string, FileModel>, classes: ClassModel[]): ClassModel[] {
+  const extended = new Set(classes.map((cls) => baseOf(models, cls)));
+  return classes.filter((cls) => !extended.has(cls));
+}
+
+function creditWrites(writes: StatusWrite[], reached: Set<string>, root: string): void {
+  for (const write of writes) {
+    if (write.ownerId !== undefined && reached.has(write.ownerId)) write.roots.push(root);
+  }
+}
+
+function creditRoots(
+  models: Map<string, FileModel>,
+  classes: ClassModel[],
+  writes: StatusWrite[],
+): void {
+  for (const leaf of leafClasses(models, classes)) {
+    for (const root of entryRoots(models, leaf)) {
+      const reached = new Set([...reachableOwners(models, leaf, root)].map((owner) => owner.id));
+      creditWrites(writes, reached, root.name);
+    }
+  }
+}
+
+// A base the analysis cannot follow (namespace member, mixin call, missing file) would make the
+// derived class look like an independent store, so a split store must resolve every base.
+function assertBasesResolve(models: Map<string, FileModel>, classes: ClassModel[]): void {
+  for (const cls of classes) {
+    assert.ok(
+      cls.base === undefined || baseOf(models, cls) !== undefined,
+      `${cls.file.path}: ${cls.name} extends ${cls.base}, which the status-path analysis cannot resolve`,
+    );
+  }
+}
+
+function parseStoreSources(input: string | StoreSource[], backend: string) {
+  const defaultPath = join(DB_DIRECTORY, backend === "memory" ? "memory.ts" : "pg.ts");
+  const sources = typeof input === "string" ? [{ path: defaultPath, text: input }] : input;
+  const memory = backend === "memory" ? memorySourceFiles(sources) : undefined;
+  const files =
+    memory?.files ??
+    sources.map((source) =>
+      ts.createSourceFile(source.path, source.text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS),
+    );
+  return { files, memory };
+}
+
+// Passing several files analyzes a store split over them: classes link through `extends` and
+// imports, `this.method()` resolves against the concrete store class and `super.method()` against
+// the declaring class's parent.
 function analyzeStatusPaths(
-  source: string,
+  input: string | StoreSource[],
   backend: "postgres" | "memory" = "postgres",
 ): { writes: StatusWrite[]; uncovered: string[] } {
-  const memory = backend === "memory" ? memorySourceFile(source) : undefined;
-  const file =
-    memory?.file ??
-    ts.createSourceFile("pg.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const { owners, declarations } = discoverOwners(file);
+  const { files, memory } = parseStoreSources(input, backend);
+  const { models, declarations, classes } = discoverOwners(files);
+  if (typeof input !== "string") assertBasesResolve(models, classes);
   const writes: StatusWrite[] = [];
   function inspect(node: ts.Node, parentOwner?: Owner): void {
     const owner = declarations.get(node) ?? parentOwner;
     const tables = memory ? memoryStatusTables(node, memory.checker) : postgresStatusTables(node);
-    for (const table of tables) writes.push({ owner: owner?.id ?? "<unowned>", table, roots: [] });
+    for (const table of tables) {
+      writes.push({ owner: owner?.display ?? "<unowned>", ownerId: owner?.id, table, roots: [] });
+    }
     if (owner && ts.isCallExpression(node)) recordOwnerCall(owner, node);
     ts.forEachChild(node, (child) => inspect(child, owner));
   }
-  inspect(file);
-  for (const root of owners.values()) {
-    if (!root.root) continue;
-    const visited = new Set<string>();
-    function reach(id: string): void {
-      if (visited.has(id)) return;
-      visited.add(id);
-      for (const write of writes) if (write.owner === id) write.roots.push(root.name);
-      for (const call of owners.get(id)?.calls ?? []) reach(call);
-    }
-    reach(root.id);
-  }
+  for (const file of files) inspect(file);
+  creditRoots(models, classes, writes);
   const uncovered = writes.flatMap((write) =>
     write.roots.length === 0
       ? [`${write.owner}: ${write.table} has no public entry root`]
@@ -348,8 +576,7 @@ function analyzeStatusPaths(
 
 describe("workflow status persistence observation", () => {
   it("covers every PostgreSQL status statement and every public root reaching its helpers", async () => {
-    const source = await readFile(new URL("../db/pg.ts", import.meta.url), "utf8");
-    const { writes, uncovered } = analyzeStatusPaths(source);
+    const { writes, uncovered } = analyzeStatusPaths(await readStoreSources("pg"));
     assert.ok(
       writes.some(
         (write) =>
@@ -375,8 +602,7 @@ describe("workflow status persistence observation", () => {
   });
 
   it("covers every memory status mutation and every public root reaching its helpers", async () => {
-    const source = await readFile(new URL("../db/memory.ts", import.meta.url), "utf8");
-    const { writes, uncovered } = analyzeStatusPaths(source, "memory");
+    const { writes, uncovered } = analyzeStatusPaths(await readStoreSources("memory"), "memory");
     for (const method of OBSERVED_DATABASE_METHODS) {
       assert.ok(
         writes.some((write) => write.roots.includes(method)),
@@ -388,7 +614,7 @@ describe("workflow status persistence observation", () => {
         assert.ok(
           writes.some(
             (write) =>
-              write.owner === `MemoryDatabase.${helper}` &&
+              write.owner.endsWith(`.${helper}`) &&
               write.table === table &&
               write.roots.includes("completeWorkflowAgentExecution") &&
               write.roots.includes("completeWorkflowStep"),
@@ -397,6 +623,39 @@ describe("workflow status persistence observation", () => {
         );
       }
     }
+    assert.deepEqual(uncovered, []);
+  });
+
+  it("reaches memory status writers in nested store files", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "hub-status-paths-"));
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
+    const helpers = join(directory, "memory", "helpers", "workflows");
+    await mkdir(helpers, { recursive: true });
+    await writeFile(
+      join(helpers, "link.ts"),
+      `
+      export interface WorkflowStepRunRecord { status: string }
+      export function linkStep(step: WorkflowStepRunRecord) { step.status = "running"; }
+    `,
+    );
+    await writeFile(
+      join(directory, "memory.ts"),
+      `
+      import { linkStep, type WorkflowStepRunRecord } from "./memory/helpers/workflows/link.js";
+      export class MemoryDatabase {
+        linkWorkflowStepRunExecution(step: WorkflowStepRunRecord) { linkStep(step); }
+      }
+    `,
+    );
+
+    const { writes, uncovered } = analyzeStatusPaths(
+      await readStoreSources("memory", directory),
+      "memory",
+    );
+    assert.deepEqual(
+      writes.map(({ owner, roots, table }) => ({ owner, roots, table })),
+      [{ owner: "linkStep", roots: ["linkWorkflowStepRunExecution"], table: "workflow_step_runs" }],
+    );
     assert.deepEqual(uncovered, []);
   });
 
@@ -531,5 +790,73 @@ describe("workflow status persistence observation", () => {
     }`);
     assert.equal(result.writes.length, 1);
     assert.deepEqual(result.uncovered, ["addedWriter -> Database.addedWriter: workflow_step_runs"]);
+  });
+
+  it("keeps same-named helpers in different store files apart", () => {
+    const result = analyzeStatusPaths([
+      {
+        path: "/store/base.ts",
+        text: `
+          export function dispatch() { query('update trigger_runs set status = $1'); }
+          export abstract class Base { unobservedWriter() { dispatch(); } }
+        `,
+      },
+      {
+        path: "/store/store.ts",
+        text: `
+          import { Base } from "./base.js";
+          function dispatch() {}
+          export class Store extends Base { createWorkflowStepExecution() { dispatch(); } }
+        `,
+      },
+    ]);
+    assert.deepEqual(result.uncovered, ["unobservedWriter -> dispatch: trigger_runs"]);
+  });
+
+  it("rejects a split store whose base class cannot be resolved", () => {
+    const sources = [
+      {
+        path: "/store/base.ts",
+        text: `export abstract class Base { write() { query('update trigger_runs set status = $1'); } }`,
+      },
+      {
+        path: "/store/store.ts",
+        text: `
+          import * as Bases from "./base.js";
+          export class Store extends Bases.Base { createWorkflowStepExecution() { this.write(); } }
+        `,
+      },
+    ];
+    assert.throws(() => analyzeStatusPaths(sources), /Store extends Bases\.Base/);
+  });
+
+  it("resolves this against the concrete store class and super against the parent", () => {
+    const result = analyzeStatusPaths([
+      {
+        path: "/store/base.ts",
+        text: `
+          export abstract class Base {
+            protected writer() { query('update trigger_runs set status = $1'); }
+            viaThis() { this.writer(); }
+          }
+        `,
+      },
+      {
+        path: "/store/store.ts",
+        text: `
+          import { Base } from "./base.js";
+          export class Store extends Base {
+            protected writer() {}
+            createWorkflowStepExecution() { this.writer(); }
+            viaSuper() { super.writer(); }
+          }
+        `,
+      },
+    ]);
+    const [write] = result.writes;
+    assert.equal(result.writes.length, 1);
+    assert.equal(write?.owner, "Base.writer");
+    assert.deepEqual(write?.roots, ["viaSuper"]);
+    assert.deepEqual(result.uncovered, ["viaSuper -> Base.writer: trigger_runs"]);
   });
 });

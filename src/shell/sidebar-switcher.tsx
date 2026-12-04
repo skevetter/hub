@@ -29,7 +29,7 @@ export interface SwitcherFace {
 }
 
 export function SidebarSwitcher({
-  label,
+  level,
   media,
   primary,
   secondary,
@@ -39,8 +39,11 @@ export function SidebarSwitcher({
   trigger,
   children,
 }: SwitcherFace & {
-  /** Names the level being switched, e.g. "Organization". */
-  label: string;
+  /**
+   * Names the level being switched, e.g. "Organization". It is read after the visible text rather
+   * than replacing it, so the accessible name still contains what is on screen.
+   */
+  level?: string;
   side?: "top" | "bottom";
   trigger?: RefObject<HTMLButtonElement | null>;
   /** The menu items. The menu itself, its width, and its offset belong to the row. */
@@ -52,7 +55,6 @@ export function SidebarSwitcher({
         <SidebarMenuButton
           {...(trigger === undefined ? {} : { ref: trigger })}
           size={size}
-          aria-label={label}
           tooltip={primary}
           className="data-[state=open]:bg-sidebar-accent"
         >
@@ -63,6 +65,7 @@ export function SidebarSwitcher({
             tone={tone}
             {...(secondary === undefined ? {} : { secondary })}
           />
+          {level === undefined ? null : <span className="sr-only">{level}</span>}
           <ChevronsUpDown aria-hidden="true" className="ml-auto size-4 text-rail-muted" />
         </SidebarMenuButton>
       </DropdownMenuTrigger>
@@ -92,6 +95,7 @@ function Face({
     <>
       {size === "lg" ? (
         <span
+          aria-hidden="true"
           className={cn(
             "flex aspect-square size-8 shrink-0 items-center justify-center rounded-sm text-xs",
             tone === "primary" ? "bg-sidebar-foreground text-sidebar" : "bg-sidebar-accent",
@@ -102,7 +106,7 @@ function Face({
       ) : (
         media
       )}
-      <span className="grid flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
+      <span className="grid flex-1 text-left leading-tight group-data-[collapsible=icon]:sr-only">
         <span className="truncate text-sm">{primary}</span>
         {secondary === undefined ? null : (
           <span className="truncate text-xs text-rail-muted">{secondary}</span>

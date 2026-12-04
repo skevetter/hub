@@ -126,7 +126,8 @@ describe("Stop interrupt delivery over the daemon wire", () => {
         sessionId,
       ],
     );
-    const cancel = () => pg.database.cancelTriggerRun(run.organizationId, run.id);
+    const cancel = () =>
+      pg.database.cancelTriggerRun({ organizationId: run.organizationId, triggerRunId: run.id });
     if (stop) await cancel();
     await pg.runtime.query(
       "update trigger_runs set terminal_notification_delivered_at = now() where id=$1",
@@ -323,8 +324,18 @@ describe("Stop interrupt delivery over the daemon wire", () => {
       const retry = (await details())?.retryAttemptId;
       assert.ok(retry);
       const [a, b] = await Promise.all([
-        pg.database.cancelTriggerRun(run.organizationId, run.id, undefined, 0, retry),
-        pg.database.cancelTriggerRun(run.organizationId, run.id, undefined, 0, retry),
+        pg.database.cancelTriggerRun({
+          organizationId: run.organizationId,
+          triggerRunId: run.id,
+          confirmedPeerCount: 0,
+          retryAttemptId: retry,
+        }),
+        pg.database.cancelTriggerRun({
+          organizationId: run.organizationId,
+          triggerRunId: run.id,
+          confirmedPeerCount: 0,
+          retryAttemptId: retry,
+        }),
       ]);
       assert.deepEqual([...(a?.executionIds ?? []), ...(b?.executionIds ?? [])], [id]);
       connection = next.connection;

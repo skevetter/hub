@@ -38,7 +38,8 @@ test("reads, edits, and starts a trigger as a verified user", async ({ hub, page
   expect(href).toMatch(/\/activity\/[0-9a-f-]+$/u);
   await run.click();
   await expect(page).toHaveURL(/\/activity\/[0-9a-f-]+$/u);
-  await expect(page.getByText(`manual - ${NAME}`, { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: NAME })).toBeVisible();
+  await expect(page.getByText("Started with Run now on", { exact: false })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("list", { name: "Recent runs" }).getByRole("link")).toHaveAttribute(
     "href",
