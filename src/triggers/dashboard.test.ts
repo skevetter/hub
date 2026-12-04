@@ -34,8 +34,16 @@ describe("Slack picker access", () => {
   });
 
   it("gives an owner choices only for a connection in their own organization", async () => {
+    const otherOrganization = {
+      ...MEMBERSHIP,
+      organizationId: "org-2",
+      organizationName: "Other",
+      organizationSlug: "other",
+      membershipId: "membership-2",
+      role: "member",
+    } as const;
     const database = createMemoryDatabase({
-      memberships: [MEMBERSHIP],
+      memberships: [MEMBERSHIP, otherOrganization],
       slackConnections: [
         slackConnection("own-connection", "org-1", "T-OWN"),
         slackConnection("foreign-connection", "org-2", "T-FOREIGN"),
@@ -51,7 +59,10 @@ describe("Slack picker access", () => {
     };
     const choices = vi.spyOn(SlackPickerService.prototype, "choices").mockResolvedValue(sentinel);
     try {
-      const dashboard = new TriggerDashboard(database, accountAuth(), acceptingAgentValidator());
+      // The session's active organization is one where the caller is only a member: the lookup
+      // must follow the route organization that the role check used.
+      const auth = accountAuth("org-2");
+      const dashboard = new TriggerDashboard(database, auth, acceptingAgentValidator());
       const request = new Request("https://hub.test");
       assert.equal(await dashboard.slackPickerChoices(request, "acme", "own-connection"), sentinel);
       assert.deepEqual(
@@ -555,14 +566,14 @@ run:
   prompt: Handle it
 `;
 
-function accountAuth(): AuthServer {
+function accountAuth(activeOrganizationId = "org-1"): AuthServer {
   return {
     handle: () => Promise.resolve(new Response()),
     resources: () => Promise.reject(new Error("unused")),
     resolveOrganizationAccess: () => Promise.reject(new Error("unused")),
     resolveAccount: () =>
       Promise.resolve({
-        session: { id: "session-1", activeOrganizationId: "org-1" },
+        session: { id: "session-1", activeOrganizationId },
         account: { id: "user-1", name: "User", email: "user@example.test" },
         isInstanceOperator: false,
       }),
