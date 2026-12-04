@@ -16,6 +16,7 @@ import {
   type TriggerWebhookKeyCreate,
   apiKeyScopesSchema,
   type ApiKeyIdentityOptions,
+  type ApiKeyRevokedReason,
   type ApiKeyScope,
   type WebhookSigningAuthentication,
   type WebhookSigningSummary,
@@ -39,6 +40,7 @@ export interface ApiKeySummary {
   createdAt: Date;
   lastUsedAt: Date | null;
   revokedAt: Date | null;
+  revokedReason: ApiKeyRevokedReason | null;
   expiresAt: Date | null;
   authentication?: WebhookSigningSummary;
 }
@@ -96,6 +98,7 @@ interface ApiKeyRow extends QueryRow {
   created_at: Date;
   last_used_at: Date | null;
   revoked_at: Date | null;
+  revoked_reason: ApiKeyRevokedReason | null;
   expires_at: Date | null;
   webhook_auth_mode: "hmac" | null;
   webhook_target_trigger_id: string | null;
@@ -206,7 +209,7 @@ export class OrganizationApiKeys {
   ): Promise<ApiKeySummary[]> {
     const result = await this.pool.query<ApiKeyRow>(
       `select id, name, prefix, scopes, actor, allowed_triggers, created_at, last_used_at,
-              revoked_at, expires_at, webhook_auth_mode
+              revoked_at, revoked_reason, expires_at, webhook_auth_mode
        from organization_api_keys
        where organization_id = $1 and allowed_triggers = ARRAY[$2]::text[] and ${triggerKeyScope}
        order by created_at desc, id desc`,
@@ -329,7 +332,7 @@ export class OrganizationApiKeys {
   async list(organizationId: string): Promise<ApiKeySummary[]> {
     const result = await this.pool.query<ApiKeyRow>(
       `select keys.id, keys.name, keys.prefix, keys.scopes, keys.actor, keys.allowed_triggers,
-              keys.created_at, keys.last_used_at, keys.revoked_at, keys.expires_at, keys.webhook_auth_mode,
+              keys.created_at, keys.last_used_at, keys.revoked_at, keys.revoked_reason, keys.expires_at, keys.webhook_auth_mode,
               keys.webhook_target_trigger_id, current.version_id as current_version_id,
               previous.version_id as previous_version_id, previous.accept_until as previous_accept_until
        from organization_api_keys keys
@@ -355,6 +358,33 @@ export class OrganizationApiKeys {
     return withApiKeySerialization(id, () =>
       transactionClient === undefined ? this.pool.transaction(revoke) : revoke(transactionClient),
     );
+  }
+
+  /**
+   * Revokes every live key a person minted in one organization, with the single-key side effects.
+   * Runs in the caller's transaction so the membership change and the revocation commit together.
+   */
+  async revokeForCreator(
+    organizationId: string,
+    userId: string,
+    client: TransactionHandle,
+  ): Promise<void> {
+    const live = await client.query<{ id: string }>(
+      `select id from organization_api_keys
+       where organization_id = $1 and created_by_user_id = $2 and revoked_at is null
+       order by id`,
+      [organizationId, userId],
+    );
+    for (const { id } of live.rows) {
+      await withApiKeySerialization(id, () =>
+        revokeWithClient(this.locks, client, {
+          organizationId,
+          id,
+          triggerName: undefined,
+          reason: "creator_lost_manager_access",
+        }),
+      );
+    }
   }
 
   async authorize(
@@ -464,17 +494,23 @@ async function triggerKeyToRotate(client: TransactionHandle, organizationId: str
 async function revokeWithClient(
   locks: Locks,
   client: TransactionHandle,
-  input: { organizationId: string; id: string; triggerName: string | undefined },
+  input: {
+    organizationId: string;
+    id: string;
+    triggerName: string | undefined;
+    reason?: ApiKeyRevokedReason;
+  },
 ): Promise<boolean> {
-  const { organizationId, id, triggerName } = input;
+  const { organizationId, id, triggerName, reason } = input;
   await locks.withTxLock(client, id);
   const result = await client.query(
     `update organization_api_keys
-     set revoked_at = coalesce(revoked_at, now())
+     set revoked_at = coalesce(revoked_at, now()),
+         revoked_reason = case when revoked_at is null then $4::text else revoked_reason end
      where id = $1 and organization_id = $2
        and ($3::text is null or (allowed_triggers = ARRAY[$3]::text[] and ${triggerKeyScope}))
      returning id`,
-    [id, organizationId, triggerName ?? null],
+    [id, organizationId, triggerName ?? null, reason ?? null],
   );
   if (result.rowCount !== 1) return false;
   await client.query("delete from organization_webhook_secrets where api_key_id = $1", [id]);
@@ -498,6 +534,7 @@ function summary(row: ApiKeyRow): ApiKeySummary {
     createdAt: row.created_at,
     lastUsedAt: row.last_used_at,
     revokedAt: row.revoked_at,
+    revokedReason: row.revoked_reason,
     expiresAt: row.expires_at,
     ...(row.webhook_auth_mode === "hmac" && row.webhook_target_trigger_id !== null
       ? {

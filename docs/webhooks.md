@@ -46,6 +46,11 @@ To rotate a general key, create another key, switch the sender, then revoke the 
 the API keys page. Revoked keys return `401`. Last used is updated at most once per minute, not
 on every delivery; use it as a coarse signal of unexpected use, not an exact request timestamp.
 
+Hub revokes every live key an admin created when that admin is demoted to member or removed from
+the organization. The API keys page shows those keys as "Revoked: its creator lost manager access".
+A current admin must create them again; a GitHub signing key also needs its new secret in GitHub.
+Keys with no recorded creator are never revoked this way.
+
 ## Write a trigger
 
 Choose **Manual run** in the trigger editor, narrow its audience to `ci-partner`, and use its

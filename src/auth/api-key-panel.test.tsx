@@ -74,6 +74,7 @@ const record: ApiKeyRecord = {
   createdAt: "2026-11-14T12:00:00.000Z",
   lastUsedAt: null,
   revokedAt: null,
+  revokedReason: null,
   expiresAt: null,
 };
 
@@ -259,6 +260,21 @@ describe("API key table", () => {
       { ...record, revokedAt: "2026-11-15T12:00:00.000Z", expiresAt: "2026-11-26T11:00:00.000Z" },
     ]);
     assert.match(markup, />Revoked</u);
+  });
+
+  it("says why Hub revoked a key, and shows the prefix for any other key", () => {
+    const revoked = renderTable([
+      {
+        ...record,
+        revokedAt: "2026-11-15T12:00:00.000Z",
+        revokedReason: "creator_lost_manager_access",
+      },
+    ]);
+    assert.match(revoked, /Revoked: its creator lost manager access/u);
+    assert.doesNotMatch(revoked, /paseo_pk_example/u);
+    const byHand = renderTable([{ ...record, revokedAt: "2026-11-15T12:00:00.000Z" }]);
+    assert.doesNotMatch(byHand, /creator lost manager access/u);
+    assert.match(byHand, /paseo_pk_example/u);
   });
 
   it("offers details to read-only members and for revoked keys", () => {

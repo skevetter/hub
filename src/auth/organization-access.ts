@@ -807,14 +807,20 @@ export class OrganizationAccess {
       await protectLastOwner(client, access.organization.id, currentRole, input.role);
       await client.query(`update member set role = $2 where id = $1`, [target.id, input.role]);
       if (!capabilitiesFor(input.role).manageResources) {
-        await this.options.cliCredentials.revokeForMember(
-          access.organization.id,
-          target.user_id,
-          client,
-        );
+        await this.revokeCredentialsOf(access.organization.id, target.user_id, client);
       }
     });
     return Response.json({ memberId: input.memberId, role: input.role });
+  }
+
+  /** Credentials a person minted must not outlive their access to manage the organization. */
+  private async revokeCredentialsOf(
+    organizationId: string,
+    userId: string,
+    client: TransactionHandle,
+  ): Promise<void> {
+    await this.options.cliCredentials.revokeForMember(organizationId, userId, client);
+    await this.options.apiKeys.revokeForCreator(organizationId, userId, client);
   }
 
   private async removeMember(request: Request): Promise<Response> {
@@ -839,11 +845,7 @@ export class OrganizationAccess {
       }
       await protectLastOwner(client, access.organization.id, targetRole, undefined);
       await client.query(`delete from member where id = $1`, [target.id]);
-      await this.options.cliCredentials.revokeForMember(
-        access.organization.id,
-        target.user_id,
-        client,
-      );
+      await this.revokeCredentialsOf(access.organization.id, target.user_id, client);
       await client.query(
         `update session set active_organization_id = null
          where user_id = $1 and active_organization_id = $2`,
@@ -1290,6 +1292,7 @@ function apiKeyJson(key: ApiKeySummary) {
     createdAt: key.createdAt.toISOString(),
     lastUsedAt: key.lastUsedAt?.toISOString() ?? null,
     revokedAt: key.revokedAt?.toISOString() ?? null,
+    revokedReason: key.revokedReason,
     expiresAt: key.expiresAt?.toISOString() ?? null,
     ...(key.authentication === undefined ? {} : { authentication: key.authentication }),
   };
