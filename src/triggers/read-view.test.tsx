@@ -34,21 +34,28 @@ const state = vi.hoisted(() => ({
         },
   },
   canManage: true,
+  seeded: [] as { key: unknown; data: unknown }[],
+  queryOptions: undefined as undefined | { queryKey: unknown; queryFn: () => Promise<unknown> },
+  loaded: undefined as unknown,
 }));
 
 vi.mock("@tanstack/react-query", () => ({
   useMutation: () => ({ isPending: false, isError: false, data: state.result, mutate: () => {} }),
-  useQueryClient: () => ({ invalidateQueries: () => {} }),
+  useQueryClient: () => ({
+    invalidateQueries: () => {},
+    setQueryData: (key: unknown, data: unknown) => state.seeded.push({ key, data }),
+  }),
 }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a>,
   useLocation: () => undefined,
 }));
-vi.mock("@tanstack/react-start", () => ({ useServerFn: () => () => {} }));
+vi.mock("@tanstack/react-start", () => ({ useServerFn: () => async () => state.loaded }));
 vi.mock("./functions.js", () => ({ runManualTrigger: () => {}, triggerReadSnapshot: () => {} }));
 vi.mock("../navigation/crumb-label-context.js", () => ({ useCrumbLabel: () => {} }));
 vi.mock("../queries/index.js", () => ({
-  useSnapshotQuery: () => ({
+  useSnapshotQuery: (options: { queryKey: unknown; queryFn: () => Promise<unknown> }) => ({
+    ...Object.assign(state, { queryOptions: options }),
     status: "success",
     data: { triggers: [state.trigger], canManage: state.canManage },
   }),
@@ -82,7 +89,25 @@ describe("trigger read run action", () => {
       target: null,
     });
     state.canManage = true;
+    state.seeded = [];
+    state.loaded = undefined;
   });
+
+  it("shares a manager's snapshot with the editor so Edit opens without another load", async () => {
+    renderTrigger();
+    const data = { canManage: true, triggers: [state.trigger] };
+    state.loaded = { status: "ok", data };
+    await state.queryOptions?.queryFn();
+    expect(state.seeded).toStrictEqual([{ key: ["triggers", "acme", "editor", "t1"], data }]);
+  });
+
+  it("never gives a member's snapshot to the editor", async () => {
+    renderTrigger();
+    state.loaded = { status: "ok", data: { canManage: false, triggers: [state.trigger] } };
+    await state.queryOptions?.queryFn();
+    expect(state.seeded).toStrictEqual([]);
+  });
+
   it.each([
     [
       { enabled: false },

@@ -33,9 +33,17 @@ const NO_EDITOR_SEARCH = {};
 export function TriggerReadPanel(scope: TriggerReadScope) {
   const { organizationSlug, triggerId } = scope;
   const load = useServerFn(triggerReadSnapshot);
+  const queryClient = useQueryClient();
   const snapshot = useSnapshotQuery({
     queryKey: ["triggers", organizationSlug, "read", triggerId],
-    queryFn: () => load({ data: scope }),
+    queryFn: async () => {
+      const result = await load({ data: scope });
+      // A manager's read is the editor's snapshot, so Edit opens without another load.
+      if (result.status === "ok" && result.data.canManage) {
+        queryClient.setQueryData(["triggers", organizationSlug, "editor", triggerId], result.data);
+      }
+      return result;
+    },
   });
   if (snapshot.status === "pending") {
     return (
