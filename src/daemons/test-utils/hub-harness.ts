@@ -2278,8 +2278,9 @@ function materializeTestWorktree(worktree: WorktreeTarget): WorktreeTarget {
       };
     case "checkout-pr":
       return worktree;
+    default:
+      throw new Error(`unhandled worktree mode: ${JSON.stringify(worktree)}`);
   }
-  throw new Error(`unhandled worktree mode: ${JSON.stringify(worktree)}`);
 }
 
 class HubClock implements DaemonClock, ExecutionDeadlineClock {
@@ -2863,6 +2864,8 @@ export class TestDaemon {
       case "create_agent_request":
         this.createAgent(request);
         return;
+      default:
+        break;
     }
   }
 

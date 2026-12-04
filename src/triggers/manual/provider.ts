@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ProjectConfigurationStore } from "../../configuration/store.js";
 import { isScriptStep, type CompiledTrigger } from "../../config/compiler.js";
-import { type TriggerProvider, type TriggerProviderMatch } from "../index.js";
+import type { TriggerProvider, TriggerProviderMatch } from "../index.js";
 import {
   formatInvocationRejection,
   matchesInputFilters,

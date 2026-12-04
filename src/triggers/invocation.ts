@@ -79,8 +79,9 @@ export function formatInvocationRejection(rejection: InvocationRejection): strin
       return `input ${rejection.inputName} default does not match type ${rejection.expectedType}`;
     case "invalid_default_choice":
       return `input ${rejection.inputName} default is not one of the declared choices`;
+    default:
+      throw new Error("unknown invocation rejection");
   }
-  throw new Error("unknown invocation rejection");
 }
 
 export type InvocationParseResult =

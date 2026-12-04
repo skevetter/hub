@@ -198,10 +198,7 @@ export class HubFaultProxy {
       });
       this.events.push(`http ${request.method ?? "GET"} ${request.url ?? "/"} ${upstream.status}`);
       response.statusCode = upstream.status;
-      upstream.headers.forEach((value, name) => {
-        if (name !== "content-length" && name !== "content-encoding")
-          response.setHeader(name, value);
-      });
+      copyUpstreamHeaders(upstream.headers, response);
       response.end(Buffer.from(await upstream.arrayBuffer()));
     } catch (error) {
       response.statusCode = 502;
@@ -366,6 +363,12 @@ function isEvidenceMessage(
     typeof message?.["type"] === "string" &&
     (message["type"].startsWith("hub.") || message["type"] === "rpc_error")
   );
+}
+
+function copyUpstreamHeaders(headers: Headers, response: ServerResponse): void {
+  for (const [name, value] of headers) {
+    if (name !== "content-length" && name !== "content-encoding") response.setHeader(name, value);
+  }
 }
 
 function forwardedHeaders(request: IncomingMessage): Record<string, string> {

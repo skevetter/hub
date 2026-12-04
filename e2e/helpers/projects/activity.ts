@@ -13,7 +13,7 @@ export async function openProjectRun(page: Page, triggerName: string) {
     .getByRole("table", { name: "Project activity" })
     .getByRole("link", { name: triggerName, exact: true })
     .click();
-  await expect(page.getByRole("heading", { name: "Run detail" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: triggerName, exact: true })).toBeVisible();
 }
 
 export async function expectRunDetail(
