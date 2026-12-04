@@ -118,6 +118,22 @@ status, current directory and planned action. Calling a script by path from a di
 worktree requires `--root <path>` to identify the worktree to test. The runners use that
 worktree's dependencies and Vitest configuration.
 
+## Run the reply fuzz and timing suites
+
+```sh
+npm run test:replies:fuzz
+HUB_REPLY_FUZZ_DOCS=15000 npm run test:replies:fuzz
+```
+
+The script sets `HUB_REPLY_FUZZ=1` and `HUB_REPLY_PERF=1` and runs the reply formatter tests with
+one worker: `format.test.ts` with more seeds, the fuzz suite and the wall-clock timing suite. Without
+those variables the fuzz and timing suites are skipped, and `format.test.ts` runs fewer seeds.
+`HUB_REPLY_FUZZ_DOCS` sets the fuzz document count, 3,000 by default.
+
+Pull request CI does not run them. The `replies` job in Nightly runs them with a 25 minute limit. A
+full local run took about 6 minutes. Run it on a quiet machine, because the timing suite measures
+wall-clock time.
+
 ## Run tests affected by a change
 
 ```sh
