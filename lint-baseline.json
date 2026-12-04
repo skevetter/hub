@@ -608,9 +608,6 @@
     "src/run-timeline/drop-accounting.integration.test.ts": {
       "typescript(no-non-null-assertion)": 9
     },
-    "src/run-timeline/index.test.ts": {
-      "typescript(no-non-null-assertion)": 23
-    },
     "src/run-timeline/reconcile-postgres.integration.test.ts": {
       "typescript(no-non-null-assertion)": 1
     },
