@@ -30,9 +30,9 @@ describe("recent run summary", () => {
   it("labels all succeeded, all failed, and a mix", () => {
     const label = (recent: RecentRuns) => recentRunsLabel(recent, "Running");
     assert.equal(label({ total: 12, succeeded: 12, failed: 0 }), "Succeeded");
-    assert.equal(label({ total: 12, succeeded: 0, failed: 12 }), "Failed");
-    assert.equal(label({ total: 12, succeeded: 10, failed: 2 }), "2 of 12 failed");
-    assert.equal(label({ total: 12, succeeded: 0, failed: 1 }), "1 of 12 failed");
+    assert.equal(label({ total: 12, succeeded: 0, failed: 12 }), "Did not finish");
+    assert.equal(label({ total: 12, succeeded: 10, failed: 2 }), "2 of 12 did not finish");
+    assert.equal(label({ total: 12, succeeded: 0, failed: 1 }), "1 of 12 did not finish");
   });
 
   it("has no label without runs, and falls back to the latest status while runs are unfinished", () => {
@@ -54,10 +54,10 @@ describe("last triggered cell", () => {
     assert.match(markup, />Never</u);
   });
 
-  it("shows one failed run among twelve as a count, not as the trigger failing", () => {
+  it("shows runs that did not finish among twelve as a count, not as the trigger failing", () => {
     const markup = render(latest, { total: 12, succeeded: 10, failed: 2 });
-    assert.match(markup, />2 of 12 failed</u);
-    assert.doesNotMatch(markup, />Failed</u);
+    assert.match(markup, />2 of 12 did not finish</u);
+    assert.doesNotMatch(markup, />Did not finish</u);
   });
 
   it("shows Succeeded when every run succeeded, even if the latest status is a different word", () => {
@@ -67,8 +67,8 @@ describe("last triggered cell", () => {
     );
   });
 
-  it("shows Failed when every run failed", () => {
-    assert.match(render(latest, { total: 3, succeeded: 0, failed: 3 }), />Failed</u);
+  it("shows Did not finish when every run did not finish", () => {
+    assert.match(render(latest, { total: 3, succeeded: 0, failed: 3 }), />Did not finish</u);
   });
 
   it("shows the time alone when the latest run is older than 24 hours", () => {
@@ -80,6 +80,6 @@ describe("last triggered cell", () => {
         failed: 0,
       },
     );
-    assert.doesNotMatch(markup, /Failed|Succeeded|failed/u);
+    assert.doesNotMatch(markup, /Did not finish|Succeeded|Failed/u);
   });
 });

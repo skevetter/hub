@@ -18,6 +18,10 @@ const dynamicInputs = {
   },
   "src/run-stream/test-utils/compiled-runtime.ts": { original: [".output/server/"] },
   "src/run-timeline/failures.test.ts": { directory: ["src/"] },
+  "src/run-timeline/status-paths.test.ts": {
+    directory: ["src/db/memory/", "src/db/pg/"],
+    path: ["src/db/memory.ts", "src/db/pg.ts"],
+  },
   "src/run-timeline/secrets.test.ts": { directory: ["src/"], path: ["src/"] },
   "src/test-utils/current-project-configuration.ts": {
     path: ["src/config/fixtures/current-project/"],
