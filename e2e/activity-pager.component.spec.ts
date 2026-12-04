@@ -10,12 +10,12 @@ test("Activity pager only announces the committed action across changed and unch
     logLevel: "silent",
     build: {
       write: false,
-      rollupOptions: {
+      rolldownOptions: {
         input: resolve("e2e/fixtures/activity-pager.tsx"),
-        output: { inlineDynamicImports: true },
+        output: { codeSplitting: false },
       },
     },
-    esbuild: { jsx: "automatic" },
+    oxc: { jsx: { runtime: "automatic" } },
   });
   if (Array.isArray(bundle) || !("output" in bundle)) throw new Error("Expected a fixture bundle");
   const script = bundle.output.find((entry) => entry.type === "chunk");
