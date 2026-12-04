@@ -317,4 +317,79 @@ describe("first history read", () => {
     expect(FakeSource.opened).toHaveLength(1);
     expect(hooks.readHistory).toHaveBeenCalledTimes(1);
   });
+
+  it("does not read history or reconnect after the page unmounts before the deadline", async () => {
+    vi.useFakeTimers();
+    const { source } = await setup();
+    await vi.advanceTimersByTimeAsync(5000);
+    stop?.();
+    stop = undefined;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(source.closed).toBe(true);
+    expect(FakeSource.opened).toHaveLength(1);
+    expect(hooks.readHistory).not.toHaveBeenCalled();
+  });
+
+  it("starts a fresh deadline on remount and ignores the one from the earlier mount", async () => {
+    vi.useFakeTimers();
+    const { source: first } = await setup();
+    await vi.advanceTimersByTimeAsync(5000);
+    stop?.();
+    stop = hooks.effects[0]?.();
+    const second = FakeSource.opened[1];
+    expect(first.closed).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(7999);
+    expect(second?.closed).toBe(false);
+    expect(hooks.readHistory).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(second?.closed).toBe(true);
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the deadline of a stream the server shuts down before it opens", async () => {
+    vi.useFakeTimers();
+    const { source } = await setup();
+    source.frame("shutdown", { reconnectMs: 2000 });
+    expect(source.closed).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(2000);
+    const retry = FakeSource.opened[1];
+    expect(retry).toBeDefined();
+    // The first stream's deadline would have fired by now, and the retry's has not.
+    await vi.advanceTimersByTimeAsync(7999);
+    expect(retry?.closed).toBe(false);
+    expect(hooks.readHistory).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(retry?.closed).toBe(true);
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops the deadline and reads nothing when sign-in expires before the stream opens", async () => {
+    vi.useFakeTimers();
+    const { source, view } = await setup();
+    source.frame("error", { code: "reauth" });
+    expect(view().snapshot).toBeNull();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeSource.opened).toHaveLength(1);
+    expect(hooks.readHistory).not.toHaveBeenCalled();
+  });
+
+  it("recovers from a behind gap after a timeout whose history had no cursor", async () => {
+    vi.useFakeTimers();
+    const { view } = await setup();
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(view().history).toBe("ready");
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    const retry = FakeSource.opened[1];
+    expect(retry?.url).toMatch(/after=1$/u);
+    retry?.dispatchEvent(new Event("open"));
+    retry?.frame("gap", { reason: "behind" });
+    expect(view().missedUpdates).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hooks.readHistory).toHaveBeenCalledTimes(2);
+  });
 });

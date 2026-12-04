@@ -15,6 +15,7 @@ import {
   executionWorkspaceTitle,
   type DaemonDispatchLifecycle,
   type DaemonDispatchLifecycleOptions,
+  type ExecutionDeadlineClock,
 } from "./lifecycle.js";
 import { createDurableWorkflowHandler } from "../workflows/engine.js";
 import type { TriggerProvider } from "../triggers/index.js";
@@ -887,7 +888,7 @@ function toolCall(
 describe("dispatch retries transient failures", () => {
   const poolTimeout = () => new Error("timeout exceeded when trying to connect");
 
-  async function dispatchFixture() {
+  async function dispatchFixture(overrides: { deadlineClock?: ExecutionDeadlineClock } = {}) {
     const database = createMemoryDatabase({ organizationIds: ["org-1"] });
     await enrollTestDaemon(database, "org-1");
     const project = await database.createProject({
@@ -975,6 +976,7 @@ describe("dispatch retries transient failures", () => {
       completionTokenSecret: "test-secret",
       test: {
         logger: createLogger(stream),
+        ...overrides,
         retry: {
           sleep: async (milliseconds) => {
             sleeps.push(milliseconds);
@@ -988,6 +990,7 @@ describe("dispatch retries transient failures", () => {
       currentAgents = { ...agents };
     };
     const replaceConnectionDuringNextSleep = () => sleepHooks.push(replaceConnection);
+    const duringNextSleep = (hook: () => void) => sleepHooks.push(hook);
     return {
       database,
       intent,
@@ -998,6 +1001,7 @@ describe("dispatch retries transient failures", () => {
       agents,
       replaceConnection,
       replaceConnectionDuringNextSleep,
+      duringNextSleep,
     };
   }
 
@@ -1384,6 +1388,144 @@ describe("dispatch retries transient failures", () => {
       const [pending] = await database.findPendingAgentExecutions();
       assert.equal(pending?.status, "spawning");
     } finally {
+      await lifecycle.stop();
+    }
+  });
+
+  it("does not start another attempt once the caller timed out while waiting to repeat", async () => {
+    const scheduled: { delayMs: number; fire: () => Promise<void> }[] = [];
+    const deadlineClock: ExecutionDeadlineClock = {
+      now: () => Date.now(),
+      schedule: (fire, delayMs) => {
+        scheduled.push({ delayMs, fire });
+        return () => {};
+      },
+    };
+    const { intent, lifecycle, calls, agents, duringNextSleep } = await dispatchFixture({
+      deadlineClock,
+    });
+    vi.spyOn(agents, "get").mockRejectedValue(new DaemonResponseLostError());
+    const dispatch = vi.spyOn(AgentSessions.prototype, "dispatch");
+    duringNextSleep(() => {
+      for (const timer of scheduled) if (timer.delayMs === 1_000) void timer.fire();
+    });
+    try {
+      await assert.rejects(
+        lifecycle.dispatchLaunchMachineIntent({ ...intent, startupTimeoutMs: 1_000 }),
+      );
+      for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(dispatch.mock.calls.length, 1, "a repeat started after the caller gave up");
+      assert.equal(calls.sends.length, 0);
+    } finally {
+      dispatch.mockRestore();
+      await lifecycle.stop();
+    }
+  });
+
+  const recovered = () => ({ ...daemonRecord(), id: TEST_DAEMON_ID });
+
+  it("recovery repeats a lost daemon response before the prompt is sent", async () => {
+    const { database, intent, lifecycle, calls, sleeps, agents } = await dispatchFixture();
+    const agent = { id: AGENT_ID, workspaceId: "workspace-dispatch", status: "idle" as const };
+    let losses = 7;
+    vi.spyOn(agents, "get").mockImplementation(async () => {
+      if (losses-- > 0) throw new DaemonResponseLostError();
+      return agent;
+    });
+    try {
+      await assert.rejects(lifecycle.dispatchLaunchMachineIntent(intent), DaemonResponseLostError);
+      const [pending] = await database.findPendingAgentExecutions();
+      assert.equal(pending?.status, "spawning");
+      sleeps.length = 0;
+
+      await lifecycle.recoverDaemon(recovered());
+
+      assert.deepEqual(sleeps, [250]);
+      assert.deepEqual(calls.sends, pending ? [pending.id] : []);
+      assert.equal((await database.findAgentExecutionById(pending?.id ?? ""))?.status, "running");
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
+  it("recovery never sends the prompt a second time when the send response is lost", async () => {
+    const { database, intent, lifecycle, calls, sleeps, agents } = await dispatchFixture();
+    vi.spyOn(agents, "send").mockImplementation(async (_agentId, messageId) => {
+      calls.sends.push(messageId);
+      throw new DaemonResponseLostError();
+    });
+    try {
+      await assert.rejects(lifecycle.dispatchLaunchMachineIntent(intent), DaemonResponseLostError);
+      assert.equal(calls.sends.length, 1);
+      sleeps.length = 0;
+
+      await lifecycle.recoverDaemon(recovered());
+
+      assert.equal(calls.sends.length, 2, "recovery sends once and does not repeat the send");
+      assert.deepEqual(sleeps, []);
+      const [pending] = await database.findPendingAgentExecutions();
+      assert.equal(pending?.status, "spawning");
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
+  it("recovery leaves a database retry to the replacement connection's recovery", async () => {
+    const {
+      database,
+      intent,
+      lifecycle,
+      calls,
+      sleeps,
+      agents,
+      replaceConnection,
+      duringNextSleep,
+    } = await dispatchFixture();
+    const get = vi.spyOn(agents, "get").mockRejectedValue(new DaemonResponseLostError());
+    try {
+      await assert.rejects(lifecycle.dispatchLaunchMachineIntent(intent), DaemonResponseLostError);
+      const [waiting] = await database.findPendingAgentExecutions();
+      get.mockResolvedValue({ id: AGENT_ID, workspaceId: "workspace-dispatch", status: "idle" });
+      vi.spyOn(database, "attachAgentToExecution").mockRejectedValueOnce(poolTimeout());
+      duringNextSleep(replaceConnection);
+      sleeps.length = 0;
+
+      await lifecycle.recoverDaemon(recovered());
+      assert.equal(calls.sends.length, 0, "the old connection's recovery sent on the replacement");
+      await lifecycle.recoverDaemon(recovered());
+
+      assert.equal(calls.sends.length, 1);
+      assert.equal((await database.findAgentExecutionById(waiting?.id ?? ""))?.status, "running");
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
+  it("keeps repeating a first dispatch after a database error when the connection was replaced", async () => {
+    const { database, intent, lifecycle, calls, sleeps, replaceConnection, duringNextSleep } =
+      await dispatchFixture();
+    vi.spyOn(database, "attachAgentToExecution").mockRejectedValueOnce(poolTimeout());
+    duringNextSleep(replaceConnection);
+    try {
+      const result = await lifecycle.dispatchLaunchMachineIntent(intent);
+      assert.deepEqual(sleeps, [250]);
+      assert.deepEqual(calls.sends, [result.execution.id]);
+      assert.equal((await database.findAgentExecutionById(result.execution.id))?.status, "running");
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
+  it("keeps repeating a first dispatch after a database error when shutdown starts", async () => {
+    const { database, intent, lifecycle, duringNextSleep } = await dispatchFixture();
+    vi.spyOn(database, "attachAgentToExecution").mockRejectedValueOnce(poolTimeout());
+    const dispatch = vi.spyOn(AgentSessions.prototype, "dispatch");
+    duringNextSleep(() => void lifecycle.stop());
+    try {
+      await lifecycle.dispatchLaunchMachineIntent(intent).catch(() => undefined);
+      assert.equal(dispatch.mock.calls.length, 2, "the database retry was dropped on shutdown");
+    } finally {
+      dispatch.mockRestore();
       await lifecycle.stop();
     }
   });
