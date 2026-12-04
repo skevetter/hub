@@ -28,22 +28,56 @@ describe("Slack picker helpers", () => {
     assert.equal(appendChannel("C1", "C2"), "C1\nC2");
   });
 
-  it("explains loading, errors, permissions, empty and partial results", () => {
-    assert.match(choiceStatus("loading"), /Loading/);
-    assert.match(choiceStatus("error"), /manually/);
-    for (const availability of [
-      "missing_scope",
-      "rate_limited",
-      "unauthorized",
-      "unavailable",
-    ] as const) {
-      assert.notEqual(choiceStatus({ ...available, availability }), "");
-    }
-    assert.match(choiceStatus(available), /No channels/);
-    assert.match(
-      choiceStatus({ ...available, privateChannels: false, partial: true }),
-      /part.*Private/,
+  it("says what each availability reason means and keeps manual entry open", () => {
+    assert.equal(choiceStatus("loading"), "Loading Slack choices...");
+    assert.equal(choiceStatus("error"), "Couldn't load Slack choices. Enter IDs manually.");
+    assert.equal(
+      choiceStatus({ ...available, availability: "missing_scope" }),
+      "Slack hasn't granted access to list channels. Add channel is off. Paste the channel ID, or update the Slack connection's permissions.",
     );
-    assert.match(choiceStatus({ ...available, publicChannels: false }), /Public/);
+    assert.equal(
+      choiceStatus({ ...available, availability: "rate_limited" }),
+      "Slack is rate limited. Enter channel IDs manually.",
+    );
+    assert.equal(
+      choiceStatus({ ...available, availability: "unauthorized" }),
+      "Slack rejected this connection. Enter channel IDs manually.",
+    );
+    assert.equal(
+      choiceStatus({ ...available, availability: "unavailable" }),
+      "Slack choices are unavailable. Enter channel IDs manually.",
+    );
+  });
+
+  it("puts the partial notice before the reason", () => {
+    assert.equal(
+      choiceStatus({ ...available, availability: "rate_limited", partial: true }),
+      "Showing part of this workspace. Paste a channel ID if you don't see it. Slack is rate limited. Enter channel IDs manually.",
+    );
+  });
+
+  it("says when Add channel is off because no channel could be listed", () => {
+    assert.equal(choiceStatus(available), "No channels found. Enter IDs manually.");
+    assert.equal(
+      choiceStatus({ ...available, publicChannels: false, privateChannels: false }),
+      "Public and private channels cannot be listed, so Add channel is off. Enter IDs manually.",
+    );
+    assert.equal(
+      choiceStatus({ ...available, publicChannels: false }),
+      "Public channels cannot be listed and no private channels were found, so Add channel is off. Enter IDs manually.",
+    );
+    assert.equal(
+      choiceStatus({ ...available, privateChannels: false, partial: true }),
+      "Showing part of this workspace. Paste a channel ID if you don't see it. Private channels cannot be listed and no public channels were found, so Add channel is off. Enter IDs manually.",
+    );
+  });
+
+  it("keeps Add channel on when one channel type is hidden but others were listed", () => {
+    const channels = [{ id: "C1", name: "support" }];
+    assert.equal(
+      choiceStatus({ ...available, channels, publicChannels: false }),
+      "Public channels cannot be listed. Enter IDs manually.",
+    );
+    assert.equal(choiceStatus({ ...available, channels }), "");
   });
 });

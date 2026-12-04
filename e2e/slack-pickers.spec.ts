@@ -121,7 +121,9 @@ test("keeps manual Slack filters usable without discovery scopes", async ({ hub,
   await page.getByRole("combobox", { name: "Connection", exact: true }).click();
   await page.locator('[role="option"][data-value="company-slack"]').click();
   await expect(
-    page.getByText("Slack hasn't granted access to list channels.", { exact: false }),
+    page.getByText("Slack hasn't granted access to list channels. Add channel is off.", {
+      exact: false,
+    }),
   ).toBeVisible();
   const workspace = page.getByLabel("Workspace", { exact: true });
   const channels = page.getByLabel("Channels", { exact: true });
@@ -211,4 +213,98 @@ test("ignores a late Slack picker response after switching connections", async (
   } finally {
     release();
   }
+});
+
+test("explains a rejected, rate limited or unauthorized Slack lookup and keeps manual IDs", async ({
+  hub,
+  page,
+}) => {
+  await hub.signUpAs("owner", {
+    name: "Picker Owner",
+    email: "picker-owner@example.com",
+    password: "picker-owner-password",
+  });
+  await hub.createOrganization("owner", "Acme");
+  await hub.seedSlackConnection("owner", "company-slack", "Acme Slack");
+  await hub.seedSlackConnection("owner", "other-slack", "Other Slack");
+  const triggers = new OrganizationTriggers(page);
+  await triggers.open();
+
+  let lookup: "rejected" | "rate_limited" | "unauthorized" = "rejected";
+  await page.route(isPickerRequest, (route) => {
+    if (lookup === "rejected") return route.abort();
+    const data: SlackPickerChoices = {
+      ...channelChoices,
+      channels: [],
+      partial: false,
+      availability: lookup,
+    };
+    return route.fulfill({ json: { result: { status: "ok", data } } });
+  });
+  await openSlackDraft(page);
+  const channels = page.getByLabel("Channels", { exact: true });
+  const picker = page.getByRole("combobox", { name: "Add channel" });
+  const connection = page.getByRole("combobox", { name: "Connection", exact: true });
+  await channels.fill("C123");
+
+  const states = [
+    ["rejected", "company-slack", "Couldn't load Slack choices. Enter IDs manually."],
+    ["rate_limited", "other-slack", "Slack is rate limited. Enter channel IDs manually."],
+    [
+      "unauthorized",
+      "company-slack",
+      "Slack rejected this connection. Enter channel IDs manually.",
+    ],
+  ] as const;
+  for (const [state, slug, message] of states) {
+    if (state !== "rejected") {
+      lookup = state;
+      await connection.click();
+      await page.locator(`[role="option"][data-value="${slug}"]`).click();
+    }
+    await expect(page.getByText(message)).toBeVisible();
+    await expect(picker).toBeDisabled();
+    await expect(channels).toHaveValue("C123");
+    await expect(channels).toBeEditable();
+  }
+  await channels.fill("C123\nC456");
+  await expect(channels).toHaveValue("C123\nC456");
+});
+
+test("does not offer or request Slack choices when a member opens the editor", async ({
+  hub,
+  page,
+}) => {
+  await hub.signUpAs("owner", {
+    name: "Picker Owner",
+    email: "picker-owner@example.com",
+    password: "picker-owner-password",
+  });
+  await hub.createOrganization("owner", "Acme");
+  const daemon = await hub.connectProviderDaemon("owner", "Acme");
+  await hub.seedSlackConnection("owner", "company-slack", "Acme Slack");
+  const triggers = new OrganizationTriggers(page);
+  await triggers.open();
+  await openSlackDraft(page);
+  await configureSlackTrigger(triggers, daemon);
+  await triggers.save("slack-picker-trigger");
+  await triggers.openTrigger("slack-picker-trigger");
+  await expect(page.getByRole("combobox", { name: "Add channel" })).toBeVisible();
+  const editor = page.url();
+
+  await hub.addNewMember("owner", "member", {
+    name: "Picker Member",
+    email: "picker-member@example.com",
+    password: "picker-member-password",
+  });
+  const memberPage = hub.browserPage("member");
+  const lookups: string[] = [];
+  memberPage.on("request", (request) => {
+    if (isPickerRequest(new URL(request.url()))) lookups.push(request.url());
+  });
+  await memberPage.goto(editor);
+  await expect(memberPage.getByLabel("Channels", { exact: true })).toBeVisible();
+  await expect(memberPage.getByRole("combobox", { name: "Add channel" })).toHaveCount(0);
+  await expect(memberPage.getByRole("combobox", { name: "Choose workspace" })).toHaveCount(0);
+  expect(lookups).toEqual([]);
 });
