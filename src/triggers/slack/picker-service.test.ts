@@ -200,6 +200,24 @@ describe("Slack picker", () => {
     expect(result.channels.map((entry) => entry.id)).toEqual(["C1", "C2", "C3"]);
     expect(result.partial).toBe(false);
   });
+  it.each([[[]], [["chat:write", "commands"]]])(
+    "makes no Slack request for a grant without a discovery scope (%j)",
+    async (scopes) => {
+      const fetcher = vi.fn<typeof fetch>();
+      const result = await new SlackPickerService({ fetch: fetcher }).choices({
+        ...installation,
+        scopes,
+      });
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        availability: "missing_scope",
+        channels: [],
+        publicChannels: false,
+        privateChannels: false,
+        partial: false,
+      });
+    },
+  );
   it("stops after seeing the same cursor twice", async () => {
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => page([], "same"));
     const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
