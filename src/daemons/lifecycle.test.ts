@@ -1501,6 +1501,21 @@ describe("dispatch retries transient failures", () => {
     }
   });
 
+  it("keeps repeating a first dispatch after a database error when the connection was replaced", async () => {
+    const { database, intent, lifecycle, calls, sleeps, replaceConnection, duringNextSleep } =
+      await dispatchFixture();
+    vi.spyOn(database, "attachAgentToExecution").mockRejectedValueOnce(poolTimeout());
+    duringNextSleep(replaceConnection);
+    try {
+      const result = await lifecycle.dispatchLaunchMachineIntent(intent);
+      assert.deepEqual(sleeps, [250]);
+      assert.deepEqual(calls.sends, [result.execution.id]);
+      assert.equal((await database.findAgentExecutionById(result.execution.id))?.status, "running");
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
   it("fails at once on an error that is not transient", async () => {
     const { database, intent, lifecycle, sleeps } = await dispatchFixture();
     vi.spyOn(database, "saveAgentSession").mockRejectedValueOnce(new Error("constraint violated"));

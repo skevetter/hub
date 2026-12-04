@@ -1189,6 +1189,7 @@ export class DaemonDispatchLifecycle {
         },
       },
       () => this.stopping,
+      true,
     ).catch(async (error: unknown) => {
       if (error instanceof AgentSessionError || error instanceof DaemonAgentError) {
         await this.failAgentExecution(current.id, toDaemonDispatchFailure(error).reason);
@@ -1842,7 +1843,10 @@ export class DaemonDispatchLifecycle {
    * is still current, only while nothing irreversible has happened. Creating the agent is safe to
    * repeat because its idempotency key is the session id. Sending the prompt is not known to be,
    * so once the send has started a failure is final. A lost response that outlasts the attempts
-   * is rethrown as it is, so the execution stays pending for reconnect recovery.
+   * is rethrown as it is, so the execution stays pending for reconnect recovery. Recovery passes
+   * `ownConnectionOnly`: it also drops a database retry once its connection was replaced, because
+   * the replacement runs its own recovery. A first dispatch keeps retrying, since nothing else
+   * would finish it.
    */
   private async dispatchSessionWithRetry(
     input: {
@@ -1852,6 +1856,7 @@ export class DaemonDispatchLifecycle {
       hubExecutionEnv: HubExecutionEnv;
     },
     isCanceled: () => boolean,
+    ownConnectionOnly = false,
   ): Promise<string> {
     let promptSendStarted = false;
     let attemptAgents: AgentConnection | undefined;
@@ -1862,15 +1867,17 @@ export class DaemonDispatchLifecycle {
     const repeatable = (error: unknown) =>
       isTransientDatabaseError(error) ||
       (error instanceof DaemonResponseLostError && !(error instanceof DaemonFrameNotSentError));
+    const needsOwnConnection = (error: unknown) =>
+      ownConnectionOnly || error instanceof DaemonResponseLostError;
+    const replacedFor = (error: unknown) => needsOwnConnection(error) && !connectionUnchanged();
     try {
       return await retryWithBackoff(
         (attempt) => {
           // The caller can time out while this waits to repeat; a repeat then has no owner.
           if (attempt > 1 && isCanceled())
             throw new DaemonSpawnAckTimeoutError(this.dispatchTimeoutMs);
-          // The socket can close or be replaced while waiting; leave that to reconnect recovery,
-          // which would otherwise send a second time on the replacement.
-          if (lastError !== undefined && (this.stopping || !connectionUnchanged())) throw lastError;
+          // The socket can close or be replaced while waiting; leave that to reconnect recovery.
+          if (lastError !== undefined && (this.stopping || replacedFor(lastError))) throw lastError;
           return this.dispatchSession({
             ...input,
             beforePromptSend: () => {
@@ -1889,7 +1896,7 @@ export class DaemonDispatchLifecycle {
               !promptSendStarted &&
               !isCanceled() &&
               !this.stopping &&
-              connectionUnchanged() &&
+              !replacedFor(error) &&
               repeatable(error)
             );
           },
