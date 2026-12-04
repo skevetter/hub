@@ -29,14 +29,11 @@ function retryDelay(response: Response, now: number): number {
 }
 
 function logicalFailure(error: unknown, response: Response, now: number): ApiResult {
+  if (typeof error !== "string") return { status: "unavailable" };
   if (error === "missing_scope") return { status: "missing_scope" };
   if (error === "ratelimited" || error === "rate_limited")
     return { status: "rate_limited", retryAfter: retryDelay(response, now) };
-  if (
-    ["internal_error", "fatal_error", "request_timeout", "service_unavailable"].includes(
-      String(error),
-    )
-  )
+  if (["internal_error", "fatal_error", "request_timeout", "service_unavailable"].includes(error))
     return { status: "unavailable", transient: true };
   if (
     [
@@ -52,7 +49,7 @@ function logicalFailure(error: unknown, response: Response, now: number): ApiRes
       "not_allowed_token_type",
       "enterprise_is_restricted",
       "org_login_required",
-    ].includes(String(error))
+    ].includes(error)
   )
     return { status: "unauthorized" };
   return { status: "unavailable" };
@@ -75,6 +72,17 @@ export async function pickerRequest(
   }
 }
 
+const UNREADABLE = Symbol("unreadable");
+
+/** A body that fails to read (a timeout or abort mid-body) is transient; a body that is not JSON is not. */
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch (error) {
+    return error instanceof SyntaxError ? null : UNREADABLE;
+  }
+}
+
 async function performRequest(
   options: PickerApiOptions,
   method: SlackMethod,
@@ -91,7 +99,8 @@ async function performRequest(
       return { status: "rate_limited", retryAfter: retryDelay(response, options.now()) };
     if (response.status === 401 || response.status === 403) return { status: "unauthorized" };
     if (!response.ok) return { status: "unavailable", transient: response.status >= 500 };
-    const body: unknown = await response.json().catch(() => null);
+    const body = await readJson(response);
+    if (body === UNREADABLE) return { status: "unavailable", transient: true };
     if (!isRecord(body)) return { status: "unavailable" };
     if (body["ok"] === true) return { status: "ok", body };
     return logicalFailure(body["error"], response, options.now());

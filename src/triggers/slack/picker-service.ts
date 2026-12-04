@@ -51,11 +51,14 @@ function channelsFrom(
     ? channels.flatMap((item: unknown) => channelChoice(item, result))
     : undefined;
 }
-function nextCursor(body: Record<string, unknown>): string {
+/** The next page cursor, "" at the end of the list, or undefined when the metadata is malformed. */
+function nextCursor(body: Record<string, unknown>): string | undefined {
   const metadata = body["response_metadata"];
-  if (!isRecord(metadata)) return "";
+  if (metadata === undefined) return "";
+  if (!isRecord(metadata)) return undefined;
   const cursor = metadata["next_cursor"];
-  return typeof cursor === "string" ? cursor : "";
+  if (cursor === undefined) return "";
+  return typeof cursor === "string" ? cursor : undefined;
 }
 function initialChoices(connection: SlackConnectionRecord): SlackPickerChoices {
   return {
@@ -84,9 +87,13 @@ function collectPage(body: Record<string, unknown>, result: SlackPickerChoices):
   }
   const remaining = 1000 - result.channels.length;
   result.channels.push(...channels.slice(0, remaining));
-  if (channels.length <= remaining) return nextCursor(body);
-  result.partial = true;
-  return "";
+  if (channels.length > remaining) {
+    result.partial = true;
+    return "";
+  }
+  const cursor = nextCursor(body);
+  if (cursor === undefined) result.partial = true;
+  return cursor ?? "";
 }
 function reachedLimit(
   cursor: string,

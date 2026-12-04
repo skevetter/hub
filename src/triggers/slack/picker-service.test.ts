@@ -43,22 +43,23 @@ describe("Slack picker", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
   it.each([
-    "missing_scope",
-    "team_access_not_granted",
-    "access_denied",
-    "ekm_access_denied",
-    "no_permission",
-    "not_allowed_token_type",
-    "enterprise_is_restricted",
-    "org_login_required",
-    "unknown_error",
-  ])("clears earlier pages for %s", async (error) => {
+    ["missing_scope", "missing_scope"],
+    ["team_access_not_granted", "unauthorized"],
+    ["access_denied", "unauthorized"],
+    ["ekm_access_denied", "unauthorized"],
+    ["no_permission", "unauthorized"],
+    ["not_allowed_token_type", "unauthorized"],
+    ["enterprise_is_restricted", "unauthorized"],
+    ["org_login_required", "unauthorized"],
+    ["unknown_error", "unavailable"],
+  ])("clears earlier pages for %s", async (error, availability) => {
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(page([channel], "next"))
       .mockResolvedValueOnce(json({ ok: false, error }));
     const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
     expect(result.channels).toEqual([]);
+    expect(result.availability).toBe(availability);
     expect(result.partial).toBe(false);
     if (error !== "missing_scope") expect(JSON.stringify(result)).not.toContain(error);
   });
@@ -70,6 +71,73 @@ describe("Slack picker", () => {
     expect(await new SlackPickerService({ fetch: fetcher }).choices(installation)).toMatchObject({
       availability: "unavailable",
       channels: [],
+      partial: false,
+    });
+  });
+  it("keeps earlier pages when the body of a later page times out", async () => {
+    const stalled = new ReadableStream({
+      start: (controller) => controller.error(new DOMException("timed out", "TimeoutError")),
+    });
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([channel], "next"))
+      .mockResolvedValueOnce(new Response(stalled));
+    expect(await new SlackPickerService({ fetch: fetcher }).choices(installation)).toMatchObject({
+      availability: "unavailable",
+      channels: [{ id: "C1", name: "general" }],
+      partial: true,
+    });
+  });
+  it("clears earlier pages when a later page is not JSON", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([channel], "next"))
+      .mockResolvedValueOnce(new Response("<html>"));
+    expect(await new SlackPickerService({ fetch: fetcher }).choices(installation)).toMatchObject({
+      availability: "unavailable",
+      channels: [],
+      partial: false,
+    });
+  });
+  it.each([123, ["not_ok"], { toString: 1 }, null])(
+    "treats a non-string Slack error %j as unknown and clears earlier pages",
+    async (error) => {
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(page([channel], "next"))
+        .mockResolvedValueOnce(json({ ok: false, error }));
+      expect(await new SlackPickerService({ fetch: fetcher }).choices(installation)).toMatchObject({
+        availability: "unavailable",
+        channels: [],
+        partial: false,
+      });
+    },
+  );
+  it.each([
+    ["a numeric cursor", { next_cursor: 123 }],
+    ["a null cursor", { next_cursor: null }],
+    ["metadata that is not an object", "next"],
+    ["metadata that is null", null],
+  ])("marks the list partial for %s", async (_label, metadata) => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(json({ ok: true, channels: [channel], response_metadata: metadata }));
+    expect(await new SlackPickerService({ fetch: fetcher }).choices(installation)).toMatchObject({
+      availability: "available",
+      channels: [{ id: "C1", name: "general" }],
+      partial: true,
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ["missing metadata", { ok: true, channels: [channel] }],
+    ["an empty cursor", { ok: true, channels: [channel], response_metadata: { next_cursor: "" } }],
+    ["empty metadata", { ok: true, channels: [channel], response_metadata: {} }],
+  ])("treats %s as the end of the list", async (_label, body) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json(body));
+    expect(await new SlackPickerService({ fetch: fetcher }).choices(installation)).toMatchObject({
+      availability: "available",
+      channels: [{ id: "C1", name: "general" }],
       partial: false,
     });
   });
