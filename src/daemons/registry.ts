@@ -22,7 +22,6 @@ import {
   HubDaemonHelloSchema,
   HubDaemonServerInfoEnvelopeSchema,
 } from "../hub/protocol.js";
-import { DAEMON_TOUCH_INTERVAL_MS } from "./disconnect-grace.js";
 import { DaemonDisconnectedError } from "./disconnected-error.js";
 import type { DaemonConnection, DaemonConnections } from "./protocol.js";
 import type { HubProviderSnapshot } from "../hub/protocol.js";
@@ -68,7 +67,6 @@ interface ActiveSocket {
   acceptedAt: number;
   heartbeatExpired: boolean;
   stopHeartbeat: () => void;
-  lastTouchedAt: number;
 }
 
 export type DaemonSessionProtocol = "legacy" | "session-v1";
@@ -161,13 +159,9 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       acceptedAt: performance.now(),
       heartbeatExpired: false,
       stopHeartbeat: () => undefined,
-      lastTouchedAt: Number.NEGATIVE_INFINITY,
     };
-    active.stopHeartbeat = startHeartbeat(socket, {
-      onExpired: () => {
-        active.heartbeatExpired = true;
-      },
-      onPong: () => this.touchPresence(active),
+    active.stopHeartbeat = startHeartbeat(socket, () => {
+      active.heartbeatExpired = true;
     });
     return active;
   }
@@ -255,10 +249,6 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       "daemon_validation_timeout",
       (settle) => ({ kind: "agent-validation", ...settle }),
     );
-  }
-
-  holdsSocket(daemonId: string): boolean {
-    return this.active.get(daemonId)?.ready === true;
   }
 
   usableEpoch(daemonId: string): number {
@@ -488,24 +478,9 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     this.markReady(active, { version });
   }
 
-  // Other Hub machines read last_seen_at to tell a live socket held elsewhere from a dead one.
-  private touchPresence(active: ActiveSocket): void {
-    const now = this.clock.nowDate().getTime();
-    if (!active.ready || this.active.get(active.daemon.id) !== active) return;
-    if (now - active.lastTouchedAt < DAEMON_TOUCH_INTERVAL_MS) return;
-    active.lastTouchedAt = now;
-    const write = this.database.touchDaemon(active.daemon.id).then(
-      () => undefined,
-      (error: unknown) => this.report(error, "daemon.presence.touch", active.daemon.id),
-    );
-    this.presenceWrites.add(write);
-    void write.then(() => this.presenceWrites.delete(write));
-  }
-
   private markReady(active: ActiveSocket, info?: { version: string | null }): void {
     if (active.ready) return;
     active.ready = true;
-    active.lastTouchedAt = this.clock.nowDate().getTime();
     if (isDispatchable(active)) this.bumpUsableEpoch(active.daemon.id);
     const write = Promise.all([
       this.database.touchDaemon(active.daemon.id),
@@ -674,10 +649,7 @@ function sendHello(daemon: DaemonRecord, socket: WebSocket): void {
   );
 }
 
-function startHeartbeat(
-  socket: WebSocket,
-  { onExpired, onPong }: { onExpired: () => void; onPong: () => void },
-): () => void {
+function startHeartbeat(socket: WebSocket, onExpired: () => void): () => void {
   if (socket.readyState !== WebSocket.OPEN) return () => undefined;
   const pings = setInterval(() => {
     if (socket.readyState === WebSocket.OPEN) socket.ping();
@@ -690,10 +662,7 @@ function startHeartbeat(
   }, DAEMON_PONG_TIMEOUT_MS);
   pings.unref?.();
   deadline.unref?.();
-  const pong = () => {
-    deadline.refresh();
-    onPong();
-  };
+  const pong = () => deadline.refresh();
   socket.on("pong", pong);
   return () => {
     clearInterval(pings);

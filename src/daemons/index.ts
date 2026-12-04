@@ -43,7 +43,6 @@ export interface DaemonModuleOptions {
   onRunReplyAnswer?: OnRunReplyAnswer;
   connectionForDaemon(daemonId: string): DaemonConnection | undefined;
   daemonUsableEpoch?(daemonId: string): number;
-  daemonHoldsSocket?(daemonId: string): boolean;
   publicBaseUrl?: string;
   completionTokenSecret?: string;
   disconnectGraceMs?: number | undefined;
@@ -63,7 +62,6 @@ export function createDaemonModule(options: DaemonModuleOptions): DaemonModule {
       disconnectGraceMs: options.disconnectGraceMs,
       connectionForDaemon: (daemonId) => options.connectionForDaemon(daemonId),
       daemonUsableEpoch: (daemonId) => options.daemonUsableEpoch?.(daemonId) ?? 0,
-      daemonHoldsSocket: (daemonId) => options.daemonHoldsSocket?.(daemonId) ?? false,
       ...(options.timeline === undefined ? {} : { timeline: options.timeline }),
       ...(options.onRunReplyAnswer === undefined
         ? {}

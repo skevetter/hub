@@ -1134,7 +1134,6 @@ export interface WorkflowAgentCompletionInput {
   deadlineCondition?: TransitionAgentExecutionFields["deadlineCondition"];
   hubAction?: HubAction | null;
   abortIf?: TransitionAgentExecutionFields["abortIf"];
-  abortIfPeerConnected?: TransitionAgentExecutionFields["abortIfPeerConnected"];
 }
 
 export interface EnrollDaemonInput {
@@ -1428,8 +1427,6 @@ export interface TransitionAgentExecutionFields {
   completedByAgent?: boolean;
   /** Checked before transition writes, after acquiring any execution locks. */
   abortIf?: (() => boolean) | undefined;
-  /** Same timing as abortIf: skips the write when the daemon row shows a peer Hub holding it. */
-  abortIfPeerConnected?: { daemonId: string; seenSince: Date } | undefined;
   deadlineCondition?: {
     kind: "hard" | "idle";
     deadlineAt: Date;

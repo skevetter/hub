@@ -70,7 +70,6 @@ import { isHubFinishExecutionToolName } from "../hub/protocol.js";
 import { inferredTurnEndResult, TURN_END_SETTLE_MS, TurnEndTracker } from "./turn-end.js";
 import { RunReplyCapture, type OnRunReplyAnswer } from "./reply-capture.js";
 import { DisconnectSweep } from "./disconnect-sweep.js";
-import { holdsPeerConnection, peerSeenSince } from "./disconnect-grace.js";
 
 export interface DaemonDispatchResult {
   execution: AgentExecutionRecord;
@@ -109,7 +108,6 @@ interface FailAgentExecutionDetails {
   notifyProvider?: boolean;
   /** Checked just before the terminal write; true leaves the execution untouched. */
   abortIf?: () => boolean;
-  abortIfPeerConnected?: TransitionAgentExecutionFields["abortIfPeerConnected"];
   deadlineCondition?: {
     kind: "hard" | "idle";
     deadlineAt: Date;
@@ -153,17 +151,10 @@ const systemExecutionDeadlineClock: ExecutionDeadlineClock = {
   },
 };
 
-interface TerminalGuard {
-  status: "succeeded" | "failed";
-  abortIf?: (() => boolean) | undefined;
-  abortIfPeerConnected?: TransitionAgentExecutionFields["abortIfPeerConnected"];
-}
-
 export interface DaemonDispatchLifecycleOptions {
   database: Database;
   connectionForDaemon(daemonId: string): DaemonConnection | undefined;
   daemonUsableEpoch?(daemonId: string): number;
-  daemonHoldsSocket?(daemonId: string): boolean;
   executionCapabilities?: OutputExecutorRegistry;
   providers?: readonly TriggerProvider[];
   executionAuthority?: ExecutionAuthority;
@@ -285,16 +276,9 @@ export class DaemonDispatchLifecycle {
     const hasConnection = (daemonId: string) =>
       this.options.connectionForDaemon(daemonId) !== undefined;
     const usableEpoch = (daemonId: string) => this.options.daemonUsableEpoch?.(daemonId) ?? 0;
-    // The database stamps wall-clock time, so peer evidence ignores the injectable clock.
-    const startedAt = Date.now();
-    const seenSince = () => peerSeenSince(startedAt, Date.now());
-    // This Hub's own socket, usable or not, refreshes the row itself, so the row proves nothing.
-    const peerMayHold = (daemonId: string) => this.options.daemonHoldsSocket?.(daemonId) !== true;
     this.disconnectSweep = new DisconnectSweep({
       database: this.options.database,
       hasConnection,
-      holdsPeerConnection: (daemonId, daemon) =>
-        peerMayHold(daemonId) && holdsPeerConnection(daemon, seenSince()),
       usableEpoch,
       failExecution: async (executionId, { daemonId, epoch }) => {
         // Shutdown closes the daemon sockets itself, which must not read as an outage.
@@ -305,12 +289,7 @@ export class DaemonDispatchLifecycle {
           usableEpoch(daemonId) !== epoch;
         if (keep()) return;
         // Checked again just before the terminal write, after the reads that precede it.
-        await this.failAgentExecution(executionId, "daemon_disconnected", {
-          abortIf: keep,
-          ...(peerMayHold(daemonId)
-            ? { abortIfPeerConnected: { daemonId, seenSince: seenSince() } }
-            : {}),
-        });
+        await this.failAgentExecution(executionId, "daemon_disconnected", { abortIf: keep });
       },
       graceMs,
       now: () => this.now(),
@@ -1370,11 +1349,7 @@ export class DaemonDispatchLifecycle {
     );
     const transition = await this.transitionTerminalAgentExecution(
       executionId,
-      {
-        status: "failed",
-        abortIf: details.abortIf,
-        abortIfPeerConnected: details.abortIfPeerConnected,
-      },
+      { status: "failed", ...(details.abortIf === undefined ? {} : { abortIf: details.abortIf }) },
       fields,
       workflow,
     );
@@ -1401,13 +1376,12 @@ export class DaemonDispatchLifecycle {
 
   private async transitionTerminalAgentExecution(
     executionId: string,
-    guard: TerminalGuard,
+    { status, abortIf }: { status: "succeeded" | "failed"; abortIf?: () => boolean },
     fields: TransitionAgentExecutionFields,
     workflow: Pick<WorkflowAgentCompletionInput, "stepStatus" | "stepOutput" | "failureReason">,
   ): Promise<TransitionAgentExecutionResult> {
     const execution = await this.options.database.findAgentExecutionById(executionId);
     if (execution === undefined) throw new Error(`agent execution not found: ${executionId}`);
-    const { status, abortIf, abortIfPeerConnected } = guard;
     if (abortIf?.() === true) return { execution, transitioned: false };
     const hubAction =
       fields.hubAction === undefined ? deriveHubAction(execution, status) : fields.hubAction;
@@ -1428,14 +1402,12 @@ export class DaemonDispatchLifecycle {
         observedAt: new Date(this.now()),
         hubAction,
         abortIf,
-        abortIfPeerConnected,
       });
     }
     return this.options.database.transitionAgentExecution(executionId, status, {
       ...fields,
       hubAction,
       abortIf,
-      abortIfPeerConnected,
     });
   }
 

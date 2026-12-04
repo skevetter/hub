@@ -11,7 +11,6 @@ interface PendingRun {
 interface DaemonPresence {
   presence: DaemonRecord["presence"];
   disconnectedAt: Date | null;
-  lastSeenAt: Date;
 }
 
 export interface Outage {
@@ -30,8 +29,6 @@ export interface DisconnectSweepOptions {
     findDaemonById(id: string): Promise<DaemonPresence | undefined>;
   };
   hasConnection(daemonId: string): boolean;
-  /** True when the shared row shows another Hub machine holding the daemon's socket. */
-  holdsPeerConnection(daemonId: string, daemon: DaemonPresence): boolean;
   /** Changes every time the daemon becomes usable, so an outage can be told from the next one. */
   usableEpoch(daemonId: string): number;
   failExecution(executionId: string, outage: Outage): Promise<unknown>;
@@ -42,8 +39,7 @@ export interface DisconnectSweepOptions {
 }
 
 /**
- * Fails runs whose daemon has had no live connection, on this Hub or a peer, for the whole grace
- * period. The outage
+ * Fails runs whose daemon has had no live connection for the whole grace period. The outage
  * start is the later of the stored disconnect time and the first sweep that saw the daemon
  * without a connection, so a Hub restart, a stale presence row, or a write that lags the socket
  * close never counts time the daemon may still have been connected.
@@ -126,11 +122,7 @@ export class DisconnectSweep {
     daemonId: string,
   ): Promise<(Outage & { offlineMs: number }) | undefined> {
     const daemon = await this.options.database.findDaemonById(daemonId);
-    if (
-      daemon === undefined ||
-      this.options.hasConnection(daemonId) ||
-      this.options.holdsPeerConnection(daemonId, daemon)
-    ) {
+    if (daemon === undefined || this.options.hasConnection(daemonId)) {
       this.absences.delete(daemonId);
       return undefined;
     }

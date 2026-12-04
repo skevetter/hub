@@ -689,63 +689,6 @@ describe("agent execution PostgreSQL repository", () => {
     }
   });
 
-  it("skips a standalone failure while a peer Hub holds the daemon, including one that connects during the lock wait", async () => {
-    const { database, databaseUrl, execution } = await executionFixture(postgres);
-    const peer = await createPostgresQueryRuntime(databaseUrl);
-    try {
-      const daemonId = await enrollFixtureDaemon(database);
-      const fail = () =>
-        database.transitionAgentExecution(execution.id, "failed", {
-          abortIfPeerConnected: { daemonId, seenSince: new Date(Date.now() - 60_000) },
-        });
-
-      const connect = async () => {
-        await database.touchDaemon(daemonId);
-        await database.setDaemonPresence(daemonId, "connected");
-      };
-      const blocked = await abortWhileExecutionLocked(peer, execution.id, fail, connect);
-      assert.equal(blocked.transitioned, false);
-      assert.equal((await database.findAgentExecutionById(execution.id))?.status, "running");
-
-      const stale = { daemonId, seenSince: new Date(Date.now() + 60_000) };
-      const result = await database.transitionAgentExecution(execution.id, "failed", {
-        abortIfPeerConnected: stale,
-      });
-      assert.equal(result.transitioned, true);
-    } finally {
-      await peer.close();
-      await database.close();
-    }
-  });
-
-  it("skips a workflow failure while a peer Hub holds the daemon", async () => {
-    const fixture = await executionFixture(postgres);
-    try {
-      const now = new Date("2026-08-05T12:00:00.000Z");
-      const { run, execution } = await launchWorkflowForCompletion(fixture, now);
-      const daemonId = await enrollFixtureDaemon(fixture.database);
-      await fixture.database.touchDaemon(daemonId);
-      await fixture.database.setDaemonPresence(daemonId, "connected");
-      const complete = (seenSince: Date) =>
-        fixture.database.completeWorkflowAgentExecution({
-          executionId: execution.id,
-          executionStatus: "failed",
-          stepStatus: "failed",
-          result: { status: "failed", reason: "daemon_disconnected" },
-          failureReason: "daemon_disconnected",
-          observedAt: now,
-          abortIfPeerConnected: { daemonId, seenSince },
-        });
-
-      assert.equal((await complete(new Date(Date.now() - 60_000))).transitioned, false);
-      assert.equal((await fixture.database.findTriggerRunById(run.id))?.status, "running");
-      assert.equal((await complete(new Date(Date.now() + 60_000))).transitioned, true);
-      assert.equal((await fixture.database.findTriggerRunById(run.id))?.status, "failed");
-    } finally {
-      await fixture.database.close();
-    }
-  });
-
   it.each([
     { terminalStatus: "succeeded" as const, expectedRunStatus: "running" as const },
     { terminalStatus: "failed" as const, expectedRunStatus: "failed" as const },
@@ -1682,7 +1625,6 @@ async function abortWhileExecutionLocked(
   peer: Awaited<ReturnType<typeof createPostgresQueryRuntime>>,
   executionId: string,
   complete: (abortIf: () => boolean) => Promise<TransitionAgentExecutionResult>,
-  whileBlocked?: () => Promise<void>,
 ) {
   const acquired = Promise.withResolvers<number>();
   const release = Promise.withResolvers<void>();
@@ -1705,7 +1647,6 @@ async function abortWhileExecutionLocked(
       completion.then(() => assert.fail("Completion returned before acquiring the lock")),
     ]);
     abort = true;
-    await whileBlocked?.();
   } finally {
     release.resolve();
     await hold;
@@ -2002,29 +1943,6 @@ async function executionFixture(
   });
   await database.transitionAgentExecution(execution.id, "running");
   return { database, execution, databaseUrl: url.toString() };
-}
-
-async function enrollFixtureDaemon(database: Database): Promise<string> {
-  await database.issueEnrollmentToken({
-    id: randomUUID(),
-    verifier: "finality-token",
-    organizationId: "org-1",
-    expiresAt: new Date(Date.now() + 60_000),
-    consumedAt: null,
-  });
-  const daemonId = randomUUID();
-  await database.enrollDaemon({
-    daemonId,
-    idempotencyKey: randomUUID(),
-    suggestedSlug: "devbox",
-    tokenVerifier: "finality-token",
-    serverId: randomUUID(),
-    daemonPublicKey: "public",
-    credentialVerifier: "credential",
-    permissions: ["hub.execute"],
-    now: new Date(),
-  });
-  return daemonId;
 }
 
 async function workflowQueryPlan(

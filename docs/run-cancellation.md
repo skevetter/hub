@@ -78,13 +78,6 @@ also resets the count, and a run can fail a little after the grace period ends.
 A connected daemon that cannot take new runs counts as having no usable
 connection. The run's normal deadlines still apply.
 
-With several Hub machines on one database, a machine does not fail runs for a
-daemon that another machine holds. The machine that holds the socket refreshes
-the daemon's last-seen time about every 30 seconds, and the other machines
-treat a connected daemon seen within the last 3 minutes as held. A daemon row
-last refreshed before a machine started never counts as held by another
-machine, so a single Hub still fails runs after a restart.
-
 `PASEO_HUB_DAEMON_DISCONNECT_GRACE_MINUTES` defaults to 15 when unset or blank.
 Set it to a whole number from 1 to 60 minutes, or to `0` to turn this off.
 

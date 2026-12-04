@@ -12,7 +12,7 @@ import { createLogger } from "../logger.js";
 import { assertOneFailure, FailureLogStream } from "../test-utils/failure-logs.js";
 import { DaemonDisconnectedError } from "./disconnected-error.js";
 import { DaemonResponseLostError } from "./protocol.js";
-import { ActiveDaemonRegistry, createDaemonUpgradeHandler, type DaemonClock } from "./registry.js";
+import { ActiveDaemonRegistry, createDaemonUpgradeHandler } from "./registry.js";
 import { DaemonRegistryHarness } from "./test-utils/daemon-registry-harness.js";
 
 function rawDataToText(data: RawData): string {
@@ -845,7 +845,6 @@ describe("daemon socket heartbeat", () => {
   async function connectDaemon(options: {
     autoPong: boolean;
     sessionProtocol: "legacy" | "session-v1";
-    clock?: DaemonClock;
   }) {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
     const now = new Date();
@@ -869,16 +868,15 @@ describe("daemon socket heartbeat", () => {
     };
     const stream = new FailureLogStream();
     const presence: string[] = [];
-    const touches = vi.fn(async (_id: string): Promise<void> => undefined);
     const registry = new ActiveDaemonRegistry(
       {
-        touchDaemon: touches,
+        touchDaemon: async () => undefined,
         setDaemonVersion: async () => undefined,
         setDaemonPresence: async (_id, value) => {
           presence.push(value);
         },
       },
-      options.clock,
+      undefined,
       createLogger(stream),
     );
     const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
@@ -922,7 +920,7 @@ describe("daemon socket heartbeat", () => {
     const ready = new Promise<void>((resolve) => registry.onConnected(() => resolve()));
     registry.accept(daemon, socket, options.sessionProtocol);
     await ready;
-    return { registry, daemon, client, socket, pings, presence, stream, clientClosed, touches };
+    return { registry, daemon, client, socket, pings, presence, stream, clientClosed };
   }
 
   async function heartbeatAnswered(socket: WebSocket): Promise<void> {
@@ -947,29 +945,6 @@ describe("daemon socket heartbeat", () => {
     assert.equal(socket.readyState, WebSocket.OPEN);
     assert.notEqual(registry.connection(daemon.id), undefined);
     assert.deepEqual(presence, ["connected"]);
-  });
-
-  it("refreshes the last-seen time on a pong at most every 30 seconds", async () => {
-    const wall = { now: Date.parse("2026-12-04T10:00:00Z") };
-    const { registry, socket, daemon, touches } = await connectDaemon({
-      autoPong: true,
-      sessionProtocol: "session-v1",
-      clock: { nowDate: () => new Date(wall.now) },
-    });
-    assert.deepEqual(touches.mock.calls, [[daemon.id]]);
-    assert.equal(registry.holdsSocket(daemon.id), true);
-    assert.equal(registry.holdsSocket("another-daemon"), false);
-
-    wall.now += 29_999;
-    await heartbeatAnswered(socket);
-    assert.equal(touches.mock.calls.length, 1);
-
-    wall.now += 1;
-    await heartbeatAnswered(socket);
-    assert.equal(touches.mock.calls.length, 2);
-
-    await heartbeatAnswered(socket);
-    assert.equal(touches.mock.calls.length, 2);
   });
 
   it("keeps a legacy daemon that sends no keepalive of its own connected", async () => {

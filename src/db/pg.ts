@@ -1410,7 +1410,6 @@ class PgDatabase implements Database {
               : { deadlineCondition: input.deadlineCondition }),
             ...(input.hubAction === undefined ? {} : { hubAction: input.hubAction }),
             abortIf: input.abortIf,
-            abortIfPeerConnected: input.abortIfPeerConnected,
           });
         }
         return completeLinkedWorkflowExecution(client, input, initial.workflow_step_run_id);
@@ -2944,10 +2943,10 @@ class PgDatabase implements Database {
     try {
       const parameters = agentExecutionTransitionParameters(id, toStatus, fields);
       const execution =
-        fields.abortIf === undefined && fields.abortIfPeerConnected === undefined
+        fields.abortIf === undefined
           ? (await query<AgentExecutionRow>(this.pool, TRANSITION_AGENT_EXECUTION, parameters))
               .rows[0]
-          : await this.transitionAgentExecutionUnderLock(id, parameters, fields);
+          : await this.transitionAgentExecutionUnderLock(id, parameters, fields.abortIf);
 
       if (execution === undefined) {
         const existing = await this.findAgentExecutionById(id);
@@ -2970,11 +2969,11 @@ class PgDatabase implements Database {
   private transitionAgentExecutionUnderLock(
     id: string,
     parameters: ReturnType<typeof agentExecutionTransitionParameters>,
-    guard: TerminalWriteGuard,
+    abortIf: () => boolean,
   ) {
     return this.pool.transaction(async (client) => {
       await client.query("select id from agent_executions where id = $1 for update", [id]);
-      if (await terminalWriteAborted(client, guard)) return undefined;
+      if (abortIf()) return undefined;
       const result = await client.query<AgentExecutionRow>(TRANSITION_AGENT_EXECUTION, parameters);
       return result.rows[0];
     });
@@ -6805,23 +6804,6 @@ async function lockLinkableWorkflowExecution(client: QueryHandle, executionId: s
   return executionRow;
 }
 
-type TerminalWriteGuard = Pick<TransitionAgentExecutionFields, "abortIf" | "abortIfPeerConnected">;
-
-// Runs after the execution row is locked, so a peer's reconnect that races the lock wait is seen.
-async function terminalWriteAborted(
-  client: QueryHandle,
-  guard: TerminalWriteGuard,
-): Promise<boolean> {
-  if (guard.abortIf?.() === true) return true;
-  const peer = guard.abortIfPeerConnected;
-  if (peer === undefined) return false;
-  const held = await client.query(
-    `select 1 from daemons where id = $1 and presence = 'connected' and last_seen_at >= $2`,
-    [peer.daemonId, peer.seenSince],
-  );
-  return held.rows.length > 0;
-}
-
 async function completeLinkedWorkflowExecution(
   client: QueryHandle,
   input: WorkflowAgentCompletionInput,
@@ -6832,11 +6814,7 @@ async function completeLinkedWorkflowExecution(
     input.executionId,
     stepRunId,
   );
-  if (
-    run.payload_expiry_state != null ||
-    run.status === "canceled" ||
-    (await terminalWriteAborted(client, input))
-  ) {
+  if (run.payload_expiry_state != null || run.status === "canceled" || input.abortIf?.() === true) {
     return {
       execution: toAgentExecutionRecord({
         ...execution,
