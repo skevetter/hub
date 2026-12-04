@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 
 /**
  * The step between app setup and the dashboard: one command to run in a terminal, and a poll
@@ -42,7 +42,7 @@ export class DaemonHandoffSurface {
 
   async copyCommand(): Promise<string> {
     await this.page.getByRole("button", { name: "Copy Command", exact: true }).click();
-    return await this.page.evaluate(() => navigator.clipboard.readText());
+    return this.page.evaluate(() => navigator.clipboard.readText());
   }
 
   async expectConnected(slug: string): Promise<void> {

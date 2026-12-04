@@ -726,7 +726,9 @@ function activityPageCursors(
   },
 ) {
   // Only the newest page has a known rank after insertions ahead of a reverse cursor.
-  const startOffset = newer === null ? 0 : requested?.offset || null;
+  const offset = requested?.offset ?? 0;
+  const reverseOffset = offset === 0 ? null : offset;
+  const startOffset = newer === null ? 0 : reverseOffset;
   const nextOffset = startOffset === null ? undefined : startOffset + rowCount;
   const previousOffset = startOffset === null ? undefined : Math.max(0, startOffset - limit);
   return {

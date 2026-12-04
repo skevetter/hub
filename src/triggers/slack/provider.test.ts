@@ -466,6 +466,7 @@ describe("Slack Phase 1 trigger provider", () => {
       publicBaseUrl: "https://hub.test",
       authoritySecret: "hub-secret",
       resolvers: {},
+      now: () => new Date("2026-12-01T00:00:00Z"),
     });
     const client = new RecordingSlackClient({
       threadMessages: [

@@ -8,6 +8,10 @@ source "$CD_DIR/ssh.sh"
 install_attempted=false
 deployed=false
 
+phase_elapsed() {
+  printf 'deploy-phase %s elapsed_s=%s\n' "$1" "$((SECONDS - $2))" >&2 || :
+}
+
 logged() {
   local result code=0
   result=$(cd_call "$@") || code=$?
@@ -48,15 +52,18 @@ wait_for_release() {
 }
 
 rollback_release() {
-  local reply to code=0
+  local reply to code=0 started=$SECONDS
   reply=$(mktemp "$RUNNER_TEMP/hub-rollback.XXXXXXXX") || return 1
   wait_bg logged rollback > "$reply" && wait_for_release && to=$(jq -er '.to' "$reply") || code=$?
   rm -f -- "$reply"
   if [[ "$code" != 0 ]]; then
     echo "Rollback did not complete" >&2
-    return 1
+    code=1
+  else
+    "$1" "$to" || { echo "Rollback verification failed" >&2; code=1; }
   fi
-  "$1" "$to" || { echo "Rollback verification failed" >&2; return 1; }
+  phase_elapsed rollback "$started"
+  return "$code"
 }
 
 pause_failed() {
@@ -74,7 +81,10 @@ fail_deploy() {
 }
 
 smoke() {
-  wait_bg logged smoke "$1" >/dev/null && wait_bg external_smoke
+  local code=0 started=$SECONDS
+  wait_bg logged smoke "$1" >/dev/null && wait_bg external_smoke || code=$?
+  phase_elapsed smoke "$started"
+  return "$code"
 }
 
 verify_rollback() {
@@ -136,6 +146,7 @@ record_deployment() {
 finish_install() {
   local code=0
   wait_for_release || code=$?
+  phase_elapsed install "$1"
   case "$code" in
     0) ;;
     3) fail_deploy rollback; return ;;
@@ -172,14 +183,16 @@ check_running() {
 }
 
 install_release() {
-  local code=0
+  local code=0 started
   trap 'handle_interruption 130' INT
   trap 'handle_interruption 143' TERM
   mark_output install_attempted
   install_attempted=true
+  started=$SECONDS
   wait_bg logged install "$DEPLOY_VERSION" "$DEPLOY_CHECKSUM" >/dev/null || code=$?
+  if [[ "$code" != 0 ]]; then phase_elapsed install "$started"; fi
   case "$code" in
-    0) finish_install ;;
+    0) finish_install "$started" ;;
     2)
       install_attempted=false
       mark_output install_attempted false
@@ -198,13 +211,13 @@ precheck() {
 }
 
 deploy() {
-  local status running
+  local status running TIMEFORMAT='deploy-phase quiet elapsed_s=%0R'
   validate_release
   status=$(logged status)
   running=$(jq -r '.commit // empty' <<< "$status")
   if [[ -n "$running" ]]; then check_running "$running"; fi
   precheck
-  logged quiet 600 >/dev/null
+  time logged quiet 600 >/dev/null
   logged backup "$DEPLOY_VERSION" >/dev/null
   install_release
 }
