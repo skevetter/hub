@@ -23,6 +23,8 @@ export function useSnapshotQuery<T>(options: {
   queryFn: (context: QueryFunctionContext) => Promise<Result<T>>;
   enabled?: boolean;
   refetchInterval?: number;
+  /** How long an unobserved answer stays cached; 0 makes every new reader ask again. */
+  gcTime?: number;
   /** Whether to ask again after a failure. `message` is the server's, null when none arrived. */
   retry?: (failureCount: number, message: string | null) => boolean;
 }): Snapshot<T> & {

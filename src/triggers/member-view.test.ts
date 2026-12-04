@@ -375,6 +375,11 @@ describe("trigger views by role", () => {
     expect(member).not.toContain("schedule.tick");
     expect(member).not.toContain("Schedule");
     expect(member).not.toContain("08:15");
+    expect(await view("user-member")).toMatchObject({
+      event: "configured.event",
+      provider: "configured",
+      eventSummary: { kind: "Configured event" },
+    });
     expect(await view("user-owner")).toMatchObject({
       event: "schedule.tick",
       provider: "schedule",

@@ -35,6 +35,7 @@ const state = vi.hoisted(() => ({
   },
   canManage: true,
   seeded: [] as { key: unknown; data: unknown }[],
+  removed: [] as unknown[],
   queryOptions: undefined as undefined | { queryKey: unknown; queryFn: () => Promise<unknown> },
   loaded: undefined as unknown,
 }));
@@ -44,6 +45,7 @@ vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({
     invalidateQueries: () => {},
     setQueryData: (key: unknown, data: unknown) => state.seeded.push({ key, data }),
+    removeQueries: (filter: unknown) => state.removed.push(filter),
   }),
 }));
 vi.mock("@tanstack/react-router", () => ({
@@ -90,22 +92,24 @@ describe("trigger read run action", () => {
     });
     state.canManage = true;
     state.seeded = [];
+    state.removed = [];
     state.loaded = undefined;
   });
 
-  it("shares a manager's snapshot with the editor so Edit opens without another load", async () => {
+  it("leaves the editor to load its own snapshot, even after a manager's read", async () => {
     renderTrigger();
-    const data = { canManage: true, triggers: [state.trigger] };
-    state.loaded = { status: "ok", data };
+    state.loaded = { status: "ok", data: { canManage: true, triggers: [state.trigger] } };
     await state.queryOptions?.queryFn();
-    expect(state.seeded).toStrictEqual([{ key: ["triggers", "acme", "editor", "t1"], data }]);
+    expect(state.seeded).toStrictEqual([]);
+    expect(state.removed).toStrictEqual([]);
   });
 
-  it("never gives a member's snapshot to the editor", async () => {
+  it("drops the editor's cached snapshots once a read says the viewer cannot manage", async () => {
     renderTrigger();
     state.loaded = { status: "ok", data: { canManage: false, triggers: [state.trigger] } };
     await state.queryOptions?.queryFn();
     expect(state.seeded).toStrictEqual([]);
+    expect(state.removed).toStrictEqual([{ queryKey: ["triggers", "acme", "editor"] }]);
   });
 
   it.each([
@@ -156,6 +160,14 @@ describe("trigger read run action", () => {
     expect(
       html.match(/<button[^>]*disabled=""[^>]*aria-describedby="run-reason-(?:desktop|phone)"/gu),
     ).toHaveLength(2);
+  });
+
+  it("labels a trigger whose event a member cannot see as configured, not manual", () => {
+    Object.assign(state.trigger, { event: "configured.event", provider: "configured" });
+    state.canManage = false;
+    const html = renderTrigger();
+    expect(html).toContain("Configured event");
+    expect(html).not.toContain("Manual");
   });
 
   it("keeps a migrated workflow with conversion blockers On with Run now enabled when the server allows it", () => {

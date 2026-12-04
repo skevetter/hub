@@ -628,27 +628,13 @@ export function TriggerEditorPanel({ triggerId }: { triggerId: string }) {
   const tenant = useRouteTenant();
   const organizationSlug = tenant.organization.slug;
   const search = triggerEditorRoute.useSearch();
-  const load = useServerFn(triggerEditorSnapshot);
-  const snapshot = useSnapshotQuery({
-    queryKey: ["triggers", organizationSlug, "editor", triggerId],
-    queryFn: () => load({ data: { organizationSlug, triggerId } }),
-  });
+  const snapshot = useEditorSnapshot(organizationSlug, triggerId);
   const navigate = triggerEditorRoute.useNavigate();
   const listTarget = triggerPageTarget(organizationSlug, search, search.cursor);
-  const queryClient = useQueryClient();
-  const saveCommand = useServerFn(saveTrigger);
-  const save = useMutation({
-    mutationFn: saveCommand,
-    onSuccess: async (result, variables) => {
-      if (result.status !== "ok") return;
-      await queryClient.invalidateQueries({ queryKey: ["triggers", organizationSlug] });
-      await navigate(listTarget);
-      toast(savedToast(organizationSlug, variables.data.triggerId));
-    },
-  });
-  if (snapshot.status === "pending") return <TriggerEditorSkeleton />;
-  if (snapshot.status === "error") {
-    return <TriggerLoadError error={snapshot.error} onRetry={snapshot.refetch} />;
+  const save = useSaveTrigger(organizationSlug, () => navigate(listTarget));
+  // A refusal on a later read means the last answer no longer shows what it protects.
+  if (snapshot.status !== "success" || snapshot.refreshFailure?.message != null) {
+    return <EditorSnapshotState snapshot={snapshot} />;
   }
   const data = snapshot.data;
   const trigger = triggerId === "new" ? null : data.triggers.find(({ id }) => id === triggerId);
@@ -681,6 +667,46 @@ export function TriggerEditorPanel({ triggerId }: { triggerId: string }) {
       }
     />
   );
+}
+
+/**
+ * The snapshot carries what only a manager may see, so each visit asks the server again and
+ * nothing outlives the editor. A refusal is final until the reader retries.
+ */
+function useEditorSnapshot(organizationSlug: string, triggerId: string) {
+  const load = useServerFn(triggerEditorSnapshot);
+  return useSnapshotQuery({
+    queryKey: ["triggers", organizationSlug, "editor", triggerId],
+    queryFn: () => load({ data: { organizationSlug, triggerId } }),
+    gcTime: 0,
+    retry: (failureCount, message) => message === null && failureCount < 2,
+  });
+}
+
+function useSaveTrigger(organizationSlug: string, onSaved: () => Promise<void>) {
+  const queryClient = useQueryClient();
+  const saveCommand = useServerFn(saveTrigger);
+  return useMutation({
+    mutationFn: saveCommand,
+    onSuccess: async (result, variables) => {
+      if (result.status !== "ok") return;
+      await queryClient.invalidateQueries({ queryKey: ["triggers", organizationSlug] });
+      await onSaved();
+      toast(savedToast(organizationSlug, variables.data.triggerId));
+    },
+  });
+}
+
+function EditorSnapshotState({
+  snapshot,
+}: {
+  snapshot: Pick<ReturnType<typeof useEditorSnapshot>, "status" | "error" | "refreshFailure"> & {
+    refetch: () => void;
+  };
+}) {
+  if (snapshot.status === "pending") return <TriggerEditorSkeleton />;
+  const error = snapshot.refreshFailure?.message ?? snapshot.error;
+  return <TriggerLoadError error={error} onRetry={snapshot.refetch} />;
 }
 
 function TriggerLoadError({ error, onRetry }: { error: string | null; onRetry: () => void }) {

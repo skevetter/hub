@@ -22,7 +22,7 @@ import {
   type TriggerFormValue,
 } from "./configuration/editor.js";
 import { describeTriggerYaml, literalPathReader } from "./configuration/describe.js";
-import { declaredTriggerEvent } from "./event-key.js";
+import { CONFIGURED_EVENT, declaredTriggerEvent, declaresReusedEvent } from "./event-key.js";
 import { OrganizationTriggerStore } from "./store.js";
 import { triggerRunFacts } from "./run-facts.js";
 import { memberTimelineData } from "../run-timeline/member-redaction.js";
@@ -995,6 +995,7 @@ function eventSummaryView(options: {
   canManage: boolean;
 }) {
   const { draft, event, yaml, canManage } = options;
+  if (event === CONFIGURED_EVENT) return { kind: "Configured event" };
   if (canManage) return describeTriggerEvent(draft, event);
   const summary = describeTriggerEvent(draft?.event === event ? draft : null, event);
   if (summary.detail === undefined) return summary;
@@ -1031,14 +1032,25 @@ function managerFields({
 }
 
 function triggerEvent(yaml: string, fallback: string | undefined): string {
-  return declaredTriggerEvent(yaml) ?? fallback ?? "manual.run";
+  const declared = declaredTriggerEvent(yaml);
+  if (declared !== undefined) return declared;
+  return declaresReusedEvent(yaml) ? CONFIGURED_EVENT : (fallback ?? "manual.run");
 }
 
 function triggerProvider(
   event: string,
   fallback: string | undefined,
-): "github" | "discord" | "slack" | "linear" | "manual" | "schedule" | "github_notification" {
+):
+  | "github"
+  | "discord"
+  | "slack"
+  | "linear"
+  | "manual"
+  | "schedule"
+  | "github_notification"
+  | "configured" {
   if (event === "github.notification") return "github_notification";
+  if (event === CONFIGURED_EVENT) return "configured";
   const provider = event.split(".")[0] ?? fallback;
   if (
     provider === "schedule" ||
