@@ -29,6 +29,7 @@ import { githubSignerUrl, webhookCurl } from "../webhooks/contract.js";
 import {
   apiKeyCreateSchema,
   defaultApiKeyActor,
+  type ApiKeyRevokedReason,
   type ApiKeyScope,
   type WebhookSigningSummary,
 } from "./api-key-contract.js";
@@ -43,8 +44,18 @@ export interface ApiKeyRecord {
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
+  revokedReason: ApiKeyRevokedReason | null;
   expiresAt: string | null;
   authentication?: WebhookSigningSummary | undefined;
+}
+
+const REVOKED_REASON_LABELS: Record<ApiKeyRevokedReason, string> = {
+  creator_lost_manager_access: "Revoked: its creator lost manager access",
+};
+
+function keySecondaryLine(record: ApiKeyRecord): string {
+  if (record.revokedReason !== null) return REVOKED_REASON_LABELS[record.revokedReason];
+  return record.authentication === undefined ? record.prefix : "GitHub SHA-256";
 }
 
 export const SCOPE_OPTIONS = [
@@ -381,8 +392,8 @@ function ApiKeyRow(props: ApiKeyRowProps) {
       <DataCell>
         <TwoLine
           primary={record.name}
-          secondary={auth === undefined ? record.prefix : "GitHub SHA-256"}
-          mono={auth === undefined}
+          secondary={keySecondaryLine(record)}
+          mono={auth === undefined && record.revokedReason === null}
         />
       </DataCell>
       <DataCell muted>

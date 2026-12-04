@@ -22,7 +22,7 @@ import {
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import type { JsonValue } from "../config/compiler.js";
 import { INVITATION_ROLES, ORGANIZATION_ROLES } from "../auth/organization-contract.js";
-import type { API_KEY_SCOPES } from "../auth/api-key-contract.js";
+import type { API_KEY_REVOKED_REASONS, API_KEY_SCOPES } from "../auth/api-key-contract.js";
 import type { Conversation } from "../triggers/continuation.js";
 import type {
   RunPayloadSummary,
@@ -1775,6 +1775,7 @@ export const organizationApiKeys = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedReason: text("revoked_reason").$type<(typeof API_KEY_REVOKED_REASONS)[number]>(),
   },
   (table) => [
     uniqueIndex("organization_api_keys_prefix_unique").on(table.prefix),

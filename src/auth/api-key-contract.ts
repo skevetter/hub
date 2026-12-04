@@ -10,6 +10,13 @@ export const API_KEY_SCOPES = [
   "daemons:enroll",
 ] as const;
 
+/** Why Hub, not a person, revoked a key. A key a person revokes has no reason. */
+export const API_KEY_REVOKED_REASONS = ["creator_lost_manager_access"] as const;
+
+export const apiKeyRevokedReasonSchema = z.enum(API_KEY_REVOKED_REASONS);
+
+export type ApiKeyRevokedReason = (typeof API_KEY_REVOKED_REASONS)[number];
+
 export const apiKeyScopeSchema = z.enum(API_KEY_SCOPES);
 export const apiKeyScopesSchema = z.array(apiKeyScopeSchema).min(1).max(API_KEY_SCOPES.length);
 
@@ -100,6 +107,7 @@ export const apiKeySummarySchema = z.object({
   createdAt: z.string(),
   lastUsedAt: z.string().nullable(),
   revokedAt: z.string().nullable(),
+  revokedReason: apiKeyRevokedReasonSchema.nullable(),
   expiresAt: z.string().nullable(),
 });
 

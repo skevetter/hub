@@ -22,6 +22,7 @@ const key = (patch: Partial<WebhookKeyRecord>): WebhookKeyRecord => ({
   createdAt: "2026-11-26T10:00:00.000Z",
   lastUsedAt: null,
   revokedAt: null,
+  revokedReason: null,
   expiresAt: null,
   ...patch,
 });
