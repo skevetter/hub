@@ -14,8 +14,6 @@ export default defineConfig({
     testTimeout: 30_000,
     setupFiles: ["./src/test-utils/real-timers.ts", "./src/test-utils/reset-modules.ts"],
     pool: "forks",
-    // Suspected Node 24 wasm code GC crash under PGlite churn: https://github.com/nodejs/node/issues/66366
-    execArgv: ["--no-wasm-code-gc"],
     maxWorkers: 1,
     isolate: false,
     clearMocks: false,
