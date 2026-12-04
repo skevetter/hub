@@ -46,6 +46,7 @@ describe("trigger run facts", () => {
       [agentStep("a"), agentStep("b")],
       [true, true, false],
     ],
+    ["manual.run", "", [agentStep("a"), agentStep("b")], [true, true, false]],
     [
       "manual.run",
       "filters: { from_users: [alice] }\n",

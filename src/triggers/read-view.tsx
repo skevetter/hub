@@ -125,6 +125,7 @@ function triggerRunReason(trigger: Trigger, canManage: boolean) {
     manual: trigger.manual,
     script: trigger.runsScript,
     noCallers: trigger.noCallers,
+    legacy: trigger.format === "legacy_multistep",
     blockers: trigger.blockers,
     canManage,
   });

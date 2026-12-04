@@ -6,6 +6,7 @@ const ready = {
   manual: true,
   script: false,
   noCallers: false,
+  legacy: false,
   blockers: [],
   canManage: true,
 };
@@ -56,6 +57,12 @@ describe("run now blocked reason", () => {
   ])("explains an empty audience to manager %s", (canManage, expected) => {
     expect(runNowBlockedReason({ ...ready, noCallers: true, blockers: ["other"], canManage })).toBe(
       expected,
+    );
+  });
+
+  it("points a manager of a legacy workflow to the migration guide instead of Edit", () => {
+    expect(runNowBlockedReason({ ...ready, noCallers: true, legacy: true })).toBe(
+      "Run now is unavailable because no one is allowed to run this trigger. Its legacy workflow is read-only here. Copy its YAML and use the migration guide to replace it.",
     );
   });
 

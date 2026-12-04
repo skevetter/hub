@@ -39,7 +39,8 @@ function legacyRunFacts(yaml: string): TriggerRunFacts {
     const { on, filters, steps } = parsed.data.legacy_multistep.trigger;
     return {
       manual: on === "manual.run",
-      noCallers: on === "manual.run" && filters?.from_users?.length === 0,
+      // A preserved workflow without an allowlist denies every caller.
+      noCallers: on === "manual.run" && (filters?.from_users?.length ?? 0) === 0,
       runsScript: steps.some((step) => step.kind === "script"),
     };
   } catch {

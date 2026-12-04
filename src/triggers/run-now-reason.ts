@@ -3,6 +3,8 @@ interface RunNowOptions {
   manual: boolean;
   script: boolean;
   noCallers: boolean;
+  /** A preserved multi-step workflow, which cannot be edited in the trigger editor. */
+  legacy: boolean;
   blockers: readonly string[];
   canManage: boolean;
 }
@@ -12,6 +14,7 @@ export function runNowBlockedReason({
   manual,
   script,
   noCallers,
+  legacy,
   blockers,
   canManage,
 }: RunNowOptions): string | null {
@@ -27,6 +30,9 @@ export function runNowBlockedReason({
     return "Run now is unavailable for a trigger that runs a script. Start it from the API with a key bound to an allowed actor.";
   }
   if (noCallers) {
+    if (legacy && canManage) {
+      return "Run now is unavailable because no one is allowed to run this trigger. Its legacy workflow is read-only here. Copy its YAML and use the migration guide to replace it.";
+    }
     return canManage
       ? "Run now is unavailable because no one is allowed to run this trigger. Add allowed users in Edit."
       : "Run now is unavailable because no one is allowed to run this trigger. An organization admin can change that.";
