@@ -103,6 +103,19 @@ on:
     recurrence: { start: "2026-01-01T08:15:00", rule: "FREQ=DAILY", timezone: *zone }
 `;
 
+// An event key that is an alias stands for a value written elsewhere, here an env value.
+const ALIASED_EVENT_YAML = `name: sentinel-aliased-event
+run:
+  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+  agent: { provider: codex, mode: full-access }
+  env: { NOTE: &note internal.customer }
+  prompt: Go.
+on:
+  *note : { filters: { from_users: ["*"] } }
+  manual.run:
+    filters: { from_users: ["*"] }
+`;
+
 // Two events leave no editor draft, so the event comes from the stored document alone.
 const QUOTED_EVENT_YAML = `name: sentinel-quoted
 on:
@@ -174,7 +187,8 @@ describe("trigger views by role", () => {
     | "aliasedSchedule"
     | "aliasedTimezone"
     | "aliasedConnection"
-    | "quoted",
+    | "quoted"
+    | "aliasedEvent",
     string
   > = {
     agent: "",
@@ -185,6 +199,7 @@ describe("trigger views by role", () => {
     aliasedTimezone: "",
     aliasedConnection: "",
     quoted: "",
+    aliasedEvent: "",
   };
 
   beforeAll(async () => {
@@ -199,6 +214,7 @@ describe("trigger views by role", () => {
       ["aliasedTimezone", ALIASED_TIMEZONE_YAML],
       ["aliasedConnection", ALIASED_CONNECTION_YAML],
       ["quoted", QUOTED_EVENT_YAML],
+      ["aliasedEvent", ALIASED_EVENT_YAML],
     ] as const) {
       ids[key] = (await store.save({ yaml, userId: "user-owner" })).id;
     }
@@ -312,6 +328,13 @@ describe("trigger views by role", () => {
       kind: "Slack mention",
       detail: "acme-slack",
     });
+  });
+
+  it("never shows a member an env value that an event key aliases", async () => {
+    const shown = JSON.stringify(
+      await dashboardFor("user-member").readSnapshot(request(), "acme", ids.aliasedEvent),
+    );
+    expect(shown).not.toContain("internal.customer");
   });
 
   it("reads a quoted event key from the parsed document", async () => {

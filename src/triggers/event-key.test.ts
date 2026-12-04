@@ -17,6 +17,14 @@ describe("declaredTriggerEvent", () => {
   });
 
   it.each([
+    ["an alias as the key", "x: &event internal.customer\non:\n  *event : {}\n"],
+    ["an alias as the first list item", "x: &event internal.customer\non: [*event, manual.run]\n"],
+    ["an alias as the value", "x: &event internal.customer\non: *event\n"],
+  ])("does not take the event from %s", (_name, yaml) => {
+    expect(declaredTriggerEvent(yaml)).toBeUndefined();
+  });
+
+  it.each([
     ["no on", "name: a\nprompt: |\n  internal.customer:\n"],
     ["a prose value", "on: when it is time\n"],
     ["a mapping with no keys", "on: {}\n"],
