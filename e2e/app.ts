@@ -44,6 +44,7 @@ export const test = base.extend<{
     try {
       await provide(lifecycle);
     } finally {
+      await lifecycle?.settleChildExit();
       const line = lifecycle?.failureLine(testInfo.status, testInfo.expectedStatus);
       if (line !== undefined) process.stderr.write(`${line}\n`);
     }
