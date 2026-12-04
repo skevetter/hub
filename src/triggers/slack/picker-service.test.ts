@@ -335,6 +335,48 @@ describe("Slack picker", () => {
       { id: "G1", name: "legacy" },
     ]);
   });
+  it("drops each otherwise valid channel that is archived, a group DM or malformed", async () => {
+    const ineligible = [
+      { ...channel, id: "C2", is_archived: true },
+      { ...channel, id: "C3", is_mpim: true },
+      { ...channel, id: "c4" },
+      { ...channel, id: "C 5" },
+      { ...channel, id: "C6", name: "" },
+      { ...channel, id: "C7", name: "x".repeat(201) },
+      { ...channel, id: "C8", name: 8 },
+    ];
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => page([channel, ...ineligible]));
+    expect(
+      (await new SlackPickerService({ fetch: fetcher }).choices(installation)).channels,
+    ).toEqual([{ id: "C1", name: "general" }]);
+  });
+  it("asks Slack for at most 200 non-archived conversations a page", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => page([]));
+    await new SlackPickerService({ fetch: fetcher }).choices(installation);
+    const input = fetcher.mock.calls[0]?.[0];
+    if (typeof input !== "string") throw new Error("expected URL string");
+    const params = new URL(input).searchParams;
+    expect(params.get("limit")).toBe("200");
+    expect(params.get("exclude_archived")).toBe("true");
+  });
+  it.each([
+    ["more than 1000 channels on one page", 1001, ""],
+    ["exactly 1000 channels and a next cursor", 1000, "next"],
+  ])("stops at 1000 channels for %s", async (_label, count, cursor) => {
+    const many = Array.from({ length: count }, (_, index) => ({
+      ...channel,
+      id: `C${index + 1}`,
+      name: `channel-${index + 1}`,
+    }));
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => page(many, cursor));
+    const result = await new SlackPickerService({ fetch: fetcher }).choices(installation);
+    expect(result.channels).toHaveLength(1000);
+    expect(result.channels.at(-1)).toEqual({ id: "C1000", name: "channel-1000" });
+    expect(result.partial).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
   it("caches verified same-team labels but fetches channels each time", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
