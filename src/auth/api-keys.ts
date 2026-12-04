@@ -375,15 +375,16 @@ export class OrganizationApiKeys {
        order by id`,
       [organizationId, userId],
     );
+    // The caller's transaction is already open, so only the database lock serializes here. Waiting
+    // on the in-process queue as well would invert the order enrollment issuance uses (queue, then
+    // transaction) and can deadlock on a single-connection database.
     for (const { id } of live.rows) {
-      await withApiKeySerialization(id, () =>
-        revokeWithClient(this.locks, client, {
-          organizationId,
-          id,
-          triggerName: undefined,
-          reason: "creator_lost_manager_access",
-        }),
-      );
+      await revokeWithClient(this.locks, client, {
+        organizationId,
+        id,
+        triggerName: undefined,
+        reason: "creator_lost_manager_access",
+      });
     }
   }
 
