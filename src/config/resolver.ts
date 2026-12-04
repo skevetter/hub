@@ -110,7 +110,7 @@ function createCacheKey(ref: ConfigRef): string {
       return `github:${ref.repo}`;
     case "local":
       return `local:${ref.path}`;
+    default:
+      throw new Error("unreachable config ref type");
   }
-
-  throw new Error("unreachable config ref type");
 }

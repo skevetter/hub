@@ -11,6 +11,11 @@ import type { NormalizedGitHubEvent } from "../../auth/github-events.js";
 import type { GitHubAuth } from "../../auth/github.js";
 import { isAcceptedTriggerProviderMatch } from "../index.js";
 import { createUnlimitedEntitlementsService } from "../../entitlements/test-utils.js";
+import { notifyAgentExecutionCompleted } from "../lifecycle.js";
+import {
+  seedTerminalNotification,
+  TERMINAL_TEST_ORG,
+} from "../../db/test-utils/terminal-notification.js";
 
 describe("GitHub Phase 1 trigger provider", () => {
   it("retries reaction cleanup before posting an execution-limit notice", async () => {
@@ -399,6 +404,121 @@ describe("GitHub Phase 1 trigger provider", () => {
     ]);
   });
 
+  describe.each([
+    { kind: "item", issueNumber: 312 },
+    { kind: "issue_comment", commentId: 123 },
+    { kind: "pull_request_review_comment", commentId: 456 },
+  ] as const)("gone reaction target: $kind", (subject) => {
+    it.each(["create", "delete"] as const)("settles %s for 404 and 410", async (operation) => {
+      for (const status of [404, 410]) {
+        const octokit = new Octokit({
+          request: {
+            fetch: async () => Response.json({ message: "unavailable" }, { status }),
+          },
+        });
+        const reactions = createGitHubReactionClient({
+          createInstallationOctokit: async () => octokit,
+        });
+        const target = {
+          installationId: 42,
+          repo: "owner/repository",
+          subject,
+        };
+        if (operation === "create") {
+          assert.equal(await reactions.createReaction({ ...target, content: "+1" }), null);
+        } else {
+          await reactions.deleteReaction({ ...target, reactionId: 99 });
+        }
+      }
+    });
+  });
+
+  it.each([403, 422])("does not swallow reaction failures with status %i", async (status) => {
+    const octokit = new Octokit({
+      request: {
+        fetch: async () => Response.json({ message: "unavailable" }, { status }),
+      },
+    });
+    const reactions = createGitHubReactionClient({
+      createInstallationOctokit: async () => octokit,
+    });
+    const target = {
+      installationId: 42,
+      repo: "owner/repository",
+      subject: { kind: "issue_comment" as const, commentId: 123 },
+    };
+    await assert.rejects(() => reactions.createReaction({ ...target, content: "+1" }), { status });
+    await assert.rejects(() => reactions.deleteReaction({ ...target, reactionId: 99 }), { status });
+  });
+
+  it("settles a workflow terminal notification without retrying a gone reaction target", async () => {
+    let now = new Date("2026-08-05T12:00:00Z");
+    const database = createMemoryDatabase({ organizationIds: [TERMINAL_TEST_ORG], now: () => now });
+    const id = await seedTerminalNotification(database, now);
+    let requests = 0;
+    const octokit = new Octokit({
+      request: {
+        fetch: async () => {
+          requests += 1;
+          return Response.json({ message: "gone" }, { status: 410 });
+        },
+      },
+    });
+    const provider = createGitHubTriggerProvider({
+      configurationStoreForProject: () => {
+        throw new Error("not used");
+      },
+      reactions: createGitHubReactionClient({ createInstallationOctokit: async () => octokit }),
+    });
+    const context = {
+      provider: "github" as const,
+      organizationId: TERMINAL_TEST_ORG,
+      target: { installationId: 42, repository: "owner/repository" },
+      reactionSubject: { kind: "issue_comment" as const, commentId: 123 },
+      event: {
+        github: {
+          delivery_id: "test",
+          event_name: "issue_comment",
+          received_at: now.toISOString(),
+          repository: { full_name: "owner/repository" },
+          item: null,
+          pull_request: null,
+        },
+      },
+    };
+    const { engine } = createDurableWorkflowHandler({
+      database,
+      entitlements: createUnlimitedEntitlementsService(),
+      providers: [],
+      now: () => now,
+      onWorkflowRunTerminal: () =>
+        notifyAgentExecutionCompleted({
+          provider,
+          triggerContext: context,
+          outputContext: context,
+          result: { status: "succeeded" },
+        }),
+    });
+    try {
+      await engine.processAvailable();
+      await vi.waitFor(
+        async () => {
+          const run = await database.findTriggerRunById(id);
+          assert.ok(run?.outcome === "accepted");
+          assert.ok(run.terminalNotificationDeliveredAt);
+          assert.equal(run.terminalNotificationAbandonedAt, null);
+          assert.equal(run.terminalNotificationAttempts, 1);
+        },
+        { timeout: 5_000 },
+      );
+      now = new Date(now.getTime() + 3_600_000);
+      await engine.processAvailable();
+      assert.equal(requests, 1);
+    } finally {
+      await engine.stop();
+    }
+  });
+
   it("exposes safe issue and pull-request item context without the raw webhook", async () => {
     const { project, revision, store } = await activeConfiguration();
     const provider = createProvider(store, new TestReactions());
@@ -473,6 +593,29 @@ describe("GitHub Phase 1 trigger provider", () => {
       reactions.created.map((call) => call.content),
       ["eyes", "+1"],
     );
+  });
+
+  it("does not post the dispatch reaction twice when reaction state is present", async () => {
+    const { project, revision, store } = await activeConfiguration();
+    const reactions = new TestReactions();
+    const provider = createProvider(store, reactions);
+    const match = (await provider.match(external(project.id, revision.id, createEvent())))[0];
+    if (!isAcceptedTriggerProviderMatch(match)) throw new Error("expected accepted match");
+
+    const state = await provider.onDispatchAccepted?.(match.triggerContext, match.outputContext);
+    assert.ok(state);
+    const repeated = await provider.onDispatchAccepted?.(
+      match.triggerContext,
+      match.outputContext,
+      state,
+    );
+
+    assert.deepEqual(repeated, state);
+    assert.deepEqual(
+      reactions.created.map((call) => call.content),
+      ["eyes"],
+    );
+    assert.deepEqual(reactions.deleted, []);
   });
 
   it("replaces GitHub in-progress reactions on terminal failure at the event target", async () => {

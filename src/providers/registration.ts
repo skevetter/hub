@@ -81,5 +81,5 @@ export interface ProviderRegistration {
   attachment?: ProviderAttachmentRegistration;
   progressProvider?: ProgressProvider | undefined;
   linearRunReplyWriter?: LinearRunReplyWriter | undefined;
-  slackDelivery?: { status(): SlackDeliveryStatus; retry(): Promise<void> };
+  slackDelivery?: { status(): SlackDeliveryStatus; retry(): Promise<void> } | undefined;
 }

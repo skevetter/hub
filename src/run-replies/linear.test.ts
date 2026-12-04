@@ -80,7 +80,7 @@ async function fixture(options: { differentTarget?: boolean; canceled?: boolean 
     providerApplicationId: "app",
   });
   const terminal = options.canceled
-    ? await database.cancelTriggerRun(run.organizationId, run.id)
+    ? await database.cancelTriggerRun({ organizationId: run.organizationId, triggerRunId: run.id })
     : await database.succeedTriggerRun(run.id);
   assert.equal(terminal?.run.outcome, "accepted");
   if (terminal?.run.outcome !== "accepted") throw new Error("run must be accepted");

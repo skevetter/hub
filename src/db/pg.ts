@@ -108,6 +108,7 @@ import type {
   AgentExecutionRecord,
   AttachmentProvider,
   AttachmentRecord,
+  CancelTriggerRunInput,
   ConfigurationSyncAttemptRecord,
   CreateProjectInput,
   Database,
@@ -1050,7 +1051,7 @@ class PgDatabase implements Database {
           "select * from trigger_runs where id = $1",
           [id],
         );
-        const run = selected.rows[0]!;
+        const run = requireReturnedRow(selected.rows[0], "selected trigger run");
         const record = toTriggerRunRecord(run);
         if (record.outcome !== "accepted") throw new Error("trigger branch outcome conflict");
         return { run: record, created: admission.created };
@@ -1080,7 +1081,9 @@ class PgDatabase implements Database {
             "select * from trigger_runs where id = $1",
             [requiredExistingRun(marked.runId)],
           );
-          const record = toTriggerRunRecord(selected.rows[0]!);
+          const record = toTriggerRunRecord(
+            requireReturnedRow(selected.rows[0], "selected trigger run"),
+          );
           if (record.outcome !== "rejected") throw new Error("trigger branch outcome conflict");
           return { run: record, created: false };
         }
@@ -1568,23 +1571,9 @@ class PgDatabase implements Database {
     return result.rows[0];
   }
 
-  async cancelTriggerRun(
-    organizationId: string,
-    triggerRunId: string,
-    stoppedByUserId?: string,
-    confirmedPeerCount?: number,
-    retryAttemptId?: string,
-  ) {
+  async cancelTriggerRun(input: CancelTriggerRunInput) {
     try {
-      return await this.pool.transaction((client) =>
-        cancelTriggerRunOnClient(client, {
-          organizationId,
-          triggerRunId,
-          stoppedByUserId,
-          confirmedPeerCount,
-          retryAttemptId,
-        }),
-      );
+      return await this.pool.transaction((client) => cancelTriggerRunOnClient(client, input));
     } catch (error) {
       throw toDatabaseError(error);
     }
@@ -4764,15 +4753,7 @@ class PgDatabase implements Database {
   }
 }
 
-interface CancelTriggerRunOptions {
-  organizationId: string;
-  triggerRunId: string;
-  stoppedByUserId: string | undefined;
-  confirmedPeerCount: number | undefined;
-  retryAttemptId: string | undefined;
-}
-
-async function cancelTriggerRunOnClient(client: QueryHandle, input: CancelTriggerRunOptions) {
+async function cancelTriggerRunOnClient(client: QueryHandle, input: CancelTriggerRunInput) {
   const { organizationId, triggerRunId, confirmedPeerCount, retryAttemptId } = input;
   const locked = await client.query<TriggerRunRow>(
     "select * from trigger_runs where organization_id = $1 and id = $2 for update",
@@ -4814,7 +4795,7 @@ async function hasRetryableRunStopOnClient(
 
 async function applyRunStopOnClient(
   client: QueryHandle,
-  input: CancelTriggerRunOptions,
+  input: CancelTriggerRunInput,
   { ownedQuery, retrying }: { ownedQuery: string; retrying: boolean },
   noop: { run: TriggerRunRecord; transitioned: boolean; executionIds: string[] },
 ) {
@@ -4862,7 +4843,7 @@ async function applyRunStopOnClient(
 
 async function transitionRunStopOnClient(
   client: QueryHandle,
-  { organizationId, triggerRunId, stoppedByUserId }: CancelTriggerRunOptions,
+  { organizationId, triggerRunId, stoppedByUserId }: CancelTriggerRunInput,
   { approvedPeers, attemptId }: { approvedPeers: string; attemptId: string },
 ) {
   const updated = await client.query<TriggerRunRow>(
