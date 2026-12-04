@@ -135,7 +135,7 @@ function CreateSessionForm({
       <ProfilesPicker
         profile={profile}
         profiles={profiles}
-        value={profileId || profile?.id || ""}
+        value={profileId === "" ? (profile?.id ?? "") : profileId}
         onChange={select}
         disabled={busy}
       />

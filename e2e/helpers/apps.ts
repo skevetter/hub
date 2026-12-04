@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { DaemonHandoffSurface } from "./daemon-handoff.js";
 
 export type AppProvider = "GitHub" | "Slack" | "Discord" | "Linear";
@@ -187,18 +187,18 @@ export class AppSection {
     await expect(this.header()).toBeFocused();
   }
 
-  async fill(values: Readonly<Record<string, string>>): Promise<void> {
+  async fillFields(values: Readonly<Record<string, string>>): Promise<void> {
     for (const [label, value] of Object.entries(values)) {
       await this.form().getByLabel(label, { exact: true }).fill(value);
     }
   }
 
   async fillWorkingCredentials(): Promise<void> {
-    await this.fill(WORKING_CREDENTIALS[this.provider]);
+    await this.fillFields(WORKING_CREDENTIALS[this.provider]);
   }
 
   async value(label: string): Promise<string> {
-    return await this.form().getByLabel(label, { exact: true }).inputValue();
+    return this.form().getByLabel(label, { exact: true }).inputValue();
   }
 
   action(name: string): Locator {
@@ -227,13 +227,13 @@ export class AppSection {
     await this.body()
       .getByRole("button", { name: `Copy ${label}`, exact: true })
       .click();
-    return await this.page.evaluate(() => navigator.clipboard.readText());
+    return this.page.evaluate(() => navigator.clipboard.readText());
   }
 
   /** The Slack manifest block, whose control carries its own visible label. */
   async copiedManifest(): Promise<string> {
     await this.body().getByRole("button", { name: "Copy manifest", exact: true }).click();
-    return await this.page.evaluate(() => navigator.clipboard.readText());
+    return this.page.evaluate(() => navigator.clipboard.readText());
   }
 
   async expectGeneratedUrl(label: string, expected: string): Promise<void> {
@@ -319,7 +319,7 @@ export class AppSection {
    * Read as pairs, because that is the whole claim: each control has one value.
    */
   async permissionMapping(): Promise<Readonly<Record<string, string>>> {
-    return await this.steps()
+    return this.steps()
       .locator('dl[data-summary$=" permissions"]')
       .evaluateAll((lists) => {
         const pairs: Record<string, string> = {};
@@ -358,7 +358,7 @@ export class AppSection {
   }
 
   async fieldOrder(): Promise<readonly string[]> {
-    return await this.form().locator("label").allInnerTexts();
+    return this.form().locator("label").allInnerTexts();
   }
 
   /** Finished work is never buried under the manual that produced it. */
@@ -375,7 +375,7 @@ export class AppSection {
 
   /** The saved summary as the labelled facts it claims to be. */
   async summaryValues(): Promise<Readonly<Record<string, string>>> {
-    return await this.summary().evaluate((panel) => {
+    return this.summary().evaluate((panel) => {
       const values: Record<string, string> = {};
       for (const row of panel.querySelectorAll(":scope > div")) {
         const term = row.querySelector("dt");
