@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdir, mkdtemp, open, readFile, rm, unlink } from "node:fs/promises";
 import { promisify } from "node:util";
-import { test as base, type TestInfo } from "@playwright/test";
+import { test as base, type BrowserContext, type TestInfo } from "@playwright/test";
 import { z } from "zod";
 import { PaseoHub, type BuiltApplication, type BuiltApplicationOptions } from "./helpers/hub.js";
 import { SourcePaseo } from "./helpers/source-paseo.js";
@@ -96,6 +96,7 @@ export const test = base.extend<{
       }
     } finally {
       staleTabLifecycle?.teardownStarted();
+      await stopInterceptingRequests(context);
       await applications.stop();
     }
   },
@@ -103,6 +104,17 @@ export const test = base.extend<{
     await provide(new ProjectExternalFacts(hub.primaryApplication(), request));
   },
 });
+
+// The page fixture closes after this one, so a page that still polls keeps sending requests through
+// a test's route handler once the application is stopping, and the handler's `route.fetch()` fails
+// with ECONNREFUSED. Waiting lets handlers already running finish while the application is up.
+async function stopInterceptingRequests(context: BrowserContext): Promise<void> {
+  const settings = { behavior: "wait" } as const;
+  await Promise.all([
+    context.unrouteAll(settings),
+    ...context.pages().map((tab) => tab.unrouteAll(settings)),
+  ]);
+}
 
 function absentPrimary(): BuiltApplication {
   return new Proxy({} as BuiltApplication, {
