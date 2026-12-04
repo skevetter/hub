@@ -99,6 +99,7 @@ export function createSlackRegistration(
       triggerProviders: [],
       sources: [events],
       outputs: [],
+      slackDelivery: configuration.transport === "socket" ? events : undefined,
       requests:
         events.request === undefined ? [] : [{ name: "slack.events", handle: events.request }],
     };
@@ -210,7 +211,7 @@ function configuredSlackRegistration(input: {
     requests:
       events.request === undefined ? [] : [{ name: "slack.events", handle: events.request }],
     attachment: { provider: "slack", resolve: createSlackAttachmentResolver(bot) },
-    slackDelivery: { status: () => events.status(), retry: () => events.retry() },
+    slackDelivery: configuration.transport === "socket" ? events : undefined,
   };
 }
 

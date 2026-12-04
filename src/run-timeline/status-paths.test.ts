@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import type { Dirent } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { describe, it } from "vitest";
+import { describe, it, onTestFinished } from "vitest";
 import { OBSERVED_DATABASE_METHODS } from "./observed-database.js";
 
 interface Call {
@@ -249,21 +251,26 @@ function memoryStatusTables(node: ts.Node, checker: ts.TypeChecker): string[] {
 
 const DB_DIRECTORY = fileURLToPath(new URL("../db/", import.meta.url));
 
-async function listStoreDirectory(directory: string): Promise<string[]> {
+async function listStoreDirectory(directory: string): Promise<Dirent[]> {
   try {
-    return await readdir(directory);
+    return await readdir(directory, { recursive: true, withFileTypes: true });
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
     throw error;
   }
 }
 
-async function readStoreSources(store: "pg" | "memory"): Promise<StoreSource[]> {
-  const directory = fileURLToPath(new URL(`../db/${store}/`, import.meta.url));
+async function readStoreSources(
+  store: "pg" | "memory",
+  dbDirectory = DB_DIRECTORY,
+): Promise<StoreSource[]> {
+  const directory = join(dbDirectory, store);
   const entries = await listStoreDirectory(directory);
   const paths = [
-    join(DB_DIRECTORY, `${store}.ts`),
-    ...entries.filter((name) => name.endsWith(".ts")).map((name) => join(directory, name)),
+    join(dbDirectory, `${store}.ts`),
+    ...entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+      .map((entry) => join(entry.parentPath, entry.name)),
   ];
   return Promise.all(paths.map(async (path) => ({ path, text: await readFile(path, "utf8") })));
 }
@@ -616,6 +623,39 @@ describe("workflow status persistence observation", () => {
         );
       }
     }
+    assert.deepEqual(uncovered, []);
+  });
+
+  it("reaches memory status writers in nested store files", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "hub-status-paths-"));
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
+    const helpers = join(directory, "memory", "helpers", "workflows");
+    await mkdir(helpers, { recursive: true });
+    await writeFile(
+      join(helpers, "link.ts"),
+      `
+      export interface WorkflowStepRunRecord { status: string }
+      export function linkStep(step: WorkflowStepRunRecord) { step.status = "running"; }
+    `,
+    );
+    await writeFile(
+      join(directory, "memory.ts"),
+      `
+      import { linkStep, type WorkflowStepRunRecord } from "./memory/helpers/workflows/link.js";
+      export class MemoryDatabase {
+        linkWorkflowStepRunExecution(step: WorkflowStepRunRecord) { linkStep(step); }
+      }
+    `,
+    );
+
+    const { writes, uncovered } = analyzeStatusPaths(
+      await readStoreSources("memory", directory),
+      "memory",
+    );
+    assert.deepEqual(
+      writes.map(({ owner, roots, table }) => ({ owner, roots, table })),
+      [{ owner: "linkStep", roots: ["linkWorkflowStepRunExecution"], table: "workflow_step_runs" }],
+    );
     assert.deepEqual(uncovered, []);
   });
 
