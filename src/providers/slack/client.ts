@@ -10,6 +10,10 @@ export const SLACK_REQUIRED_BOT_SCOPES = [
   "users:read",
 ] as const;
 
+// Only for listing channels in the trigger editor. Never required, and not yet requested in the
+// authorize URL: Slack does not document what it does with a scope the app has not declared.
+export const SLACK_DISCOVERY_BOT_SCOPES = ["channels:read", "groups:read"] as const;
+
 const SlackOAuthResponseSchema = z
   .object({
     ok: z.boolean(),

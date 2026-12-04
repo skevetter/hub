@@ -62,6 +62,26 @@ describe.each(["embedded", "postgres"] as const)("schedule on %s", (kind) => {
     }
   });
 
+  it("does not hold the skip hint at a schedule whose project has no active revision", async () => {
+    const fixture = await setup(kind);
+    try {
+      const { database, store } = fixture;
+      await store.save({ yaml: scheduleYaml, userId: null });
+      const firstDue = await fixture.due();
+      await fixture.bundle.runtime.query(
+        "update projects set active_configuration_revision_id = null",
+      );
+      const transactions = vi.spyOn(fixture.bundle.runtime, "transaction");
+      const late = firstDue.getTime() + 60_000;
+      expect(await database.schedules.tick(new Date(late))).toBe(0);
+      expect(await database.schedules.tick(new Date(late + 1_000))).toBe(0);
+      expect(await database.schedules.tick(new Date(late + 4_000))).toBe(0);
+      expect(transactions).toHaveBeenCalledTimes(1);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   it("atomically coalesces downtime, skips overlap, preserves execution edits, and honors disable/re-enable", async () => {
     const fixture = await setup(kind);
     try {
