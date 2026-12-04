@@ -1177,16 +1177,20 @@ export class DaemonDispatchLifecycle {
       await this.failAgentExecution(current.id, "execution_credentials_unavailable");
       return;
     }
-    await this.dispatchSession({
-      daemonId: daemon.id,
-      executionId: current.id,
-      intent,
-      hubExecutionEnv: {
+    await this.dispatchSessionWithRetry(
+      {
+        daemonId: daemon.id,
         executionId: current.id,
-        completionToken: this.completionToken(current.id),
-        publicBaseUrl: this.options.publicBaseUrl,
+        intent,
+        hubExecutionEnv: {
+          executionId: current.id,
+          completionToken: this.completionToken(current.id),
+          publicBaseUrl: this.options.publicBaseUrl,
+        },
       },
-    }).catch(async (error: unknown) => {
+      () => this.stopping,
+      true,
+    ).catch(async (error: unknown) => {
       if (error instanceof AgentSessionError || error instanceof DaemonAgentError) {
         await this.failAgentExecution(current.id, toDaemonDispatchFailure(error).reason);
         return;
@@ -1839,7 +1843,10 @@ export class DaemonDispatchLifecycle {
    * is still current, only while nothing irreversible has happened. Creating the agent is safe to
    * repeat because its idempotency key is the session id. Sending the prompt is not known to be,
    * so once the send has started a failure is final. A lost response that outlasts the attempts
-   * is rethrown as it is, so the execution stays pending for reconnect recovery.
+   * is rethrown as it is, so the execution stays pending for reconnect recovery. Recovery passes
+   * `ownConnectionOnly`: it also drops a database retry once its connection was replaced, because
+   * the replacement runs its own recovery. A first dispatch keeps retrying, since nothing else
+   * would finish it.
    */
   private async dispatchSessionWithRetry(
     input: {
@@ -1849,23 +1856,27 @@ export class DaemonDispatchLifecycle {
       hubExecutionEnv: HubExecutionEnv;
     },
     isCanceled: () => boolean,
+    ownConnectionOnly = false,
   ): Promise<string> {
     let promptSendStarted = false;
     let attemptAgents: AgentConnection | undefined;
-    let lostResponse: DaemonResponseLostError | undefined;
+    let lastError: Error | undefined;
     const connectionUnchanged = () =>
       attemptAgents !== undefined &&
       this.options.connectionForDaemon(input.daemonId)?.agents === attemptAgents;
-    const responseLostOnCurrentConnection = (error: unknown) =>
-      error instanceof DaemonResponseLostError &&
-      !(error instanceof DaemonFrameNotSentError) &&
-      connectionUnchanged();
+    const needsOwnConnection = (error: unknown) =>
+      ownConnectionOnly || error instanceof DaemonResponseLostError;
+    const replacedFor = (error: unknown) => needsOwnConnection(error) && !connectionUnchanged();
+    const abandoned = (error: Error) =>
+      replacedFor(error) || (this.stopping && needsOwnConnection(error));
     try {
       return await retryWithBackoff(
-        () => {
+        (attempt) => {
+          // The caller can time out while this waits to repeat; a repeat then has no owner.
+          if (attempt > 1 && isCanceled())
+            throw new DaemonSpawnAckTimeoutError(this.dispatchTimeoutMs);
           // The socket can close or be replaced while waiting; leave that to reconnect recovery.
-          if (lostResponse !== undefined && (this.stopping || !connectionUnchanged()))
-            throw lostResponse;
+          if (lastError !== undefined && abandoned(lastError)) throw lastError;
           return this.dispatchSession({
             ...input,
             beforePromptSend: () => {
@@ -1879,12 +1890,13 @@ export class DaemonDispatchLifecycle {
         {
           ...this.options.test?.retry,
           isRetryable: (error) => {
-            lostResponse = error instanceof DaemonResponseLostError ? error : undefined;
+            lastError = error instanceof Error ? error : undefined;
             return (
               !promptSendStarted &&
               !isCanceled() &&
               !this.stopping &&
-              (isTransientDatabaseError(error) || responseLostOnCurrentConnection(error))
+              !replacedFor(error) &&
+              isRepeatableDispatchError(error)
             );
           },
           onRetry: (retry) => this.logDispatchRepeat(input.executionId, retry),
@@ -2793,6 +2805,13 @@ function hasProviderName(value: object): value is { provider?: unknown } {
 
 function assertNeverAgentStreamEvent(value: never): never {
   throw new Error(`unhandled daemon agent stream event: ${JSON.stringify(value)}`);
+}
+
+function isRepeatableDispatchError(error: unknown): boolean {
+  return (
+    isTransientDatabaseError(error) ||
+    (error instanceof DaemonResponseLostError && !(error instanceof DaemonFrameNotSentError))
+  );
 }
 
 async function withDispatchTimeout<T>(
