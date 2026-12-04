@@ -12,14 +12,12 @@
       "unicorn(no-array-reverse)": 2
     },
     "e2e/apps.spec.ts": {
-      "eslint(no-nested-ternary)": 2,
       "typescript(no-non-null-assertion)": 1
     },
     "e2e/data-tables.spec.ts": {
       "typescript(no-unsafe-type-assertion)": 1
     },
     "e2e/helpers/apps.ts": {
-      "eslint(no-nested-ternary)": 1,
       "eslint(no-unused-vars)": 1,
       "typescript(no-non-null-assertion)": 8
     },
