@@ -26,6 +26,7 @@ const webhookActivity = [
   },
 ];
 const manualActivity = [{ ...row, source: "manual.run" }];
+const unknownActivity = [{ ...row, provider: "slack" as const, source: "unknown.event" }];
 
 describe("webhook activity table", () => {
   it("renders the bound actor, prompt preview and source glyph on the real activity row", () => {
@@ -43,8 +44,17 @@ describe("webhook activity table", () => {
     const markup = renderToStaticMarkup(
       <TriggerActivityTable activity={manualActivity} organizationSlug="acme" />,
     );
-    assert.match(markup, /manual\.run/u);
+    assert.match(markup, />Run now</u);
+    assert.doesNotMatch(markup, /manual\.run/u);
     assert.match(markup, /lucide-terminal/u);
     assert.doesNotMatch(markup, /Webhook from/u);
+  });
+
+  it("uses the provider label for an unknown source", () => {
+    const markup = renderToStaticMarkup(
+      <TriggerActivityTable activity={unknownActivity} organizationSlug="acme" />,
+    );
+    assert.match(markup, />Slack</u);
+    assert.doesNotMatch(markup, /unknown\.event/u);
   });
 });
