@@ -14,6 +14,12 @@ import { describe, it } from "vitest";
 
 const environment = { name: "runner", kind: "daemon" as const, daemon: "runner", cwd: "/repo" };
 
+function first<T>(items: readonly T[]): T {
+  const [item] = items;
+  if (item === undefined) throw new Error("expected the list to have a first item");
+  return item;
+}
+
 function configuration(overrides: Record<string, unknown> = {}) {
   return {
     environments: [environment],
@@ -60,7 +66,7 @@ function legacyCompiledConfiguration(compiled: CompiledHubConfig): unknown {
 describe("workflow compiler", () => {
   it("refuses a legacy workflow progress opt-in without a destination", () => {
     const authored = configuration();
-    const trigger = authored.triggers[0]!;
+    const trigger = first(authored.triggers);
     assert.throws(
       () => compileHubConfig({ ...authored, triggers: [{ ...trigger, progress_message: true }] }),
       {
@@ -72,8 +78,8 @@ describe("workflow compiler", () => {
 
   it("round-trips the ready-for-review event and its actor allowlist", () => {
     const authored = configuration();
-    authored.triggers[0]!.on = "github.pull_request_ready_for_review";
-    Reflect.set(authored.triggers[0]!, "filters", {
+    first(authored.triggers).on = "github.pull_request_ready_for_review";
+    Reflect.set(first(authored.triggers), "filters", {
       repo: "owner/repo",
       from_users: ["maintainer"],
     });
@@ -88,7 +94,7 @@ describe("workflow compiler", () => {
 
   it("preserves an authored startup timeout in stored compiled configurations", () => {
     const authored = configuration();
-    Reflect.set(authored.triggers[0]!.steps[0]!, "startup_timeout", "3m");
+    Reflect.set(first(first(authored.triggers).steps), "startup_timeout", "3m");
     const compiled = compileHubConfig(authored);
     assert.equal(agentStep(compiled.triggers[0]?.steps[0]).startupTimeoutMs, 180_000);
     assert.deepEqual(parseCompiledHubConfig(compiled), compiled);
@@ -152,7 +158,11 @@ describe("workflow compiler", () => {
 
   it("accepts the execution id in a step title and stores the template", () => {
     const authored = configuration();
-    Reflect.set(authored.triggers[0]!.steps[0]!, "title", "Intake · ${{ paseo.execution.id }}");
+    Reflect.set(
+      first(first(authored.triggers).steps),
+      "title",
+      "Intake · ${{ paseo.execution.id }}",
+    );
     const compiled = compileHubConfig(authored);
     assert.equal(
       agentStep(compiled.triggers[0]?.steps[0]).title,
@@ -165,7 +175,11 @@ describe("workflow compiler", () => {
     "rejects %s in a step title with field provenance",
     (expression) => {
       const authored = configuration();
-      Reflect.set(authored.triggers[0]!.steps[0]!, "title", "Intake ${{ " + expression + " }}");
+      Reflect.set(
+        first(first(authored.triggers).steps),
+        "title",
+        "Intake ${{ " + expression + " }}",
+      );
       assert.throws(
         () => compileHubConfig(authored),
         (error) => {
@@ -245,7 +259,7 @@ describe("workflow compiler", () => {
           values: { selected: "${{ paseo.inputs.repo ?? steps.classify.outputs.repo }}" },
           steps: [
             {
-              ...configuration().triggers[0]!.steps[0],
+              ...first(configuration().triggers).steps[0],
               id: "classify",
               if: "${{ paseo.inputs.repo == null }}",
               output: {
@@ -253,7 +267,7 @@ describe("workflow compiler", () => {
               },
             },
             {
-              ...configuration().triggers[0]!.steps[0],
+              ...first(configuration().triggers).steps[0],
               id: "work",
               if: "${{ values.selected == 'hub' }}",
               prompt: [{ text: "${{ paseo.prompt }} / ${{ values.selected }}" }],
@@ -262,7 +276,7 @@ describe("workflow compiler", () => {
         },
       ],
     });
-    const trigger = compiled.triggers[0]!;
+    const trigger = first(compiled.triggers);
     assert.equal(trigger.steps.length, 2);
     assert.ok(trigger.values["selected"]);
     const firstStep = trigger.steps[0];
@@ -275,8 +289,8 @@ describe("workflow compiler", () => {
   });
 
   it("compiles required output declarations and rejects an unusable maximum", () => {
-    const trigger = configuration().triggers[0]!;
-    const step = trigger.steps[0]!;
+    const trigger = first(configuration().triggers);
+    const step = first(trigger.steps);
     const compiled = compileHubConfig({
       ...configuration(),
       triggers: [
@@ -314,7 +328,7 @@ describe("workflow compiler", () => {
 
   it("keeps explicit step environment templates and applies safe GitHub authority defaults", () => {
     const raw = configuration();
-    const step = raw.triggers[0]!.steps[0]!;
+    const step = first(first(raw.triggers).steps);
     Reflect.set(step, "env", {
       SOME_TOKEN: "prefix-${{ paseo.connections.some-connection.token }}",
     });
@@ -338,7 +352,7 @@ describe("workflow compiler", () => {
 
   it("uses only the GitHub event repository when a GitHub step omits repositories", () => {
     const raw = configuration();
-    const step = raw.triggers[0]!.steps[0]!;
+    const step = first(first(raw.triggers).steps);
     const compiled = compileHubConfig({
       ...raw,
       triggers: [
@@ -360,7 +374,7 @@ describe("workflow compiler", () => {
 
   it("allows a project-scoped Linear scout but keeps reactive Linear triggers actor-allowlisted", () => {
     const raw = configuration();
-    const trigger = raw.triggers[0]!;
+    const trigger = first(raw.triggers);
     assert.doesNotThrow(() =>
       compileHubConfig({
         ...raw,
@@ -394,7 +408,7 @@ describe("workflow compiler", () => {
   });
   it("refuses a wildcard audience on Linear events instead of accepting a trigger that never fires", () => {
     const raw = configuration();
-    const trigger = raw.triggers[0]!;
+    const trigger = first(raw.triggers);
     const compile = (on: string, from_users: string[]) =>
       compileHubConfig({
         ...raw,
@@ -416,7 +430,7 @@ describe("workflow compiler", () => {
 
   it("keeps loading a stored revision whose Linear trigger holds a wildcard audience", () => {
     const raw = configuration();
-    const trigger = raw.triggers[0]!;
+    const trigger = first(raw.triggers);
     const stored = compileHubConfig(
       {
         ...raw,
@@ -443,7 +457,7 @@ describe("workflow compiler", () => {
 
   it("requires explicit repositories for non-GitHub authority", () => {
     const raw = configuration();
-    const step = raw.triggers[0]!.steps[0]!;
+    const step = first(first(raw.triggers).steps);
     assert.throws(
       () =>
         compileHubConfig({
@@ -461,7 +475,7 @@ describe("workflow compiler", () => {
 
   it("rejects GitHub authority values that could expand beyond authored scope", () => {
     const base = configuration();
-    const step = base.triggers[0]!.steps[0]!;
+    const step = first(first(base.triggers).steps);
     const cases = [
       {
         github: {
@@ -510,7 +524,7 @@ describe("workflow compiler", () => {
     ["enterprise_custom_properties_for_organizations", "admin"],
   ] as const)("accepts the current GitHub App permission %s at level %s", (name, level) => {
     const raw = configuration();
-    const step = raw.triggers[0]!.steps[0]!;
+    const step = first(first(raw.triggers).steps);
     Reflect.set(step, "github", {
       connection: "getpaseo-github",
       repositories: ["getpaseo/paseo"],
@@ -527,7 +541,7 @@ describe("workflow compiler", () => {
     "rejects %s because it is not in the versioned installation-token request vocabulary",
     (name) => {
       const raw = configuration();
-      const step = raw.triggers[0]!.steps[0]!;
+      const step = first(first(raw.triggers).steps);
       Reflect.set(step, "github", {
         connection: "getpaseo-github",
         repositories: ["getpaseo/paseo"],
@@ -540,7 +554,7 @@ describe("workflow compiler", () => {
 
   it("rejects GitHub authority env collisions at the authored step boundary", () => {
     const raw = configuration();
-    const step = raw.triggers[0]!.steps[0]!;
+    const step = first(first(raw.triggers).steps);
     Reflect.set(step, "env", {
       GH_TOKEN: "user-authored",
       GIT_CONFIG_COUNT: "1",
@@ -560,7 +574,7 @@ describe("workflow compiler", () => {
     "rejects reserved GitHub environment key %s",
     (key) => {
       const raw = configuration();
-      const step = raw.triggers[0]!.steps[0]!;
+      const step = first(first(raw.triggers).steps);
       Reflect.set(step, "env", { [key]: "user-authored" });
       Reflect.set(step, "github", {
         connection: "getpaseo-github",
@@ -572,12 +586,12 @@ describe("workflow compiler", () => {
   );
 
   it("rejects duplicate IDs, unknown references, forward references, and value cycles", () => {
-    const trigger = configuration().triggers[0]!;
+    const trigger = first(configuration().triggers);
     assert.throws(
       () =>
         compileHubConfig({
           ...configuration(),
-          triggers: [{ ...trigger, steps: [trigger.steps[0]!, trigger.steps[0]!] }],
+          triggers: [{ ...trigger, steps: [first(trigger.steps), first(trigger.steps)] }],
         }),
       /duplicate step id/iu,
     );
@@ -597,8 +611,8 @@ describe("workflow compiler", () => {
             {
               ...trigger,
               steps: [
-                { ...trigger.steps[0]!, if: "${{ steps.later.outputs.repo == 'hub' }}" },
-                { ...trigger.steps[0]!, id: "later", output: { schema: { type: "object" } } },
+                { ...first(trigger.steps), if: "${{ steps.later.outputs.repo == 'hub' }}" },
+                { ...first(trigger.steps), id: "later", output: { schema: { type: "object" } } },
               ],
             },
           ],
@@ -621,7 +635,7 @@ describe("workflow compiler", () => {
   });
 
   it("requires declared output schemas for output paths and validates JSON Schema", () => {
-    const trigger = configuration().triggers[0]!;
+    const trigger = first(configuration().triggers);
     assert.throws(
       () =>
         compileHubConfig({
@@ -630,9 +644,9 @@ describe("workflow compiler", () => {
             {
               ...trigger,
               steps: [
-                { ...trigger.steps[0]!, id: "first" },
+                { ...first(trigger.steps), id: "first" },
                 {
-                  ...trigger.steps[0]!,
+                  ...first(trigger.steps),
                   id: "second",
                   if: "${{ steps.first.outputs.repo == 'hub' }}",
                 },
@@ -649,7 +663,7 @@ describe("workflow compiler", () => {
           triggers: [
             {
               ...trigger,
-              steps: [{ ...trigger.steps[0]!, output: { schema: { type: "not-a-schema" } } }],
+              steps: [{ ...first(trigger.steps), output: { schema: { type: "not-a-schema" } } }],
             },
           ],
         }),
@@ -658,7 +672,7 @@ describe("workflow compiler", () => {
   });
 
   it("rejects every dynamic inline agent configuration", () => {
-    const trigger = configuration().triggers[0]!;
+    const trigger = first(configuration().triggers);
     assert.throws(
       () =>
         compileHubConfig({
@@ -666,7 +680,7 @@ describe("workflow compiler", () => {
           triggers: [
             {
               ...trigger,
-              steps: [{ ...trigger.steps[0]!, agent: { provider: "${{ paseo.prompt }}" } }],
+              steps: [{ ...first(trigger.steps), agent: { provider: "${{ paseo.prompt }}" } }],
             },
           ],
         }),
@@ -681,7 +695,7 @@ describe("workflow compiler", () => {
               ...trigger,
               inputs: { provider: { type: "string" } },
               steps: [
-                { ...trigger.steps[0]!, agent: { provider: "${{ paseo.inputs.provider }}" } },
+                { ...first(trigger.steps), agent: { provider: "${{ paseo.inputs.provider }}" } },
               ],
             },
           ],
@@ -691,14 +705,14 @@ describe("workflow compiler", () => {
   });
 
   it("allows ambient context only in authored step prompts", () => {
-    const trigger = configuration().triggers[0]!;
+    const trigger = first(configuration().triggers);
     assert.doesNotThrow(() =>
       compileHubConfig({
         ...configuration(),
         triggers: [
           {
             ...trigger,
-            steps: [{ ...trigger.steps[0]!, prompt: [{ text: "${{ paseo.context }}" }] }],
+            steps: [{ ...first(trigger.steps), prompt: [{ text: "${{ paseo.context }}" }] }],
           },
         ],
       }),
@@ -710,7 +724,7 @@ describe("workflow compiler", () => {
           triggers: [
             {
               ...trigger,
-              steps: [{ ...trigger.steps[0]!, if: "${{ paseo.context }}" }],
+              steps: [{ ...first(trigger.steps), if: "${{ paseo.context }}" }],
             },
           ],
         }),
@@ -725,7 +739,7 @@ describe("workflow compiler", () => {
               ...trigger,
               steps: [
                 {
-                  ...trigger.steps[0]!,
+                  ...first(trigger.steps),
                   agent: { provider: "${{ paseo.context }}" },
                 },
               ],
@@ -737,7 +751,7 @@ describe("workflow compiler", () => {
   });
 
   it("rejects the removed prompt inventory compatibility key", () => {
-    const trigger = configuration().triggers[0]!;
+    const trigger = first(configuration().triggers);
     assert.throws(
       () =>
         compileHubConfig({
@@ -745,7 +759,7 @@ describe("workflow compiler", () => {
           triggers: [
             {
               ...trigger,
-              steps: [{ ...trigger.steps[0]!, inject_tool_inventory: false }],
+              steps: [{ ...first(trigger.steps), inject_tool_inventory: false }],
             },
           ],
         }),
@@ -754,7 +768,7 @@ describe("workflow compiler", () => {
   });
 
   it("resolves finite referenced output authority and rejects unprovable composition authority", () => {
-    const trigger = configuration().triggers[0]!;
+    const trigger = first(configuration().triggers);
     const outputSchema = {
       type: "object",
       properties: {
@@ -770,9 +784,9 @@ describe("workflow compiler", () => {
             {
               ...trigger,
               steps: [
-                { ...trigger.steps[0]!, id: "classify", output: { schema: outputSchema } },
+                { ...first(trigger.steps), id: "classify", output: { schema: outputSchema } },
                 {
-                  ...trigger.steps[0]!,
+                  ...first(trigger.steps),
                   id: "work",
                   agent: "${{ steps.classify.outputs.provider }}",
                 },
@@ -793,7 +807,7 @@ describe("workflow compiler", () => {
                 ...trigger,
                 steps: [
                   {
-                    ...trigger.steps[0]!,
+                    ...first(trigger.steps),
                     id: "classify",
                     output: {
                       schema: {
@@ -805,7 +819,7 @@ describe("workflow compiler", () => {
                     },
                   },
                   {
-                    ...trigger.steps[0]!,
+                    ...first(trigger.steps),
                     id: "work",
                     agent: "${{ steps.classify.outputs.provider }}",
                   },
@@ -828,7 +842,7 @@ describe("workflow compiler", () => {
       () =>
         parseCompiledHubConfig({
           ...compiled,
-          triggers: [{ ...compiled.triggers[0]!, steps: [] }],
+          triggers: [{ ...first(compiled.triggers), steps: [] }],
         }),
       /invalid compiled workflow contract/iu,
     );
@@ -843,7 +857,7 @@ describe("workflow compiler", () => {
               ...configuration().triggers[0],
               steps: [
                 {
-                  ...configuration().triggers[0]!.steps[0],
+                  ...first(configuration().triggers).steps[0],
                   output: { schema: { type: "object" } },
                 },
               ],
@@ -876,7 +890,7 @@ describe("workflow compiler", () => {
               ...configuration().triggers[0],
               steps: [
                 {
-                  ...configuration().triggers[0]!.steps[0],
+                  ...first(configuration().triggers).steps[0],
                   prompt: [{ include: "partials/developer.md" }],
                 },
               ],
@@ -888,7 +902,7 @@ describe("workflow compiler", () => {
   });
 
   it("rejects workflow steps that resolve to non-daemon environments", () => {
-    const trigger = configuration().triggers[0]!;
+    const trigger = first(configuration().triggers);
     assert.throws(
       () =>
         compileHubConfig({
@@ -897,7 +911,7 @@ describe("workflow compiler", () => {
           triggers: [
             {
               ...trigger,
-              steps: [{ ...trigger.steps[0]!, environment: "docker" }],
+              steps: [{ ...first(trigger.steps), environment: "docker" }],
             },
           ],
         }),
@@ -911,7 +925,7 @@ describe("workflow compiler", () => {
           triggers: [
             {
               ...trigger,
-              steps: [{ ...trigger.steps[0]!, environment: "fly" }],
+              steps: [{ ...first(trigger.steps), environment: "fly" }],
             },
           ],
         }),
@@ -928,7 +942,7 @@ describe("workflow compiler", () => {
               inputs: { runner: { type: "string", choices: ["runner", "docker"] } },
               steps: [
                 {
-                  ...trigger.steps[0]!,
+                  ...first(trigger.steps),
                   environment: "${{ paseo.inputs.runner }}",
                 },
               ],
@@ -941,18 +955,18 @@ describe("workflow compiler", () => {
 });
 
 function setAgent(raw: ReturnType<typeof configuration>, agent: unknown): void {
-  Reflect.set(raw.triggers[0]!.steps[0]!, "agent", agent);
+  Reflect.set(first(first(raw.triggers).steps), "agent", agent);
 }
 
 describe("complete_on_turn_end compilation", () => {
   const authoredStep = (extra: Record<string, unknown>) => ({
-    ...configuration().triggers[0]!.steps[0]!,
+    ...first(first(configuration().triggers).steps),
     complete_on_turn_end: true,
     ...extra,
   });
   const withStep = (step: Record<string, unknown>) => ({
     ...configuration(),
-    triggers: [{ ...configuration().triggers[0]!, steps: [step] }],
+    triggers: [{ ...first(configuration().triggers), steps: [step] }],
   });
 
   it("compiles only when on, and leaves the compiled step unchanged when off", () => {
@@ -1014,7 +1028,10 @@ describe("complete_on_turn_end compilation", () => {
     const stored = (step: Record<string, unknown>) => ({
       ...compiled,
       triggers: [
-        { ...compiled.triggers[0]!, steps: [{ ...compiled.triggers[0]!.steps[0]!, ...step }] },
+        {
+          ...first(compiled.triggers),
+          steps: [{ ...first(first(compiled.triggers).steps), ...step }],
+        },
       ],
     });
     assert.throws(
