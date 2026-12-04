@@ -300,14 +300,7 @@ test("rolls back, waits, smokes and pauses after a failed smoke", () => {
   const failed = execute("deploy", { SMOKE_FAIL: "yes", ROLLBACK_SMOKE_FAIL: "yes" });
   assert.equal(failed.status, 1);
   assert.match(failed.output, /outcome=rollback-failed\n/u);
-  assert.deepEqual(phases(failed), [
-    "quiet",
-    "backup",
-    "install",
-    "smoke",
-    "smoke",
-    "rollback",
-  ]);
+  assert.deepEqual(phases(failed), ["quiet", "backup", "install", "smoke", "smoke", "rollback"]);
 });
 
 const bootstrap = "0.11.0-notifications.38";
