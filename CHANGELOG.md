@@ -31,6 +31,7 @@
 
 ### Fixed
 
+- Run now on a trigger page matches what manual dispatch accepts. A trigger renamed when projects were merged runs under its original compiled name. The button is off, with a reason, when the signed-in account is not allowed, the trigger needs an input that has no default, or the trigger runs a script. Legacy conversion blockers no longer disable Run now. The page learns only a reason code, never the allowed users.
 - Hub closes a daemon connection that answers pings but does not send its server info within 30 seconds, so the daemon goes offline and Hub logs the close as "handshake timeout". If the daemon does not return, the 10 minute offline warning follows.
 - GitHub reactions settle without retrying when the target is gone and GitHub returns 410.
 

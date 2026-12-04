@@ -7,7 +7,7 @@ const ready = {
   script: false,
   noCallers: false,
   legacy: false,
-  blockers: [],
+  eligibility: null,
   canManage: true,
 };
 
@@ -37,9 +37,14 @@ describe("run now blocked reason", () => {
     );
   });
 
-  it("explains a script before audience and conversion blockers", () => {
+  it("explains a script before audience and the server's answer", () => {
     expect(
-      runNowBlockedReason({ ...ready, script: true, noCallers: true, blockers: ["other"] }),
+      runNowBlockedReason({
+        ...ready,
+        script: true,
+        noCallers: true,
+        eligibility: { eligible: false, reason: "invalid_input" },
+      }),
     ).toBe(
       "Run now is unavailable for a trigger that runs a script. Start it from the API with a key bound to an allowed actor.",
     );
@@ -55,9 +60,14 @@ describe("run now blocked reason", () => {
       "Run now is unavailable because no one is allowed to run this trigger. An organization admin can change that.",
     ],
   ])("explains an empty audience to manager %s", (canManage, expected) => {
-    expect(runNowBlockedReason({ ...ready, noCallers: true, blockers: ["other"], canManage })).toBe(
-      expected,
-    );
+    expect(
+      runNowBlockedReason({
+        ...ready,
+        noCallers: true,
+        eligibility: { eligible: false, reason: "actor_forbidden" },
+        canManage,
+      }),
+    ).toBe(expected);
   });
 
   it("points a manager of a legacy workflow to the migration guide instead of Edit", () => {
@@ -66,13 +76,29 @@ describe("run now blocked reason", () => {
     );
   });
 
-  it("shows only the first conversion blocker", () => {
-    expect(
-      runNowBlockedReason({
-        ...ready,
-        blockers: ["trigger has multiple steps", "run is conditional"],
-      }),
-    ).toBe("Run now is unavailable because this trigger is blocked: trigger has multiple steps.");
+  it.each([
+    [
+      "trigger_not_found",
+      "Run now is unavailable because Hub cannot find this trigger's manual event in its active configuration.",
+    ],
+    ["actor_forbidden", "Run now is unavailable because this trigger doesn't allow your account."],
+    [
+      "key_actor_required",
+      "Run now is unavailable for a trigger that runs a script. Start it from the API with a key bound to an allowed actor.",
+    ],
+    [
+      "invalid_input",
+      "Run now sends no input, and this trigger has a required input without a default. Start it from the API with that input.",
+    ],
+    ["unverified_email", "Run now is unavailable until you verify your email."],
+  ] as const)("explains the server's %s answer", (reason, expected) => {
+    expect(runNowBlockedReason({ ...ready, eligibility: { eligible: false, reason } })).toBe(
+      expected,
+    );
+  });
+
+  it("does not block when the server says the viewer can run it", () => {
+    expect(runNowBlockedReason({ ...ready, eligibility: { eligible: true } })).toBeNull();
   });
 
   it.each([true, false])("returns null for an available trigger for manager %s", (canManage) => {
