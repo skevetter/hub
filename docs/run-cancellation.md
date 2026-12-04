@@ -81,6 +81,11 @@ connection. The run's normal deadlines still apply.
 `PASEO_HUB_DAEMON_DISCONNECT_GRACE_MINUTES` defaults to 15 when unset or blank.
 Set it to a whole number from 1 to 60 minutes, or to `0` to turn this off.
 
+The check assumes one Hub machine holds the daemon connections. A machine that
+sees no local connection cannot tell a daemon held by another machine from an
+offline one, so with several Hub machines on one database set the grace period
+to `0`.
+
 ## Roll back to build 17
 
 Rolling back below the first Stop build preserves existing data. On build 17,
