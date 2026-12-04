@@ -101,6 +101,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   private readonly revokedHandlers = new Set<DaemonRevokedHandler>();
   private readonly presenceWrites = new Set<Promise<void>>();
   private generation = 0;
+  private readonly usableEpochs = new Map<string, number>();
 
   constructor(
     private readonly database: Pick<
@@ -250,9 +251,20 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     );
   }
 
+  usableEpoch(daemonId: string): number {
+    return this.usableEpochs.get(daemonId) ?? 0;
+  }
+
   updatePermissions(daemon: DaemonRecord): void {
     const active = this.active.get(daemon.id);
-    if (active) active.daemon = daemon;
+    if (active === undefined) return;
+    const wasDispatchable = isDispatchable(active);
+    active.daemon = daemon;
+    if (!wasDispatchable && isDispatchable(active)) this.bumpUsableEpoch(daemon.id);
+  }
+
+  private bumpUsableEpoch(daemonId: string): void {
+    this.usableEpochs.set(daemonId, this.usableEpoch(daemonId) + 1);
   }
 
   async revoke(daemon: DaemonRecord, persistRevocation: () => Promise<boolean>): Promise<void> {
@@ -469,6 +481,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   private markReady(active: ActiveSocket, info?: { version: string | null }): void {
     if (active.ready) return;
     active.ready = true;
+    if (isDispatchable(active)) this.bumpUsableEpoch(active.daemon.id);
     const write = Promise.all([
       this.database.touchDaemon(active.daemon.id),
       this.database.setDaemonPresence(active.daemon.id, "connected"),

@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { createSlackConnectionClient } from "./client.js";
+import {
+  createSlackConnectionClient,
+  hasRequiredSlackScopes,
+  SLACK_REQUIRED_BOT_SCOPES,
+} from "./client.js";
+
+function requestUrl(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === "string") return input;
+  return input instanceof URL ? input.href : input.url;
+}
 
 describe("Slack connection client", () => {
   it("builds the minimal OAuth grant and validates the installation identity", async () => {
@@ -65,6 +74,41 @@ describe("Slack connection client", () => {
       exchangeBody?.get("redirect_uri"),
       "https://hub.test/api/integrations/slack/callback",
     );
+  });
+
+  it("accepts an installation that was not granted the discovery scopes", async () => {
+    const client = createSlackConnectionClient({
+      appId: "A1",
+      clientId: "client-1",
+      clientSecret: "secret-1",
+      publicBaseUrl: "https://hub.test",
+      fetch: (input) =>
+        Promise.resolve(
+          requestUrl(input).endsWith("/auth.test")
+            ? Response.json({ ok: true, team_id: "T1", user_id: "UBOT" })
+            : Response.json({
+                ok: true,
+                app_id: "A1",
+                access_token: "xoxb-token",
+                bot_user_id: "UBOT",
+                scope: SLACK_REQUIRED_BOT_SCOPES.join(","),
+                team: { id: "T1", name: "Acme" },
+              }),
+        ),
+    });
+    const installation = await client.exchangeCode("code-1");
+
+    assert.deepEqual(installation.scopes, [...SLACK_REQUIRED_BOT_SCOPES].sort());
+    await client.verifyInstallation(installation);
+  });
+
+  it("needs every required scope whether or not discovery was granted", () => {
+    const required = [...SLACK_REQUIRED_BOT_SCOPES];
+
+    assert.equal(hasRequiredSlackScopes(required), true);
+    assert.equal(hasRequiredSlackScopes([...required, "channels:read", "groups:read"]), true);
+    assert.equal(hasRequiredSlackScopes(["channels:read", "groups:read"]), false);
+    assert.equal(hasRequiredSlackScopes([...required.slice(1), "channels:read"]), false);
   });
 
   it("rejects an OAuth response for a different app", async () => {

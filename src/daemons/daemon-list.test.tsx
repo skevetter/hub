@@ -85,6 +85,10 @@ it("keeps the login command reachable once a daemon is connected", () => {
   assert.match(markup, /<h2[^>]*>Connect another daemon<\/h2>/u);
   assert.match(markup, /paseo hub login https:\/\/hub\.example\.test/u);
   assert.match(markup, /https:\/\/paseo\.sh\/docs\/hub\/daemons/u);
+  assert.match(
+    markup,
+    /How to connect a daemon<span class="sr-only"> \(opens in a new tab\)<\/span>/u,
+  );
 });
 
 it("offers the host-specific login command and docs when no daemons exist", () => {
