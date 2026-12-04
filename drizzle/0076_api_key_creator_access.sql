@@ -2,6 +2,7 @@ ALTER TABLE "organization_api_keys" ADD COLUMN "revoked_reason" text;--> stateme
 UPDATE "organization_api_keys" AS "keys"
 SET "revoked_at" = now(), "revoked_reason" = 'creator_lost_manager_access'
 WHERE "keys"."revoked_at" IS NULL
+  AND ("keys"."expires_at" IS NULL OR "keys"."expires_at" > now())
   AND "keys"."created_by_user_id" IS NOT NULL
   AND NOT EXISTS (
     SELECT 1 FROM "member"

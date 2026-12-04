@@ -48,6 +48,7 @@ describe("API key creator access migration", () => {
           "demoted signing key": { revoked: true, reason: "creator_lost_manager_access" },
           "orphan key": { revoked: false, reason: null },
           "revoked earlier": { revoked: true, reason: null },
+          "expired key": { revoked: false, reason: null },
         });
         assert.equal(await revokedAt(fixture.bundle, "revoked earlier"), REVOKED_EARLIER);
         assert.deepEqual(await liveTokens(fixture.bundle), {
@@ -92,6 +93,12 @@ async function seed(bundle: DatabaseRuntimeBundle) {
   for (const [name, creator, revoked] of keys) {
     ids.set(name, await insertKey(bundle, { name, creator, revokedAt: revoked }));
   }
+  await insertKey(bundle, {
+    name: "expired key",
+    creator: "u-demoted",
+    revokedAt: null,
+    expiresAt: "2026-01-01T00:00:00.000Z",
+  });
   const signingKey = await insertSigningKey(bundle, "demoted signing key", "u-demoted");
   const ownerSigningKey = await insertSigningKey(bundle, "owner signing key", "u-owner");
   const ownerToken = await insertToken(bundle, requireId(ids, "owner key"));
@@ -107,14 +114,15 @@ function requireId(ids: Map<string, string>, name: string): string {
 
 async function insertKey(
   bundle: DatabaseRuntimeBundle,
-  key: { name: string; creator: string | null; revokedAt: string | null },
+  key: { name: string; creator: string | null; revokedAt: string | null; expiresAt?: string },
 ): Promise<string> {
   const id = randomUUID();
   await bundle.runtime.query(
     `insert into organization_api_keys
-       (id, organization_id, name, prefix, verifier, scopes, created_by_user_id, revoked_at)
-     values ($1, 'org-a', $2, $3, 'verifier', ARRAY['runs:dispatch'], $4, $5)`,
-    [id, key.name, `prefix-${id}`, key.creator, key.revokedAt],
+       (id, organization_id, name, prefix, verifier, scopes, created_by_user_id, revoked_at,
+        expires_at)
+     values ($1, 'org-a', $2, $3, 'verifier', ARRAY['runs:dispatch'], $4, $5, $6)`,
+    [id, key.name, `prefix-${id}`, key.creator, key.revokedAt, key.expiresAt ?? null],
   );
   return id;
 }

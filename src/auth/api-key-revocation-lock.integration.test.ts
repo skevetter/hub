@@ -15,7 +15,7 @@ afterEach(async () => {
   cleanup = undefined;
 });
 
-it("finishes a demotion that overlaps enrollment issuance for the same key in PGlite", async () => {
+async function startFixture() {
   const directory = await mkdtemp(join(tmpdir(), "hub-api-key-lock-"));
   const bundle: DatabaseRuntimeBundle = await embeddedDatabaseRuntime(directory);
   cleanup = async () => {
@@ -37,6 +37,60 @@ it("finishes a demotion that overlaps enrollment issuance for the same key in PG
     scopes: ["daemons:enroll"],
   });
   const database = createDatabase(bundle.runtime, bundle.locks);
+  return { bundle, keys, created, database };
+}
+
+it("refuses a token redemption that read its clock before the demotion committed", async () => {
+  const { bundle, keys, created, database } = await startFixture();
+  const verifier = `verifier-${randomUUID()}`;
+  assert.equal(
+    await database.issueEnrollmentToken({
+      id: randomUUID(),
+      verifier,
+      organizationId: "org",
+      issuedByApiKeyId: created.summary.id,
+      expiresAt: new Date(Date.now() + 60_000),
+      consumedAt: null,
+    }),
+    true,
+  );
+  // The request reads its clock, then waits; the demotion commits before its update runs.
+  const capturedClock = new Date();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await bundle.runtime.transaction((client) => keys.revokeForCreator("org", "creator", client));
+
+  const daemon = await database.enrollDaemon({
+    daemonId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    tokenVerifier: verifier,
+    serverId: randomUUID(),
+    daemonPublicKey: "public-key",
+    credentialVerifier: "credential-verifier",
+    permissions: ["hub.execute"],
+    now: capturedClock,
+  });
+
+  assert.equal(daemon, undefined);
+}, 20_000);
+
+it("leaves a key that already expired as it was when its creator loses access", async () => {
+  const { bundle, keys, created } = await startFixture();
+  await bundle.runtime.query(
+    `update organization_api_keys set expires_at = now() - interval '1 hour' where id = $1`,
+    [created.summary.id],
+  );
+  await bundle.runtime.transaction((client) => keys.revokeForCreator("org", "creator", client));
+  const row = await bundle.runtime.query<{
+    revoked_at: string | null;
+    revoked_reason: string | null;
+  }>(`select revoked_at, revoked_reason from organization_api_keys where id = $1`, [
+    created.summary.id,
+  ]);
+  assert.deepEqual(row.rows, [{ revoked_at: null, revoked_reason: null }]);
+}, 20_000);
+
+it("finishes a demotion that overlaps enrollment issuance for the same key in PGlite", async () => {
+  const { bundle, keys, created, database } = await startFixture();
 
   // The request that issues the token is its own async chain, outside the demotion's transaction.
   let startIssuance!: () => void;

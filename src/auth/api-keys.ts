@@ -372,6 +372,7 @@ export class OrganizationApiKeys {
     const live = await client.query<{ id: string }>(
       `select id from organization_api_keys
        where organization_id = $1 and created_by_user_id = $2 and revoked_at is null
+         and (expires_at is null or expires_at > now())
        order by id`,
       [organizationId, userId],
     );
