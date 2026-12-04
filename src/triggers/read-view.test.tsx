@@ -108,11 +108,11 @@ describe("trigger read run action", () => {
     ],
     [
       { enabled: true, runNow: { eligible: false, reason: "invalid_input" } },
-      "Run now sends no input, and this trigger has a required input without a default. Give the input a default to allow Run now.",
+      "Run now sends no input, and this trigger has a required input with no default.",
     ],
     [
       { enabled: true, runNow: { eligible: false, reason: "trigger_filters_rejected" } },
-      "Run now sends no input, so this trigger would run with its default inputs, and those do not match its input filters.",
+      "This trigger's input filters reject a run that sends no input.",
     ],
     [
       { enabled: true, runNow: { eligible: false, reason: "trigger_not_found" } },

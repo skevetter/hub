@@ -18,10 +18,8 @@ const ELIGIBILITY_REASONS = {
   actor_forbidden: "Run now is unavailable because this trigger doesn't allow your account.",
   key_actor_required:
     "Run now is unavailable for a trigger that runs a script. Scripts run only for an API key bound to an allowed actor.",
-  invalid_input:
-    "Run now sends no input, and this trigger has a required input without a default. Give the input a default to allow Run now.",
-  trigger_filters_rejected:
-    "Run now sends no input, so this trigger would run with its default inputs, and those do not match its input filters.",
+  invalid_input: "Run now sends no input, and this trigger has a required input with no default.",
+  trigger_filters_rejected: "This trigger's input filters reject a run that sends no input.",
   unverified_email: "Run now is unavailable until you verify your email.",
 } as const;
 

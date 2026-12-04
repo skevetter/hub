@@ -31,7 +31,7 @@
 
 ### Fixed
 
-- Run now on a trigger page matches what manual dispatch accepts. A trigger renamed when projects were merged runs under its original compiled name. The button is off, with a reason, when the signed-in account is not allowed, the trigger needs an input that has no default, the defaults fail the trigger's input filters, the trigger runs a script, or Hub could not check. Legacy conversion blockers no longer disable Run now. The eligibility result carries only a reason code, never the allowed users.
+- Run now on a trigger page matches what manual dispatch accepts. A trigger renamed when projects were merged runs under its original compiled name. The button is off, with a reason, when the signed-in account is not allowed, the trigger needs an input that has no default, the trigger's input filters reject a run with no input, the trigger runs a script, or Hub could not check. Legacy conversion blockers no longer disable Run now. The eligibility result carries only a reason code, never the allowed users.
 - When a daemon reconnects, a pending run whose first daemon replies were lost is repeated before the prompt is sent, like a fresh dispatch. A run that timed out no longer starts another attempt while it waits to repeat.
 - Hub closes a daemon connection that answers pings but does not send its server info within 30 seconds, so the daemon goes offline and Hub logs the close as "handshake timeout". If the daemon does not return, the 10 minute offline warning follows.
 - GitHub reactions settle without retrying when the target is gone and GitHub returns 410.

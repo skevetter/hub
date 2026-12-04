@@ -88,12 +88,9 @@ describe("run now blocked reason", () => {
     ],
     [
       "invalid_input",
-      "Run now sends no input, and this trigger has a required input without a default. Give the input a default to allow Run now.",
+      "Run now sends no input, and this trigger has a required input with no default.",
     ],
-    [
-      "trigger_filters_rejected",
-      "Run now sends no input, so this trigger would run with its default inputs, and those do not match its input filters.",
-    ],
+    ["trigger_filters_rejected", "This trigger's input filters reject a run that sends no input."],
     ["unverified_email", "Run now is unavailable until you verify your email."],
   ] as const)("explains the server's %s answer", (reason, expected) => {
     expect(runNowBlockedReason({ ...ready, eligibility: { eligible: false, reason } })).toBe(
