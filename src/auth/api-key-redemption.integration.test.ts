@@ -125,6 +125,28 @@ describe("enrollment token redemption against API-key revocation", () => {
     assert.equal(settled, false);
   }
 
+  /**
+   * Leaves the token expiring at the revocation's own timestamp, the value an expiry capped at
+   * the revocation time gives. A redemption clock captured earlier still sees it as live, so only
+   * the issuer's revoked state can refuse it.
+   */
+  async function expireAtRevocation(
+    transaction: HolderTransaction,
+    verifier: string,
+    capturedClock: Date,
+  ): Promise<void> {
+    await transaction.query(
+      `update daemon_enrollment_tokens set expires_at = now() where verifier = $1`,
+      [verifier],
+    );
+    const live = await transaction.query<{ later: boolean }>(
+      `select expires_at > $2::timestamptz as later from daemon_enrollment_tokens
+       where verifier = $1`,
+      [verifier, capturedClock],
+    );
+    assert.equal(live.rows[0]?.later, true);
+  }
+
   it("waits for a revocation that holds the key lock and then refuses the token", async () => {
     const { verifier } = await keyWithToken();
     const captured = await holder.query<{ at: Date }>(`select clock_timestamp() as at`);
@@ -139,6 +161,7 @@ describe("enrollment token redemption against API-key revocation", () => {
       );
       assert.equal(started.rows[0]?.later, true);
       await keys.revokeForCreator("org", "creator", transaction);
+      await expireAtRevocation(transaction, verifier, capturedClock);
       redemption = redeem(verifier, { now: capturedClock });
       await expectBlockedOnAdvisoryLock(await backendPid(transaction), redemption);
     });

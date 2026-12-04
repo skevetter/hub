@@ -57,7 +57,17 @@ it("refuses a token redemption that read its clock before the demotion committed
   // The request reads its clock, then waits; the demotion commits before its update runs.
   const capturedClock = new Date();
   await new Promise((resolve) => setTimeout(resolve, 20));
-  await bundle.runtime.transaction((client) => keys.revokeForCreator("org", "creator", client));
+  await bundle.runtime.transaction(async (client) => {
+    await keys.revokeForCreator("org", "creator", client);
+    // An expiry at the revocation's own timestamp still looks live to the earlier clock, so only
+    // the issuer's revoked state can refuse the token.
+    const expiry = await client.query<{ live: boolean }>(
+      `update daemon_enrollment_tokens set expires_at = now() where verifier = $1
+       returning expires_at > $2::timestamptz as live`,
+      [verifier, capturedClock],
+    );
+    assert.deepEqual(expiry.rows, [{ live: true }]);
+  });
 
   const daemon = await database.enrollDaemon({
     daemonId: randomUUID(),
