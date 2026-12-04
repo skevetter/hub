@@ -115,7 +115,6 @@ describe("Slack picker", () => {
   );
   it.each([
     ["a numeric cursor", { next_cursor: 123 }],
-    ["a null cursor", { next_cursor: null }],
     ["metadata that is not an object", "next"],
     ["metadata that is null", null],
   ])("marks the list partial for %s", async (_label, metadata) => {
@@ -132,6 +131,7 @@ describe("Slack picker", () => {
   it.each([
     ["missing metadata", { ok: true, channels: [channel] }],
     ["an empty cursor", { ok: true, channels: [channel], response_metadata: { next_cursor: "" } }],
+    ["a null cursor", { ok: true, channels: [channel], response_metadata: { next_cursor: null } }],
     ["empty metadata", { ok: true, channels: [channel], response_metadata: {} }],
   ])("treats %s as the end of the list", async (_label, body) => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json(body));

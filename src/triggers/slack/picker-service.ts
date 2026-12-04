@@ -51,13 +51,13 @@ function channelsFrom(
     ? channels.flatMap((item: unknown) => channelChoice(item, result))
     : undefined;
 }
-/** The next page cursor, "" at the end of the list, or undefined when the metadata is malformed. */
+/** The next page cursor, "" at the end of the list (absent, null or empty), or undefined when malformed. */
 function nextCursor(body: Record<string, unknown>): string | undefined {
   const metadata = body["response_metadata"];
   if (metadata === undefined) return "";
   if (!isRecord(metadata)) return undefined;
   const cursor = metadata["next_cursor"];
-  if (cursor === undefined) return "";
+  if (cursor === undefined || cursor === null) return "";
   return typeof cursor === "string" ? cursor : undefined;
 }
 function initialChoices(connection: SlackConnectionRecord): SlackPickerChoices {
