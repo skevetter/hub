@@ -42,7 +42,6 @@ import { CodeEditor } from "../projects/configuration/code-editor.js";
 import { useRouteTenant } from "../projects/context.js";
 import {
   newStepFormValue,
-  describeTriggerEvent,
   changeTriggerEvent,
   droppedTriggerRules,
   firstStep,
@@ -506,7 +505,7 @@ function TriggerListRow({
                 {trigger.name}
               </Link>
             }
-            secondary={describeTriggerYaml(trigger.yaml) ?? triggerSecondaryLine(trigger)}
+            secondary={trigger.description ?? triggerSecondaryLine(trigger)}
           />
         </span>
       </DataCell>
@@ -514,10 +513,10 @@ function TriggerListRow({
         <TriggerEvent trigger={trigger} />
       </DataCell>
       <DataCell>
-        {trigger.draft === null ? (
+        {trigger.target === null ? (
           <span className="text-muted-foreground">Advanced configuration</span>
         ) : (
-          <TwoLine path primary={trigger.draft.daemon} secondary={trigger.draft.cwd} />
+          <TwoLine path primary={trigger.target.daemon} secondary={trigger.target.cwd} />
         )}
       </DataCell>
       <DataCell>
@@ -621,7 +620,7 @@ function TriggerListFilters({ search, children }: { search: TriggerSearch; child
 }
 
 function TriggerEvent({ trigger }: { trigger: BrowserTrigger }) {
-  const { kind, detail } = describeTriggerEvent(trigger.draft, trigger.event);
+  const { kind, detail } = trigger.eventSummary;
   return <TwoLine primary={kind} {...(detail === undefined ? {} : { secondary: detail })} />;
 }
 

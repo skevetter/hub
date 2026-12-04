@@ -259,7 +259,14 @@ function describeListQualifier(
   return `${prefix} ${format.format(value)}`;
 }
 
-export function describeTriggerYaml(yaml: string): string | undefined {
+/**
+ * A sentence for the trigger. `namedCallers: false` leaves out who may start it, for a reader who
+ * cannot manage the trigger and so must not learn its allowlist.
+ */
+export function describeTriggerYaml(
+  yaml: string,
+  { namedCallers = true }: { namedCallers?: boolean } = {},
+): string | undefined {
   if (yaml.trim() === "") return undefined;
   try {
     const document = parseDocument(yaml, { compat: ["timestamp"] });
@@ -267,10 +274,27 @@ export function describeTriggerYaml(yaml: string): string | undefined {
     const parsed = TriggerDocumentSchema.safeParse(document.toJS());
     if (!parsed.success) return undefined;
     const targets = collectAliasTargets(document);
-    return describeTrigger(parsed.data, (path) => isLiteralAt(document, path, targets));
+    const described = namedCallers ? parsed.data : withoutNamedCallers(parsed.data);
+    return describeTrigger(described, (path) => isLiteralAt(document, path, targets));
   } catch {
     return undefined;
   }
+}
+
+/** An empty list stays: it says no one can start the trigger, which the page already shows. */
+function withoutNamedCallers(document: TriggerDocument): TriggerDocument {
+  const on: TriggerDocument["on"] = {};
+  for (const [event, definition] of Object.entries(document.on)) {
+    const { filters } = definition;
+    if (filters?.from_users === undefined || filters.from_users.length === 0) {
+      on[event] = definition;
+      continue;
+    }
+    const rest = { ...filters };
+    delete rest.from_users;
+    on[event] = { ...definition, filters: rest };
+  }
+  return { ...document, on };
 }
 
 function collectAliasTargets(document: Document): Set<Node> {

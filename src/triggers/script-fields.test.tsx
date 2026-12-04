@@ -142,7 +142,7 @@ describe("script fields", () => {
 describe("trigger list line", () => {
   it("shows Script with a terminal glyph in place of the agent", () => {
     const markup = renderToStaticMarkup(
-      <>{triggerSecondaryLine({ draft: { steps: [newStepFormValue({ action: "script" })] } })}</>,
+      <>{triggerSecondaryLine({ action: { kind: "script" } })}</>,
     );
     assert.match(markup, /<svg[^>]*lucide-square-terminal/u);
     assert.match(markup, /Script/u);
@@ -150,11 +150,11 @@ describe("trigger list line", () => {
 
   it("still shows the agent for a prompt trigger", () => {
     assert.equal(
-      triggerSecondaryLine({ draft: { steps: [newStepFormValue({ agent: "codex/gpt-5.4" })] } }),
+      triggerSecondaryLine({ action: { kind: "agent", agent: "codex/gpt-5.4" } }),
       "codex/gpt-5.4",
     );
-    assert.equal(triggerSecondaryLine({ draft: null }), "Advanced YAML");
-    assert.equal(triggerSecondaryLine({ format: "legacy_multistep", draft: null }), "Legacy YAML");
+    assert.equal(triggerSecondaryLine({ action: { kind: "advanced" } }), "Advanced YAML");
+    assert.equal(triggerSecondaryLine({ action: { kind: "legacy" } }), "Legacy YAML");
   });
 });
 

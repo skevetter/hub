@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
     name: "Test",
     enabled: true,
     runsScript: false,
-    yaml: "yaml",
+    description: "Description",
     manual: true,
     manualOnly: true,
     noCallers: false,
@@ -20,8 +20,9 @@ const state = vi.hoisted(() => ({
     provider: "manual",
     updatedAt: "2026-01-01T00:00:00Z",
     blockers: [] as string[],
-    draft: null as null | { daemon: string; cwd: string },
+    target: null as null | { daemon: string; cwd: string },
   },
+  canManage: true,
 }));
 
 vi.mock("@tanstack/react-query", () => ({
@@ -33,12 +34,12 @@ vi.mock("@tanstack/react-router", () => ({
   useLocation: () => undefined,
 }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: () => () => {} }));
-vi.mock("./functions.js", () => ({ runManualTrigger: () => {}, triggerEditorSnapshot: () => {} }));
+vi.mock("./functions.js", () => ({ runManualTrigger: () => {}, triggerReadSnapshot: () => {} }));
 vi.mock("../navigation/crumb-label-context.js", () => ({ useCrumbLabel: () => {} }));
 vi.mock("../queries/index.js", () => ({
   useSnapshotQuery: () => ({
     status: "success",
-    data: { triggers: [state.trigger], canManage: true },
+    data: { triggers: [state.trigger], canManage: state.canManage },
   }),
 }));
 vi.mock("./read-runs.js", () => ({
@@ -49,7 +50,6 @@ vi.mock("./read-runs.js", () => ({
 vi.mock("./read-steps.js", () => ({ TriggerReadSteps: () => null }));
 vi.mock("./read-invocation.js", () => ({ TriggerInvocation: () => null }));
 vi.mock("./configuration/describe.js", () => ({
-  describeTriggerYaml: () => "Description",
   triggerEventClause: () => "an event arrives",
 }));
 
@@ -66,8 +66,10 @@ describe("trigger read run action", () => {
       manualOnly: true,
       noCallers: false,
       runsScript: false,
-      draft: null,
+      description: "Description",
+      target: null,
     });
+    state.canManage = true;
   });
   it.each([
     [
@@ -104,7 +106,7 @@ describe("trigger read run action", () => {
   });
 
   it("marks a trigger with no allowed callers as blocked without a form draft", () => {
-    Object.assign(state.trigger, { enabled: true, noCallers: true, draft: null });
+    Object.assign(state.trigger, { enabled: true, noCallers: true });
     expect(renderTrigger()).toContain("Blocked");
   });
 
@@ -140,5 +142,20 @@ describe("trigger read run action", () => {
     const html = renderTrigger();
     expect(html.split("Run now is unavailable because this trigger is off.")).toHaveLength(3);
     expect(html.split("Run failed.")).toHaveLength(3);
+  });
+
+  it("shows the daemon and working directory from the summary, not from a draft", () => {
+    Object.assign(state.trigger, { target: { daemon: "build-box", cwd: "/work" } });
+    const html = renderTrigger();
+    expect(html).toContain("build-box");
+    expect(html).toContain("/work");
+  });
+
+  it("lists the conversion blockers for a manager only", () => {
+    Object.assign(state.trigger, { enabled: true });
+    state.trigger.blockers = ["trigger has multiple steps"];
+    expect(renderTrigger()).toContain("Conversion blockers");
+    state.trigger.blockers = [];
+    expect(renderTrigger()).not.toContain("Conversion blockers");
   });
 });

@@ -1,0 +1,251 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import type { AuthServer } from "../auth/server.js";
+import { createMemoryDatabase } from "../db/memory.js";
+import { compileHubBundle } from "../config/bundle.js";
+import { ProjectCommandError } from "../projects/command-error.js";
+import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
+import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
+import { TriggerDashboard } from "./dashboard.js";
+import { migrateLegacyProjectTriggers } from "./migration.js";
+import { OrganizationTriggerStore } from "./store.js";
+
+const SENTINEL = {
+  caller: "SENTINEL-CALLER",
+  env: "SENTINEL-ENV-VALUE",
+  prompt: "SENTINEL-PROMPT-TEXT",
+  script: "SENTINEL-SCRIPT-TEXT",
+  condition: "SENTINEL-CONDITION",
+};
+
+const AGENT_YAML = `name: sentinel-agent
+on:
+  manual.run:
+    filters: { from_users: ["${SENTINEL.caller}"] }
+run:
+  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+  agent: { provider: codex, mode: full-access }
+  env: { API_TOKEN: ${SENTINEL.env} }
+  prompt: ${SENTINEL.prompt}
+`;
+
+const STEPS_YAML = `name: sentinel-steps
+on:
+  manual.run:
+    filters: { from_users: ["${SENTINEL.caller}-STEPS"] }
+target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+steps:
+  - id: plan
+    agent: { provider: codex, mode: full-access }
+    prompt: ${SENTINEL.prompt}-STEPS
+  - id: check
+    if: "\${{ paseo.prompt != '${SENTINEL.condition}' }}"
+    script: echo ${SENTINEL.script}
+`;
+
+function authFor(userId: string | null): AuthServer {
+  return {
+    handle: async () => new Response(),
+    resources: async () => {
+      throw new Error("unused");
+    },
+    resolveOrganizationAccess: async () => {
+      throw new Error("unused");
+    },
+    resolveAccount: async () => {
+      if (userId === null) throw new Error("not signed in");
+      return {
+        account: { id: userId, name: userId, email: `${userId}@example.test` },
+        session: { id: "session-1", activeOrganizationId: "org-1" },
+        isInstanceOperator: false,
+      };
+    },
+    rejectCookieMutation: () => undefined,
+    close: async () => {},
+  };
+}
+
+const MEMBERSHIPS = (["owner", "admin", "member"] as const).map((role) => ({
+  userId: `user-${role}`,
+  organizationId: "org-1",
+  organizationName: "Acme",
+  organizationSlug: "acme",
+  membershipId: `membership-${role}`,
+  role,
+}));
+
+const request = () => new Request("https://hub.test");
+
+describe("trigger views by role", () => {
+  const database = createMemoryDatabase({ memberships: MEMBERSHIPS });
+  const ids: { agent: string; steps: string } = { agent: "", steps: "" };
+
+  beforeAll(async () => {
+    await enrollTestDaemon(database, "org-1");
+    const store = new OrganizationTriggerStore(database, "org-1", acceptingAgentValidator());
+    ids.agent = (await store.save({ yaml: AGENT_YAML, userId: "user-owner" })).id;
+    ids.steps = (await store.save({ yaml: STEPS_YAML, userId: "user-owner" })).id;
+  });
+
+  const dashboardFor = (userId: string | null) =>
+    new TriggerDashboard(database, authFor(userId), acceptingAgentValidator());
+
+  /** Every response a signed-in viewer can ask for, as the JSON the browser would receive. */
+  async function responses(userId: string | null) {
+    const dashboard = dashboardFor(userId);
+    const read = (promise: Promise<unknown>) => promise.then((value) => JSON.stringify(value));
+    return {
+      snapshot: await read(dashboard.snapshot(request(), "acme")),
+      page: await read(dashboard.triggerPage(request(), "acme", {})),
+      read: await read(dashboard.readSnapshot(request(), "acme", ids.agent)),
+      steps: await read(dashboard.triggerSteps(request(), "acme", ids.steps)),
+    };
+  }
+
+  it.each(["owner", "admin"] as const)(
+    "gives %s the configuration and the editor",
+    async (role) => {
+      const user = `user-${role}`;
+      const shown = await responses(user);
+      for (const view of [shown.snapshot, shown.page, shown.read]) {
+        expect(view).toContain(SENTINEL.caller);
+        expect(view).toContain(SENTINEL.prompt);
+        expect(view).toContain(SENTINEL.env);
+      }
+      expect(shown.steps).toContain(SENTINEL.script);
+      expect(shown.steps).toContain(SENTINEL.condition);
+      const editor = JSON.stringify(
+        await dashboardFor(user).editorSnapshot(request(), "acme", ids.agent),
+      );
+      expect(editor).toContain(SENTINEL.caller);
+      expect(editor).toContain(SENTINEL.env);
+    },
+  );
+
+  it("gives a member a summary and none of the configuration", async () => {
+    const shown = await responses("user-member");
+    for (const [name, view] of Object.entries(shown)) {
+      for (const secret of Object.values(SENTINEL)) {
+        expect(view, `${name} leaks ${secret}`).not.toContain(secret);
+      }
+      expect(view).not.toContain('"yaml"');
+      expect(view).not.toContain('"draft"');
+    }
+    expect(shown.read).toContain("sentinel-agent");
+    expect(shown.read).toContain(TEST_DAEMON_SLUG);
+    expect(shown.snapshot).toContain("sentinel-steps");
+  });
+
+  it("keeps the step ids, kinds and agents for a member, without text or conditions", async () => {
+    const view = await dashboardFor("user-member").triggerSteps(request(), "acme", ids.steps);
+    expect(view).toStrictEqual({
+      status: "ready",
+      daemon: TEST_DAEMON_SLUG,
+      cwd: "/workspace",
+      steps: [
+        { id: "plan", kind: "agent", condition: null, agent: "codex", text: null },
+        { id: "check", kind: "script", condition: null, agent: null, text: null },
+      ],
+    });
+  });
+
+  it("describes the trigger to a member without naming who may start it", async () => {
+    const page = await dashboardFor("user-member").readSnapshot(request(), "acme", ids.agent);
+    const manager = await dashboardFor("user-owner").readSnapshot(request(), "acme", ids.agent);
+    expect(manager.triggers[0]?.description).toContain(SENTINEL.caller);
+    expect(page.triggers[0]?.description).toEqual(expect.stringContaining("manual"));
+    expect(page.triggers[0]?.description).not.toContain(SENTINEL.caller);
+  });
+
+  it("refuses the editor to a member", async () => {
+    await expect(
+      dashboardFor("user-member").editorSnapshot(request(), "acme", ids.agent),
+    ).rejects.toSatisfy(
+      (error) => error instanceof ProjectCommandError && error.code === "forbidden",
+    );
+  });
+
+  it("refuses every view to someone outside the organization or signed out", async () => {
+    for (const user of ["outsider", null]) {
+      const dashboard = dashboardFor(user);
+      for (const call of [
+        () => dashboard.snapshot(request(), "acme"),
+        () => dashboard.triggerPage(request(), "acme", {}),
+        () => dashboard.readSnapshot(request(), "acme", ids.agent),
+        () => dashboard.editorSnapshot(request(), "acme", ids.agent),
+        () => dashboard.triggerSteps(request(), "acme", ids.steps),
+      ]) {
+        await expect(call()).rejects.toThrow();
+      }
+    }
+  });
+});
+
+const LEGACY_HUB = `
+environments:
+  runner: { kind: daemon, daemon: devbox, cwd: /workspace }
+agents:
+  codex: { provider: codex, model: gpt-5.6-sol }
+`;
+
+const legacyStep = (id: string, prompt: string) => `  - id: ${id}
+    environment: runner
+    max_runtime: 1h
+    idle_timeout: 10m
+    agent: codex
+    prompt: [{ text: ${prompt} }]
+`;
+
+describe("a migrated multi-step trigger by role", () => {
+  const database = createMemoryDatabase({
+    memberships: MEMBERSHIPS,
+    organizationIds: ["org-1"],
+  });
+
+  beforeAll(async () => {
+    const project = await database.createProject({
+      organizationId: "org-1",
+      name: "legacy",
+      slug: "legacy",
+      createdByUserId: null,
+    });
+    const bundle = compileHubBundle([
+      { path: ".paseo/hub.yml", content: LEGACY_HUB },
+      {
+        path: ".paseo/workflows/route.yml",
+        content: `name: route\non: manual.run\nmax_runtime: 2h\nfilters: { from_users: [${SENTINEL.caller}] }\nsteps:\n${legacyStep("classify", SENTINEL.prompt)}${legacyStep("work", "later")}`,
+      },
+    ]);
+    const revision = await database.insertProjectConfigurationRevision({
+      projectId: project.id,
+      sourceKind: "manual",
+      sourceEvidence: {
+        kind: "manual",
+        bundle: { authoredHash: bundle.authoredHash, files: bundle.files },
+      },
+      normalizedConfiguration: bundle.configuration,
+      contentHash: bundle.authoredHash,
+    });
+    await database.activateProjectConfigurationRevision(project.id, revision.id, []);
+    await migrateLegacyProjectTriggers(database);
+  });
+
+  const snapshotFor = async (userId: string) => {
+    const dashboard = new TriggerDashboard(database, authFor(userId), acceptingAgentValidator());
+    const snapshot = await dashboard.snapshot(request(), "acme");
+    return { snapshot, json: JSON.stringify(snapshot) };
+  };
+
+  it("shows the conversion blockers to a manager and no one else", async () => {
+    const manager = await snapshotFor("user-admin");
+    expect(manager.snapshot.triggers[0]?.format).toBe("legacy_multistep");
+    expect(manager.json).toContain("trigger has multiple steps");
+    expect(manager.json).toContain(SENTINEL.prompt);
+
+    const member = await snapshotFor("user-member");
+    expect(member.snapshot.triggers[0]?.format).toBe("legacy_multistep");
+    expect(member.json).not.toContain("trigger has multiple steps");
+    expect(member.json).not.toContain(SENTINEL.prompt);
+    expect(member.json).not.toContain(SENTINEL.caller);
+    expect(member.json).not.toContain('"yaml"');
+  });
+});

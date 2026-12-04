@@ -5,12 +5,12 @@ import { normalizeSteps } from "./configuration/steps.js";
 export interface TriggerStepView {
   id: string;
   kind: "agent" | "script";
-  /** The step's `if` expression as written, or null when it always runs. */
+  /** The step's `if` expression as written. Null when it always runs, or when detail is off. */
   condition: string | null;
   /** The agent that runs the step. Null for a script. */
   agent: string | null;
-  /** The prompt of an agent step, or the script text of a script step, as written. */
-  text: string;
+  /** The prompt of an agent step, or the script text of a script step. Null when detail is off. */
+  text: string | null;
 }
 
 export type TriggerStepsView =
@@ -20,30 +20,32 @@ export type TriggerStepsView =
 /**
  * The steps of a stored trigger document, in order, from the same normalizer the compiler uses.
  * A document that does not parse (an older multi-step trigger kept as written) has no steps view.
+ * Prompts, scripts and conditions are authored text and may hold anything the author pasted, so
+ * they are included only when `detail` is true, for a reader who can manage the trigger.
  */
-export function triggerStepsView(yaml: string): TriggerStepsView {
+export function triggerStepsView(yaml: string, { detail }: { detail: boolean }): TriggerStepsView {
   try {
     const { target, steps } = normalizeSteps(parseTriggerDocument(yaml));
     return {
       status: "ready",
       daemon: target.daemon,
       cwd: target.cwd,
-      steps: steps.map(stepView),
+      steps: steps.map((step) => stepView(step, detail)),
     };
   } catch {
     return { status: "unavailable" };
   }
 }
 
-function stepView(step: TriggerStep): TriggerStepView {
-  const condition = step.if ?? null;
+function stepView(step: TriggerStep, detail: boolean): TriggerStepView {
+  const condition = detail ? (step.if ?? null) : null;
   if (isScriptStep(step)) {
     return {
       id: step.id,
       kind: "script",
       condition,
       agent: null,
-      text: step.script,
+      text: detail ? step.script : null,
     };
   }
   return {
@@ -51,7 +53,7 @@ function stepView(step: TriggerStep): TriggerStepView {
     kind: "agent",
     condition,
     agent: agentLabel(step.agent),
-    text: step.prompt,
+    text: detail ? step.prompt : null,
   };
 }
 

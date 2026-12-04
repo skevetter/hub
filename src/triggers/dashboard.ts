@@ -16,7 +16,12 @@ import { resolveRouteTenant } from "../projects/access.js";
 import { ProjectCommandError } from "../projects/command-error.js";
 import { parseCompiledHubConfig } from "../config/compiler.js";
 import type { DaemonAgentConfigurationValidator } from "../configuration/store.js";
-import { projectTriggerForm } from "./configuration/editor.js";
+import {
+  describeTriggerEvent,
+  projectTriggerForm,
+  type TriggerFormValue,
+} from "./configuration/editor.js";
+import { describeTriggerYaml } from "./configuration/describe.js";
 import { OrganizationTriggerStore } from "./store.js";
 import { triggerRunFacts } from "./run-facts.js";
 import { triggerStepsView, type TriggerStepsView } from "./step-view.js";
@@ -123,10 +128,32 @@ export class TriggerDashboard {
     return this.snapshotData(tenant, store, await store.list(), { includeActivity: true });
   }
 
+  /** One trigger for its page. Anyone in the organization may read it; a member gets a summary. */
+  async readSnapshot(request: Request, organizationSlug: string, triggerId: string) {
+    return this.singleTriggerSnapshot(request, organizationSlug, triggerId, {
+      requireManage: false,
+    });
+  }
+
+  /** One trigger with the configuration the editor needs, for people who can change it. */
   async editorSnapshot(request: Request, organizationSlug: string, triggerId: string) {
+    return this.singleTriggerSnapshot(request, organizationSlug, triggerId, {
+      requireManage: true,
+    });
+  }
+
+  private async singleTriggerSnapshot(
+    request: Request,
+    organizationSlug: string,
+    triggerId: string,
+    { requireManage }: { requireManage: boolean },
+  ) {
     const { tenant } = await resolveRouteTenant(this.auth, this.database, request, {
       organizationSlug,
     });
+    if (requireManage && !capabilitiesFor(tenant.membership.role).manageResources) {
+      throw new ProjectCommandError("forbidden");
+    }
     const store = new OrganizationTriggerStore(
       this.database,
       tenant.organization.id,
@@ -158,7 +185,9 @@ export class TriggerDashboard {
       ? await store.find(triggerId)
       : undefined;
     if (trigger === undefined) return null;
-    return triggerStepsView((await store.activeRevision(trigger)).yaml);
+    return triggerStepsView((await store.activeRevision(trigger)).yaml, {
+      detail: capabilitiesFor(tenant.membership.role).manageResources,
+    });
   }
 
   async triggerPage(request: Request, organizationSlug: string, input: TriggerSearch) {
@@ -204,6 +233,7 @@ export class TriggerDashboard {
     { includeActivity, hasNotifications }: { includeActivity: boolean; hasNotifications?: boolean },
   ) {
     const now = this.options.now?.() ?? new Date();
+    const canManage = capabilitiesFor(tenant.membership.role).manageResources;
     const [daemons, connections, triggerViews] = await Promise.all([
       this.database.listDaemonsForOrganization(tenant.organization.id),
       this.database.organizationConnectionUsage(tenant.organization.id),
@@ -215,7 +245,13 @@ export class TriggerDashboard {
               found === undefined || run.receivedAt > found.receivedAt ? run : found,
             undefined,
           );
-          return triggerView(store, trigger, latest, summarizeRecentRuns(own, now));
+          return triggerView({
+            store,
+            trigger,
+            lastTriggered: latest,
+            recentRuns: summarizeRecentRuns(own, now),
+            canManage,
+          });
         }),
       ),
     ]);
@@ -225,7 +261,7 @@ export class TriggerDashboard {
     );
     return {
       organization: tenant.organization,
-      canManage: capabilitiesFor(tenant.membership.role).manageResources,
+      canManage,
       progressMessagesEnabled: this.progressMessagesEnabled,
       triggers: triggerViews,
       ...(notifications === undefined ? {} : { notifications }),
@@ -770,49 +806,91 @@ function activityRow(
   );
 }
 
-async function triggerView(
-  store: OrganizationTriggerStore,
-  trigger: OrganizationTriggerRecord,
+interface TriggerViewInput {
+  store: OrganizationTriggerStore;
+  trigger: OrganizationTriggerRecord;
   lastTriggered:
     | { provider: string; source: string; status: string; receivedAt: string }
-    | undefined,
-  recentRuns: RecentRuns,
-) {
+    | undefined;
+  recentRuns: RecentRuns;
+  canManage: boolean;
+}
+
+/** What a list row and a page header show for a trigger: derived from the configuration, never it. */
+type TriggerAction =
+  | { kind: "legacy" }
+  | { kind: "script" }
+  | { kind: "agent"; agent: string }
+  | { kind: "advanced" };
+
+function triggerAction(draft: TriggerFormValue | null, format: string): TriggerAction {
+  if (format === "legacy_multistep") return { kind: "legacy" };
+  const first = draft?.steps[0];
+  if (first?.action === "script") return { kind: "script" };
+  return first?.agent === undefined ? { kind: "advanced" } : { kind: "agent", agent: first.agent };
+}
+
+/**
+ * The yaml and the editor draft hold the allowed callers, environment values, prompts and scripts,
+ * so only people who can manage triggers receive them. Everyone else gets the derived summary
+ * fields, which carry no caller names and no authored text.
+ */
+async function triggerView({
+  store,
+  trigger,
+  lastTriggered,
+  recentRuns,
+  canManage,
+}: TriggerViewInput) {
   const revision = await store.activeRevision(trigger);
   const event = triggerEvent(revision.yaml, lastTriggered?.source);
-  const common = {
+  const legacy = trigger.format === "legacy_multistep";
+  const draft = legacy ? null : editableDraft(revision.yaml);
+  const formEvent = draft?.event ?? event;
+  return {
     id: trigger.id,
     name: trigger.name,
     enabled: trigger.enabled,
     ...triggerRunFacts(trigger.format, revision.yaml),
     format: trigger.format,
-    yaml: revision.yaml,
     updatedAt: trigger.updatedAt.toISOString(),
-    lastTriggered:
-      lastTriggered === undefined
-        ? null
-        : { status: lastTriggered.status, receivedAt: lastTriggered.receivedAt },
+    lastTriggered: lastTriggeredView(lastTriggered),
     recentRuns,
-  };
-  if (trigger.format === "legacy_multistep") {
-    return {
-      ...common,
-      blockers: stringArray(record(revision.sourceEvidence)?.["conversionBlockers"]),
-      draft: null,
-      event,
-      provider: triggerProvider(event, lastTriggered?.provider),
-    };
-  }
-  const projection = projectTriggerForm(revision.yaml);
-  const editable = projection.status === "editable";
-  const formEvent = editable ? projection.value.event : event;
-  return {
-    ...common,
-    blockers: [],
-    draft: editable ? projection.value : null,
     event: formEvent,
     provider: triggerProvider(formEvent, lastTriggered?.provider),
+    description: describeTriggerYaml(revision.yaml, { namedCallers: canManage }) ?? null,
+    eventSummary: describeTriggerEvent(draft, formEvent),
+    target: draft === null ? null : { daemon: draft.daemon, cwd: draft.cwd },
+    action: triggerAction(draft, trigger.format),
+    ...managerFields({ revision, draft, legacy, canManage }),
   };
+}
+
+function editableDraft(yaml: string): TriggerFormValue | null {
+  const projection = projectTriggerForm(yaml);
+  return projection.status === "editable" ? projection.value : null;
+}
+
+function lastTriggeredView(last: TriggerViewInput["lastTriggered"]) {
+  return last === undefined ? null : { status: last.status, receivedAt: last.receivedAt };
+}
+
+function managerFields({
+  revision,
+  draft,
+  legacy,
+  canManage,
+}: {
+  revision: { yaml: string; sourceEvidence: unknown };
+  draft: TriggerFormValue | null;
+  legacy: boolean;
+  canManage: boolean;
+}) {
+  if (!canManage) return { blockers: [] };
+  const blockers = legacy
+    ? stringArray(record(revision.sourceEvidence)?.["conversionBlockers"])
+    : [];
+  return { blockers, yaml: revision.yaml, draft };
 }
 
 function triggerEvent(yaml: string, fallback: string | undefined): string {

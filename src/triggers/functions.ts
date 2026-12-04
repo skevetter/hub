@@ -202,6 +202,22 @@ export const triggerListPage = createServerFn({ method: "GET" })
     }
   });
 
+export const triggerReadSnapshot = createServerFn({ method: "GET" })
+  .validator(scopeSchema.extend({ triggerId: z.string() }))
+  .handler(async ({ data }): Promise<Result<TriggerSnapshot>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      return respondOk(
+        await dashboard.readSnapshot(getRequest(), data.organizationSlug, data.triggerId),
+      );
+    } catch (error) {
+      return respondWithFailure(error, triggerContext("trigger.read", data.organizationSlug), {
+        fallback: "Hub couldn't load this trigger. Reload the page.",
+      });
+    }
+  });
+
 export const triggerEditorSnapshot = createServerFn({ method: "GET" })
   .validator(scopeSchema.extend({ triggerId: z.string() }))
   .handler(async ({ data }): Promise<Result<TriggerSnapshot>> => {
