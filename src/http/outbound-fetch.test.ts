@@ -174,6 +174,15 @@ describe("outboundSameOriginFetch", () => {
     assert.equal(calls.length, 1);
   });
 
+  it.each([301, 302, 303])("refuses a %i without a Location for DELETE", async (status) => {
+    const { calls, fetcher } = redirectingFetch(status);
+
+    await assert.rejects(fetcher(source, { method: "DELETE" }), {
+      message: "Redirect would change the request method",
+    });
+    assert.equal(calls.length, 1);
+  });
+
   it.each([300, 304, 305, 306])("returns a %i with a Location unchanged", async (status) => {
     const { calls, fetcher, response } = redirectingFetch(status, "/repositories/42");
 
@@ -188,6 +197,27 @@ describe("outboundSameOriginFetch", () => {
       fetcher(source, post),
       "Redirect would change the request method",
     );
+    assert.equal(calls.length, 1);
+  });
+
+  it.each([307, 308])("replays a binary body on %i", async (status) => {
+    const body = new Uint8Array([1, 2, 3]);
+    const { calls, fetcher } = redirectingFetch(status, "/repositories/42");
+
+    assert.equal((await fetcher(source, { method: "POST", body })).status, 204);
+    assert.equal(calls[1]?.init?.body, body);
+  });
+
+  it.each([
+    ["a Blob", () => new Blob(["x"])],
+    ["FormData", () => new FormData()],
+    ["URLSearchParams", () => new URLSearchParams({ a: "b" })],
+  ])("refuses to replay %s", async (_label, makeBody) => {
+    const { calls, fetcher } = redirectingFetch(307, "/repositories/42");
+
+    await assert.rejects(fetcher(source, { method: "POST", body: makeBody() }), {
+      message: "Redirect requires a replayable request body",
+    });
     assert.equal(calls.length, 1);
   });
 

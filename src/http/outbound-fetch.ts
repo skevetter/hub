@@ -25,7 +25,7 @@ export function outboundSameOriginFetch(request: typeof fetch): typeof fetch {
         throw new Error("Unexpected followed redirect");
       }
       const location = isRedirectStatus(response.status) ? response.headers.get("location") : null;
-      if (location === null) return response;
+      if (location === null) return refuseUnfollowedMethodChange(response, current, options);
 
       discardRedirectBody(response);
       if (hops >= MAX_REDIRECT_HOPS) throw new Error("Too many redirects");
@@ -50,12 +50,36 @@ function sameOriginRedirect(input: RequestInfo | URL, location: string): URL {
   return target;
 }
 
-function validateRedirectReplay(input: RequestInfo | URL, init: RequestInit, status: number): void {
+function requestMethod(input: RequestInfo | URL, init: RequestInit): string {
   const original = input instanceof Request ? input : undefined;
-  const method = (init.method ?? original?.method ?? "GET").toUpperCase();
-  if (status < 307 && !["GET", "HEAD"].includes(method))
+  return (init.method ?? original?.method ?? "GET").toUpperCase();
+}
+
+function changesMethod(method: string, status: number): boolean {
+  return status < 307 && !["GET", "HEAD"].includes(method);
+}
+
+// A 301, 302 or 303 answer to a write is not a result even without a Location, and
+// callers that only check for a 2xx or 3xx status would take it as success.
+function refuseUnfollowedMethodChange(
+  response: Response,
+  input: RequestInfo | URL,
+  init: RequestInit,
+): Response {
+  if (
+    isRedirectStatus(response.status) &&
+    changesMethod(requestMethod(input, init), response.status)
+  ) {
+    discardRedirectBody(response);
     throw new Error("Redirect would change the request method");
-  const body = init.body ?? original?.body;
+  }
+  return response;
+}
+
+function validateRedirectReplay(input: RequestInfo | URL, init: RequestInit, status: number): void {
+  if (changesMethod(requestMethod(input, init), status))
+    throw new Error("Redirect would change the request method");
+  const body = init.body ?? (input instanceof Request ? input.body : undefined);
   if (!isReplayable(body)) throw new Error("Redirect requires a replayable request body");
 }
 
@@ -63,9 +87,6 @@ function isReplayable(body: BodyInit | null | undefined): boolean {
   return (
     body == null ||
     typeof body === "string" ||
-    body instanceof Blob ||
-    body instanceof FormData ||
-    body instanceof URLSearchParams ||
     body instanceof ArrayBuffer ||
     ArrayBuffer.isView(body)
   );

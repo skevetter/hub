@@ -30,7 +30,7 @@
 
 - A Slack event that hangs in Hub's intake or in a trigger handler no longer blocks later Slack events on the same connection. Hub still acknowledges an event only after it is accepted and handed to the trigger handlers. It stops waiting after 30 seconds, leaves that event unacknowledged so Slack redelivers it, and logs a warning with the event type and receipt id. A reconnect no longer queues behind the old connection, and a frame left over from a replaced connection can no longer change the new one. While 32 events still have handler work in flight, even if one of their handlers already failed, Hub leaves new events unacknowledged instead of starting more, and it starts no handler once it is stopping.
 
-- Plain GitHub Octokit calls follow same-origin redirects for reads and replayable requests that keep their method, and refuse cross-origin redirects. GitHub progress comment requests still refuse all redirects.
+- Plain GitHub Octokit calls follow same-origin redirects for reads and replayable requests that keep their method, and refuse cross-origin redirects. A 301, 302 or 303 answer to a write is refused even when it has no Location, and only string and binary bodies are replayed on 307 and 308. GitHub progress comment requests still refuse all redirects.
 
 - Requests to `/.well-known/*` that ask for JSON now get a JSON 404 instead of a 406 from the page router, so OAuth discovery probes see "not supported" rather than a server error.
 
