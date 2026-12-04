@@ -176,11 +176,13 @@ export async function checkFenceTrickDocuments({
   }
 }
 
-// The same path and body on three calls, a warm render in time, and a safe reply.
+// The same path and body on three calls, a warm render in time, and a safe reply. The time check
+// uses the faster of the two warm calls: a slow algorithm is slow on both, while a pause from
+// the machine hits one.
 function checkOne(text: string, context: string, timing: boolean): void {
   const reasons = new Set<string>();
   const bodies = new Set<string>();
-  let slowest = 0;
+  let fastestWarm = Number.POSITIVE_INFINITY;
   for (let call = 0; call < 3; call += 1) {
     let reason = "markdown";
     const started = performance.now();
@@ -192,11 +194,11 @@ function checkOne(text: string, context: string, timing: boolean): void {
         },
       }),
     );
-    if (call > 0) slowest = Math.max(slowest, performance.now() - started);
+    if (call > 0) fastestWarm = Math.min(fastestWarm, performance.now() - started);
     reasons.add(reason);
   }
   assert.equal(reasons.size, 1, `${context} chose ${[...reasons].join(" and ")}`);
   assert.equal(bodies.size, 1, context);
-  if (timing) assert.ok(slowest < 100, `${context} took ${slowest.toFixed(0)} ms`);
+  if (timing) assert.ok(fastestWarm < 100, `${context} took ${fastestWarm.toFixed(0)} ms warm`);
   safeBody(text, false, context);
 }

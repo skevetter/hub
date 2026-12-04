@@ -278,6 +278,25 @@ jobs:
         if: ${{ inputs.nightly }}
         run: npm run test:public-api:built
 
+  replies:
+    name: replies
+    if: ${{ inputs.nightly }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: "npm"
+      - run: npm ci
+      - name: Run the reply fuzz and timing suites
+        run: npm run test:replies:fuzz
+
   workflow-lint:
     name: workflow-lint
     needs: changes
@@ -317,7 +336,7 @@ jobs:
 
   required:
     name: required
-    needs: [changes, static, docker-smoke, unit, browser, hub-e2e, workflow-lint]
+    needs: [changes, static, docker-smoke, unit, browser, hub-e2e, replies, workflow-lint]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
