@@ -413,6 +413,11 @@ describe("Home runs", () => {
     [3, 5],
   ]);
 
+  it("does not render raw run sources", () => {
+    const markup = renderHome(ready);
+    assert.doesNotMatch(markup, /manual\.run/u);
+  });
+
   it("totals the days and counts the runs that did not finish", () => {
     const markup = renderHome({ ...ready, runDays: days });
     assert.equal(figure(markup, "runs"), "8 runs In 14 days.");

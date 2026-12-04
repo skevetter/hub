@@ -18,6 +18,7 @@ alert_message() {
     record-failed) echo "The install passed smoke, but recording the deployment failed." ;;
     interrupted) echo "Deployment was interrupted after install may have started. Check the running version." ;;
     check-failed) echo "Required checks failed on main. No release was published by this run." ;;
+    check-cancelled) echo "A required check timed out or was cancelled on main. No release was published by this run." ;;
     held) held_message ;;
     *) echo "The release or deployment did not complete." ;;
   esac
@@ -36,7 +37,7 @@ body="[\`${sha:0:7}\`]($commit_url): $body"
 
 already_reported() {
   local last
-  [[ "$outcome" == check-failed || "$outcome" == paused-precheck ]] || return 1
+  [[ "$outcome" == check-failed || "$outcome" == check-cancelled || "$outcome" == paused-precheck ]] || return 1
   last=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$issue/comments?per_page=100" |
     jq -sr 'add | last | if .user.login == "github-actions[bot]" then .body else "" end') || return 2
   [[ "$last" == *"$commit_url)"* ]]

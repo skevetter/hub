@@ -41,8 +41,10 @@
   ],
   "src/config/index.ts": ["src/config/runtime-source.test.ts"],
   "src/db/memory.ts": ["src/run-timeline/status-paths.test.ts"],
+  "src/db/memory/": ["src/run-timeline/status-paths.test.ts"],
   "src/db/migrations/": ["src/db/migrations.integration.test.ts", "src/db/migrations.test.ts"],
   "src/db/pg.ts": ["src/run-timeline/status-paths.test.ts"],
+  "src/db/pg/": ["src/run-timeline/status-paths.test.ts"],
   "src/linear-pilot/tool-steps-content.ts": ["src/linear-pilot/tool-steps-content.test.ts"],
   "src/run-timeline/scrub.ts": [
     "src/linear-pilot/tool-steps-content.test.ts",
