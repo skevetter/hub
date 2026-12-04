@@ -240,7 +240,6 @@ test.describe("interactive sessions", () => {
   test("an admin creates a profile and starts a session while members cannot manage profiles", async ({
     browser,
     hub,
-    page,
   }) => {
     const app = await setup(hub);
     const beforeAdmin = new Set(browser.contexts());

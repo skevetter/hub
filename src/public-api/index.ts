@@ -590,8 +590,9 @@ function triggerValidationResponse(requestId: string, result: ValidateTriggerRes
       });
     case "infrastructure_unavailable":
       return infrastructureProblem(requestId);
+    default:
+      return assertNever(result);
   }
-  return assertNever(result);
 }
 
 function triggerInstallationResponse(requestId: string, result: InstallTriggerResult): Response {
@@ -614,8 +615,9 @@ function triggerInstallationResponse(requestId: string, result: InstallTriggerRe
       });
     case "infrastructure_unavailable":
       return infrastructureProblem(requestId);
+    default:
+      return assertNever(result);
   }
-  return assertNever(result);
 }
 
 function projectsResponse(requestId: string, result: ListProjectsResult): Response {
@@ -682,8 +684,9 @@ function validationResponse(requestId: string, result: ValidateConfigurationResu
       });
     case "infrastructure_unavailable":
       return infrastructureProblem(requestId);
+    default:
+      return assertNever(result);
   }
-  return assertNever(result);
 }
 
 async function executeSignedWebhook(
@@ -1158,8 +1161,9 @@ function webhookProblem(
       });
     case "infrastructure_unavailable":
       return infrastructureProblem(requestId);
+    default:
+      throw new Error("invalid webhook operation result");
   }
-  throw new Error("invalid webhook operation result");
 }
 
 async function readJson(
@@ -1305,8 +1309,9 @@ function installationResponse(requestId: string, result: InstallConfigurationRes
       });
     case "infrastructure_unavailable":
       return infrastructureProblem(requestId);
+    default:
+      return assertNever(result);
   }
-  return assertNever(result);
 }
 
 const manualRunProblems = {
@@ -1410,8 +1415,9 @@ function enrollmentResponse(requestId: string, result: IssueEnrollmentTokenResul
       });
     case "infrastructure_unavailable":
       return infrastructureProblem(requestId);
+    default:
+      return assertNever(result);
   }
-  return assertNever(result);
 }
 
 function infrastructureProblem(requestId: string): Response {
@@ -1462,7 +1468,7 @@ function problem(
   requestId: string,
   { status, code, title, detail, issues, headers }: OperationProblem,
 ): Response {
-  const response = problemResponse(requestId, status, code, title, detail, issues, headers);
+  const response = problemResponse({ requestId, status, code, title, detail, issues, headers });
   responseMetadata.set(response, { code, duplicate: null });
   return response;
 }

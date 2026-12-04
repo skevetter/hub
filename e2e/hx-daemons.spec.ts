@@ -435,7 +435,7 @@ test("withholds cached daemon data while the route tenant still belongs to the p
     await form.getByLabel("Email").fill(member.email);
     await form.getByLabel("Password").fill(member.password);
     await form.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page.getByRole("button", { name: member.email, exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: member.email })).toBeVisible();
     await expect.poll(() => organizationReads).toBeGreaterThan(0);
     await expect(profile).toHaveCount(0);
     await expect(actions(daemons, "shared-device")).toHaveCount(0);

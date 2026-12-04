@@ -23,6 +23,7 @@ import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiOpenapiDotjsonRouteImport } from './routes/api/openapi[.]json'
 import { Route as ApiReferenceRouteImport } from './routes/api/reference'
 import { Route as AssetsSplatRouteImport } from './routes/assets/$'
+import { Route as HealthSlackRouteImport } from './routes/health_.slack'
 import { Route as TestSmokeRouteImport } from './routes/test/smoke'
 import { Route as TestStripeCheckoutRouteImport } from './routes/test/stripe-checkout'
 import { Route as TestTriggerRouteImport } from './routes/test/trigger'
@@ -143,6 +144,11 @@ const ApiReferenceRoute = ApiReferenceRouteImport.update({
 const AssetsSplatRoute = AssetsSplatRouteImport.update({
   id: '/assets/$',
   path: '/assets/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HealthSlackRoute = HealthSlackRouteImport.update({
+  id: '/health_/slack',
+  path: '/health/slack',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TestSmokeRoute = TestSmokeRouteImport.update({
@@ -461,6 +467,7 @@ export interface FileRoutesByFullPath {
   '/api/openapi.json': typeof ApiOpenapiDotjsonRoute
   '/api/reference': typeof ApiReferenceRoute
   '/assets/$': typeof AssetsSplatRoute
+  '/health/slack': typeof HealthSlackRoute
   '/test/smoke': typeof TestSmokeRoute
   '/test/stripe-checkout': typeof TestStripeCheckoutRoute
   '/test/trigger': typeof TestTriggerRoute
@@ -527,6 +534,7 @@ export interface FileRoutesByTo {
   '/api/openapi.json': typeof ApiOpenapiDotjsonRoute
   '/api/reference': typeof ApiReferenceRoute
   '/assets/$': typeof AssetsSplatRoute
+  '/health/slack': typeof HealthSlackRoute
   '/test/smoke': typeof TestSmokeRoute
   '/test/stripe-checkout': typeof TestStripeCheckoutRoute
   '/test/trigger': typeof TestTriggerRoute
@@ -589,6 +597,7 @@ export interface FileRoutesById {
   '/api/openapi.json': typeof ApiOpenapiDotjsonRoute
   '/api/reference': typeof ApiReferenceRoute
   '/assets/$': typeof AssetsSplatRoute
+  '/health_/slack': typeof HealthSlackRoute
   '/test/smoke': typeof TestSmokeRoute
   '/test/stripe-checkout': typeof TestStripeCheckoutRoute
   '/test/trigger': typeof TestTriggerRoute
@@ -659,6 +668,7 @@ export interface FileRouteTypes {
     | '/api/openapi.json'
     | '/api/reference'
     | '/assets/$'
+    | '/health/slack'
     | '/test/smoke'
     | '/test/stripe-checkout'
     | '/test/trigger'
@@ -725,6 +735,7 @@ export interface FileRouteTypes {
     | '/api/openapi.json'
     | '/api/reference'
     | '/assets/$'
+    | '/health/slack'
     | '/test/smoke'
     | '/test/stripe-checkout'
     | '/test/trigger'
@@ -786,6 +797,7 @@ export interface FileRouteTypes {
     | '/api/openapi.json'
     | '/api/reference'
     | '/assets/$'
+    | '/health_/slack'
     | '/test/smoke'
     | '/test/stripe-checkout'
     | '/test/trigger'
@@ -850,6 +862,7 @@ export interface RootRouteChildren {
   ApiOpenapiDotjsonRoute: typeof ApiOpenapiDotjsonRoute
   ApiReferenceRoute: typeof ApiReferenceRoute
   AssetsSplatRoute: typeof AssetsSplatRoute
+  HealthSlackRoute: typeof HealthSlackRoute
   TestSmokeRoute: typeof TestSmokeRoute
   TestStripeCheckoutRoute: typeof TestStripeCheckoutRoute
   TestTriggerRoute: typeof TestTriggerRoute
@@ -972,6 +985,13 @@ declare module '@tanstack/react-router' {
       path: '/assets/$'
       fullPath: '/assets/$'
       preLoaderRoute: typeof AssetsSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/health_/slack': {
+      id: '/health_/slack'
+      path: '/health/slack'
+      fullPath: '/health/slack'
+      preLoaderRoute: typeof HealthSlackRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/test/smoke': {
@@ -1552,6 +1572,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiOpenapiDotjsonRoute: ApiOpenapiDotjsonRoute,
   ApiReferenceRoute: ApiReferenceRoute,
   AssetsSplatRoute: AssetsSplatRoute,
+  HealthSlackRoute: HealthSlackRoute,
   TestSmokeRoute: TestSmokeRoute,
   TestStripeCheckoutRoute: TestStripeCheckoutRoute,
   TestTriggerRoute: TestTriggerRoute,
