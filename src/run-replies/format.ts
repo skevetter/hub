@@ -362,6 +362,8 @@ function countDelimiters(source: string) {
         break;
       case undefined:
         break;
+      default:
+        break;
     }
   }
   return { square, round, emphasis, footnotes, rows, pipes };

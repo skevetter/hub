@@ -4,10 +4,10 @@ import { z } from "zod";
 import { respondOk, type Result } from "../contract/respond.js";
 import { respondWithFailure } from "../failures/index.js";
 import { getApplication } from "../server/runtime.js";
-import {
-  type ProviderApplicationConfiguration,
-  type ProviderApplicationOverview,
-  type ProviderApplicationSaveResult,
+import type {
+  ProviderApplicationConfiguration,
+  ProviderApplicationOverview,
+  ProviderApplicationSaveResult,
 } from "./index.js";
 import { providerApplicationSaveFailure, providerHost, providerName } from "./save-failure.js";
 
