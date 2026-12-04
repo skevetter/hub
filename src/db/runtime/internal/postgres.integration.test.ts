@@ -10,6 +10,7 @@ import type { PoolClient, QueryConfig } from "pg";
 import { z } from "zod";
 import { reportFailure, runWithFailureTracking } from "../../../failures/index.js";
 import { createLogger } from "../../../logger.js";
+import { isSpoolableDatabaseError } from "../../errors.js";
 import type { PostgresPool } from "./pool.js";
 import { createPool, createPostgresDrizzle, createPostgresRuntime } from "./postgres.js";
 
@@ -22,6 +23,15 @@ const recordSchema = z.object({
   operation: z.string(),
   err: z.object({ message: z.string(), code: z.string().nullable(), diagnostic: diagnosticSchema }),
 });
+
+async function assertRollbackReportsOutage(client: PoolClient): Promise<void> {
+  await assert.rejects(client.query("rollback"), (error) => {
+    assert.ok(error instanceof Error);
+    assert.equal(error.message, "Client has encountered a connection error and is not queryable");
+    assert.equal(isSpoolableDatabaseError(error), true);
+    return true;
+  });
+}
 
 function capture() {
   let output = "";
@@ -254,10 +264,12 @@ describe("PostgreSQL failure diagnostics", () => {
       await runWithFailureTracking(async () => {
         const client = await pool.connect();
         try {
+          await client.query("begin");
           const result = await client.query<{ pid: number }>("select pg_backend_pid() as pid");
           const ended = new Promise((resolve) => client.once("end", resolve));
           await admin.query("select pg_terminate_backend($1)", [result.rows[0]!.pid]);
           await ended;
+          await assertRollbackReportsOutage(client);
         } finally {
           pool.releaseClient(client);
         }

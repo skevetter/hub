@@ -3,14 +3,15 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { testPostgresContainer } from "../test-utils/postgres-container.js";
-import { afterAll, beforeAll, describe, it } from "vitest";
+import { afterAll, beforeAll, describe, it, vi } from "vitest";
 import { createDatabase, createPostgresQueryRuntime } from "./test-utils/runtime.js";
+import type { QueryHandle } from "./runtime/index.js";
 import {
   compileHubConfig,
   compiledConfigurationHash,
   type CompiledHubConfig,
 } from "../config/compiler.js";
-import type { AgentExecutionRecord, Database } from "./types.js";
+import type { AgentExecutionRecord, Database, TransitionAgentExecutionResult } from "./types.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import type { DurableProviderEvent } from "../db/types.js";
 import type { RejectedTriggerProviderMatch, TriggerProviderMatch } from "../triggers/index.js";
@@ -637,6 +638,54 @@ describe("agent execution PostgreSQL repository", () => {
       assert.equal((await fixture.database.findTriggerRunById(run.id))?.status, "timed_out");
     } finally {
       await fixture.database.close();
+    }
+  });
+
+  it("skips a workflow failure if the daemon becomes usable while completion waits for a lock", async () => {
+    const fixture = await executionFixture(postgres);
+    const peer = await createPostgresQueryRuntime(fixture.databaseUrl);
+    try {
+      const now = new Date("2026-08-05T12:00:00.000Z");
+      const { run, step, execution } = await launchWorkflowForCompletion(fixture, now);
+      const complete = (abortIf: () => boolean) =>
+        fixture.database.completeWorkflowAgentExecution({
+          executionId: execution.id,
+          executionStatus: "failed",
+          stepStatus: "failed",
+          result: { status: "failed", reason: "daemon_disconnected" },
+          failureReason: "daemon_disconnected",
+          observedAt: now,
+          abortIf,
+        });
+      const result = await abortWhileExecutionLocked(peer, execution.id, complete);
+      assert.equal(result.transitioned, false);
+      assert.equal(
+        (await fixture.database.findAgentExecutionById(execution.id))?.status,
+        execution.status,
+      );
+      assert.equal((await fixture.database.findWorkflowStepRunById(step.id))?.status, step.status);
+      assert.equal((await fixture.database.findTriggerRunById(run.id))?.status, "running");
+      assert.equal((await complete(() => false)).transitioned, true);
+      assert.equal((await fixture.database.findTriggerRunById(run.id))?.status, "failed");
+    } finally {
+      await peer.close();
+      await fixture.database.close();
+    }
+  });
+
+  it("skips a standalone failure if the daemon becomes usable while transition waits for a lock", async () => {
+    const { database, databaseUrl, execution } = await executionFixture(postgres);
+    const peer = await createPostgresQueryRuntime(databaseUrl);
+    try {
+      const complete = (abortIf: () => boolean) =>
+        database.transitionAgentExecution(execution.id, "failed", { abortIf });
+      const result = await abortWhileExecutionLocked(peer, execution.id, complete);
+      assert.equal(result.transitioned, false);
+      assert.equal((await database.findAgentExecutionById(execution.id))?.status, "running");
+      assert.equal((await complete(() => false)).transitioned, true);
+    } finally {
+      await peer.close();
+      await database.close();
     }
   });
 
@@ -1538,6 +1587,90 @@ async function deadlineSnapshot(
   };
 }
 
+async function launchWorkflowForCompletion(
+  fixture: Awaited<ReturnType<typeof executionFixture>>,
+  now: Date,
+) {
+  const { database } = fixture;
+  const configuration = deadlineWorkflowConfiguration({ idleTimeout: "1m" });
+  const revision = await database.insertProjectConfigurationRevision({
+    projectId: fixture.execution.projectId,
+    sourceKind: "manual",
+    sourceEvidence: { kind: "test" },
+    normalizedConfiguration: configuration,
+    contentHash: compiledConfigurationHash(configuration),
+  });
+  const workflow = postgresDeadlineEngine({
+    database,
+    configuration,
+    configurationRevisionId: revision.id,
+    now: () => now,
+    dispatches: [],
+  });
+  const { event } = await insertWorkflowTrigger(database, revision.id, "completion-lock");
+  await workflow.handler(event);
+  await workflow.engine.processAvailable();
+  const [run] = await database.findTriggerRunsByProviderEventReceiptId(
+    event.providerEventReceiptId,
+  );
+  assert.ok(run);
+  const step = await database.findWorkflowStepRunByTriggerRun(run.id);
+  assert.ok(step);
+  const execution = await database.findAgentExecutionByWorkflowStepRunId(step.id);
+  assert.ok(execution);
+  return { run, step, execution };
+}
+
+async function abortWhileExecutionLocked(
+  peer: Awaited<ReturnType<typeof createPostgresQueryRuntime>>,
+  executionId: string,
+  complete: (abortIf: () => boolean) => Promise<TransitionAgentExecutionResult>,
+) {
+  const acquired = Promise.withResolvers<number>();
+  const release = Promise.withResolvers<void>();
+  const hold = peer.transaction(async (client) => {
+    const result = await client.query<{ pid: number }>(
+      "select pg_backend_pid() as pid from agent_executions where id = $1 for update",
+      [executionId],
+    );
+    assert.ok(result.rows[0]);
+    acquired.resolve(result.rows[0].pid);
+    await release.promise;
+  });
+  let abort = false;
+  let completion: Promise<TransitionAgentExecutionResult> | undefined;
+  try {
+    const blocker = await Promise.race([acquired.promise, hold.then(() => acquired.promise)]);
+    completion = complete(() => abort);
+    await Promise.race([
+      waitForBlockedCompletion(peer, blocker),
+      completion.then(() => assert.fail("Completion returned before acquiring the lock")),
+    ]);
+    abort = true;
+  } finally {
+    release.resolve();
+    await hold;
+    await completion;
+  }
+  assert.ok(completion);
+  return completion;
+}
+
+async function waitForBlockedCompletion(peer: QueryHandle, blocker: number): Promise<void> {
+  await vi.waitFor(
+    async () => {
+      const result = await peer.query<{ blocked: boolean }>(
+        `select exists (
+        select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid))
+      ) as blocked`,
+        [blocker],
+      );
+      assert.equal(result.rows[0]?.blocked, true);
+    },
+    { timeout: 5_000 },
+  );
+}
+
 function postgresDeadlineEngine(options: {
   database: Database;
   configuration: CompiledHubConfig;
@@ -1830,6 +1963,12 @@ async function workflowQueryPlan(
   }
 }
 
+// The planner needs enough rows to prefer the two indexes over a sequential scan: with 500 daemons
+// it flips to a sequential scan near 1,000 rows. At 5,000 the best other plan costs 2.3 times the
+// BitmapOr plan. Every row also lands in trigger_runs and its indexes, so the seed has to stay well
+// under the pool's 3 second query deadline on a loaded runner.
+const WAKEUP_ROWS = 5_000;
+
 async function seedFutureWakeups(
   { database, execution }: Awaited<ReturnType<typeof executionFixture>>,
   peer: Awaited<ReturnType<typeof createPostgresQueryRuntime>>,
@@ -1847,7 +1986,7 @@ async function seedFutureWakeups(
          configured_trigger_name, status, prompt, deadline_at
        )
        select $1, $2, $3, $4, 'plan-' || i, 'running', '', $5::timestamptz + interval '1 day'
-       from generate_series(1, 20000) i
+       from generate_series(1, $6::int) i
        returning id, configured_trigger_name
      )
      insert into workflow_wakeups (trigger_run_id, available_at, waiting_for_daemon_id)
@@ -1861,6 +2000,7 @@ async function seedFutureWakeups(
       execution.configurationRevisionId,
       event.providerEventReceiptId,
       now,
+      WAKEUP_ROWS,
     ],
   );
   await peer.query("analyze workflow_wakeups");

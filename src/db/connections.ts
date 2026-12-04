@@ -486,6 +486,23 @@ export class ConnectionRepository {
     return row === undefined ? undefined : slackConnection(row);
   }
 
+  async findSlackByIdForOrganization(
+    organizationId: string,
+    connectionId: string,
+  ): Promise<SlackConnectionRecord | undefined> {
+    const [row] = await this.database
+      .select()
+      .from(schema.slackConnections)
+      .where(
+        and(
+          eq(schema.slackConnections.organizationId, organizationId),
+          eq(schema.slackConnections.id, connectionId),
+        ),
+      )
+      .limit(1);
+    return row === undefined ? undefined : slackConnection(row);
+  }
+
   async findSlackForOrganization(
     organizationId: string,
     teamId: string,

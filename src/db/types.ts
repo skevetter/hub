@@ -1133,6 +1133,7 @@ export interface WorkflowAgentCompletionInput {
   completedByAgent?: boolean;
   deadlineCondition?: TransitionAgentExecutionFields["deadlineCondition"];
   hubAction?: HubAction | null;
+  abortIf?: TransitionAgentExecutionFields["abortIf"];
 }
 
 export interface EnrollDaemonInput {
@@ -1424,6 +1425,8 @@ export interface RecordConfigurationSyncAttemptInput {
 export interface TransitionAgentExecutionFields {
   result?: unknown;
   completedByAgent?: boolean;
+  /** Checked before transition writes, after acquiring any execution locks. */
+  abortIf?: (() => boolean) | undefined;
   deadlineCondition?: {
     kind: "hard" | "idle";
     deadlineAt: Date;
@@ -1761,7 +1764,12 @@ export interface Database
     slug: string,
   ): Promise<DaemonWriteResult>;
   touchDaemon(id: string): Promise<void>;
-  setDaemonPresence(id: string, presence: "offline" | "connected"): Promise<void>;
+  setDaemonPresence(
+    id: string,
+    presence: "offline" | "connected",
+    connectionId?: string,
+    alternateConnectionIds?: readonly string[],
+  ): Promise<void>;
   setDaemonVersion(id: string, version: string | null): Promise<void>;
   setDaemonPermissions(id: string, permissions: string[]): Promise<DaemonRecord | undefined>;
   revokeDaemon(id: string): Promise<boolean>;
@@ -2065,6 +2073,10 @@ export interface Database
   findDiscordConnection(guildId: string): Promise<DiscordConnectionRecord | undefined>;
   findSlackConnection(teamId: string): Promise<SlackConnectionRecord | undefined>;
   findLinearConnection(linearOrganizationId: string): Promise<LinearConnectionRecord | undefined>;
+  findSlackConnectionByIdForOrganization(
+    organizationId: string,
+    connectionId: string,
+  ): Promise<SlackConnectionRecord | undefined>;
   findSlackConnectionForOrganization(
     organizationId: string,
     teamId: string,

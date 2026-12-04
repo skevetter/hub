@@ -99,6 +99,8 @@ async function earliestNextAt(transaction: QueryHandle): Promise<number> {
   const earliest = await transaction.query<{ next_at: Date | null }>(
     `select min(s.next_at) as next_at from trigger_schedules s
      join organization_triggers t on t.id = s.trigger_id
+     join projects p on p.id = t.runtime_project_id
+     join project_configuration_revisions r on r.id = p.active_configuration_revision_id
      where t.enabled and s.next_at is not null`,
   );
   return earliest.rows[0]?.next_at?.getTime() ?? Number.POSITIVE_INFINITY;

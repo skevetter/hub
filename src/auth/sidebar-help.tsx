@@ -1,4 +1,5 @@
 import { CircleQuestionMark } from "lucide-react";
+import { NewTabHint } from "../components/app/new-tab-hint.js";
 import { Button } from "../components/ui/button.js";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover.js";
 import { SidebarMenuButton, SidebarMenuItem } from "../components/ui/sidebar.js";
@@ -18,6 +19,7 @@ export function HelpChannels() {
         <Button asChild variant="link">
           <a href={DISCORD_INVITE} target="_blank" rel="noreferrer">
             Paseo Discord
+            <NewTabHint />
           </a>
         </Button>{" "}
         and ask in #paseo-hub.

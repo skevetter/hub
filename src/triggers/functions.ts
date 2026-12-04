@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequest, setResponseStatus } from "@tanstack/react-start/server";
+import { getRequest, setResponseHeader, setResponseStatus } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { respondError, respondOk, type Result } from "../contract/respond.js";
 import { classifyFailure, respondWithFailure } from "../failures/index.js";
@@ -20,6 +20,27 @@ const saveSchema = scopeSchema.extend({
 });
 
 const runScopeSchema = scopeSchema.extend({ runId: z.uuid() });
+
+export const slackPickerChoices = createServerFn({ method: "GET" })
+  .validator(scopeSchema.extend({ connectionId: z.uuid() }))
+  .handler(async ({ data }) => {
+    setResponseHeader("cache-control", "private, no-store");
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      return respondOk(
+        await dashboard.slackPickerChoices(getRequest(), data.organizationSlug, data.connectionId),
+      );
+    } catch (error) {
+      return respondWithFailure(
+        error,
+        triggerContext("trigger.slack-picker", data.organizationSlug),
+        {
+          fallback: "Hub couldn't load Slack choices.",
+        },
+      );
+    }
+  });
 
 export const runDetailSnapshot = createServerFn({ method: "GET" })
   .validator(runScopeSchema)

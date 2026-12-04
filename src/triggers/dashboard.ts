@@ -1,3 +1,4 @@
+import { SlackPickerService } from "./slack/picker-service.js";
 import type { AuthServer } from "../auth/server.js";
 import type { QueryResult } from "../db/runtime/index.js";
 import { capabilitiesFor } from "../auth/organization-policy.js";
@@ -17,6 +18,7 @@ import { parseCompiledHubConfig } from "../config/compiler.js";
 import type { DaemonAgentConfigurationValidator } from "../configuration/store.js";
 import { projectTriggerForm } from "./configuration/editor.js";
 import { OrganizationTriggerStore } from "./store.js";
+import { triggerRunFacts } from "./run-facts.js";
 import { triggerStepsView, type TriggerStepsView } from "./step-view.js";
 import { notificationStatusView, type NotificationStatusView } from "./notification-status.js";
 import {
@@ -73,6 +75,7 @@ export interface TriggerDashboardOptions {
 }
 
 export class TriggerDashboard {
+  private readonly slackPicker = new SlackPickerService();
   private readonly progressMessagesEnabled: boolean;
 
   constructor(
@@ -567,6 +570,20 @@ export class TriggerDashboard {
     );
   }
 
+  async slackPickerChoices(request: Request, organizationSlug: string, connectionId: string) {
+    const { tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+      organizationSlug,
+    });
+    if (!capabilitiesFor(tenant.membership.role).manageResources)
+      throw new ProjectCommandError("forbidden");
+    const connection = await this.database.findSlackConnectionByIdForOrganization(
+      tenant.organization.id,
+      connectionId,
+    );
+    if (connection === undefined) return null;
+    return this.slackPicker.choices(connection);
+  }
+
   async save(
     request: Request,
     organizationSlug: string,
@@ -762,45 +779,39 @@ async function triggerView(
   recentRuns: RecentRuns,
 ) {
   const revision = await store.activeRevision(trigger);
-  const evidence = record(revision.sourceEvidence);
   const event = triggerEvent(revision.yaml, lastTriggered?.source);
-  const operational =
-    lastTriggered === undefined
-      ? null
-      : { status: lastTriggered.status, receivedAt: lastTriggered.receivedAt };
-  if (trigger.format === "legacy_multistep") {
-    return {
-      id: trigger.id,
-      name: trigger.name,
-      enabled: trigger.enabled,
-      format: trigger.format,
-      yaml: revision.yaml,
-      updatedAt: trigger.updatedAt.toISOString(),
-      blockers: stringArray(evidence?.["conversionBlockers"]),
-      draft: null,
-      event,
-      provider: triggerProvider(event, lastTriggered?.provider),
-      lastTriggered: operational,
-      recentRuns,
-    };
-  }
-  const projection = projectTriggerForm(revision.yaml);
-  return {
+  const common = {
     id: trigger.id,
     name: trigger.name,
     enabled: trigger.enabled,
+    ...triggerRunFacts(trigger.format, revision.yaml),
     format: trigger.format,
     yaml: revision.yaml,
     updatedAt: trigger.updatedAt.toISOString(),
-    blockers: [],
-    draft: projection.status === "editable" ? projection.value : null,
-    event: projection.status === "editable" ? projection.value.event : event,
-    provider: triggerProvider(
-      projection.status === "editable" ? projection.value.event : event,
-      lastTriggered?.provider,
-    ),
-    lastTriggered: operational,
+    lastTriggered:
+      lastTriggered === undefined
+        ? null
+        : { status: lastTriggered.status, receivedAt: lastTriggered.receivedAt },
     recentRuns,
+  };
+  if (trigger.format === "legacy_multistep") {
+    return {
+      ...common,
+      blockers: stringArray(record(revision.sourceEvidence)?.["conversionBlockers"]),
+      draft: null,
+      event,
+      provider: triggerProvider(event, lastTriggered?.provider),
+    };
+  }
+  const projection = projectTriggerForm(revision.yaml);
+  const editable = projection.status === "editable";
+  const formEvent = editable ? projection.value.event : event;
+  return {
+    ...common,
+    blockers: [],
+    draft: editable ? projection.value : null,
+    event: formEvent,
+    provider: triggerProvider(formEvent, lastTriggered?.provider),
   };
 }
 
