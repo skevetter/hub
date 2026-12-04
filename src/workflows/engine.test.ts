@@ -546,6 +546,47 @@ run:
     }
   });
 
+  it("runs every recovery step on the first tick after a restart", async () => {
+    vi.useFakeTimers();
+    const fixture = await workflowFixture();
+    const deadlines = vi.spyOn(fixture.database, "recoverWorkflowDeadlines");
+    const { engine } = idleWorkerEngine(fixture);
+    try {
+      engine.start();
+      await vi.advanceTimersByTimeAsync(0);
+      const first = deadlines.mock.calls.length;
+      assert.ok(first >= 1, "no recovery on the first start");
+      await engine.stop();
+      engine.start();
+      await vi.advanceTimersByTimeAsync(0);
+      assert.ok(deadlines.mock.calls.length > first, "no recovery on the first tick after restart");
+    } finally {
+      await engine.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("paces recovery by the injected clock", async () => {
+    vi.useFakeTimers();
+    const fixture = await workflowFixture();
+    const deadlines = vi.spyOn(fixture.database, "recoverWorkflowDeadlines");
+    let current = new Date("2026-01-01T00:00:00.000Z");
+    const { engine } = idleWorkerEngine(fixture, () => current);
+    try {
+      engine.start();
+      await vi.advanceTimersByTimeAsync(0);
+      const first = deadlines.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(100);
+      assert.equal(deadlines.mock.calls.length, first, "recovery ran without the clock moving");
+      current = new Date(current.getTime() + 60_000);
+      await vi.advanceTimersByTimeAsync(10);
+      assert.ok(deadlines.mock.calls.length > first, "recovery did not follow the clock");
+    } finally {
+      await engine.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("recovers on the next tick after a cycle claimed a wakeup, even between maintenance runs", async () => {
     vi.useFakeTimers();
     const fixture = await workflowFixture();
@@ -2681,8 +2722,9 @@ async function assertMaterializedIntent(intent: LaunchMachineIntent, fixture: Fi
   );
 }
 
-function idleWorkerEngine(fixture: Fixture) {
+function idleWorkerEngine(fixture: Fixture, now?: () => Date) {
   return createDurableWorkflowHandler({
+    ...(now === undefined ? {} : { now }),
     database: fixture.database,
     entitlements: fixture.entitlements,
     providers: [providerMatch(fixture.configuration, fixture.revisionId)],
