@@ -245,6 +245,14 @@ describe("daemon socket deadlines", () => {
       return true;
     }
 
+    async function reportAlreadyRevoked(): Promise<boolean> {
+      return false;
+    }
+
+    function emitBadFrame(socket: WebSocket): void {
+      socket.emit("error", new Error("bad frame"));
+    }
+
     async function failRevocation(): Promise<boolean> {
       throw new Error("revocation not saved");
     }
@@ -386,6 +394,37 @@ describe("daemon socket deadlines", () => {
       await vi.advanceTimersByTimeAsync(300_000);
       assert.equal(offlineWarnings(stream).length, 1);
       await registry.stop();
+    });
+
+    it("warns after a failed revocation when the close finished before it failed", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream } = setup(true);
+      const persisted = Promise.withResolvers<boolean>();
+      const revoking = registry.revoke(daemon, revocationPersisted(persisted.promise));
+      persisted.reject(new Error("revocation not saved"));
+      await assert.rejects(revoking, /revocation not saved/u);
+      await vi.advanceTimersByTimeAsync(599_999);
+      assert.equal(offlineWarnings(stream).length, 0);
+      await vi.advanceTimersByTimeAsync(1);
+      assert.equal(offlineWarnings(stream).length, 1);
+      await registry.stop();
+    });
+
+    it("does not warn when the revocation reports the daemon already revoked", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream } = setup(true);
+      await registry.revoke(daemon, reportAlreadyRevoked);
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      assert.equal(offlineWarnings(stream).length, 0);
+    });
+
+    it("keeps an error on a refused socket from crashing the process", async () => {
+      const { registry, daemon, stream } = setup(true);
+      await registry.revoke(daemon, persistRevocation);
+      const late = openSocket({ closeEmits: false });
+      registry.accept(daemon, late.socket, "legacy");
+      assert.doesNotThrow(emitBadFrame.bind(undefined, late.socket));
+      assert.equal(stream.failures().at(-1)?.["operation"], "daemon.socket.error");
     });
 
     it("refuses a socket admitted after the daemon was revoked", async () => {
