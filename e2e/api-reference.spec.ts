@@ -38,10 +38,10 @@ async function visitApiReference(page: Page): Promise<Response> {
   const origin = new URL(page.url()).origin;
   const spec = page.waitForResponse(`${origin}/api/openapi.json`);
   const response = await page.goto(`${origin}/api/reference`);
-  expect(response).not.toBeNull();
-  expect(response!.status()).toBe(200);
+  if (response === null) throw new Error("the API reference page did not respond");
+  expect(response.status()).toBe(200);
   expect((await spec).status()).toBe(200);
-  return response!;
+  return response;
 }
 
 async function expectApiReferenceOperations(page: Page): Promise<void> {

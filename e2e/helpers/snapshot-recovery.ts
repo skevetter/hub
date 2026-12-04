@@ -4,6 +4,12 @@ import { shellLink } from "./shell-links.js";
 
 type ReadEndpoint = "triggers" | "tenant" | "daemons" | "usage";
 
+function insertedRow(rows: readonly Record<string, unknown>[], label: string) {
+  const [row] = rows;
+  if (row === undefined) throw new Error(`the ${label} insert returned no row`);
+  return row;
+}
+
 /** Real database faults in the isolated application, with no intercepted server responses. */
 export class SnapshotRecovery {
   private readonly readPaths = new Map<string, ReadEndpoint>();
@@ -43,25 +49,34 @@ export class SnapshotRecovery {
   }
 
   async seedTrigger() {
-    const [project] = await this.app.query(
-      `insert into projects (organization_id, name, slug)
+    const project = insertedRow(
+      await this.app.query(
+        `insert into projects (organization_id, name, slug)
        select id, 'Snapshot trigger', 'snapshot-trigger' from organization where name = 'Snapshot test'
        returning id, organization_id`,
+      ),
+      "project",
     );
-    const [trigger] = await this.app.query(
-      `insert into organization_triggers (organization_id, name, format, runtime_project_id)
+    const trigger = insertedRow(
+      await this.app.query(
+        `insert into organization_triggers (organization_id, name, format, runtime_project_id)
        values ($1, 'Existing trigger', 'legacy_multistep', $2) returning id`,
-      [project!["organization_id"], project!["id"]],
+        [project["organization_id"], project["id"]],
+      ),
+      "trigger",
     );
-    const [revision] = await this.app.query(
-      `insert into organization_trigger_revisions
+    const revision = insertedRow(
+      await this.app.query(
+        `insert into organization_trigger_revisions
          (trigger_id, organization_id, version, yaml, normalized_configuration, content_hash, source_kind, source_evidence)
        values ($1, $2, 1, 'on: manual.run', '{}', 'snapshot-test', 'manual', '{}') returning id`,
-      [trigger!["id"], project!["organization_id"]],
+        [trigger["id"], project["organization_id"]],
+      ),
+      "revision",
     );
     await this.app.query(`update organization_triggers set active_revision_id = $1 where id = $2`, [
-      revision!["id"],
-      trigger!["id"],
+      revision["id"],
+      trigger["id"],
     ]);
   }
 

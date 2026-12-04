@@ -132,8 +132,8 @@ export class ProjectNavigation {
     await this.page.getByRole("button", { name: "Organization" }).click();
     const href = await this.page.getByRole("menuitem", { name, exact: true }).getAttribute("href");
     await this.page.keyboard.press("Escape");
-    expect(href).not.toBeNull();
-    return href!;
+    if (href === null) throw new Error(`the ${name} organization link has no href`);
+    return href;
   }
 
   async visit(path: string) {

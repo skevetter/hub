@@ -138,9 +138,10 @@ test("Sessions screens fit a phone and can be captured with fake data", async ({
     const messageBox = await lastMessage.boundingBox();
     const composer = page.getByRole("textbox", { name: "Message", exact: true });
     const composerBox = await composer.boundingBox();
-    expect(messageBox).not.toBeNull();
-    expect(composerBox).not.toBeNull();
-    expect(messageBox!.y + messageBox!.height).toBeLessThanOrEqual(composerBox!.y);
+    if (messageBox === null || composerBox === null) {
+      throw new Error("the last message and the composer must both be laid out");
+    }
+    expect(messageBox.y + messageBox.height).toBeLessThanOrEqual(composerBox.y);
     await expect(page.getByRole("button", { name: "Steer now" })).toBeInViewport();
 
     await page.goto(url + "?filter=all");

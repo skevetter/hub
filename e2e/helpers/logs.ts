@@ -27,7 +27,7 @@ export function failureRecords(logs: string): readonly FailureRecord[] {
   const lines = stripAnsi(logs).split("\n");
   const records: FailureRecord[] = [];
   for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index]!;
+    const line = lines[index] ?? "";
     const json = parseObject(line);
     if (json !== undefined) {
       records.push(fromFields(json, String(json["msg"] ?? ""), line));
@@ -35,14 +35,17 @@ export function failureRecords(logs: string): readonly FailureRecord[] {
     }
     const headline = HEADLINE.exec(line);
     if (headline === null) continue;
-    const block: string[] = [];
-    while (index + 1 < lines.length && lines[index + 1]!.startsWith("    ")) {
-      index += 1;
-      block.push(lines[index]!);
-    }
-    records.push(fromFields(prettyFields(block), headline[1]!, [line, ...block].join("\n")));
+    const block = continuationLines(lines, index + 1);
+    index += block.length;
+    records.push(fromFields(prettyFields(block), headline[1] ?? "", [line, ...block].join("\n")));
   }
   return records;
+}
+
+function continuationLines(lines: readonly string[], start: number): string[] {
+  const block: string[] = [];
+  for (let at = start; (lines[at] ?? "").startsWith("    "); at += 1) block.push(lines[at] ?? "");
+  return block;
 }
 
 export function recordsFor(logs: string, operation: string): readonly FailureRecord[] {
@@ -63,7 +66,8 @@ export function expectOneFailure(
 ): FailureRecord {
   const matches = recordsFor(logs, expected.operation);
   expect(matches, `expected exactly one ${expected.operation} record`).toHaveLength(1);
-  const record = matches[0]!;
+  const [record] = matches;
+  if (record === undefined) throw new Error(`no ${expected.operation} record`);
   expect(record.failureKind).toBe(expected.failureKind);
   expect(record.component).toBe("provider_applications");
   if (expected.provider !== undefined) expect(record.provider).toBe(expected.provider);
@@ -105,26 +109,35 @@ function text(
 function prettyFields(block: readonly string[]): Readonly<Record<string, unknown>> {
   const fields: Record<string, unknown> = {};
   for (let index = 0; index < block.length; index += 1) {
-    const entry = ENTRY.exec(block[index]!);
+    const entry = ENTRY.exec(block[index] ?? "");
     if (entry === null) continue;
-    const [, key, head] = entry;
-    if (!head!.startsWith("{") && !head!.startsWith("[")) {
-      fields[key!] = parseScalar(head!);
+    const key = entry[1] ?? "";
+    const head = entry[2] ?? "";
+    if (!head.startsWith("{") && !head.startsWith("[")) {
+      fields[key] = parseScalar(head);
       continue;
     }
-    // Gather to the closing brace at the entry's own indentation, which is where the library
-    // puts it. Anything in between belongs to this value, JSON or not.
-    const nested = [head!];
-    while (index + 1 < block.length) {
-      index += 1;
-      nested.push(block[index]!);
-      if (/^ {4}[}\]],?$/u.test(block[index]!)) break;
-    }
+    const rest = nestedLines(block, index);
+    index += rest.length;
     // A nested block may hold raw stack frames, which are not JSON. Those fields stay absent
     // rather than becoming a lie about what was logged.
-    fields[key!] = parseObject(nested.join("\n")) ?? undefined;
+    fields[key] = parseObject([head, ...rest].join("\n")) ?? undefined;
   }
   return fields;
+}
+
+/**
+ * The lines after `start` up to the closing brace at the entry's own indentation, which is where
+ * the library puts it. Anything in between belongs to the entry's value, JSON or not.
+ */
+function nestedLines(block: readonly string[], start: number): string[] {
+  const lines: string[] = [];
+  for (let index = start + 1; index < block.length; index += 1) {
+    const next = block[index] ?? "";
+    lines.push(next);
+    if (/^ {4}[}\]],?$/u.test(next)) break;
+  }
+  return lines;
 }
 
 function parseScalar(value: string): unknown {
