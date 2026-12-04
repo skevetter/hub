@@ -58,7 +58,8 @@ interface PageSizeControl {
 }
 
 /**
- * Newer and Older controls under a list read by keyset: the reader moves one page at a time and
+ * Newer and Older controls under a time-ordered list; a list in name order passes Previous and
+ * Next. Both read by keyset: the reader moves one page at a time and
  * never jumps, so there is no page count, only a summary of what is on screen. Both controls are
  * links, so the page is in the address and back, reload and sharing land on the same rows.
  *
