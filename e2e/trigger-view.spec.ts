@@ -110,7 +110,9 @@ test("follows a legacy editor link on the client with the same editor state as a
   await clientNavigate(page, readPath, "read");
   const plain = await clientNavigate(page, `${readPath}?extra=1`, "read");
   expect(plain.pathname).toBe(readPath);
-  expect(await page.evaluate(() => Reflect.get(window, "keptAcrossNavigation"))).toBe(true);
+  expect(await page.evaluate((): unknown => Reflect.get(window, "keptAcrossNavigation"))).toBe(
+    true,
+  );
 });
 
 test("shows the verified-email refusal without creating a run", async ({ hub, page }) => {

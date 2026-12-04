@@ -41,15 +41,6 @@
     "e2e/reader-cache.spec.ts": {
       "typescript(no-deprecated)": 1
     },
-    "e2e/sessions.spec.ts": {
-      "eslint(no-shadow)": 1
-    },
-    "e2e/stale-tab.spec.ts": {
-      "typescript(no-unsafe-return)": 2
-    },
-    "e2e/trigger-view.spec.ts": {
-      "typescript(no-unsafe-return)": 1
-    },
     "scripts/cd/changed-paths.mjs": {
       "eslint(no-console)": 1,
       "eslint(no-nested-ternary)": 1
