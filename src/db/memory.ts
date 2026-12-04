@@ -3540,9 +3540,23 @@ class MemoryDatabase implements Database {
     return run === undefined ? undefined : { stepRun: step, run };
   }
 
+  private terminalWriteAborted(
+    guard: Pick<TransitionAgentExecutionFields, "abortIf" | "abortIfPeerConnected">,
+  ): boolean {
+    if (guard.abortIf?.() === true) return true;
+    const peer = guard.abortIfPeerConnected;
+    if (peer === undefined) return false;
+    const daemon = this.daemons.get(peer.daemonId);
+    return (
+      daemon !== undefined &&
+      daemon.presence === "connected" &&
+      daemon.lastSeenAt.getTime() >= peer.seenSince.getTime()
+    );
+  }
+
   async completeWorkflowAgentExecution(input: WorkflowAgentCompletionInput) {
     const execution = this.readAgentExecution(input.executionId);
-    if (this.executionPayloadExpired(execution) || input.abortIf?.() === true)
+    if (this.executionPayloadExpired(execution) || this.terminalWriteAborted(input))
       return { execution: this.projectExecutionPayload(execution), transitioned: false };
     if (execution.workflowStepRunId === null) {
       return this.transitionAgentExecution(execution.id, input.executionStatus, {
@@ -5647,7 +5661,7 @@ class MemoryDatabase implements Database {
     fields: TransitionAgentExecutionFields = {},
   ): Promise<TransitionAgentExecutionResult> {
     const execution = this.readAgentExecution(id);
-    if (isTerminalAgentExecutionStatus(execution.status) || fields.abortIf?.() === true) {
+    if (isTerminalAgentExecutionStatus(execution.status) || this.terminalWriteAborted(fields)) {
       return { execution: this.projectExecutionPayload(execution), transitioned: false };
     }
     if (agentExecutionDeadlineConditionFailed(execution, fields.deadlineCondition)) {

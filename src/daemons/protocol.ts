@@ -93,6 +93,8 @@ export interface DaemonConnections {
   dispatchableDaemonIds(): readonly string[];
   /** Changes whenever the daemon becomes usable; absent means outages cannot be told apart. */
   usableEpoch?(daemonId: string): number;
+  /** True while this Hub holds a ready socket for the daemon, even one that cannot take runs. */
+  holdsSocket?(daemonId: string): boolean;
 }
 
 /** A durable daemon request may have succeeded before its acknowledgement was lost. */

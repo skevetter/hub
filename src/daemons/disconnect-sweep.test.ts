@@ -1,14 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DaemonRecord } from "../db/types.js";
+import { holdsPeerConnection, peerSeenSince } from "./disconnect-grace.js";
 import { DisconnectSweep, type Outage } from "./disconnect-sweep.js";
 
 const MINUTE = 60_000;
 const GRACE = 15 * MINUTE;
 const START = 1_000 * MINUTE;
 
-type Presence = Pick<DaemonRecord, "presence" | "disconnectedAt">;
+type Presence = Pick<DaemonRecord, "presence" | "disconnectedAt" | "lastSeenAt">;
 
-function fixture(daemonPresence: Presence = { presence: "connected", disconnectedAt: null }) {
+const connectedRow = (): Presence => ({
+  presence: "connected",
+  disconnectedAt: null,
+  lastSeenAt: new Date(START),
+});
+
+function fixture(daemonPresence: Presence = connectedRow()) {
   const executions = new Map<string, string | null>([
     ["first", "daemon"],
     ["second", "daemon"],
@@ -31,6 +38,7 @@ function fixture(daemonPresence: Presence = { presence: "connected", disconnecte
   const options = {
     database,
     hasConnection,
+    holdsPeerConnection: vi.fn<(daemonId: string, daemon: Presence) => boolean>(() => false),
     usableEpoch: () => epoch.value,
     failExecution,
     graceMs: GRACE,
@@ -147,7 +155,7 @@ describe("disconnected daemon sweep", () => {
     executions.set("unassigned", null);
     executions.set("missing", "missing");
     options.database.findDaemonById.mockImplementation(async (id) =>
-      id === "daemon" ? { presence: "connected", disconnectedAt: null } : undefined,
+      id === "daemon" ? connectedRow() : undefined,
     );
     const error = new Error("write failed");
     options.failExecution.mockRejectedValueOnce(error);
@@ -222,7 +230,7 @@ describe("disconnected daemon sweep", () => {
     options.database.findDaemonById.mockImplementation(async () => {
       if (!first) epoch.value += 1;
       first = false;
-      return { presence: "offline", disconnectedAt: new Date(START) };
+      return { presence: "offline", disconnectedAt: new Date(START), lastSeenAt: new Date(START) };
     });
     await sweep.sweep();
     expect(options.failExecution).not.toHaveBeenCalled();
@@ -240,7 +248,7 @@ describe("disconnected daemon sweep", () => {
     options.database.findDaemonById.mockImplementation(async () => {
       checks += 1;
       if (checks > 1) await gate;
-      return { presence: "connected", disconnectedAt: null };
+      return connectedRow();
     });
     const running = sweep.sweep();
     await vi.waitFor(() => expect(checks).toBe(3));
@@ -261,5 +269,107 @@ describe("disconnected daemon sweep", () => {
       "disconnect sweep failed",
     );
     expect(timers).toHaveLength(2);
+  });
+
+  it("never fails runs while a peer Hub holds the daemon, and restarts the grace when it lets go", async () => {
+    const { clock, options, sweep } = fixture();
+    options.holdsPeerConnection.mockReturnValue(true);
+    await sweep.sweep();
+    clock.now = START + 3 * GRACE;
+    await sweep.sweep();
+    expect(options.failExecution).not.toHaveBeenCalled();
+    expect(options.logger.warn).not.toHaveBeenCalled();
+
+    options.holdsPeerConnection.mockReturnValue(false);
+    await sweep.sweep();
+    clock.now = START + 4 * GRACE - 1;
+    await sweep.sweep();
+    expect(options.failExecution).not.toHaveBeenCalled();
+    clock.now = START + 4 * GRACE;
+    await sweep.sweep();
+    expect(options.failExecution).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips a run when a peer takes the daemon during its own check", async () => {
+    const { clock, options, sweep } = fixture();
+    await sweep.sweep();
+    clock.now = START + GRACE;
+    options.holdsPeerConnection.mockReturnValueOnce(false).mockReturnValue(true);
+    await sweep.sweep();
+    expect(options.logger.warn).toHaveBeenCalledOnce();
+    expect(options.failExecution).not.toHaveBeenCalled();
+  });
+});
+
+describe("two Hub machines sharing one database", () => {
+  function twoHubs(daemon: Presence) {
+    const clock = { now: START };
+    const executions = new Map([["run", "daemon"]]);
+    const database = {
+      findPendingAgentExecutions: async () =>
+        Array.from(executions, ([id, daemonId]) => ({ id, daemonId })),
+      findDaemonById: async () => daemon,
+    };
+    const hub = (holdsSocket: boolean) => {
+      const startedAt = START;
+      const failExecution = vi.fn(async (id: string, _outage: Outage) => {
+        executions.delete(id);
+      });
+      const sweep = new DisconnectSweep({
+        database,
+        hasConnection: () => holdsSocket,
+        holdsPeerConnection: (_id, row) =>
+          !holdsSocket && holdsPeerConnection(row, peerSeenSince(startedAt, clock.now)),
+        usableEpoch: () => 0,
+        failExecution,
+        graceMs: GRACE,
+        now: () => clock.now,
+        logger: { warn: vi.fn(), error: vi.fn() },
+        schedule: () => () => undefined,
+      });
+      return { sweep, failExecution };
+    };
+    return { clock, hubA: hub(true), hubB: hub(false) };
+  }
+
+  it("leaves a daemon connected to Hub A alone when Hub B sweeps past the grace period", async () => {
+    const daemon = connectedRow();
+    const { clock, hubA, hubB } = twoHubs(daemon);
+    for (let minute = 0; minute <= 3 * 15; minute += 1) {
+      clock.now = START + minute * MINUTE;
+      daemon.lastSeenAt = new Date(clock.now);
+      await hubA.sweep.sweep();
+      await hubB.sweep.sweep();
+    }
+    expect(hubA.failExecution).not.toHaveBeenCalled();
+    expect(hubB.failExecution).not.toHaveBeenCalled();
+  });
+
+  it("fails the runs once Hub A stops refreshing the row and the grace period passes", async () => {
+    const daemon = connectedRow();
+    const { clock, hubB } = twoHubs(daemon);
+    clock.now = START + MINUTE;
+    daemon.lastSeenAt = new Date(clock.now);
+    await hubB.sweep.sweep();
+
+    const lastRefresh = clock.now;
+    clock.now = lastRefresh + 4 * MINUTE;
+    await hubB.sweep.sweep();
+    clock.now = lastRefresh + 4 * MINUTE + GRACE - 1;
+    await hubB.sweep.sweep();
+    expect(hubB.failExecution).not.toHaveBeenCalled();
+
+    clock.now = lastRefresh + 4 * MINUTE + GRACE;
+    await hubB.sweep.sweep();
+    expect(hubB.failExecution).toHaveBeenCalledOnce();
+  });
+
+  it("treats a connected row from before this process started as no evidence", async () => {
+    const daemon: Presence = { ...connectedRow(), lastSeenAt: new Date(START - MINUTE) };
+    const { clock, hubB } = twoHubs(daemon);
+    await hubB.sweep.sweep();
+    clock.now = START + GRACE;
+    await hubB.sweep.sweep();
+    expect(hubB.failExecution).toHaveBeenCalledOnce();
   });
 });
