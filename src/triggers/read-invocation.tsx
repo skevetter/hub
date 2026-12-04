@@ -4,6 +4,7 @@ import { LoadingLine } from "../components/app/loading.js";
 import { Section } from "../components/app/section.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { webhookSettings } from "../webhooks/functions.js";
+import type { ManualAccess } from "./run-now-reason.js";
 import { WebhookInvocation } from "./webhook-card.js";
 import { WebhookKeys } from "./webhook-keys.js";
 
@@ -13,14 +14,14 @@ export function TriggerInvocation({
   manual,
   enabled,
   canManage,
-  runNowAvailable,
+  access,
 }: {
   organizationSlug: string;
   triggerName: string;
   manual: boolean;
   enabled: boolean;
   canManage: boolean;
-  runNowAvailable: boolean;
+  access: ManualAccess;
 }) {
   return (
     <>
@@ -30,7 +31,7 @@ export function TriggerInvocation({
             organizationSlug={organizationSlug}
             triggerName={triggerName}
             enabled={enabled}
-            runNowAvailable={runNowAvailable}
+            access={access}
           />
         ) : (
           <p>This trigger runs when its configured event arrives.</p>
@@ -51,12 +52,12 @@ function ManualInvocation({
   organizationSlug,
   triggerName,
   enabled,
-  runNowAvailable,
+  access,
 }: {
   organizationSlug: string;
   triggerName: string;
   enabled: boolean;
-  runNowAvailable: boolean;
+  access: ManualAccess;
 }) {
   const load = useServerFn(webhookSettings);
   const settings = useSnapshotQuery({
@@ -76,11 +77,7 @@ function ManualInvocation({
   }
   return (
     <>
-      <p>
-        {runNowAvailable
-          ? "Use Run now or send an authenticated webhook request."
-          : "Send an authenticated webhook request."}
-      </p>
+      <p>{invocationText(access, enabled)}</p>
       <WebhookInvocation
         baseUrl={settings.data.baseUrl}
         triggerName={triggerName}
@@ -89,4 +86,12 @@ function ManualInvocation({
       />
     </>
   );
+}
+
+function invocationText(access: ManualAccess, enabled: boolean): string {
+  if (access === "run-now") return "Use Run now or send an authenticated webhook request.";
+  if (access === "webhook") return "Send an authenticated webhook request.";
+  return enabled
+    ? "Run now and webhook requests are unavailable because no one is allowed to run this trigger."
+    : "Run now and webhook requests are unavailable while this trigger is off.";
 }

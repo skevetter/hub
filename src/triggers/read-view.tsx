@@ -24,7 +24,7 @@ import {
 } from "./read-runs.js";
 import { TriggerReadSteps } from "./read-steps.js";
 import { TriggerInvocation } from "./read-invocation.js";
-import { runNowBlockedReason } from "./run-now-reason.js";
+import { manualAccess, runNowBlockedReason } from "./run-now-reason.js";
 
 type Trigger = TriggerSnapshot["triggers"][number];
 type TriggerState = NonNullable<Parameters<typeof PageHeader>[0]["status"]>;
@@ -102,7 +102,11 @@ function TriggerReadView({
             manual={trigger.manual}
             enabled={trigger.enabled}
             canManage={canManage}
-            runNowAvailable={reason === null}
+            access={manualAccess({
+              enabled: trigger.enabled,
+              noCallers: trigger.noCallers,
+              reason,
+            })}
           />
         </div>
         <TriggerFacts trigger={trigger} />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runNowBlockedReason } from "./run-now-reason.js";
+import { manualAccess, runNowBlockedReason } from "./run-now-reason.js";
 
 const ready = {
   enabled: true,
@@ -77,5 +77,16 @@ describe("run now blocked reason", () => {
 
   it.each([true, false])("returns null for an available trigger for manager %s", (canManage) => {
     expect(runNowBlockedReason({ ...ready, canManage })).toBeNull();
+  });
+});
+
+describe("manual access", () => {
+  it.each([
+    [{ enabled: true, noCallers: false, reason: null }, "run-now"],
+    [{ enabled: true, noCallers: false, reason: "a script" }, "webhook"],
+    [{ enabled: false, noCallers: false, reason: "off" }, "none"],
+    [{ enabled: true, noCallers: true, reason: "nobody" }, "none"],
+  ] as const)("is decided by %j", (options, expected) => {
+    expect(manualAccess(options)).toBe(expected);
   });
 });

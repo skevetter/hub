@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { migrateLegacyBundle } from "./configuration/index.js";
+import { compileTriggerDocument, migrateLegacyBundle } from "./configuration/index.js";
 import { triggerRunFacts } from "./run-facts.js";
 
 const hub = `
@@ -50,7 +50,15 @@ ${run}
 `;
 }
 
-const AGENT_RUN = "  agent: { provider: codex }\n  prompt: Go";
+const AGENT_RUN = "  agent: { provider: codex, mode: full-access }\n  prompt: Go";
+const SCHEDULE =
+  '  schedule.tick:\n    recurrence: { start: "2026-01-01T09:00:00", rule: "FREQ=DAILY", timezone: UTC }';
+
+/** The facts of a document the save path accepts. */
+function singleRunFacts(yaml: string) {
+  compileTriggerDocument(yaml);
+  return triggerRunFacts("single_run", yaml);
+}
 
 describe("trigger run facts", () => {
   it.each([
@@ -85,10 +93,10 @@ describe("trigger run facts", () => {
 
   it("finds an empty manual audience beside another event, which is not manual only", () => {
     const yaml = singleRun(
-      "  github.push:\n    filters: { from_users: [octocat] }\n  manual.run:\n    filters: { from_users: [] }",
+      `${SCHEDULE}\n  manual.run:\n    filters: { from_users: [] }`,
       AGENT_RUN,
     );
-    assert.deepEqual(triggerRunFacts("single_run", yaml), {
+    assert.deepEqual(singleRunFacts(yaml), {
       manual: true,
       manualOnly: false,
       noCallers: true,
@@ -98,7 +106,7 @@ describe("trigger run facts", () => {
 
   it("reads a manual event that is built with a YAML merge key", () => {
     const yaml = singleRun("  manual.run:\n    <<: {}", AGENT_RUN);
-    assert.deepEqual(triggerRunFacts("single_run", yaml), {
+    assert.deepEqual(singleRunFacts(yaml), {
       manual: true,
       manualOnly: true,
       noCallers: false,
@@ -111,7 +119,7 @@ describe("trigger run facts", () => {
       "  manual.run:\n    filters: { from_users: [alice] }",
       "  script: echo ok",
     );
-    assert.deepEqual(triggerRunFacts("single_run", yaml), {
+    assert.deepEqual(singleRunFacts(yaml), {
       manual: true,
       manualOnly: true,
       noCallers: false,

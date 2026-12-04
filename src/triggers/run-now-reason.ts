@@ -42,3 +42,15 @@ export function runNowBlockedReason({
   }
   return null;
 }
+
+/** What a manual caller can use: the Run now button, only a webhook request, or neither. */
+export type ManualAccess = "run-now" | "webhook" | "none";
+
+export function manualAccess(options: {
+  enabled: boolean;
+  noCallers: boolean;
+  reason: string | null;
+}): ManualAccess {
+  if (options.reason === null) return "run-now";
+  return options.enabled && !options.noCallers ? "webhook" : "none";
+}
