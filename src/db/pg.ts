@@ -2420,23 +2420,12 @@ class PgDatabase implements Database {
     );
   }
 
-  async recordDaemonClose(
-    id: string,
-    connectionId: string | undefined,
-    alternateConnectionIds: readonly string[],
-    close: DaemonCloseInfo,
-  ): Promise<void> {
+  async recordDaemonClose(id: string, connectionId: string, close: DaemonCloseInfo): Promise<void> {
     await query(
       this.pool,
-      `with candidate_owner as materialized (
-         select id, connection_id from daemons where id = $1 for update
-       )
-       update daemons set last_close_code = $4, last_close_reason = $5
-       from candidate_owner
-       where daemons.id = candidate_owner.id
-         and (candidate_owner.connection_id is not distinct from $2
-           or candidate_owner.connection_id = any($3::uuid[]))`,
-      [id, connectionId ?? null, alternateConnectionIds, close.code, close.reason],
+      `update daemons set last_close_code = $3, last_close_reason = $4
+       where id = $1 and connection_id = $2`,
+      [id, connectionId, close.code, close.reason],
     );
   }
 

@@ -5203,17 +5203,10 @@ class MemoryDatabase implements Database {
       });
     });
   }
-  async recordDaemonClose(
-    id: string,
-    connectionId: string | undefined,
-    alternateConnectionIds: readonly string[],
-    close: DaemonCloseInfo,
-  ) {
+  async recordDaemonClose(id: string, connectionId: string, close: DaemonCloseInfo) {
     return this.withAdvisoryLock(interactiveSessionLock, async () => {
       const value = this.daemons.get(id);
-      if (!value) return;
-      const owner = this.daemonConnectionIds.get(id);
-      if (!matchesPresenceOwner(owner, connectionId, alternateConnectionIds)) return;
+      if (!value || this.daemonConnectionIds.get(id) !== connectionId) return;
       this.daemons.set(id, { ...value, lastCloseCode: close.code, lastCloseReason: close.reason });
     });
   }

@@ -37,7 +37,7 @@ it("shows the recorded close on an offline daemon card only", () => {
   const closed: BrowserDaemon = {
     ...offline,
     lastCloseCode: 1006,
-    lastCloseReason: "unrecognized",
+    lastCloseReason: "peer",
   };
   const render = (value: BrowserDaemon) =>
     renderToStaticMarkup(

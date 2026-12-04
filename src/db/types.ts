@@ -1777,12 +1777,7 @@ export interface Database
     connectionId?: string,
     alternateConnectionIds?: readonly string[],
   ): Promise<void>;
-  recordDaemonClose(
-    id: string,
-    connectionId: string | undefined,
-    alternateConnectionIds: readonly string[],
-    close: DaemonCloseInfo,
-  ): Promise<void>;
+  recordDaemonClose(id: string, connectionId: string, close: DaemonCloseInfo): Promise<void>;
   setDaemonVersion(id: string, version: string | null): Promise<void>;
   setDaemonPermissions(id: string, permissions: string[]): Promise<DaemonRecord | undefined>;
   revokeDaemon(id: string): Promise<boolean>;
