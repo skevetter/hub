@@ -837,14 +837,27 @@ it("reads spool settings with safe positive caps and a default-on switch", () =>
   );
 });
 
+const timerWaiters = new WeakMap<number[], Array<() => void>>();
+
+// The test runner shares one process across files, so any other code can call the global
+// setTimeout while it is faked. Only timers the replayer schedules are recorded.
+function scheduledByReplayer(): boolean {
+  return new Error("timer origin").stack?.includes("webhook-replay") === true;
+}
+
 function captureTimers() {
   const realTimeout = globalThis.setTimeout;
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   const fakeTimeout = globalThis.setTimeout;
   const delays: number[] = [];
+  const waiters: Array<() => void> = [];
+  timerWaiters.set(delays, waiters);
   globalThis.setTimeout = new Proxy(fakeTimeout, {
     apply(target, receiver: unknown, args: unknown[]): unknown {
-      if (typeof args[1] === "number") delays.push(args[1]);
+      if (typeof args[1] === "number" && scheduledByReplayer()) {
+        delays.push(args[1]);
+        for (const wake of waiters.splice(0)) wake();
+      }
       return Reflect.apply(target, receiver, args);
     },
   });
@@ -857,7 +870,10 @@ function captureTimers() {
 }
 
 async function expectTimer(clock: number[], index: number, delay: number) {
-  await vi.waitFor(() => assert.equal(clock[index], delay));
+  while (clock.length <= index) {
+    await new Promise<void>((wake) => timerWaiters.get(clock)?.push(wake));
+  }
+  assert.equal(clock[index], delay);
 }
 
 async function fixture(
