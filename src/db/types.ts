@@ -319,8 +319,15 @@ export interface DaemonRecord {
   connectedAt: Date | null;
   disconnectedAt: Date | null;
   daemonVersion: string | null;
+  lastCloseCode: number | null;
+  lastCloseReason: string | null;
   lastSeenAt: Date;
   createdAt: Date;
+}
+
+export interface DaemonCloseInfo {
+  code: number;
+  reason: string;
 }
 
 export interface DaemonSlugConflict {
@@ -1769,6 +1776,12 @@ export interface Database
     presence: "offline" | "connected",
     connectionId?: string,
     alternateConnectionIds?: readonly string[],
+  ): Promise<void>;
+  recordDaemonClose(
+    id: string,
+    connectionId: string | undefined,
+    alternateConnectionIds: readonly string[],
+    close: DaemonCloseInfo,
   ): Promise<void>;
   setDaemonVersion(id: string, version: string | null): Promise<void>;
   setDaemonPermissions(id: string, permissions: string[]): Promise<DaemonRecord | undefined>;

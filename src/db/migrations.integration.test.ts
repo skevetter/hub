@@ -44,6 +44,7 @@ const DAEMON_VERSION_MIGRATION = "0071_daemon_version";
 const TERMINAL_NOTIFICATION_RETRIES_MIGRATION = "0072_terminal_notification_retries";
 const WORKFLOW_WORKER_LOAD_MIGRATION = "0073_workflow_worker_load";
 const DAEMON_CONNECTION_ID_MIGRATION = "0074_daemon_connection_id";
+const DAEMON_LAST_CLOSE_MIGRATION = "0075_daemon_last_close";
 const LINEAR_RUN_REPLIES_WHEN = 1795305193694;
 const migrationJournalSchema = z.object({
   entries: z.array(
@@ -135,6 +136,7 @@ describe("database migration application", () => {
           [72, TERMINAL_NOTIFICATION_RETRIES_MIGRATION],
           [73, WORKFLOW_WORKER_LOAD_MIGRATION],
           [74, DAEMON_CONNECTION_ID_MIGRATION],
+          [75, DAEMON_LAST_CLOSE_MIGRATION],
         ],
       );
       const baseline = (await journal()).rows;
@@ -192,6 +194,7 @@ describe("database migration application", () => {
         { hash: await migrationHash(TERMINAL_NOTIFICATION_RETRIES_MIGRATION) },
         { hash: await migrationHash(WORKFLOW_WORKER_LOAD_MIGRATION) },
         { hash: await migrationHash(DAEMON_CONNECTION_ID_MIGRATION) },
+        { hash: await migrationHash(DAEMON_LAST_CLOSE_MIGRATION) },
       ]);
       const [definition] = (await index(triggerIndex)).rows;
       assert.ok(definition);
@@ -287,6 +290,8 @@ describe("database migration application", () => {
       assert.equal(workerLoad?.tag, WORKFLOW_WORKER_LOAD_MIGRATION);
       const daemonConnectionId = (await readMigrationJournal()).entries[74];
       assert.equal(daemonConnectionId?.tag, DAEMON_CONNECTION_ID_MIGRATION);
+      const daemonLastClose = (await readMigrationJournal()).entries[75];
+      assert.equal(daemonLastClose?.tag, DAEMON_LAST_CLOSE_MIGRATION);
       const upgraded = [
         ...baseline,
         {
@@ -316,6 +321,10 @@ describe("database migration application", () => {
         {
           hash: await migrationHash(DAEMON_CONNECTION_ID_MIGRATION),
           created_at: String(daemonConnectionId.when),
+        },
+        {
+          hash: await migrationHash(DAEMON_LAST_CLOSE_MIGRATION),
+          created_at: String(daemonLastClose.when),
         },
       ];
       await runtime.migrate();
@@ -574,7 +583,7 @@ describe("database migration application", () => {
         url,
         "select hash from drizzle.__drizzle_migrations order by id",
       );
-      assert.equal(migrated.rowCount, baseline.rows.length + 16);
+      assert.equal(migrated.rowCount, baseline.rows.length + 17);
       assert.deepEqual(migrated.rows, [
         ...baseline.rows,
         { hash: createHash("sha256").update(receiptMigration).digest("hex") },
@@ -593,6 +602,7 @@ describe("database migration application", () => {
         { hash: await migrationHash(TERMINAL_NOTIFICATION_RETRIES_MIGRATION) },
         { hash: await migrationHash(WORKFLOW_WORKER_LOAD_MIGRATION) },
         { hash: await migrationHash(DAEMON_CONNECTION_ID_MIGRATION) },
+        { hash: await migrationHash(DAEMON_LAST_CLOSE_MIGRATION) },
       ]);
       assert.deepEqual(
         (await poolQuery(url, "select home_checklist_completed_at from organization")).rows,
@@ -777,6 +787,7 @@ describe("database migration application", () => {
       { hash: await migrationHash(TERMINAL_NOTIFICATION_RETRIES_MIGRATION) },
       { hash: await migrationHash(WORKFLOW_WORKER_LOAD_MIGRATION) },
       { hash: await migrationHash(DAEMON_CONNECTION_ID_MIGRATION) },
+      { hash: await migrationHash(DAEMON_LAST_CLOSE_MIGRATION) },
     ]);
     assert.deepEqual(
       (

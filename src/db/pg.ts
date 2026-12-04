@@ -126,6 +126,7 @@ import type {
   DroppedEventPageRequest,
   EnrollDaemonInput,
   EnrollmentTokenRecord,
+  DaemonCloseInfo,
   DaemonRecord,
   CliAuthorizationRecord,
   CliAuthorizationDecisionInput,
@@ -2416,6 +2417,26 @@ class PgDatabase implements Database {
       this.pool,
       `update daemons set presence = 'offline', connection_id = null, disconnected_at = now() where id = $1 and connection_id is not distinct from $2`,
       [id, connectionId ?? null],
+    );
+  }
+
+  async recordDaemonClose(
+    id: string,
+    connectionId: string | undefined,
+    alternateConnectionIds: readonly string[],
+    close: DaemonCloseInfo,
+  ): Promise<void> {
+    await query(
+      this.pool,
+      `with candidate_owner as materialized (
+         select id, connection_id from daemons where id = $1 for update
+       )
+       update daemons set last_close_code = $4, last_close_reason = $5
+       from candidate_owner
+       where daemons.id = candidate_owner.id
+         and (candidate_owner.connection_id is not distinct from $2
+           or candidate_owner.connection_id = any($3::uuid[]))`,
+      [id, connectionId ?? null, alternateConnectionIds, close.code, close.reason],
     );
   }
 
@@ -6206,6 +6227,8 @@ interface DaemonRow extends QueryRow {
   connected_at: Date | null;
   disconnected_at: Date | null;
   daemon_version: string | null;
+  last_close_code: number | null;
+  last_close_reason: string | null;
   last_seen_at: Date;
   created_at: Date;
 }
@@ -6251,6 +6274,8 @@ function toDaemon(row: DaemonRow): DaemonRecord {
     connectedAt: row.connected_at,
     disconnectedAt: row.disconnected_at,
     daemonVersion: row.daemon_version,
+    lastCloseCode: row.last_close_code,
+    lastCloseReason: row.last_close_reason,
     lastSeenAt: row.last_seen_at,
     createdAt: row.created_at,
   };

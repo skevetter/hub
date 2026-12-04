@@ -1,5 +1,6 @@
 import { DaemonAgents, DaemonFrameNotSentError } from "./agents/index.js";
 import { daemonVersionFrom } from "./version.js";
+import { OfflineWatches } from "./offline-watches.js";
 import { DaemonTerminals } from "./terminals/index.js";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
@@ -8,7 +9,7 @@ import { WebSocket, WebSocketServer, type RawData } from "ws";
 import type { z } from "zod";
 import type { Logger } from "pino";
 import type { CompiledAgent } from "../config/compiler.js";
-import type { Database, DaemonRecord } from "../db/types.js";
+import type { Database, DaemonCloseInfo, DaemonRecord } from "../db/types.js";
 import { reportFailure, type FailureKind } from "../failures/index.js";
 import { logger as defaultLogger } from "../logger.js";
 import {
@@ -66,6 +67,7 @@ interface ActiveSocket {
   providerSnapshotSupported: boolean;
   acceptedAt: number;
   heartbeatExpired: boolean;
+  intentionalClose: boolean;
   stopHeartbeat: () => void;
 }
 
@@ -79,6 +81,8 @@ const DAEMON_REQUEST_DEADLINE_MS = 20_000;
 // daemon version without application support.
 const DAEMON_PING_INTERVAL_MS = 30_000;
 const DAEMON_PONG_TIMEOUT_MS = 90_000;
+const DAEMON_OFFLINE_WARNING_MS = 10 * 60_000;
+const HEARTBEAT_CLOSE_REASON = "heartbeat timeout";
 // Close reasons are peer-supplied text, so only reasons Hub itself sends are logged verbatim.
 const LOGGED_CLOSE_REASONS: ReadonlySet<string> = new Set([
   "",
@@ -110,11 +114,12 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   >();
   private generation = 0;
   private readonly usableEpochs = new Map<string, number>();
+  private readonly offlineWatches = new OfflineWatches(DAEMON_OFFLINE_WARNING_MS);
 
   constructor(
     private readonly database: Pick<
       Database,
-      "setDaemonPresence" | "setDaemonVersion" | "touchDaemon"
+      "setDaemonPresence" | "setDaemonVersion" | "touchDaemon" | "recordDaemonClose"
     >,
     private readonly clock: DaemonClock = systemDaemonClock,
     private readonly failureLogger: Pick<Logger, "info" | "warn" | "error"> = defaultLogger,
@@ -166,6 +171,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       providerSnapshotSupported: false,
       acceptedAt: performance.now(),
       heartbeatExpired: false,
+      intentionalClose: false,
       stopHeartbeat: () => undefined,
     };
     active.stopHeartbeat = startHeartbeat(socket, () => {
@@ -183,8 +189,12 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     if (this.active.get(daemonId)?.generation !== active.generation) return;
     this.active.delete(daemonId);
     this.rejectGeneration(daemonId, active.generation);
-    const write = this.queuePresence(daemonId, () => this.writeOffline(daemonId));
+    const close = closeInfo(active, code, reason);
+    const write = this.queuePresence(daemonId, () => this.writeOffline(daemonId, close));
     void write.catch((error: unknown) => this.report(error, "daemon.presence.offline", daemonId));
+    if (!active.intentionalClose) {
+      this.offlineWatches.start(daemonId, () => this.warnOffline(daemonId, close));
+    }
     for (const handler of this.disconnectedHandlers) {
       this.observeHandler(() => handler(active.daemon), "daemon.disconnected.handler", daemonId);
     }
@@ -280,6 +290,8 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     const active = this.active.get(daemonId);
     if (active === undefined) return;
     active.ready = false;
+    active.intentionalClose = true;
+    this.offlineWatches.clear(daemonId);
     active.agents.close();
     active.terminals.close();
     active.socket.close(4403, "revoked");
@@ -288,6 +300,8 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   async stop(): Promise<void> {
     const writes = new Set(this.presenceWrites);
     this.presenceDrains.add(writes);
+    for (const active of this.active.values()) active.intentionalClose = true;
+    this.offlineWatches.clearAll();
     try {
       const sockets = await Promise.allSettled(
         [...this.active.values()].map((active) => this.closeForShutdown(active)),
@@ -491,6 +505,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   private markReady(active: ActiveSocket, info?: { version: string | null }): void {
     if (active.ready) return;
     active.ready = true;
+    this.offlineWatches.clear(active.daemon.id);
     if (isDispatchable(active)) this.bumpUsableEpoch(active.daemon.id);
     const { id } = active.daemon;
     // Wait for the replaced socket's connected write so two writes for one daemon cannot land
@@ -535,8 +550,41 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     return undefined;
   }
 
-  private async writeOffline(daemonId: string): Promise<void> {
+  private warnOffline(daemonId: string, close: DaemonCloseInfo): void {
+    this.failureLogger.warn(
+      {
+        operation: "daemon.offline.prolonged",
+        component: "daemons",
+        daemonId,
+        offlineMs: DAEMON_OFFLINE_WARNING_MS,
+        closeCode: close.code,
+        closeReason: close.reason,
+      },
+      "daemon offline for more than 10 minutes",
+    );
+  }
+
+  private async recordClose(
+    daemonId: string,
+    owners: { confirmed?: string; uncertain: Set<string> } | undefined,
+    close: DaemonCloseInfo,
+  ): Promise<void> {
+    try {
+      await this.database.recordDaemonClose(
+        daemonId,
+        owners?.confirmed,
+        owners === undefined ? [] : [...owners.uncertain],
+        close,
+      );
+    } catch (error) {
+      // Presence must still go offline when the close details cannot be stored.
+      this.report(error, "daemon.presence.close", daemonId);
+    }
+  }
+
+  private async writeOffline(daemonId: string, close: DaemonCloseInfo): Promise<void> {
     const owners = this.presenceOwners.get(daemonId);
+    await this.recordClose(daemonId, owners, close);
     // A commit acknowledgement can be lost after PostgreSQL changed the owner.
     if (owners !== undefined && owners.uncertain.size > 0) {
       await this.database.setDaemonPresence(daemonId, "offline", owners.confirmed, [
@@ -729,6 +777,13 @@ function startHeartbeat(socket: WebSocket, onExpired: () => void): () => void {
     clearInterval(pings);
     clearTimeout(deadline);
     socket.off("pong", pong);
+  };
+}
+
+function closeInfo(active: ActiveSocket, code: number, reason: Buffer): DaemonCloseInfo {
+  return {
+    code,
+    reason: active.heartbeatExpired ? HEARTBEAT_CLOSE_REASON : loggedCloseReason(reason),
   };
 }
 

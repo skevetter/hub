@@ -1417,6 +1417,8 @@ function daemonRecord(): DaemonRecord {
     connectedAt: now,
     disconnectedAt: null,
     daemonVersion: null,
+    lastCloseCode: null,
+    lastCloseReason: null,
     lastSeenAt: now,
     createdAt: now,
   };

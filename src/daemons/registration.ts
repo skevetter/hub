@@ -258,6 +258,8 @@ function daemonSummary(daemon: DaemonRecord) {
     presence: daemon.presence,
     connectedAt: daemon.connectedAt?.toISOString() ?? null,
     daemonVersion: daemon.daemonVersion,
+    lastCloseCode: daemon.lastCloseCode,
+    lastCloseReason: daemon.lastCloseReason,
     lastSeenAt: daemon.lastSeenAt.toISOString(),
     registeredAt: daemon.createdAt.toISOString(),
     permissions: daemon.permissions,

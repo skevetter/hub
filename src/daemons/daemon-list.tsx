@@ -137,6 +137,8 @@ export function DaemonDevice({
         lastSeenAt={daemon.lastSeenAt}
         connectedAt={daemon.connectedAt}
         version={daemon.daemonVersion}
+        closeCode={daemon.lastCloseCode}
+        closeReason={daemon.lastCloseReason}
         details={details}
         actions={actions}
       />

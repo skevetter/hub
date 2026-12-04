@@ -13,6 +13,8 @@ const daemonSchema = z.object({
   presence: z.enum(["offline", "connected"]),
   connectedAt: z.iso.datetime().nullable(),
   daemonVersion: z.string().nullable(),
+  lastCloseCode: z.number().int().nullable(),
+  lastCloseReason: z.string().nullable(),
   lastSeenAt: z.iso.datetime(),
   registeredAt: z.iso.datetime(),
   permissions: z.array(z.string()),

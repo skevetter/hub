@@ -43,6 +43,67 @@ describe.each(["memory", "PostgreSQL"])("%s daemon presence", (backend) => {
     daemonId = await enrollDaemon(database, organizationId);
   });
 
+  it("records the last close only for the current connection", async () => {
+    const older = randomUUID();
+    const current = randomUUID();
+    await database.setDaemonPresence(daemonId, "connected", older);
+    await database.setDaemonPresence(daemonId, "connected", current);
+
+    await database.recordDaemonClose(daemonId, older, [], {
+      code: 1006,
+      reason: "unrecognized",
+    });
+    const ignored = await database.findDaemonById(daemonId);
+    assert.equal(ignored?.lastCloseCode, null);
+    assert.equal(ignored?.lastCloseReason, null);
+
+    await database.recordDaemonClose(daemonId, current, [], {
+      code: 1001,
+      reason: "server shutdown",
+    });
+    const recorded = await database.findDaemonById(daemonId);
+    assert.equal(recorded?.lastCloseCode, 1001);
+    assert.equal(recorded?.lastCloseReason, "server shutdown");
+    assert.equal(recorded?.presence, "connected");
+  });
+
+  it("records a close for a candidate owner whose commit was not acknowledged", async () => {
+    const former = randomUUID();
+    const possible = randomUUID();
+    await database.setDaemonPresence(daemonId, "connected", possible);
+
+    await database.recordDaemonClose(daemonId, former, [possible], {
+      code: 1006,
+      reason: "",
+    });
+
+    const record = await database.findDaemonById(daemonId);
+    assert.equal(record?.lastCloseCode, 1006);
+    assert.equal(record?.lastCloseReason, "");
+  });
+
+  it("keeps the last close through a reconnect and a late stale close", async () => {
+    const first = randomUUID();
+    const second = randomUUID();
+    await database.setDaemonPresence(daemonId, "connected", first);
+    await database.recordDaemonClose(daemonId, first, [], {
+      code: 1006,
+      reason: "unrecognized",
+    });
+    await database.setDaemonPresence(daemonId, "offline", first);
+    await database.setDaemonPresence(daemonId, "connected", second);
+
+    await database.recordDaemonClose(daemonId, first, [], {
+      code: 4001,
+      reason: "replaced",
+    });
+
+    const record = await database.findDaemonById(daemonId);
+    assert.equal(record?.presence, "connected");
+    assert.equal(record?.lastCloseCode, 1006);
+    assert.equal(record?.lastCloseReason, "unrecognized");
+  });
+
   it("ignores a late close from an older connection after reconnect", async () => {
     const older = randomUUID();
     const current = randomUUID();

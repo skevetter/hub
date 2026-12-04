@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, it, vi } from "vitest";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
-import type { DaemonRecord, Database } from "../db/types.js";
+import type { DaemonCloseInfo, DaemonRecord, Database } from "../db/types.js";
 import { classifyFailure } from "../failures/index.js";
 import { HubDaemonHelloSchema } from "../hub/protocol.js";
 import { createLogger } from "../logger.js";
@@ -35,6 +35,14 @@ describe("daemon socket deadlines", () => {
     return socket;
   }
 
+  function closableSocket(): WebSocket {
+    const socket = unopenedSocket();
+    vi.spyOn(socket, "close").mockImplementation(() => {
+      socket.emit("close", 1001, Buffer.alloc(0));
+    });
+    return socket;
+  }
+
   function setup(closeImmediately: boolean) {
     const now = new Date();
     const daemon: DaemonRecord = {
@@ -52,6 +60,8 @@ describe("daemon socket deadlines", () => {
       connectedAt: now,
       disconnectedAt: null,
       daemonVersion: null,
+      lastCloseCode: null,
+      lastCloseReason: null,
       lastSeenAt: now,
       createdAt: now,
     };
@@ -60,8 +70,14 @@ describe("daemon socket deadlines", () => {
     const setDaemonVersion = vi.fn(
       async (_id: string, _version: string | null): Promise<void> => undefined,
     );
+    const recordDaemonClose = vi.fn<Database["recordDaemonClose"]>(async () => undefined);
     const registry = new ActiveDaemonRegistry(
-      { touchDaemon: async () => undefined, setDaemonVersion, setDaemonPresence },
+      {
+        touchDaemon: async () => undefined,
+        setDaemonVersion,
+        setDaemonPresence,
+        recordDaemonClose,
+      },
       undefined,
       createLogger(stream),
     );
@@ -82,6 +98,7 @@ describe("daemon socket deadlines", () => {
       stream,
       setDaemonPresence,
       setDaemonVersion,
+      recordDaemonClose,
     };
   }
 
@@ -147,6 +164,113 @@ describe("daemon socket deadlines", () => {
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(setDaemonVersion.mock.calls, [[daemon.id, input.stored]]);
     await registry.stop();
+  });
+
+  it("records the close code and an allowlisted reason for the current connection only", async () => {
+    const { registry, daemon, socket, setDaemonPresence, recordDaemonClose } = setup(true);
+    const current = unopenedSocket();
+    registry.accept(daemon, current, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
+    const currentId = z.uuid().parse(setDaemonPresence.mock.calls[0]?.[2]);
+
+    socket.emit("close", 1006, Buffer.from("replaced"));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(recordDaemonClose.mock.calls.length, 0);
+
+    current.emit("close", 1006, Buffer.from("secret-token-value"));
+    await registry.stop();
+    assert.deepEqual(recordDaemonClose.mock.calls, [
+      [daemon.id, currentId, [], { code: 1006, reason: "unrecognized" }],
+    ]);
+    assert.equal(
+      JSON.stringify(recordDaemonClose.mock.calls).includes("secret-token-value"),
+      false,
+    );
+    const [recordOrder] = recordDaemonClose.mock.invocationCallOrder;
+    const offlineOrder = setDaemonPresence.mock.invocationCallOrder[1];
+    assert(recordOrder !== undefined && offlineOrder !== undefined && recordOrder < offlineOrder);
+  });
+
+  it("keeps a Hub-sent close reason and still goes offline when storing the close fails", async () => {
+    const { registry, daemon, setDaemonPresence, recordDaemonClose, stream } = setup(true);
+    const current = unopenedSocket();
+    registry.accept(daemon, current, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
+    recordDaemonClose.mockRejectedValueOnce(new Error("close write failed"));
+
+    current.emit("close", 4403, Buffer.from("revoked"));
+    await registry.stop();
+
+    assert.equal(recordDaemonClose.mock.calls[0]?.[3].reason, "revoked");
+    assert.equal(setDaemonPresence.mock.calls.at(-1)?.[1], "offline");
+    assert.deepEqual(
+      stream.failures().map((record) => record["operation"]),
+      ["daemon.presence.close"],
+    );
+  });
+
+  describe("offline warning", () => {
+    async function persistRevocation(): Promise<boolean> {
+      return true;
+    }
+
+    function offlineWarnings(stream: FailureLogStream) {
+      return stream
+        .records()
+        .filter((record) => record["operation"] === "daemon.offline.prolonged");
+    }
+
+    it("warns once per offline period, even after failed reconnects", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, socket, stream } = setup(true);
+      socket.emit("close", 1006, Buffer.alloc(0));
+      await vi.advanceTimersByTimeAsync(599_999);
+      assert.equal(offlineWarnings(stream).length, 0);
+      await vi.advanceTimersByTimeAsync(1);
+      const [warning] = offlineWarnings(stream);
+      assert.equal(warning?.["daemonId"], daemon.id);
+      assert.equal(warning?.["closeCode"], 1006);
+      assert.equal(warning?.["level"], 40);
+
+      const failedReconnect = closableSocket();
+      registry.accept(daemon, failedReconnect);
+      failedReconnect.emit("close", 1006, Buffer.alloc(0));
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      assert.equal(offlineWarnings(stream).length, 1);
+
+      const recovered = closableSocket();
+      registry.accept(daemon, recovered, "legacy");
+      await vi.advanceTimersByTimeAsync(0);
+      recovered.emit("close", 1001, Buffer.alloc(0));
+      await vi.advanceTimersByTimeAsync(600_000);
+      assert.equal(offlineWarnings(stream).length, 2);
+      await registry.stop();
+    });
+
+    it("does not warn when the daemon connects within ten minutes", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, socket, stream } = setup(true);
+      socket.emit("close", 1006, Buffer.alloc(0));
+      await vi.advanceTimersByTimeAsync(300_000);
+      registry.accept(daemon, closableSocket(), "legacy");
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      assert.equal(offlineWarnings(stream).length, 0);
+      await registry.stop();
+    });
+
+    it("does not warn after a revocation or a Hub shutdown", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream } = setup(true);
+      await registry.revoke(daemon, persistRevocation);
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      assert.equal(offlineWarnings(stream).length, 0);
+
+      registry.accept(daemon, closableSocket(), "legacy");
+      await vi.advanceTimersByTimeAsync(0);
+      await registry.stop();
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      assert.equal(offlineWarnings(stream).length, 0);
+    });
   });
 
   it("reports a disconnect once per socket generation and ignores a replaced socket", async () => {
@@ -705,6 +829,9 @@ describe("daemon socket deadlines", () => {
     else await registry.stop();
 
     await rejected;
+    // Only the offline warning timer may outlive a disconnect, and stop clears it.
+    assert.equal(vi.getTimerCount(), event === "disconnect" ? 1 : 0);
+    await registry.stop();
     assert.equal(vi.getTimerCount(), 0);
   });
 });
@@ -743,6 +870,8 @@ describe("daemon socket protocol negotiation", () => {
         connectedAt: null,
         disconnectedAt: null,
         daemonVersion: null,
+        lastCloseCode: null,
+        lastCloseReason: null,
         lastSeenAt: now,
         createdAt: now,
       };
@@ -750,6 +879,7 @@ describe("daemon socket protocol negotiation", () => {
         touchDaemon: async () => undefined,
         setDaemonVersion: async () => undefined,
         setDaemonPresence: async () => undefined,
+        recordDaemonClose: async () => undefined,
       });
       const server = createServer();
       const handleUpgrade = createDaemonUpgradeHandler(
@@ -1059,17 +1189,23 @@ describe("daemon socket heartbeat", () => {
       connectedAt: null,
       disconnectedAt: null,
       daemonVersion: null,
+      lastCloseCode: null,
+      lastCloseReason: null,
       lastSeenAt: now,
       createdAt: now,
     };
     const stream = new FailureLogStream();
     const presence: string[] = [];
+    const closes: DaemonCloseInfo[] = [];
     const registry = new ActiveDaemonRegistry(
       {
         touchDaemon: async () => undefined,
         setDaemonVersion: async () => undefined,
         setDaemonPresence: async (_id, value) => {
           presence.push(value);
+        },
+        recordDaemonClose: async (_id, _connectionId, _alternates, close) => {
+          closes.push(close);
         },
       },
       undefined,
@@ -1116,7 +1252,7 @@ describe("daemon socket heartbeat", () => {
     const ready = new Promise<void>((resolve) => registry.onConnected(() => resolve()));
     registry.accept(daemon, socket, options.sessionProtocol);
     await ready;
-    return { registry, daemon, client, socket, pings, presence, stream, clientClosed };
+    return { registry, daemon, client, socket, pings, presence, closes, stream, clientClosed };
   }
 
   async function heartbeatAnswered(socket: WebSocket): Promise<void> {
@@ -1162,7 +1298,7 @@ describe("daemon socket heartbeat", () => {
   });
 
   it("terminates a daemon that stops answering pings after 90 seconds and logs the close", async () => {
-    const { registry, daemon, client, socket, pings, presence, stream, clientClosed } =
+    const { registry, daemon, client, socket, pings, presence, closes, stream, clientClosed } =
       await connectDaemon({
         autoPong: false,
         sessionProtocol: "session-v1",
@@ -1182,6 +1318,7 @@ describe("daemon socket heartbeat", () => {
     assert.notEqual(socket.readyState, WebSocket.OPEN);
     assert.equal(await clientClosed, 1006);
     await vi.waitFor(() => assert.deepEqual(presence, ["connected", "offline"]));
+    assert.deepEqual(closes, [{ code: 1006, reason: "heartbeat timeout" }]);
     assert.equal(registry.connection(daemon.id), undefined);
     const [record, ...rest] = closeRecords(stream);
     assert.deepEqual(rest, []);
