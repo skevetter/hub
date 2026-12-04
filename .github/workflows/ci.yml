@@ -254,6 +254,15 @@ jobs:
         env:
           SHARD: ${{ matrix.index }}/${{ strategy.job-total }}
         run: npm run test:e2e:browser -- --shard "$SHARD"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: browser-traces-${{ matrix.index }}-attempt-${{ github.run_attempt }}
+          path: |
+            test-results/**
+            !test-results/port-leases/**
+          retention-days: 7
+          if-no-files-found: warn
 
   hub-e2e:
     name: hub-e2e
