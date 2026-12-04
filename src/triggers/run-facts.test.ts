@@ -98,6 +98,23 @@ run:
     });
   });
 
+  it("reads a manual event that is built with a YAML merge key", () => {
+    const yaml = `name: merged
+on:
+  manual.run:
+    <<: {}
+run:
+  target: { daemon: devbox, cwd: /workspace }
+  agent: { provider: codex }
+  prompt: Go
+`;
+    assert.deepEqual(triggerRunFacts("single_run", yaml), {
+      manual: true,
+      noCallers: false,
+      runsScript: false,
+    });
+  });
+
   it("does not flag a manual event that allows callers", () => {
     const yaml = `name: one
 on:

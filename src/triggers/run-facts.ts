@@ -1,7 +1,6 @@
 import { load } from "js-yaml";
-import { parseDocument } from "yaml";
 import { z } from "zod";
-import { TriggerDocumentSchema } from "./configuration/schema.js";
+import { parseTriggerDocument } from "./configuration/document.js";
 import { triggerStepsView } from "./step-view.js";
 
 /** What the Run now action needs to know about a trigger's active revision. */
@@ -52,8 +51,7 @@ function singleRunFacts(yaml: string): TriggerRunFacts {
   const steps = triggerStepsView(yaml);
   const runsScript = steps.status === "ready" && steps.steps.some(({ kind }) => kind === "script");
   try {
-    const parsed = TriggerDocumentSchema.safeParse(parseDocument(yaml).toJS());
-    const event = parsed.success ? parsed.data.on["manual.run"] : undefined;
+    const event = parseTriggerDocument(yaml).on["manual.run"];
     return {
       manual: event !== undefined,
       noCallers: event?.filters?.from_users?.length === 0,
