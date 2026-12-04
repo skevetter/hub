@@ -6,6 +6,8 @@
 
 - `GET /health/slack` reports the aggregate Slack Socket Mode delivery state and any reason code without exposing app or connection details.
 
+- Hub buffers verified GitHub App webhooks when PostgreSQL is starting, out of connections, or otherwise unavailable. It replays them only for the same App and counts other intake failures at most once per minute before quarantine. See [GitHub App webhook buffering](docs/webhooks.md#github-app-webhook-buffering).
+
 - Optional interactive session runtime lets Hub start and steer agents on enrolled Paseo daemons, queue messages, and reconnect to the existing agent after a restart. It is off by default. See [interactive sessions](docs/interactive-sessions.md) for settings and message retention.
 
 - Optional run timeline capture records redacted lifecycle and tool events, persisted step outcomes, and sealed run summaries. Durable queues, byte budgets, reconciliation and expiry tombstones preserve terminal state. Capture is off by default. Source progress messages are not yet provided. API keys can include the separate `runs:read` scope.
@@ -19,6 +21,7 @@
 
 ### Changed
 
+- Runs whose daemon stays offline now fail with `daemon_disconnected` after 15 minutes by default. Set `PASEO_HUB_DAEMON_DISCONNECT_GRACE_MINUTES` to 1 to 60 minutes, or to `0` to turn this off. The expiry assumes one Hub machine holds the daemon connections. With several Hub machines on one database, set it to `0`.
 - Team and API key settings act on the organization in the page address, not the organization last selected in the session. The session-authenticated endpoints `POST /api/auth/paseo/api-keys`, `POST /api/auth/paseo/rotate-api-key-signing-secret` and `POST /api/auth/paseo/retire-api-key-signing-secret` now require `organizationSlug` in the JSON body, and `GET /api/auth/paseo/api-keys` requires it as a query parameter. A request without it fails with `400 invalid_request`. A slug that does not exist or that the caller does not belong to fails with `404 organization_unavailable`. Hub no longer falls back to the active organization. See [authenticated webhook triggers](docs/webhooks.md).
 - Linear connections request assignable and mentionable agent scopes and show consent for each installation. Existing connections require reauthorization. The assigned issue trigger also accepts delegation to the installed app. See [Linear agents](docs/linear-agents.md).
 - Unhandled provider event receipts expire automatically after seven days on every instance. Receipts routed to a trigger or still referenced by a run or attachment remain available.
@@ -29,6 +32,9 @@
 - GitHub reactions settle without retrying when the target is gone and GitHub returns 410.
 
 - A Slack event that hangs in Hub's intake or in a trigger handler no longer blocks later Slack events on the same connection. Hub still acknowledges an event only after it is accepted and handed to the trigger handlers. It stops waiting after 30 seconds, leaves that event unacknowledged so Slack redelivers it, and logs a warning with the event type and receipt id. A reconnect no longer queues behind the old connection, and a frame left over from a replaced connection can no longer change the new one. While 32 events still have handler work in flight, even if one of their handlers already failed, Hub leaves new events unacknowledged instead of starting more, and it starts no handler once it is stopping.
+
+- Plain GitHub Octokit calls follow same-origin redirects for reads and replayable requests that keep their method, and refuse cross-origin redirects. A 301, 302 or 303 answer to a write is refused even when it has no Location, and only string and binary bodies are replayed on 307 and 308. GitHub progress comment requests still refuse all redirects.
+
 - Requests to `/.well-known/*` that ask for JSON now get a JSON 404 instead of a 406 from the page router, so OAuth discovery probes see "not supported" rather than a server error.
 
 - Database migrations run on their own connection with no statement timeout, so a migration statement that takes longer than three seconds is no longer cancelled at startup. Machines that start together migrate one at a time. A machine stops waiting for another machine's migration after five minutes, set with `PASEO_HUB_DATABASE_MIGRATION_LOCK_WAIT_MS`. See [database pool](docs/database-pool.md).

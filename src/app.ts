@@ -89,6 +89,7 @@ export interface HubRuntimeOptions {
   daemonClock?: DaemonClock;
   executionDeadlineClock?: ExecutionDeadlineClock;
   dispatchTimeoutMs?: number;
+  disconnectGraceMs?: number | undefined;
   browserOrganizationAccess?: BrowserOrganizationAccess;
   daemonConnections?: DaemonConnections;
   /** Polls GitHub notifications with a Hub-level token. Omitted: the source is off. */
@@ -230,6 +231,7 @@ function createDaemonAccess(options: HubRuntimeOptions) {
   const connections = {
     connection: (daemonId: string) => source?.connection(daemonId),
     dispatchableDaemonIds: () => source?.dispatchableDaemonIds() ?? [],
+    usableEpoch: (daemonId: string) => source?.usableEpoch?.(daemonId) ?? 0,
   };
   const agentValidator = createAgentValidator(daemons, connections.connection);
   return { daemons, connections, agentValidator };
@@ -437,7 +439,7 @@ function createRuntimeLifecycle(
         daemonModule?.lifecycle.recoverAgentExecutionDeadlines(),
         daemonModule?.lifecycle.recoverPendingHubActions(),
       ]);
-      daemonModule?.lifecycle.startStopInterruptRecovery();
+      daemonModule?.lifecycle.startPeriodicRecovery();
       if (interactiveSessions !== null) await interactiveSessions.begin();
       workflowEngine.start();
       activeSources = [
@@ -752,7 +754,9 @@ function createAppDaemonModule(
     options.executionDeadlineClock !== undefined || options.dispatchTimeoutMs !== undefined;
   return createDaemonModule({
     database: options.database,
+    disconnectGraceMs: options.disconnectGraceMs,
     connectionForDaemon: (id) => daemonConnections.connection(id),
+    daemonUsableEpoch: (id) => daemonConnections.usableEpoch?.(id) ?? 0,
     executionCapabilities: outputRegistry,
     ...(options.runTimeline === undefined ? {} : { timeline: options.runTimeline }),
     ...(options.onRunReplyAnswer === undefined

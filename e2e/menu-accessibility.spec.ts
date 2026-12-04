@@ -53,15 +53,24 @@ test("the sidebar buttons keep their visible text in their accessible name", asy
   await expectLabelsContainVisibleText(page);
 });
 
-test("the collapsed sidebar keeps a name on its switchers and Search", async ({ hub, page }) => {
+test("the collapsed sidebar keeps control names and hides the group label", async ({
+  hub,
+  page,
+}) => {
   await hub.signUpAs("owner", owner);
   await hub.createOrganization("owner", "Acme");
-  await page.getByRole("button", { name: "Toggle Sidebar" }).click();
+  const toggle = page.getByRole("button", { name: "Toggle Sidebar" });
+  const nav = page.getByRole("navigation", { name: "Organization", exact: true });
+  await expect.poll(() => nav.ariaSnapshot()).toContain("Setup");
+  await toggle.click();
   await expect(page.locator('[data-collapsible="icon"]')).toBeVisible();
+  await expect.poll(() => nav.ariaSnapshot()).not.toContain("Setup");
   await expect(page.getByRole("button", { name: /Acme.*Organization$/ })).toBeVisible();
   await expect(page.getByRole("button", { name: owner.email })).toBeVisible();
   await expect(page.getByRole("button", { name: "Search", exact: true })).toBeVisible();
   await expectLabelsContainVisibleText(page);
+  await toggle.click();
+  await expect.poll(() => nav.ariaSnapshot()).toContain("Setup");
 });
 
 test("a read-only YAML view takes keyboard focus so it can be scrolled", async ({ hub, page }) => {

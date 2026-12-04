@@ -11,6 +11,9 @@ const owner = {
 
 const UNKNOWN_FUNCTION = "stale0000000000";
 const ANSI_COLOR = new RegExp(String.raw`\u001b\[[0-9;]*m`, "gu");
+// The Vite-built server bundle logs this warning as a JSON line, not in the pretty format.
+const WARN_LEVEL = /\bWARN\b|"level":40\b/u;
+const ERROR_LEVEL = /\bERROR\b|"level":50\b/u;
 const testWithLifecycle = test.extend({ recordStaleTabLifecycle: true });
 
 async function openOrganization(hub: PaseoHub, page: Page) {
@@ -77,12 +80,12 @@ test("an old tab after a deploy shows a reload prompt, and the server logs a war
         .primaryApplication()
         .logs()
         .replace(ANSI_COLOR, "")
-        .split(/^(?=\[\d{4}-\d{2}-\d{2} )/mu)
+        .split(/^(?=\[\d{4}-\d{2}-\d{2} |\{"level":)/mu)
         .filter((entry) => entry.includes("Stale server function call"));
     await expect.poll(() => staleEntries().length).toBeGreaterThan(0);
     for (const entry of staleEntries()) {
-      expect(entry).toMatch(/\bWARN\b/u);
-      expect(entry).not.toMatch(/\bERROR\b/u);
+      expect(entry).toMatch(WARN_LEVEL);
+      expect(entry).not.toMatch(ERROR_LEVEL);
       expect(entry).toContain(UNKNOWN_FUNCTION);
     }
     const logs = hub.primaryApplication().logs();
