@@ -411,6 +411,14 @@ function expiredLaunchRun(run: TriggerRunRecord | undefined, execution: AgentExe
   );
 }
 
+function matchesPresenceOwner(
+  owner: string | undefined,
+  confirmed: string | undefined,
+  uncertain: readonly string[],
+): boolean {
+  return owner === confirmed || (owner !== undefined && uncertain.includes(owner));
+}
+
 export function createMemoryDatabase(
   options: MemoryDatabaseOptions = {},
 ): Database &
@@ -2223,6 +2231,7 @@ class MemoryDatabase implements Database {
   private readonly enrollmentTokens = new Map<string, EnrollmentTokenRecord>();
   private readonly cliAuthorizations = new Map<string, MemoryCliAuthorization>();
   private readonly daemons = new Map<string, DaemonRecord>();
+  private readonly daemonConnectionIds = new Map<string, string>();
   private readonly organizationEntitlements = new Map<string, OrganizationEntitlementsRecord>();
   private readonly entitlementChanges: EntitlementChangeRecord[] = [];
   private readonly organizationUsage = new Map<string, OrganizationUsageRecord>();
@@ -5163,10 +5172,26 @@ class MemoryDatabase implements Database {
       if (value) this.daemons.set(id, { ...value, lastSeenAt: new Date() });
     });
   }
-  async setDaemonPresence(id: string, presence: "offline" | "connected") {
+  async setDaemonPresence(
+    id: string,
+    presence: "offline" | "connected",
+    connectionId?: string,
+    alternateConnectionIds: readonly string[] = [],
+  ) {
     return this.withAdvisoryLock(interactiveSessionLock, async () => {
       const value = this.daemons.get(id);
-      if (!value) return;
+      if (!value || (presence === "connected" && value.status === "revoked")) return;
+      const owner = this.daemonConnectionIds.get(id);
+      if (
+        presence === "offline" &&
+        !matchesPresenceOwner(owner, connectionId, alternateConnectionIds)
+      )
+        return;
+      if (presence === "connected" && connectionId !== undefined) {
+        this.daemonConnectionIds.set(id, connectionId);
+      } else {
+        this.daemonConnectionIds.delete(id);
+      }
       this.daemons.set(id, {
         ...value,
         presence,
@@ -5194,6 +5219,7 @@ class MemoryDatabase implements Database {
     return this.withAdvisoryLock(interactiveSessionLock, async () => {
       const value = this.daemons.get(id);
       if (!value || value.status === "revoked") return false;
+      this.daemonConnectionIds.delete(id);
       this.daemons.set(id, {
         ...value,
         status: "revoked",

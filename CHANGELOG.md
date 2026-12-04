@@ -35,6 +35,8 @@
 
 - Plain GitHub Octokit calls follow same-origin redirects for reads and replayable requests that keep their method, and refuse cross-origin redirects. A 301, 302 or 303 answer to a write is refused even when it has no Location, and only string and binary bodies are replayed on 307 and 308. GitHub progress comment requests still refuse all redirects.
 
+- A delayed disconnect from an older daemon socket no longer marks the daemon offline after it reconnects.
+
 - Requests to `/.well-known/*` that ask for JSON now get a JSON 404 instead of a 406 from the page router, so OAuth discovery probes see "not supported" rather than a server error.
 
 - Database migrations run on their own connection with no statement timeout, so a migration statement that takes longer than three seconds is no longer cancelled at startup. Machines that start together migrate one at a time. A machine stops waiting for another machine's migration after five minutes, set with `PASEO_HUB_DATABASE_MIGRATION_LOCK_WAIT_MS`. See [database pool](docs/database-pool.md).
