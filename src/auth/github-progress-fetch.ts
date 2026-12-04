@@ -1,3 +1,5 @@
+import { isRedirectStatus } from "../http/outbound-fetch.js";
+
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_BODY_MS = 5000;
 
@@ -11,7 +13,7 @@ export function githubProgressFetch(request: typeof fetch): typeof fetch {
     signal?.throwIfAborted();
     try {
       const response = await request(input, { ...init, redirect: "manual" });
-      if (response.redirected) {
+      if (response.redirected || isRedirectStatus(response.status)) {
         void response.body?.cancel().catch(() => undefined);
         throw new Error("Unexpected GitHub redirect");
       }
