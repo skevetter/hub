@@ -13,8 +13,8 @@ import { SummaryPanel } from "../components/app/summary-panel.js";
 import { Button } from "../components/ui/button.js";
 import { useCrumbLabel } from "../navigation/crumb-label-context.js";
 import { useSnapshotQuery } from "../queries/index.js";
-import { describeTriggerYaml, triggerEventClause } from "./configuration/describe.js";
-import { runManualTrigger, triggerEditorSnapshot, type TriggerSnapshot } from "./functions.js";
+import { triggerEventClause } from "./configuration/describe.js";
+import { runManualTrigger, triggerReadSnapshot, type TriggerSnapshot } from "./functions.js";
 import { LIST_PROVIDER_LABELS } from "./list-providers.js";
 import {
   RunLink,
@@ -32,10 +32,18 @@ const NO_EDITOR_SEARCH = {};
 
 export function TriggerReadPanel(scope: TriggerReadScope) {
   const { organizationSlug, triggerId } = scope;
-  const load = useServerFn(triggerEditorSnapshot);
+  const load = useServerFn(triggerReadSnapshot);
+  const queryClient = useQueryClient();
   const snapshot = useSnapshotQuery({
-    queryKey: ["triggers", organizationSlug, "editor", triggerId],
-    queryFn: () => load({ data: scope }),
+    queryKey: ["triggers", organizationSlug, "read", triggerId],
+    queryFn: async () => {
+      const result = await load({ data: scope });
+      // A manager's read is the editor's snapshot, so Edit opens without another load.
+      if (result.status === "ok" && result.data.canManage) {
+        queryClient.setQueryData(["triggers", organizationSlug, "editor", triggerId], result.data);
+      }
+      return result;
+    },
   });
   if (snapshot.status === "pending") {
     return (
@@ -79,7 +87,7 @@ function TriggerReadView({
   const runner = useManualRun(scope);
   const reason = triggerRunReason(trigger, canManage);
   const description =
-    describeTriggerYaml(trigger.yaml) ??
+    trigger.description ??
     `When ${triggerEventClause(trigger.event)}, run the configured action on the configured daemon.`;
   return (
     <>
@@ -279,11 +287,20 @@ function triggerFactsRows(trigger: Trigger) {
     { label: "Provider", value: LIST_PROVIDER_LABELS[trigger.provider] },
     { label: "Updated", value: <RelativeTime value={trigger.updatedAt} /> },
   ];
-  if (trigger.draft !== null) {
+  if (trigger.target !== null) {
     rows.push(
-      { label: "Daemon", value: <span className="font-mono">{trigger.draft.daemon}</span> },
-      { label: "Working directory", value: <span className="font-mono">{trigger.draft.cwd}</span> },
+      { label: "Daemon", value: <span className="font-mono">{trigger.target.daemon}</span> },
+      {
+        label: "Working directory",
+        value: <span className="font-mono">{trigger.target.cwd}</span>,
+      },
     );
+  }
+  if (trigger.blockers.length > 0) {
+    rows.push({
+      label: "Conversion blockers",
+      value: <span className="wrap-anywhere">{trigger.blockers.join("; ")}</span>,
+    });
   }
   return rows;
 }

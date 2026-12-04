@@ -52,7 +52,7 @@ function legacyRunFacts(yaml: string): TriggerRunFacts {
 }
 
 function singleRunFacts(yaml: string): TriggerRunFacts {
-  const steps = triggerStepsView(yaml);
+  const steps = triggerStepsView(yaml, { detail: false });
   const runsScript = steps.status === "ready" && steps.steps.some(({ kind }) => kind === "script");
   try {
     const { on } = parseTriggerDocument(yaml);

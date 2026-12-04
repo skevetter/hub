@@ -2,6 +2,7 @@ import {
   isAlias,
   isMap,
   isNode,
+  isScalar,
   isSeq,
   parseDocument,
   visit,
@@ -56,11 +57,15 @@ export function triggerEventClause(event: string): string {
 
 type Literal = (path: readonly (string | number)[]) => boolean;
 
-export function describeTrigger(document: TriggerDocument, literal: Literal = () => true): string {
+export function describeTrigger(
+  document: TriggerDocument,
+  literal: Literal = () => true,
+  namedCallers = true,
+): string {
   const eligible: string[] = [];
   const blocked: string[] = [];
   for (const [event, definition] of Object.entries(document.on)) {
-    const clause = describeEvent(event, definition, literal);
+    const clause = describeEvent(event, definition, { literal, namedCallers });
     (clause.blocked ? blocked : eligible).push(clause.text);
   }
   if (eligible.length === 0) return `${joinClauses(blocked)}.`;
@@ -70,17 +75,19 @@ export function describeTrigger(document: TriggerDocument, literal: Literal = ()
     : "the configured daemon";
   const action = describeSteps(steps, literal, shorthand);
   const excluded = blocked.length === 0 ? "" : `, while ${lowerFirst(joinClauses(blocked))}`;
-  const reply =
-    document.reply_message === true && literal(["reply_message"])
-      ? " Post the agent's final reply on the source Linear issue after a successful run."
-      : "";
-  return `${joinClauses(eligible)}, run ${action} on ${daemon}${excluded}.${reply}`;
+  return `${joinClauses(eligible)}, run ${action} on ${daemon}${excluded}.${replyClause(document, literal)}`;
+}
+
+function replyClause(document: TriggerDocument, literal: Literal): string {
+  return document.reply_message === true && literal(["reply_message"])
+    ? " Post the agent's final reply on the source Linear issue after a successful run."
+    : "";
 }
 
 function describeEvent(
   event: string,
   definition: TriggerDocument["on"][string],
-  literal: Literal,
+  { literal, namedCallers }: { literal: Literal; namedCallers: boolean },
 ): { blocked: boolean; text: string } {
   const path = ["on", event];
   if (!literal(path)) return { blocked: false, text: "When a configured event arrives" };
@@ -91,6 +98,7 @@ function describeEvent(
   const filters: Filters = Object.fromEntries(direct);
   const reason = blockedReason(event, definition.filters ?? {});
   if (reason !== undefined) return { blocked: true, text: reason };
+  if (!namedCallers) delete filters.from_users;
 
   const text =
     event === "schedule.tick" && definition.recurrence !== undefined
@@ -259,18 +267,57 @@ function describeListQualifier(
   return `${prefix} ${format.format(value)}`;
 }
 
-export function describeTriggerYaml(yaml: string): string | undefined {
+interface DescribeYamlOptions {
+  namedCallers?: boolean;
+  /** Leaves out an event name the document also reuses elsewhere, for a reader who cannot see it. */
+  hideSharedEventKeys?: boolean;
+}
+
+/**
+ * A sentence for the trigger. `namedCallers: false` leaves out who may start it, for a reader who
+ * cannot manage the trigger and so must not learn its allowlist. Whether the trigger can match at
+ * all is still decided from the full configuration.
+ */
+export function describeTriggerYaml(
+  yaml: string,
+  { namedCallers = true, hideSharedEventKeys = false }: DescribeYamlOptions = {},
+): string | undefined {
   if (yaml.trim() === "") return undefined;
   try {
-    const document = parseDocument(yaml, { compat: ["timestamp"] });
-    if (document.errors.length > 0) return undefined;
-    const parsed = TriggerDocumentSchema.safeParse(document.toJS());
+    const read = readLiteralDocument(yaml, hideSharedEventKeys);
+    if (read === undefined) return undefined;
+    const parsed = TriggerDocumentSchema.safeParse(read.document.toJS());
     if (!parsed.success) return undefined;
-    const targets = collectAliasTargets(document);
-    return describeTrigger(parsed.data, (path) => isLiteralAt(document, path, targets));
+    return describeTrigger(parsed.data, read.literal, namedCallers);
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Whether the value at a path of a stored document is written out where it stands, so it may be
+ * shown to a reader who cannot see the document. A value shared through a YAML anchor may also be
+ * an environment value, a prompt or a script, so it is not literal. Undefined when the document
+ * cannot be read.
+ */
+export function literalPathReader(yaml: string): Literal | undefined {
+  try {
+    return readLiteralDocument(yaml)?.literal;
+  } catch {
+    return undefined;
+  }
+}
+
+function readLiteralDocument(
+  yaml: string,
+  hideSharedEventKeys = false,
+): { document: Document; literal: Literal } | undefined {
+  const document = parseDocument(yaml, { compat: ["timestamp"] });
+  if (document.errors.length > 0) return undefined;
+  const targets = collectAliasTargets(document);
+  const literal: Literal = (path) =>
+    isLiteralAt({ document, path, aliasTargets: targets, hideSharedEventKeys });
+  return { document, literal };
 }
 
 function collectAliasTargets(document: Document): Set<Node> {
@@ -292,16 +339,28 @@ function childNode(node: unknown, key: string | number, aliasTargets: Set<Node>)
   return node.get(key, true);
 }
 
-function isLiteralAt(
-  document: Document,
-  path: readonly (string | number)[],
-  aliasTargets: Set<Node>,
-): boolean {
+/** Whether the document reuses the key node of an event, so its text may be a value elsewhere. */
+function isSharedKey(document: Document, event: string | number, aliasTargets: Set<Node>) {
+  const events = document.get("on", true);
+  if (!isMap(events)) return false;
+  const pair = events.items.find((item) => isScalar(item.key) && item.key.value === event);
+  return pair !== undefined && isNode(pair.key) && aliasTargets.has(pair.key);
+}
+
+function isLiteralAt(options: {
+  document: Document;
+  path: readonly (string | number)[];
+  aliasTargets: Set<Node>;
+  hideSharedEventKeys: boolean;
+}): boolean {
+  const { document, path, aliasTargets, hideSharedEventKeys } = options;
   let node: unknown = document.contents;
   for (const key of path) node = childNode(node, key, aliasTargets);
   if (!isNode(node)) return false;
   // Event names are safe when the authored mapping key is literal, even if the rule is opaque.
-  if (path.length === 2 && path[0] === "on") return true;
+  if (path.length === 2 && path[0] === "on") {
+    return !hideSharedEventKeys || !isSharedKey(document, path[1] ?? "", aliasTargets);
+  }
   let literal = true;
   visit(node, (_key, value) => {
     if (isNode(value) && (isAlias(value) || aliasTargets.has(value))) {

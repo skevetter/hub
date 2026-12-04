@@ -73,9 +73,11 @@ function TriggerStep({ step, position }: { step: TriggerStepView; position: numb
           Runs only if <span className="font-mono">{step.condition}</span>
         </p>
       )}
-      <CodeBlock label={`${step.kind === "script" ? "Script" : "Prompt"} of step ${step.id}`}>
-        {step.text}
-      </CodeBlock>
+      {step.text === null ? null : (
+        <CodeBlock label={`${step.kind === "script" ? "Script" : "Prompt"} of step ${step.id}`}>
+          {step.text}
+        </CodeBlock>
+      )}
     </li>
   );
 }
