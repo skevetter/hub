@@ -4,6 +4,8 @@
 
 ### Added
 
+- `GET /health/slack` reports the aggregate Slack Socket Mode delivery state and any reason code without exposing app or connection details.
+
 - Optional interactive session runtime lets Hub start and steer agents on enrolled Paseo daemons, queue messages, and reconnect to the existing agent after a restart. It is off by default. See [interactive sessions](docs/interactive-sessions.md) for settings and message retention.
 
 - Optional run timeline capture records redacted lifecycle and tool events, persisted step outcomes, and sealed run summaries. Durable queues, byte budgets, reconciliation and expiry tombstones preserve terminal state. Capture is off by default. Source progress messages are not yet provided. API keys can include the separate `runs:read` scope.
@@ -23,6 +25,10 @@
 - The Docker image runs Hub as the unprivileged user with UID 1000 instead of root, and the application directory is read-only to it. In embedded database mode the default data directory moves from `/root/.local/share/paseo-hub` to `/home/node/.local/share/paseo-hub`. Before upgrading, back up any volume mounted at the old path, mount it at the new path or set `PASEO_HUB_DATA_DIR` to an absolute path, and make the directory and its files owned by UID 1000. Hub with PostgreSQL through `DATABASE_URL` is unaffected.
 
 ### Fixed
+
+- GitHub reactions settle without retrying when the target is gone and GitHub returns 410.
+
+- A Slack event that hangs in Hub's intake or in a trigger handler no longer blocks later Slack events on the same connection. Hub still acknowledges an event only after it is accepted and handed to the trigger handlers. It stops waiting after 30 seconds, leaves that event unacknowledged so Slack redelivers it, and logs a warning with the event type and receipt id. A reconnect no longer queues behind the old connection, and a frame left over from a replaced connection can no longer change the new one. While 32 events still have handler work in flight, even if one of their handlers already failed, Hub leaves new events unacknowledged instead of starting more, and it starts no handler once it is stopping.
 
 - Plain GitHub Octokit calls follow same-origin redirects for reads and replayable requests that keep their method, and refuse cross-origin redirects. GitHub progress comment requests still refuse all redirects.
 

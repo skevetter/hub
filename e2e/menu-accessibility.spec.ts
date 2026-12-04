@@ -1,6 +1,7 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./app.js";
+import { expectLabelsContainVisibleText } from "./helpers/label-in-name.js";
 import { OrganizationTriggers } from "./helpers/triggers.js";
 
 const owner = {
@@ -38,6 +39,29 @@ test("the page behind the account menu is inert while it is open and passes axe"
   await expect(page.getByRole("menu")).toBeHidden();
   await expect(inert).toHaveCount(0);
   await expect(page.getByRole("button", { name: owner.email })).toBeFocused();
+});
+
+test("the sidebar buttons keep their visible text in their accessible name", async ({
+  hub,
+  page,
+}) => {
+  await hub.signUpAs("owner", owner);
+  await hub.createOrganization("owner", "Acme");
+  await expect(page.getByRole("button", { name: /Acme.*Organization$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: owner.email })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Search", exact: true })).toBeVisible();
+  await expectLabelsContainVisibleText(page);
+});
+
+test("the collapsed sidebar keeps a name on its switchers and Search", async ({ hub, page }) => {
+  await hub.signUpAs("owner", owner);
+  await hub.createOrganization("owner", "Acme");
+  await page.getByRole("button", { name: "Toggle Sidebar" }).click();
+  await expect(page.locator('[data-collapsible="icon"]')).toBeVisible();
+  await expect(page.getByRole("button", { name: /Acme.*Organization$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: owner.email })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Search", exact: true })).toBeVisible();
+  await expectLabelsContainVisibleText(page);
 });
 
 test("a read-only YAML view takes keyboard focus so it can be scrolled", async ({ hub, page }) => {

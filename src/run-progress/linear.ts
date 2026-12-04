@@ -170,8 +170,9 @@ function mapWriteError(error: unknown): ProgressCall {
       return { status: "unavailable", code: "scope_missing" };
     case 404:
       return { status: "gone" };
+    default:
+      return mapGraphqlWriteError(error);
   }
-  return mapGraphqlWriteError(error);
 }
 
 function mapGraphqlWriteError(error: LinearApiError): ProgressCall {

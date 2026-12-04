@@ -1444,6 +1444,14 @@ export interface TransitionTriggerRunResult {
   transitioned: boolean;
 }
 
+export interface CancelTriggerRunInput {
+  organizationId: string;
+  triggerRunId: string;
+  stoppedByUserId?: string | undefined;
+  confirmedPeerCount?: number | undefined;
+  retryAttemptId?: string | undefined;
+}
+
 export interface WorkflowDeadlineRecovery {
   triggerRunId: string;
   executionIds: readonly string[];
@@ -1603,11 +1611,7 @@ export interface Database
     triggerRunId: string,
   ): Promise<RunStopDetails | undefined>;
   cancelTriggerRun(
-    organizationId: string,
-    triggerRunId: string,
-    stoppedByUserId?: string,
-    confirmedPeerCount?: number,
-    retryAttemptId?: string,
+    input: CancelTriggerRunInput,
   ): Promise<
     (TransitionTriggerRunResult & { executionIds: string[]; conflict?: number }) | undefined
   >;

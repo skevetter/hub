@@ -245,6 +245,7 @@ jobs:
       always() && github.ref == 'refs/heads/main' && github.repository == 'skevetter/hub' &&
       (needs.deploy.result == 'failure' || needs.dispatch-guard.result == 'failure' || needs.promote.result == 'failure' ||
       (github.event_name == 'push' && needs.check.result == 'failure') ||
+      (github.event_name == 'push' && needs.check.result == 'cancelled' && !cancelled()) ||
       (needs.deploy.result == 'cancelled' && needs.deploy.outputs.install_attempted == 'true' &&
       needs.deploy.outputs.deployed != 'true') ||
       needs.publish.result == 'failure' || needs.publish.result == 'cancelled' || needs.package.result == 'failure' ||
@@ -266,7 +267,7 @@ jobs:
           node-version-file: .nvmrc
       - name: Open or update the deployment alert
         env:
-          OUTCOME: ${{ (needs.check.result == 'failure' && 'check-failed') || (needs.publish.result == 'success' && needs.package.outputs.held == 'true' && 'held') || needs.deploy.outputs.outcome || (needs.deploy.result == 'cancelled' && 'interrupted') || '' }}
+          OUTCOME: ${{ (needs.check.result == 'failure' && 'check-failed') || (needs.check.result == 'cancelled' && 'check-cancelled') || (needs.publish.result == 'success' && needs.package.outputs.held == 'true' && 'held') || needs.deploy.outputs.outcome || (needs.deploy.result == 'cancelled' && 'interrupted') || '' }}
           HOLD_REASON: ${{ needs.package.outputs.hold_reason }}
           ALERT_SHA: ${{ inputs.sha || github.sha }}
           VERSION: ${{ needs.package.outputs.version }}
