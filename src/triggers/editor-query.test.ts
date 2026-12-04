@@ -4,8 +4,10 @@ import {
   dropManagerQueries,
   refusalOf,
   resetManagerQueries,
+  lostManagerAccess,
   stepsQueryKey,
 } from "./editor-query.js";
+import type { TriggerStepsView } from "./step-view.js";
 
 describe("queries that hold what only a manager may see", () => {
   it("drops the editor and manager steps of an organization and keeps a member's steps", () => {
@@ -24,6 +26,34 @@ describe("queries that hold what only a manager may see", () => {
       .getAll()
       .map(({ queryKey }) => queryKey);
     expect(left).toStrictEqual([keys[2], keys[3], keys[4]]);
+  });
+
+  it("clears the manager's read snapshot of every trigger, and keeps a member's", async () => {
+    const client = new QueryClient();
+    const read = (id: string) => ["triggers", "acme", "read", id];
+    client.setQueryData(read("a"), { canManage: true });
+    client.setQueryData(read("b"), { canManage: true });
+    client.setQueryData(read("c"), { canManage: false });
+    client.setQueryData(["triggers", "other", "read", "a"], { canManage: true });
+    dropManagerQueries(client, "acme");
+    expect(client.getQueryData(read("a"))).toBeUndefined();
+    expect(client.getQueryData(read("b"))).toBeUndefined();
+    expect(client.getQueryData(read("c"))).toStrictEqual({ canManage: false });
+    expect(client.getQueryData(["triggers", "other", "read", "a"])).toStrictEqual({
+      canManage: true,
+    });
+    client.setQueryData(read("a"), { canManage: true });
+    await resetManagerQueries(client, "acme");
+    expect(client.getQueryData(read("a"))).toBeUndefined();
+    expect(client.getQueryData(read("c"))).toStrictEqual({ canManage: false });
+  });
+
+  it("notices a manager's steps request that came back redacted", () => {
+    const ready: TriggerStepsView = { status: "ready", daemon: "d", cwd: "/", steps: [] };
+    expect(lostManagerAccess(true, { ...ready, redacted: true })).toBe(true);
+    expect(lostManagerAccess(true, ready)).toBe(false);
+    expect(lostManagerAccess(false, { ...ready, redacted: true })).toBe(false);
+    expect(lostManagerAccess(true, null)).toBe(false);
   });
 
   it("clears what a refused viewer was shown", async () => {

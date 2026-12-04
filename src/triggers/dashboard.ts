@@ -199,9 +199,9 @@ export class TriggerDashboard {
       ? await store.find(triggerId)
       : undefined;
     if (trigger === undefined) return null;
-    return triggerStepsView((await store.activeRevision(trigger)).yaml, {
-      detail: capabilitiesFor(tenant.membership.role).manageResources && !redacted,
-    });
+    const detail = capabilitiesFor(tenant.membership.role).manageResources && !redacted;
+    const view = triggerStepsView((await store.activeRevision(trigger)).yaml, { detail });
+    return detail || view.status !== "ready" ? view : { ...view, redacted: true };
   }
 
   async triggerPage(request: Request, organizationSlug: string, input: TriggerSearch) {

@@ -104,14 +104,13 @@ describe("trigger read run action", () => {
     expect(state.removed).toStrictEqual([]);
   });
 
-  it("drops the editor's cached snapshots once a read says the viewer cannot manage", async () => {
+  it("drops the manager's cached snapshots once a read says the viewer cannot manage", async () => {
     renderTrigger();
     state.loaded = { status: "ok", data: { canManage: false, triggers: [state.trigger] } };
     await state.queryOptions?.queryFn();
     expect(state.seeded).toStrictEqual([]);
-    expect(state.removed).toHaveLength(2);
-    expect(state.removed[0]).toStrictEqual({ queryKey: ["triggers", "acme", "editor"] });
-    expect(state.removed[1]).toMatchObject({ queryKey: ["triggers", "acme", "steps"] });
+    expect(state.removed).toHaveLength(1);
+    expect(state.removed[0]).toMatchObject({ queryKey: ["triggers", "acme"] });
   });
 
   it.each([

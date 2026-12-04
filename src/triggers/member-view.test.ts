@@ -319,6 +319,7 @@ describe("trigger views by role", () => {
     const view = await dashboardFor("user-member").triggerSteps(request(), "acme", ids.steps);
     expect(view).toStrictEqual({
       status: "ready",
+      redacted: true,
       daemon: TEST_DAEMON_SLUG,
       cwd: "/workspace",
       steps: [
@@ -348,6 +349,7 @@ describe("trigger views by role", () => {
     expect(JSON.stringify(trigger)).not.toContain(SENTINEL.model);
     expect(await member.triggerSteps(request(), "acme", ids.shared)).toStrictEqual({
       status: "ready",
+      redacted: true,
       daemon: "Configured daemon",
       cwd: "Configured directory",
       steps: [{ id: "run", kind: "agent", condition: null, agent: "codex", text: null }],

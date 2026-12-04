@@ -6,7 +6,7 @@ import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine } from "../components/app/loading.js";
 import { Section } from "../components/app/section.js";
 import { useSnapshotQuery } from "../queries/index.js";
-import { resetManagerQueries, stepsQueryKey } from "./editor-query.js";
+import { lostManagerAccess, resetManagerQueries, stepsQueryKey } from "./editor-query.js";
 import { triggerSteps } from "./functions.js";
 import type { TriggerReadScope } from "./read-runs.js";
 import type { TriggerStepsView, TriggerStepView } from "./step-view.js";
@@ -27,10 +27,10 @@ export function TriggerReadSteps({
       }),
   });
   const queryClient = useQueryClient();
-  const { refused } = snapshot;
+  const reset = snapshot.refused || lostManagerAccess(canManage, snapshot.data ?? null);
   useEffect(() => {
-    if (refused) void resetManagerQueries(queryClient, organizationSlug);
-  }, [refused, queryClient, organizationSlug]);
+    if (reset) void resetManagerQueries(queryClient, organizationSlug);
+  }, [reset, queryClient, organizationSlug]);
   if (snapshot.status === "pending") {
     return (
       <Section title="Steps">

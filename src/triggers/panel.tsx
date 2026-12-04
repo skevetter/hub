@@ -82,7 +82,7 @@ import {
   type TriggerListPage,
 } from "./functions.js";
 import { savedToast } from "./saved-toast.js";
-import { editorQueryKey, refusalOf } from "./editor-query.js";
+import { editorQueryKey, refusalOf, resetManagerQueries } from "./editor-query.js";
 import { EventFields } from "./event-fields.js";
 import { triggerSecondaryLine } from "./script-fields.js";
 import { NotificationStatusCard } from "./notification-status-card.js";
@@ -632,12 +632,13 @@ export function TriggerEditorPanel({ triggerId }: { triggerId: string }) {
   const snapshot = useEditorSnapshot(organizationSlug, triggerId);
   const navigate = triggerEditorRoute.useNavigate();
   const listTarget = triggerPageTarget(organizationSlug, search, search.cursor);
-  const { refuse, refetch } = snapshot;
+  const queryClient = useQueryClient();
+  const { refuse } = snapshot;
   const save = useSaveTrigger(organizationSlug, {
     onSaved: () => navigate(listTarget),
     onRefused: (message) => {
       refuse(message);
-      refetch();
+      void resetManagerQueries(queryClient, organizationSlug);
     },
   });
   if (snapshot.status === "pending") return <TriggerEditorSkeleton />;

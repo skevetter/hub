@@ -1,5 +1,6 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 import type { Result } from "../contract/respond.js";
+import type { TriggerStepsView } from "./step-view.js";
 
 export function editorQueryKey(organizationSlug: string, triggerId: string) {
   return ["triggers", organizationSlug, "editor", triggerId] as const;
@@ -18,30 +19,43 @@ export function stepsQueryKey(organizationSlug: string, triggerId: string, canMa
   ] as const;
 }
 
-/** Forgets what a viewer who can no longer manage triggers must not see again. */
+function holdsManagerData({ queryKey, state }: Query): boolean {
+  const [, , kind, , role] = queryKey;
+  if (kind === "editor") return true;
+  if (kind === "steps") return role === MANAGER_STEPS;
+  if (kind !== "read") return false;
+  const data: unknown = state.data;
+  return typeof data === "object" && data !== null && Reflect.get(data, "canManage") === true;
+}
+
+/**
+ * Forgets what a viewer who can no longer manage triggers must not see again: the editor's
+ * snapshot, the manager's steps and the manager's read snapshot of every trigger. A query that is
+ * fetching right now is left to deliver its own answer.
+ */
 export function dropManagerQueries(
   queryClient: Pick<QueryClient, "removeQueries">,
   organizationSlug: string,
 ): void {
-  queryClient.removeQueries({ queryKey: ["triggers", organizationSlug, "editor"] });
   queryClient.removeQueries({
-    queryKey: ["triggers", organizationSlug, "steps"],
-    predicate: ({ queryKey }) => queryKey[4] === MANAGER_STEPS,
+    queryKey: ["triggers", organizationSlug],
+    predicate: (query) => query.state.fetchStatus !== "fetching" && holdsManagerData(query),
   });
 }
 
-/** Clears the same data as `dropManagerQueries` and refetches what is on screen, once the server refused the viewer. */
+/** Clears the same data as `dropManagerQueries` and refetches what is on screen. */
 export function resetManagerQueries(
   queryClient: Pick<QueryClient, "resetQueries">,
   organizationSlug: string,
 ): Promise<void> {
-  return Promise.all([
-    queryClient.resetQueries({ queryKey: ["triggers", organizationSlug, "editor"] }),
-    queryClient.resetQueries({
-      queryKey: ["triggers", organizationSlug, "steps"],
-      predicate: ({ queryKey }) => queryKey[4] === MANAGER_STEPS,
-    }),
-  ]).then(() => undefined);
+  return queryClient
+    .resetQueries({ queryKey: ["triggers", organizationSlug], predicate: holdsManagerData })
+    .then(() => undefined);
+}
+
+/** A manager's steps request that came back redacted shows the role changed since the page read. */
+export function lostManagerAccess(canManage: boolean, view: TriggerStepsView | null): boolean {
+  return canManage && view?.status === "ready" && view.redacted === true;
 }
 
 /** The server's message when it refused to authorize a save, null for any other outcome. */

@@ -25,7 +25,7 @@ export function recordRefusals<T>(
   return async (context) => {
     const result = await queryFn(context);
     // A cancelled read still settles, but the query discards it, so it must not move the lock.
-    const record = context.signal.aborted ? undefined : remember;
+    const record = remember === undefined || context.signal.aborted ? undefined : remember;
     if (result.status === "error") {
       if (result.refused === true) record?.(result.error.message);
       throw new SnapshotFailure(result.error.message);
