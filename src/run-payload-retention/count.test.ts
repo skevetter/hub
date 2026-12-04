@@ -18,6 +18,12 @@ it("validates independent retention settings and refuses a shorter window in on 
     retentionDays: 30,
     maxRunsPerPass: 50,
   });
+  for (const value of ["", "   "]) {
+    assert.equal(
+      readRunPayloadRetentionSettings({ PASEO_HUB_RUN_PAYLOAD_EXPIRY: value }, 90).mode,
+      "off",
+    );
+  }
   const env = {
     PASEO_HUB_RUN_PAYLOAD_EXPIRY: "count",
     PASEO_HUB_RUN_PAYLOAD_RETENTION_DAYS: "1",

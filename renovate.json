@@ -60,14 +60,14 @@
       "labels": ["dependencies", "major"]
     },
     {
+      "description": "The TypeScript 6 JS API alias stays below 6.1 to match the SonarJS range",
+      "matchPackageNames": ["@typescript/typescript6"],
+      "allowedVersions": "<6.1.0"
+    },
+    {
       "description": "The Node major is chosen by hand: .nvmrc, engines, Dockerfile, CI and the VPS role move together",
       "matchPackageNames": ["node", "actions/node-versions", "@types/node"],
       "matchUpdateTypes": ["major"],
-      "enabled": false
-    },
-    {
-      "description": "The compiler snapshot moves by hand to a stable release",
-      "matchPackageNames": ["@typescript/native-preview"],
       "enabled": false
     }
   ]

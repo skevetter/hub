@@ -1511,7 +1511,7 @@ function finiteBinaryValue(
 ): JsonValue {
   if (operator === "&&") return truthy(left) ? right : left;
   if (operator === "||") return truthy(left) ? left : right;
-  if (operator === "??") return left === null ? right : left;
+  if (operator === "??") return left ?? right;
   if (operator === "==") return JSON.stringify(left) === JSON.stringify(right);
   return JSON.stringify(left) !== JSON.stringify(right);
 }
