@@ -7,7 +7,7 @@ export const FAILED_RUN_STATUSES: ReadonlySet<string> = new Set([
   "rejected",
 ]);
 
-/** Failed and timed out read as one outcome in lists; the run page keeps the exact status. */
+/** Failed and timed out read as one outcome, Did not finish, wherever a run shows one status. */
 export const DID_NOT_FINISH_FILTER = "did_not_finish";
 export const DID_NOT_FINISH_STATUSES: ReadonlySet<string> = new Set(["failed", "timed_out"]);
 

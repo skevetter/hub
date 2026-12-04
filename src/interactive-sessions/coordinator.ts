@@ -1417,6 +1417,8 @@ export class InteractiveSessionCoordinator {
         break;
       case "message":
         break;
+      default:
+        break;
     }
   }
   private async dispatchClose(

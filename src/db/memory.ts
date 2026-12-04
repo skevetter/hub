@@ -144,6 +144,7 @@ import type {
   AgentExecutionOutputAttempt,
   AgentExecutionHubAcknowledgementInput,
   AgentExecutionHubAcknowledgements,
+  CancelTriggerRunInput,
   Database,
   InsertAgentExecutionInput,
   InsertMachineInput,
@@ -482,6 +483,11 @@ function replyRunEndedWithoutSuccess(run: TriggerRunRecord | undefined) {
   return run?.status === "failed" || run?.status === "timed_out" || run?.status === "canceled";
 }
 
+function readMemoryValue<T>(value: T | undefined, message: string): T {
+  if (value === undefined) throw new Error(message);
+  return value;
+}
+
 function expiredLaunchRun(run: TriggerRunRecord | undefined, execution: AgentExecutionRecord) {
   return (
     run?.organizationId === execution.organizationId &&
@@ -723,7 +729,13 @@ class MemoryDatabase implements Database {
           ...structuredClone({
             session: prior.session,
             command: replayCommand(
-              this.interactiveCommands.get(prior.session.id)![0],
+              readMemoryValue(
+                readMemoryValue(
+                  this.interactiveCommands.get(prior.session.id),
+                  "interactive session commands unavailable",
+                )[0],
+                "interactive session start command unavailable",
+              ),
               input.bodyCutoff,
             ),
           }),
@@ -810,8 +822,11 @@ class MemoryDatabase implements Database {
       const { session } = row;
       const accessRefusal = this.sessionCommandAccessRefusal(row, userId, input);
       if (accessRefusal) return refused(accessRefusal);
-      const commands = this.interactiveCommands.get(session.id)!;
       if (input.kind === "retry") return this.rearmSessionMessage(row, input);
+      const commands = readMemoryValue(
+        this.interactiveCommands.get(session.id),
+        "interactive session commands unavailable",
+      );
       const hash = commandHash(input);
       const prior = commands.find(
         (command) =>
@@ -954,8 +969,10 @@ class MemoryDatabase implements Database {
   ) => {
     if (!this.scopedInteractiveSession(organizationId, sessionId)) return [];
     return structuredClone(
-      this.interactiveCommands
-        .get(sessionId.toLowerCase())!
+      readMemoryValue(
+        this.interactiveCommands.get(sessionId.toLowerCase()),
+        "interactive session commands unavailable",
+      )
         .filter(
           (command) =>
             command.kind === "message" &&
@@ -975,8 +992,10 @@ class MemoryDatabase implements Database {
   ) => {
     if (!this.scopedInteractiveSession(organizationId, sessionId)) return [];
     return structuredClone(
-      this.interactiveEvents
-        .get(sessionId.toLowerCase())!
+      readMemoryValue(
+        this.interactiveEvents.get(sessionId.toLowerCase()),
+        "interactive session events unavailable",
+      )
         .filter((event) => event.seq > afterSeq)
         .slice(0, limit),
     );
@@ -990,15 +1009,16 @@ class MemoryDatabase implements Database {
       if (!this.activeSessionDaemon(session)) return undefined;
       const leaseNow = this.now();
       const drafts: SessionEventDraft[] = [];
-      const candidates = this.interactiveCommands
-        .get(session.id)!
-        .filter(
-          (command) =>
-            command.generation === session.generation &&
-            (input.lane !== "message" || command.kind === "message") &&
-            (input.lane !== "control" || command.kind !== "message") &&
-            (session.state !== "closed" || command.kind === "close"),
-        );
+      const candidates = readMemoryValue(
+        this.interactiveCommands.get(session.id),
+        "interactive session commands unavailable",
+      ).filter(
+        (command) =>
+          command.generation === session.generation &&
+          (input.lane !== "message" || command.kind === "message") &&
+          (input.lane !== "control" || command.kind !== "message") &&
+          (session.state !== "closed" || command.kind === "close"),
+      );
       if (candidates.some((command) => commandLeaseActive(command, leaseNow))) return undefined;
       const { nextSession, claimed } = this.claimSessionCandidate(row, input, {
         session,
@@ -1047,18 +1067,19 @@ class MemoryDatabase implements Database {
       const row = this.scopedInteractiveSession(input.organizationId, input.sessionId);
       if (!row || row.session.generation !== input.generation) return false;
       const leaseNow = this.now();
-      const command = this.interactiveCommands
-        .get(row.session.id)!
-        .find(
-          (entry) =>
-            entry.id === input.commandId.toLowerCase() &&
-            entry.generation === input.generation &&
-            entry.status === "dispatching" &&
-            entry.claimOwner === input.claimOwner &&
-            entry.attempts === input.attempts &&
-            entry.claimExpiresAt !== null &&
-            entry.claimExpiresAt > leaseNow,
-        );
+      const command = readMemoryValue(
+        this.interactiveCommands.get(row.session.id),
+        "interactive session commands unavailable",
+      ).find(
+        (entry) =>
+          entry.id === input.commandId.toLowerCase() &&
+          entry.generation === input.generation &&
+          entry.status === "dispatching" &&
+          entry.claimOwner === input.claimOwner &&
+          entry.attempts === input.attempts &&
+          entry.claimExpiresAt !== null &&
+          entry.claimExpiresAt > leaseNow,
+      );
       if (!command) return false;
       Object.assign(
         command,
@@ -1314,14 +1335,15 @@ class MemoryDatabase implements Database {
       const refusal = commandRefusal(session, input);
       if (refusal) return refused(refusal);
     }
-    const command = this.interactiveCommands
-      .get(session.id)!
-      .find(
-        (entry) =>
-          entry.id === input.commandId.toLowerCase() &&
-          entry.authorUserId === userId &&
-          entry.generation === input.generation,
-      );
+    const command = readMemoryValue(
+      this.interactiveCommands.get(session.id),
+      "interactive session commands unavailable",
+    ).find(
+      (entry) =>
+        entry.id === input.commandId.toLowerCase() &&
+        entry.authorUserId === userId &&
+        entry.generation === input.generation,
+    );
     if (!command) return refused("not_retryable");
     if (prior)
       return {
@@ -1377,7 +1399,10 @@ class MemoryDatabase implements Database {
     now: Date,
   ) {
     const drafts: SessionEventDraft[] = [];
-    for (const command of this.interactiveCommands.get(session.id)!) {
+    for (const command of readMemoryValue(
+      this.interactiveCommands.get(session.id),
+      "interactive session commands unavailable",
+    )) {
       if (command.generation !== session.generation) continue;
       const patch = interruptCommand(command, kind, now);
       if (!patch) continue;
@@ -1393,7 +1418,10 @@ class MemoryDatabase implements Database {
     now: Date,
     drafts: readonly SessionEventDraft[],
   ) {
-    const events = this.interactiveEvents.get(session.id)!;
+    const events = readMemoryValue(
+      this.interactiveEvents.get(session.id),
+      "interactive session events unavailable",
+    );
     events.push(
       ...drafts.map((event, index) => ({
         ...event,
@@ -3961,13 +3989,8 @@ class MemoryDatabase implements Database {
     ).size;
   }
 
-  async cancelTriggerRun(
-    organizationId: string,
-    triggerRunId: string,
-    _actor?: string,
-    confirmedPeerCount?: number,
-    retryAttemptId?: string,
-  ) {
+  async cancelTriggerRun(input: CancelTriggerRunInput) {
+    const { organizationId, triggerRunId, confirmedPeerCount, retryAttemptId } = input;
     const run = this.triggerRuns.get(triggerRunId);
     if (run?.organizationId !== organizationId) return undefined;
     const noop = { run, transitioned: false, executionIds: [] };
