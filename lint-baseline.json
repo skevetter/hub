@@ -8,13 +8,9 @@
       "typescript(use-unknown-in-catch-callback-variable)": 1,
       "unicorn(no-array-reverse)": 2
     },
-    "e2e/apps-mobile.spec.ts": {
-      "unicorn(no-array-fill-with-reference-type)": 2
-    },
     "e2e/apps.spec.ts": {
       "eslint(no-nested-ternary)": 2,
-      "typescript(no-non-null-assertion)": 1,
-      "unicorn(no-array-fill-with-reference-type)": 9
+      "typescript(no-non-null-assertion)": 1
     },
     "e2e/data-tables.spec.ts": {
       "typescript(no-unsafe-type-assertion)": 1
@@ -22,14 +18,7 @@
     "e2e/helpers/apps.ts": {
       "eslint(no-nested-ternary)": 1,
       "eslint(no-unused-vars)": 1,
-      "import(no-named-as-default)": 1,
       "typescript(no-non-null-assertion)": 8
-    },
-    "e2e/helpers/daemon-handoff.ts": {
-      "import(no-named-as-default)": 1
-    },
-    "e2e/helpers/home.ts": {
-      "import(no-named-as-default)": 1
     },
     "e2e/helpers/hub.ts": {
       "eslint(max-lines)": 1,
@@ -41,11 +30,7 @@
       "typescript(no-unsafe-type-assertion)": 2
     },
     "e2e/helpers/projects/assertions.ts": {
-      "import(no-named-as-default)": 1,
       "typescript(no-non-null-assertion)": 1
-    },
-    "e2e/helpers/trigger-steps.ts": {
-      "import(no-named-as-default)": 1
     },
     "e2e/hx-overview.spec.ts": {
       "hub-ratchet(oxlint-disable)": 1
@@ -54,7 +39,6 @@
       "hub-ratchet(oxlint-disable)": 1
     },
     "e2e/page-alert.spec.ts": {
-      "import(no-named-as-default)": 1,
       "typescript(no-non-null-assertion)": 3
     },
     "e2e/reader-cache.spec.ts": {
@@ -66,9 +50,6 @@
     },
     "e2e/stale-tab.spec.ts": {
       "typescript(no-unsafe-return)": 2
-    },
-    "e2e/state-rows.spec.ts": {
-      "import(no-named-as-default)": 1
     },
     "e2e/trigger-view.spec.ts": {
       "typescript(no-unsafe-return)": 1
@@ -196,9 +177,6 @@
     },
     "src/config/bundle.test.ts": {
       "typescript(no-non-null-assertion)": 2
-    },
-    "src/config/compiler.test.ts": {
-      "typescript(no-non-null-assertion)": 57
     },
     "src/config/compiler.ts": {
       "eslint(max-lines)": 1
