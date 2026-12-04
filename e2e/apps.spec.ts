@@ -471,6 +471,8 @@ test("Slack Socket Mode connects on plain HTTP with only two tokens", async ({ h
       "groups:history",
       "reactions:write",
       "users:read",
+      "channels:read",
+      "groups:read",
     ]) {
       expect(manifest).toContain(`- ${scope}`);
     }

@@ -10,8 +10,8 @@ export const SLACK_REQUIRED_BOT_SCOPES = [
   "users:read",
 ] as const;
 
-// Only for listing channels in the trigger editor. Never required: an installation without them
-// connects and receives events as before.
+// Only for listing channels in the trigger editor. Never required, and not yet requested in the
+// authorize URL: Slack does not document what it does with a scope the app has not declared.
 export const SLACK_DISCOVERY_BOT_SCOPES = ["channels:read", "groups:read"] as const;
 
 const SlackOAuthResponseSchema = z
@@ -101,7 +101,7 @@ export function createSlackConnectionClient(options: {
     authorizationUrl(state) {
       const parameters = new URLSearchParams({
         client_id: options.clientId,
-        scope: [...SLACK_REQUIRED_BOT_SCOPES, ...SLACK_DISCOVERY_BOT_SCOPES].join(","),
+        scope: SLACK_REQUIRED_BOT_SCOPES.join(","),
         redirect_uri: redirectUri,
         state,
       });
