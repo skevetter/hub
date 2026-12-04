@@ -306,7 +306,8 @@ function patchMessageFlags(
     ["replyMessage", "reply_message"],
   ] as const) {
     const path = [key];
-    const linked = previous.sharedFields?.includes(field) || isAlias(document.getIn(path, true));
+    const linked =
+      previous.sharedFields?.includes(field) === true || isAlias(document.getIn(path, true));
     if (!linked || previous[field] !== value[field])
       setOptional(document, path, value[field] === true ? true : undefined);
   }

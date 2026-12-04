@@ -11,6 +11,7 @@ const owner = {
 
 const UNKNOWN_FUNCTION = "stale0000000000";
 const ANSI_COLOR = new RegExp(String.raw`\u001b\[[0-9;]*m`, "gu");
+const testWithLifecycle = test.extend({ recordStaleTabLifecycle: true });
 
 async function openOrganization(hub: PaseoHub, page: Page) {
   await hub.signUpAs("owner", owner);
@@ -101,21 +102,34 @@ test("an old tab after a deploy shows a reload prompt, and the server logs a war
   });
 });
 
-test("a normal answer from another build also prompts for a reload", async ({ hub, page }) => {
-  await openOrganization(hub, page);
-  await page.route("**/_serverFn/**", async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({
-      response,
-      headers: { ...response.headers(), "x-hub-build": "newer-build" },
+testWithLifecycle(
+  "a normal answer from another build also prompts for a reload",
+  async ({ hub, page, staleTabLifecycle }) => {
+    await openOrganization(hub, page);
+    await page.route("**/_serverFn/**", async (route) => {
+      const response = await (staleTabLifecycle === undefined
+        ? route.fetch()
+        : staleTabLifecycle.observeRouteFetch(() => route.fetch()));
+      await route.fulfill({
+        response,
+        headers: { ...response.headers(), "x-hub-build": "newer-build" },
+      });
     });
-  });
 
-  await clickOrganizationLink(page, "Daemons");
-  await expect(reloadNotice(page)).toBeVisible();
-  // The call itself still worked, so the reader sees the page they asked for.
-  await expect(page.getByRole("heading", { name: "Daemons", exact: true, level: 1 })).toBeVisible();
-});
+    try {
+      await clickOrganizationLink(page, "Daemons");
+      await expect(reloadNotice(page)).toBeVisible();
+      // The call itself still worked, so the reader sees the page they asked for.
+      await expect(
+        page.getByRole("heading", { name: "Daemons", exact: true, level: 1 }),
+      ).toBeVisible();
+    } finally {
+      // The page keeps polling after the assertions. The hub fixture stops the application before
+      // the page closes, so a poll that reached this handler then would fail with ECONNREFUSED.
+      await page.unrouteAll({ behavior: "wait" });
+    }
+  },
+);
 
 test("every server function reply names the build, including a refusal", async ({ hub, page }) => {
   await openOrganization(hub, page);

@@ -13,7 +13,8 @@ export function readRunPayloadRetentionSettings(
   env: Readonly<Record<string, string | undefined>>,
   timelineDays: number,
 ): RunPayloadRetentionSettings {
-  const mode = env[MODE]?.trim() || "off";
+  const text = (env[MODE] ?? "").trim();
+  const mode = text === "" ? "off" : text;
   if (mode !== "off" && mode !== "count" && mode !== "on") {
     throw new Error(`${MODE} must be off, count, or on.`);
   }

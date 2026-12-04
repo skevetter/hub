@@ -89,6 +89,8 @@ jobs:
           ROLLBACK_UNSAFE: ${{ contains(github.event.pull_request.labels.*.name, 'rollback-unsafe') }}
         run: node scripts/cd/check-migrations.mjs
       - run: npm run test:scripts
+      - name: Run the stale-tab recorder tests
+        run: node --import tsx --test --test-concurrency=1 e2e/helpers/stale-tab-lifecycle.node-test.ts
       - run: npm pack --dry-run
       - run: npm run check:package
       - name: Run built-only tests
@@ -104,6 +106,7 @@ jobs:
             ${{ runner.temp }}/built-only/built-only.json
             ${{ runner.temp }}/built-only/built-only.summary.json
             ${{ runner.temp }}/built-only/vitest.log
+            ${{ runner.temp }}/built-only/progress.log
             ${{ runner.temp }}/built-only/vitest.retry-*.log
           retention-days: 7
           if-no-files-found: warn
@@ -165,6 +168,7 @@ jobs:
             ${{ runner.temp }}/shard/shard-${{ matrix.index }}.json
             ${{ runner.temp }}/shard/shard-${{ matrix.index }}.summary.json
             ${{ runner.temp }}/shard/vitest.log
+            ${{ runner.temp }}/shard/progress.log
             ${{ runner.temp }}/shard/vitest.retry-*.log
           retention-days: 7
           if-no-files-found: warn
@@ -177,12 +181,17 @@ jobs:
     timeout-minutes: 35
     permissions:
       contents: read
+    # mcr.microsoft.com/playwright:v1.65.1-resolute
+    container:
+      image: mcr.microsoft.com/playwright@sha256:dcf385f7a31aa1cbb0a7a0c97a539142bf70480b661f89f26a774ec1fe2edd1d
+      options: --init --ipc=host
+    defaults:
+      run:
+        shell: bash -e {0}
     strategy:
       fail-fast: false
       matrix:
         index: [1, 2, 3, 4, 5]
-    env:
-      PASEO_E2E_WORKTREE: ${{ github.workspace }}/paseo-source
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -191,6 +200,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: "npm"
+      - name: Point the Paseo source at the workspace inside the container
+        run: echo "PASEO_E2E_WORKTREE=$GITHUB_WORKSPACE/paseo-source" >> "$GITHUB_ENV"
       - name: Require the exact Paseo companion commit
         run: |
           [[ "$PASEO_E2E_COMMIT" =~ ^[0-9a-f]{40}$ ]] || {
@@ -211,7 +222,7 @@ jobs:
             paseo-source/node_modules
             paseo-source/packages/*/node_modules
             paseo-source/packages/*/dist
-          key: paseo-server-${{ runner.os }}-${{ runner.arch }}-node-${{ hashFiles('.nvmrc') }}-${{ env.PASEO_E2E_COMMIT }}
+          key: paseo-server-container-${{ runner.os }}-${{ runner.arch }}-node-${{ hashFiles('.nvmrc') }}-${{ env.PASEO_E2E_COMMIT }}
       - name: Build exact Paseo source
         if: steps.paseo-cache.outputs.cache-hit != 'true'
         working-directory: paseo-source
@@ -219,15 +230,26 @@ jobs:
           npm ci
           npm run build:server
       - run: npm ci
-      - name: Install the browser and its system packages
+      - name: Require the image to match the locked Playwright version
         run: |
-          for attempt in 1 2 3; do
-            npx playwright install --with-deps chromium && exit 0
-            echo "::warning::Browser install attempt $attempt of 3 failed"
-            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
-          done
-          echo "::error::Browser install failed after 3 attempts"
-          exit 1
+          locked=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")
+          grep -qxF "    # mcr.microsoft.com/playwright:v$locked-resolute" .github/workflows/ci.yml || {
+            echo "::error::Point the browser job image at mcr.microsoft.com/playwright:v$locked-resolute by digest"
+            exit 1
+          }
+          node -e '
+            const { existsSync, readFileSync } = require("node:fs");
+            const root = process.env.PLAYWRIGHT_BROWSERS_PATH;
+            const { browsers } = JSON.parse(readFileSync("node_modules/playwright-core/browsers.json", "utf8"));
+            const missing = browsers
+              .filter(({ name }) => name === "chromium" || name === "chromium-headless-shell")
+              .map(({ name, revision }) => name.replaceAll("-", "_") + "-" + revision)
+              .filter((directory) => !existsSync(root + "/" + directory));
+            if (missing.length > 0) {
+              console.error("::error::The image lacks " + missing.join(", ") + " in " + root);
+              process.exit(1);
+            }
+          '
       - name: Run built-app browser shard
         env:
           SHARD: ${{ matrix.index }}/${{ strategy.job-total }}
@@ -272,20 +294,30 @@ jobs:
       - run: npm ci
       - name: Install provider CLIs for bundle validation
         run: npm install -g @anthropic-ai/claude-code@2.1.226 @openai/codex@0.144.0
-      - name: Install the browser and its system packages
-        run: |
-          for attempt in 1 2 3; do
-            npx playwright install --with-deps chromium && exit 0
-            echo "::warning::Browser install attempt $attempt of 3 failed"
-            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
-          done
-          echo "::error::Browser install failed after 3 attempts"
-          exit 1
       - run: npm run build
       - run: npm run test:e2e:hub:source
       - name: Run the built public API contract
         if: ${{ inputs.nightly }}
         run: npm run test:public-api:built
+
+  replies:
+    name: replies
+    if: ${{ inputs.nightly }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: "npm"
+      - run: npm ci
+      - name: Run the reply fuzz and timing suites
+        run: npm run test:replies:fuzz
 
   workflow-lint:
     name: workflow-lint
@@ -326,7 +358,7 @@ jobs:
 
   required:
     name: required
-    needs: [changes, static, docker-smoke, unit, browser, hub-e2e, workflow-lint]
+    needs: [changes, static, docker-smoke, unit, browser, hub-e2e, replies, workflow-lint]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

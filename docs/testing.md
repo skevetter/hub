@@ -98,7 +98,12 @@ incomplete report or an unhandled error. More than 5 candidate files in one shar
 without a retry.
 
 With `TEST_SHARD_REPORT_DIR` set, the run writes `shard-<i>.json` (or `built-only.json`), a
-`.summary.json` next to it, `vitest.log` and, after retries, `vitest.retry-<n>.log`. Values of
+`.summary.json` next to it, `vitest.log`, `progress.log` and, after retries, `vitest.retry-<n>.log`.
+`progress.log` is written while the shard runs, one line per Vitest file event (queued, collected,
+start, end) with a timestamp and a repository-relative path. A hung or killed shard still leaves
+it, and a failed shard prints and records the files that began and did not end. It holds no
+environment values, so it is not redacted. The other files are redacted at write time and so only
+exist after Vitest exits. Values of
 environment variables whose names suggest secrets (token, key, password, URL, DSN and similar) of
 3 or more characters, plus the host name, are replaced with `[redacted]` in those files and in the
 step summary. Values of one to four digits and the words true, false, yes, no, on, off, null and
@@ -112,6 +117,24 @@ The test commands and runtime-file map generator print the target root, branch, 
 status, current directory and planned action. Calling a script by path from a different Git
 worktree requires `--root <path>` to identify the worktree to test. The runners use that
 worktree's dependencies and Vitest configuration.
+
+## Run the reply fuzz and timing suites
+
+```sh
+npm run test:replies:fuzz
+HUB_REPLY_FUZZ_DOCS=15000 npm run test:replies:fuzz
+```
+
+The script sets `HUB_REPLY_FUZZ=1` and `HUB_REPLY_PERF=1` and runs the reply formatter tests with
+one worker: `format.test.ts`, the fuzz suite and the wall-clock timing suite. Without those
+variables the fuzz and timing suites are skipped. `HUB_REPLY_FUZZ=1` also raises the autolink test in
+`format.test.ts` from 200 to 1,200 documents for each of its three seeds.
+`HUB_REPLY_FUZZ_DOCS` sets the number of documents per generator run in the fuzz suite. The default
+is 3,000.
+
+Pull request CI does not run them. The `replies` job in Nightly runs them with a 25 minute limit. A
+full local run took about 6 minutes. Run it on a quiet machine, because the timing suite measures
+wall-clock time.
 
 ## Run tests affected by a change
 
