@@ -284,15 +284,17 @@ test("gives a replaced toast a fresh timeout", async ({ hub, page }) => {
   const log = page.getByRole("log", { name: "Notifications" });
   await dismissAllToasts(log);
   await page.clock.install();
-  await page.clock.pauseAt(new Date(Date.now() + 1000));
   await saveEdit(page);
   const toast = log.locator('[data-slot="toast"]');
   const first = await toast.elementHandle();
   if (first === null) throw new Error("toast missing");
   await page.mouse.move(0, 0);
-  await page.clock.fastForward(7000);
+  // The editor loads its snapshot from the server on every visit, so it opens while the clock
+  // runs, and only then does the first toast age by a fixed 4 s before the second save.
   await page.getByRole("link", { name: NAME, exact: true }).click();
-  await saveEdit(page);
+  const form = await openEditor(page);
+  await page.clock.fastForward(4000);
+  await submitEdit(page, form);
   expect(await first.evaluate((node) => node.isConnected)).toBe(true);
   await page.clock.fastForward(5000);
   await expect(toast).toHaveCount(1);
@@ -306,9 +308,17 @@ async function dismissAllToasts(log: Locator): Promise<void> {
 }
 
 async function saveEdit(page: Page): Promise<void> {
+  await submitEdit(page, await openEditor(page));
+}
+
+async function openEditor(page: Page): Promise<Locator> {
   await page.getByRole("link", { name: "Edit", exact: true }).click();
   const form = page.locator("#trigger-editor-form");
   await form.getByRole("checkbox", { name: "Enabled" }).uncheck();
+  return form;
+}
+
+async function submitEdit(page: Page, form: Locator): Promise<void> {
   await form.getByRole("button", { name: "Save changes" }).click();
   await expect(page).toHaveURL(/\/triggers$/u);
 }

@@ -15,7 +15,14 @@ export interface TriggerStepView {
 }
 
 export type TriggerStepsView =
-  | { status: "ready"; daemon: string; cwd: string; steps: TriggerStepView[] }
+  | {
+      status: "ready";
+      daemon: string;
+      cwd: string;
+      steps: TriggerStepView[];
+      /** Set when the reader asked for, or may only see, the view without authored text. */
+      redacted?: true;
+    }
   | { status: "unavailable" };
 
 export const SHARED_DAEMON_LABEL = "Configured daemon";

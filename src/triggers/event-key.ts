@@ -1,4 +1,4 @@
-import { isMap, isScalar, isSeq, parseDocument } from "yaml";
+import { isAlias, isMap, isScalar, isSeq, parseDocument } from "yaml";
 
 const EVENT_KEY = /^[a-z]+(?:\.[a-z_]+)+(?![\s\S])/u;
 
@@ -24,6 +24,24 @@ function firstEventNode(declared: unknown): unknown {
  * written as an alias, or with an anchor, is skipped, since it may be a value the author keeps elsewhere. Undefined
  * when the document does not parse or declares nothing shaped like an event.
  */
+/** What a member is told in place of an event whose key the document reuses elsewhere. */
+export const CONFIGURED_EVENT = "configured.event";
+
+/**
+ * Whether the first event under `on` is written as an alias or with an anchor, so the document
+ * declares an event that `declaredTriggerEvent` will not name.
+ */
+export function declaresReusedEvent(yaml: string): boolean {
+  try {
+    const document = parseDocument(yaml);
+    if (document.errors.length > 0) return false;
+    const node = firstEventNode(document.get("on", true));
+    return isAlias(node) || (isScalar(node) && node.anchor !== undefined);
+  } catch {
+    return false;
+  }
+}
+
 export function declaredTriggerEvent(yaml: string): string | undefined {
   try {
     const document = parseDocument(yaml);

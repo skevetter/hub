@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { DEFAULT_RECURRENCE } from "../schedule/recurrence.js";
-import { describeTrigger, describeTriggerYaml } from "./describe.js";
+import { describeTrigger, describeTriggerYaml, triggerEventClause } from "./describe.js";
 import { TriggerDocumentSchema } from "./schema.js";
 
 const agent = {
@@ -161,4 +161,8 @@ on:
   expect(summary).toContain("with additional configured filters");
   expect(summary).toContain("run codex on the configured daemon");
   expect(summary).not.toContain("SYNTHETIC-");
+});
+
+test("words the event a member is told is configured without printing its key", () => {
+  expect(triggerEventClause("configured.event")).toBe("the configured event arrives");
 });

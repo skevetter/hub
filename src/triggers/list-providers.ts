@@ -23,3 +23,9 @@ export const LIST_PROVIDER_LABELS: Record<ListProvider, string> = {
   manual: "Manual",
   schedule: "Schedule",
 };
+
+/** A trigger can also carry an event its viewer is not shown, which is not a list filter. */
+export const TRIGGER_PROVIDER_LABELS: Record<ListProvider | "configured", string> = {
+  ...LIST_PROVIDER_LABELS,
+  configured: "Configured event",
+};

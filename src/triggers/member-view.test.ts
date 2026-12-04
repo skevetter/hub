@@ -140,6 +140,21 @@ run:
   prompt: Go.
 `;
 
+// Two events and a reused first key: a manager has no draft either, so the stored document and
+// the run history decide, and only a member is told the event is configured.
+const MULTI_ANCHORED_EVENT_YAML = `name: sentinel-multi-anchored
+on:
+  &event schedule.tick :
+    recurrence: { start: "2026-01-01T08:15:00", rule: "FREQ=DAILY", timezone: UTC }
+  "manual.run":
+    filters: { from_users: ["*"] }
+run:
+  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+  agent: { provider: codex, mode: full-access }
+  env: { NOTE: *event }
+  prompt: Go.
+`;
+
 // Two events leave no editor draft, so the event comes from the stored document alone.
 const QUOTED_EVENT_YAML = `name: sentinel-quoted
 on:
@@ -212,7 +227,8 @@ describe("trigger views by role", () => {
     | "aliasedTimezone"
     | "aliasedConnection"
     | "quoted"
-    | "soleEvent",
+    | "soleEvent"
+    | "multiAnchored",
     string
   > = {
     agent: "",
@@ -224,6 +240,7 @@ describe("trigger views by role", () => {
     aliasedConnection: "",
     quoted: "",
     soleEvent: "",
+    multiAnchored: "",
   };
   const aliasedEvents: string[] = [];
 
@@ -240,6 +257,7 @@ describe("trigger views by role", () => {
       ["aliasedConnection", ALIASED_CONNECTION_YAML],
       ["quoted", QUOTED_EVENT_YAML],
       ["soleEvent", SOLE_ANCHORED_EVENT_YAML],
+      ["multiAnchored", MULTI_ANCHORED_EVENT_YAML],
     ] as const) {
       ids[key] = (await store.save({ yaml, userId: "user-owner" })).id;
     }
@@ -301,6 +319,7 @@ describe("trigger views by role", () => {
     const view = await dashboardFor("user-member").triggerSteps(request(), "acme", ids.steps);
     expect(view).toStrictEqual({
       status: "ready",
+      redacted: true,
       daemon: TEST_DAEMON_SLUG,
       cwd: "/workspace",
       steps: [
@@ -308,6 +327,15 @@ describe("trigger views by role", () => {
         { id: "check", kind: "script", condition: null, agent: null, text: null },
       ],
     });
+  });
+
+  it("gives a manager who asks for the redacted steps the same view a member gets", async () => {
+    const owner = dashboardFor("user-owner");
+    const redacted = await owner.triggerSteps(request(), "acme", ids.steps, { redacted: true });
+    const member = await dashboardFor("user-member").triggerSteps(request(), "acme", ids.steps);
+    expect(redacted).toStrictEqual(member);
+    const full = await owner.triggerSteps(request(), "acme", ids.steps);
+    expect(JSON.stringify(full)).toContain(SENTINEL.prompt);
   });
 
   it("labels a daemon, directory and model shared with env generically for a member", async () => {
@@ -321,6 +349,7 @@ describe("trigger views by role", () => {
     expect(JSON.stringify(trigger)).not.toContain(SENTINEL.model);
     expect(await member.triggerSteps(request(), "acme", ids.shared)).toStrictEqual({
       status: "ready",
+      redacted: true,
       daemon: "Configured daemon",
       cwd: "Configured directory",
       steps: [{ id: "run", kind: "agent", condition: null, agent: "codex", text: null }],
@@ -375,11 +404,29 @@ describe("trigger views by role", () => {
     expect(member).not.toContain("schedule.tick");
     expect(member).not.toContain("Schedule");
     expect(member).not.toContain("08:15");
+    expect(await view("user-member")).toMatchObject({
+      event: "configured.event",
+      provider: "configured",
+      eventSummary: { kind: "Configured event" },
+    });
     expect(await view("user-owner")).toMatchObject({
       event: "schedule.tick",
       provider: "schedule",
       eventSummary: { kind: "Schedule", detail: "Every day at 08:15 (UTC)" },
     });
+  });
+
+  it("tells only a member that a reused first event key is configured", async () => {
+    const view = async (user: string) =>
+      (await dashboardFor(user).readSnapshot(request(), "acme", ids.multiAnchored)).triggers[0];
+    expect(await view("user-member")).toMatchObject({
+      event: "configured.event",
+      provider: "configured",
+      eventSummary: { kind: "Configured event" },
+    });
+    const manager = await view("user-owner");
+    expect(manager).toMatchObject({ event: "manual.run", provider: "manual" });
+    expect(manager?.eventSummary.kind).not.toBe("Configured event");
   });
 
   it("reads a quoted event key from the parsed document", async () => {

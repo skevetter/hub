@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine, Spinner } from "../components/app/loading.js";
@@ -14,8 +14,9 @@ import { Button } from "../components/ui/button.js";
 import { useCrumbLabel } from "../navigation/crumb-label-context.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { triggerEventClause } from "./configuration/describe.js";
+import { dropManagerQueries, resetManagerQueries } from "./editor-query.js";
 import { runManualTrigger, triggerReadSnapshot, type TriggerSnapshot } from "./functions.js";
-import { LIST_PROVIDER_LABELS } from "./list-providers.js";
+import { TRIGGER_PROVIDER_LABELS } from "./list-providers.js";
 import {
   RunLink,
   TriggerReadRuns,
@@ -38,13 +39,19 @@ export function TriggerReadPanel(scope: TriggerReadScope) {
     queryKey: ["triggers", organizationSlug, "read", triggerId],
     queryFn: async () => {
       const result = await load({ data: scope });
-      // A manager's read is the editor's snapshot, so Edit opens without another load.
-      if (result.status === "ok" && result.data.canManage) {
-        queryClient.setQueryData(["triggers", organizationSlug, "editor", triggerId], result.data);
+      // An editor snapshot or the manager's steps must not outlive a read that shows the viewer
+      // can no longer manage.
+      if (result.status === "ok" && !result.data.canManage) {
+        dropManagerQueries(queryClient, organizationSlug);
       }
       return result;
     },
+    withholdAfterRefusal: true,
   });
+  const { refused } = snapshot;
+  useEffect(() => {
+    if (refused) void resetManagerQueries(queryClient, organizationSlug);
+  }, [refused, queryClient, organizationSlug]);
   if (snapshot.status === "pending") {
     return (
       <>
@@ -103,7 +110,7 @@ function TriggerReadView({
       <div className="grid min-w-0 gap-6 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2">
           <TriggerReadRuns {...scope} />
-          <TriggerReadSteps {...scope} />
+          <TriggerReadSteps {...scope} canManage={canManage} />
           <TriggerInvocation
             organizationSlug={scope.organizationSlug}
             triggerName={trigger.name}
@@ -284,7 +291,7 @@ function TriggerFacts({ trigger }: { trigger: Trigger }) {
 function triggerFactsRows(trigger: Trigger) {
   const rows = [
     { label: "Trigger ID", value: <span className="font-mono">{trigger.id}</span> },
-    { label: "Provider", value: LIST_PROVIDER_LABELS[trigger.provider] },
+    { label: "Provider", value: TRIGGER_PROVIDER_LABELS[trigger.provider] },
     { label: "Updated", value: <RelativeTime value={trigger.updatedAt} /> },
   ];
   if (trigger.target !== null) {
