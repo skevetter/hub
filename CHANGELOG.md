@@ -31,6 +31,7 @@
 
 ### Fixed
 
+- When a daemon reconnects, a pending run whose first daemon replies were lost is repeated before the prompt is sent, like a fresh dispatch. A run that timed out no longer starts another attempt while it waits to repeat.
 - Hub closes a daemon connection that answers pings but does not send its server info within 30 seconds, so the daemon goes offline and Hub logs the close as "handshake timeout". If the daemon does not return, the 10 minute offline warning follows.
 - GitHub reactions settle without retrying when the target is gone and GitHub returns 410.
 

@@ -1177,16 +1177,19 @@ export class DaemonDispatchLifecycle {
       await this.failAgentExecution(current.id, "execution_credentials_unavailable");
       return;
     }
-    await this.dispatchSession({
-      daemonId: daemon.id,
-      executionId: current.id,
-      intent,
-      hubExecutionEnv: {
+    await this.dispatchSessionWithRetry(
+      {
+        daemonId: daemon.id,
         executionId: current.id,
-        completionToken: this.completionToken(current.id),
-        publicBaseUrl: this.options.publicBaseUrl,
+        intent,
+        hubExecutionEnv: {
+          executionId: current.id,
+          completionToken: this.completionToken(current.id),
+          publicBaseUrl: this.options.publicBaseUrl,
+        },
       },
-    }).catch(async (error: unknown) => {
+      () => this.stopping,
+    ).catch(async (error: unknown) => {
       if (error instanceof AgentSessionError || error instanceof DaemonAgentError) {
         await this.failAgentExecution(current.id, toDaemonDispatchFailure(error).reason);
         return;
@@ -1862,7 +1865,10 @@ export class DaemonDispatchLifecycle {
       connectionUnchanged();
     try {
       return await retryWithBackoff(
-        () => {
+        (attempt) => {
+          // The caller can time out while this waits to repeat; a repeat then has no owner.
+          if (attempt > 1 && isCanceled())
+            throw new DaemonSpawnAckTimeoutError(this.dispatchTimeoutMs);
           // The socket can close or be replaced while waiting; leave that to reconnect recovery.
           if (lostResponse !== undefined && (this.stopping || !connectionUnchanged()))
             throw lostResponse;
