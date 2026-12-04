@@ -42,7 +42,7 @@ export function RecordRow({
   return (
     <li
       data-slot="record-row"
-      aria-busy={busy || undefined}
+      aria-busy={busy ? true : undefined}
       className={cn(
         "flex min-w-0 items-center justify-between gap-3 py-3 first:pt-0 last:pb-0",
         lead !== undefined && "max-md:flex-col max-md:items-start",
