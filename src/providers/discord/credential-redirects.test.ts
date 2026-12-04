@@ -17,10 +17,13 @@ afterEach(async () => {
   await Promise.all(servers.splice(0).map((server) => server.close()));
 });
 
-async function clientWithRoutes(routes: (redirect: LocalHandler) => Record<string, LocalHandler>) {
+async function clientWithRoutes(
+  routes: (redirect: LocalHandler) => Record<string, LocalHandler>,
+  status = 307,
+) {
   const trap = await startLocalServer(respondOk);
   const discord = await startLocalServer(
-    respondByPath(routes(respondRedirect(`${trap.url}/stolen`, 307))),
+    respondByPath(routes(respondRedirect(`${trap.url}/stolen`, status))),
   );
   servers.push(trap, discord);
   const client = createDiscordConnectionClient({
@@ -67,4 +70,19 @@ describe("Discord connection client redirects", () => {
 
     assert.equal(trap.requests.length, 0);
   });
+
+  it.each([301, 302, 303, 307, 308])(
+    "returns unknown after a %s from the guild membership lookup",
+    async (status) => {
+      const { client, discord, trap } = await clientWithRoutes(
+        (redirect) => ({ "/api/v10/guilds/100": redirect }),
+        status,
+      );
+
+      assert.equal(await client.guildMembership("100"), "unknown");
+      assert.equal(discord.requests.length, 1);
+      assert.equal(discord.requests[0]?.headers.authorization, "Bot bot-token-canary");
+      assert.equal(trap.requests.length, 0);
+    },
+  );
 });

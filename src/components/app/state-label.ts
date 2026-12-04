@@ -77,14 +77,14 @@ const SESSION: Record<SessionState, StateView> = {
 
 const STOPPED: StateView = { label: "Stopped", tone: "off" };
 
-/** A run or one of its steps. A status this module does not know reads as off, in sentence case. */
+/** The exact status of one run step, or of a run beside its list word. An unknown status reads as off, in sentence case. */
 export function runState(status: string): StateView {
   return RUN.get(status) ?? { label: statusLabel(status), tone: "off" };
 }
 
 const DID_NOT_FINISH: StateView = { label: "Did not finish", tone: "attention" };
 
-/** A run in a list: failed and timed out read as one outcome. The run page uses runState. */
+/** A run wherever it shows one status: failed and timed out read as Did not finish. */
 export function runListState(status: string): StateView {
   return status === "failed" || status === "timed_out" ? DID_NOT_FINISH : runState(status);
 }
