@@ -271,10 +271,7 @@ test("explains a rejected, rate limited or unauthorized Slack lookup and keeps m
   await expect(channels).toHaveValue("C123\nC456");
 });
 
-test("does not offer or request Slack choices when a member opens the editor", async ({
-  hub,
-  page,
-}) => {
+test("does not open the editor or request Slack choices for a member", async ({ hub, page }) => {
   await hub.signUpAs("owner", {
     name: "Picker Owner",
     email: "picker-owner@example.com",
@@ -303,7 +300,9 @@ test("does not offer or request Slack choices when a member opens the editor", a
     if (isPickerRequest(new URL(request.url()))) lookups.push(request.url());
   });
   await memberPage.goto(editor);
-  await expect(memberPage.getByLabel("Channels", { exact: true })).toBeVisible();
+  await expect(memberPage.getByRole("alert")).toContainText("Triggers unavailable");
+  await expect(memberPage.locator("#trigger-editor-form")).toHaveCount(0);
+  await expect(memberPage.getByLabel("Channels", { exact: true })).toHaveCount(0);
   await expect(memberPage.getByRole("combobox", { name: "Add channel" })).toHaveCount(0);
   await expect(memberPage.getByRole("combobox", { name: "Choose workspace" })).toHaveCount(0);
   expect(lookups).toEqual([]);

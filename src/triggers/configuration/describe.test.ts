@@ -109,6 +109,26 @@ test.each([
   const summary = describeTrigger(document);
   expect(summary).toContain(message);
   expect(summary).not.toContain("from alice");
+  const forMember = describeTrigger(document, () => true, false);
+  expect(forMember).toContain(message);
+  expect(forMember).not.toContain("alice");
+});
+
+test("hides an event name the document reuses only from a reader who cannot see the document", () => {
+  const yaml = `name: example
+on:
+  &event schedule.tick :
+    recurrence: { start: "2026-01-01T08:15:00", rule: "FREQ=DAILY", timezone: UTC }
+run:
+  target: { daemon: office, cwd: /workspace }
+  agent: { provider: codex }
+  env: { NOTE: *event }
+  prompt: Go.
+`;
+  expect(describeTriggerYaml(yaml)).toContain("Every day at 08:15 (UTC)");
+  const hidden = describeTriggerYaml(yaml, { hideSharedEventKeys: true });
+  expect(hidden).toContain("configured event");
+  expect(hidden).not.toContain("08:15");
 });
 
 test("keeps an anchor in a visible field opaque when the prompt references it", () => {

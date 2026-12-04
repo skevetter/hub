@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
     name: "Test",
     enabled: true,
     runsScript: false,
-    yaml: "yaml",
+    description: "Description",
     manual: true,
     manualOnly: true,
     noCallers: false,
@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
     provider: "manual",
     updatedAt: "2026-01-01T00:00:00Z",
     blockers: [] as string[],
+    target: null as null | { daemon: string; cwd: string },
     runNow: null as
       | null
       | { eligible: true }
@@ -31,25 +32,32 @@ const state = vi.hoisted(() => ({
             | "trigger_filters_rejected"
             | "trigger_not_found";
         },
-    draft: null as null | { daemon: string; cwd: string },
   },
+  canManage: true,
+  seeded: [] as { key: unknown; data: unknown }[],
+  queryOptions: undefined as undefined | { queryKey: unknown; queryFn: () => Promise<unknown> },
+  loaded: undefined as unknown,
 }));
 
 vi.mock("@tanstack/react-query", () => ({
   useMutation: () => ({ isPending: false, isError: false, data: state.result, mutate: () => {} }),
-  useQueryClient: () => ({ invalidateQueries: () => {} }),
+  useQueryClient: () => ({
+    invalidateQueries: () => {},
+    setQueryData: (key: unknown, data: unknown) => state.seeded.push({ key, data }),
+  }),
 }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a>,
   useLocation: () => undefined,
 }));
-vi.mock("@tanstack/react-start", () => ({ useServerFn: () => () => {} }));
-vi.mock("./functions.js", () => ({ runManualTrigger: () => {}, triggerEditorSnapshot: () => {} }));
+vi.mock("@tanstack/react-start", () => ({ useServerFn: () => async () => state.loaded }));
+vi.mock("./functions.js", () => ({ runManualTrigger: () => {}, triggerReadSnapshot: () => {} }));
 vi.mock("../navigation/crumb-label-context.js", () => ({ useCrumbLabel: () => {} }));
 vi.mock("../queries/index.js", () => ({
-  useSnapshotQuery: () => ({
+  useSnapshotQuery: (options: { queryKey: unknown; queryFn: () => Promise<unknown> }) => ({
+    ...Object.assign(state, { queryOptions: options }),
     status: "success",
-    data: { triggers: [state.trigger], canManage: true },
+    data: { triggers: [state.trigger], canManage: state.canManage },
   }),
 }));
 vi.mock("./read-runs.js", () => ({
@@ -60,7 +68,6 @@ vi.mock("./read-runs.js", () => ({
 vi.mock("./read-steps.js", () => ({ TriggerReadSteps: () => null }));
 vi.mock("./read-invocation.js", () => ({ TriggerInvocation: () => null }));
 vi.mock("./configuration/describe.js", () => ({
-  describeTriggerYaml: () => "Description",
   triggerEventClause: () => "an event arrives",
 }));
 
@@ -78,9 +85,29 @@ describe("trigger read run action", () => {
       manualOnly: true,
       noCallers: false,
       runsScript: false,
-      draft: null,
+      description: "Description",
+      target: null,
     });
+    state.canManage = true;
+    state.seeded = [];
+    state.loaded = undefined;
   });
+
+  it("shares a manager's snapshot with the editor so Edit opens without another load", async () => {
+    renderTrigger();
+    const data = { canManage: true, triggers: [state.trigger] };
+    state.loaded = { status: "ok", data };
+    await state.queryOptions?.queryFn();
+    expect(state.seeded).toStrictEqual([{ key: ["triggers", "acme", "editor", "t1"], data }]);
+  });
+
+  it("never gives a member's snapshot to the editor", async () => {
+    renderTrigger();
+    state.loaded = { status: "ok", data: { canManage: false, triggers: [state.trigger] } };
+    await state.queryOptions?.queryFn();
+    expect(state.seeded).toStrictEqual([]);
+  });
+
   it.each([
     [
       { enabled: false },
@@ -144,7 +171,7 @@ describe("trigger read run action", () => {
   });
 
   it("marks a trigger with no allowed callers as blocked without a form draft", () => {
-    Object.assign(state.trigger, { enabled: true, noCallers: true, draft: null });
+    Object.assign(state.trigger, { enabled: true, noCallers: true });
     expect(renderTrigger()).toContain("Blocked");
   });
 
@@ -180,5 +207,20 @@ describe("trigger read run action", () => {
     const html = renderTrigger();
     expect(html.split("Run now is unavailable because this trigger is off.")).toHaveLength(3);
     expect(html.split("Run failed.")).toHaveLength(3);
+  });
+
+  it("shows the daemon and working directory from the summary, not from a draft", () => {
+    Object.assign(state.trigger, { target: { daemon: "build-box", cwd: "/work" } });
+    const html = renderTrigger();
+    expect(html).toContain("build-box");
+    expect(html).toContain("/work");
+  });
+
+  it("lists the conversion blockers for a manager only", () => {
+    Object.assign(state.trigger, { enabled: true });
+    state.trigger.blockers = ["trigger has multiple steps"];
+    expect(renderTrigger()).toContain("Conversion blockers");
+    state.trigger.blockers = [];
+    expect(renderTrigger()).not.toContain("Conversion blockers");
   });
 });

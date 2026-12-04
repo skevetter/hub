@@ -35,6 +35,18 @@ describe("script step output in the run history", () => {
     assert.match(markup, /The last 64 KB of the output\./u);
   });
 
+  it("shows only the exit code when the reader may not see the output", () => {
+    const markup = render({
+      exit_code: 2,
+      output_tail: "",
+      truncated: false,
+      output_hidden: true,
+    });
+    assert.match(markup, /Exit code 2/u);
+    assert.match(markup, /Script output is shown to organization owners and admins\./u);
+    assert.doesNotMatch(markup, /\(no output\)|Everything the script printed/u);
+  });
+
   it("says there was no exit code when the script never reported one", () => {
     const markup = render({ exit_code: null, output_tail: "", truncated: false });
     assert.match(markup, /No exit code/u);
