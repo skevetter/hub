@@ -4,7 +4,12 @@ import type { Result } from "../contract/respond.js";
 import { recordRefusals, snapshotOf } from "./index.js";
 
 const ok = (data: string): Result<string> => ({ status: "ok", data });
-const refused: Result<string> = { status: "error", error: { message: "Forbidden" } };
+const refused: Result<string> = {
+  status: "error",
+  error: { message: "Forbidden" },
+  refused: true,
+};
+const serviceFailure: Result<string> = { status: "error", error: { message: "Database down" } };
 
 /** Plays one answer per fetch against a real client, as a screen would see them. */
 function player(answers: (Result<string> | Error)[], lock: boolean) {
@@ -36,6 +41,39 @@ function player(answers: (Result<string> | Error)[], lock: boolean) {
 }
 
 describe("a snapshot read that can be refused", () => {
+  it("keeps the last answer through a service failure that is not a refusal", async () => {
+    const next = player([ok("secret"), serviceFailure], true);
+    await next();
+    expect(await next()).toMatchObject({
+      status: "success",
+      data: "secret",
+      refreshFailure: { message: "Database down" },
+    });
+  });
+
+  it("does not let a request from an earlier visit answer a later one", async () => {
+    const client = new QueryClient();
+    const signals: AbortSignal[] = [];
+    const queryFn = recordRefusals(
+      ({ signal }) => {
+        signals.push(signal);
+        return new Promise<Result<string>>(() => {});
+      },
+      () => {},
+    );
+    const visit = () =>
+      new QueryObserver(client, { queryKey: ["editor"], gcTime: 0, retry: false, queryFn });
+    const first = visit();
+    const leave = first.subscribe(() => {});
+    leave();
+    const second = visit();
+    const stay = second.subscribe(() => {});
+    expect(signals).toHaveLength(2);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+    stay();
+  });
+
   it("keeps showing the last answer through a refusal when nothing locks it", async () => {
     const next = player([ok("secret"), refused], false);
     expect(await next()).toMatchObject({ status: "success", data: "secret" });

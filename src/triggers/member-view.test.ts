@@ -328,6 +328,15 @@ describe("trigger views by role", () => {
     });
   });
 
+  it("gives a manager who asks for the redacted steps the same view a member gets", async () => {
+    const owner = dashboardFor("user-owner");
+    const redacted = await owner.triggerSteps(request(), "acme", ids.steps, { redacted: true });
+    const member = await dashboardFor("user-member").triggerSteps(request(), "acme", ids.steps);
+    expect(redacted).toStrictEqual(member);
+    const full = await owner.triggerSteps(request(), "acme", ids.steps);
+    expect(JSON.stringify(full)).toContain(SENTINEL.prompt);
+  });
+
   it("labels a daemon, directory and model shared with env generically for a member", async () => {
     const member = dashboardFor("user-member");
     const [trigger] = (await member.readSnapshot(request(), "acme", ids.shared)).triggers;

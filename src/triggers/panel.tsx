@@ -82,7 +82,7 @@ import {
   type TriggerListPage,
 } from "./functions.js";
 import { savedToast } from "./saved-toast.js";
-import { editorQueryKey, reauthorizeEditor } from "./editor-query.js";
+import { editorQueryKey, refusalOf } from "./editor-query.js";
 import { EventFields } from "./event-fields.js";
 import { triggerSecondaryLine } from "./script-fields.js";
 import { NotificationStatusCard } from "./notification-status-card.js";
@@ -632,7 +632,14 @@ export function TriggerEditorPanel({ triggerId }: { triggerId: string }) {
   const snapshot = useEditorSnapshot(organizationSlug, triggerId);
   const navigate = triggerEditorRoute.useNavigate();
   const listTarget = triggerPageTarget(organizationSlug, search, search.cursor);
-  const save = useSaveTrigger(organizationSlug, () => navigate(listTarget));
+  const { refuse, refetch } = snapshot;
+  const save = useSaveTrigger(organizationSlug, {
+    onSaved: () => navigate(listTarget),
+    onRefused: (message) => {
+      refuse(message);
+      refetch();
+    },
+  });
   if (snapshot.status === "pending") return <TriggerEditorSkeleton />;
   if (snapshot.status === "error") {
     return <TriggerLoadError error={snapshot.error} onRetry={snapshot.refetch} />;
@@ -678,23 +685,25 @@ function useEditorSnapshot(organizationSlug: string, triggerId: string) {
   const load = useServerFn(triggerEditorSnapshot);
   return useSnapshotQuery({
     queryKey: editorQueryKey(organizationSlug, triggerId),
-    queryFn: () => load({ data: { organizationSlug, triggerId } }),
+    queryFn: ({ signal }) => load({ data: { organizationSlug, triggerId }, signal }),
     gcTime: 0,
     withholdAfterRefusal: true,
     retry: (failureCount, message) => message === null && failureCount < 2,
   });
 }
 
-function useSaveTrigger(organizationSlug: string, onSaved: () => Promise<void>) {
+function useSaveTrigger(
+  organizationSlug: string,
+  { onSaved, onRefused }: { onSaved: () => Promise<void>; onRefused: (message: string) => void },
+) {
   const queryClient = useQueryClient();
   const saveCommand = useServerFn(saveTrigger);
   return useMutation({
     mutationFn: saveCommand,
     onSuccess: async (result, variables) => {
-      if (result.status !== "ok") {
-        reauthorizeEditor(queryClient, { organizationSlug, triggerId: variables.data.triggerId });
-        return;
-      }
+      const refusal = refusalOf(result);
+      if (refusal !== null) onRefused(refusal);
+      if (result.status !== "ok") return;
       await queryClient.invalidateQueries({ queryKey: ["triggers", organizationSlug] });
       await onSaved();
       toast(savedToast(organizationSlug, variables.data.triggerId));

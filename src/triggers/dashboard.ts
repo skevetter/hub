@@ -185,6 +185,7 @@ export class TriggerDashboard {
     request: Request,
     organizationSlug: string,
     triggerId: string,
+    { redacted = false }: { redacted?: boolean } = {},
   ): Promise<TriggerStepsView | null> {
     const { tenant } = await resolveRouteTenant(this.auth, this.database, request, {
       organizationSlug,
@@ -199,7 +200,7 @@ export class TriggerDashboard {
       : undefined;
     if (trigger === undefined) return null;
     return triggerStepsView((await store.activeRevision(trigger)).yaml, {
-      detail: capabilitiesFor(tenant.membership.role).manageResources,
+      detail: capabilitiesFor(tenant.membership.role).manageResources && !redacted,
     });
   }
 

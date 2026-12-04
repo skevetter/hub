@@ -17,7 +17,11 @@ export function TriggerReadSteps({
   const load = useServerFn(triggerSteps);
   const snapshot = useSnapshotQuery({
     queryKey: stepsQueryKey(organizationSlug, triggerId, canManage),
-    queryFn: ({ signal }) => load({ data: { organizationSlug, triggerId }, signal }),
+    queryFn: ({ signal }) =>
+      load({
+        data: { organizationSlug, triggerId, ...(canManage ? {} : { redacted: true }) },
+        signal,
+      }),
   });
   if (snapshot.status === "pending") {
     return (

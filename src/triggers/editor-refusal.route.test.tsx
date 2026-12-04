@@ -9,6 +9,7 @@ import { Route as ShellRoute } from "../routes/_shell.js";
 import { loadRoute } from "../test-utils/load-route.js";
 import type * as ProjectsContextModule from "../projects/context.js";
 import type * as QueriesModule from "../queries/index.js";
+import type * as FunctionsModule from "./functions.js";
 
 const REFUSAL = "You can't edit triggers in this organization.";
 
@@ -17,16 +18,23 @@ const state = vi.hoisted(() => ({
     | undefined
     | {
         queryKey: unknown;
+        queryFn: (context: { signal: AbortSignal }) => unknown;
         gcTime?: number;
         withholdAfterRefusal?: boolean;
         retry?: (failureCount: number, message: string | null) => boolean;
       },
   refusal: null as string | null,
+  load: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-start", async (original) => ({
   ...(await original<typeof ReactStartModule>()),
   useServerFn: (fn: unknown) => fn,
+}));
+
+vi.mock("./functions.js", async (original) => ({
+  ...(await original<typeof FunctionsModule>()),
+  triggerEditorSnapshot: state.load,
 }));
 
 vi.mock("../projects/context.js", async (original) => ({
@@ -39,8 +47,9 @@ vi.mock("../queries/index.js", async (original) => ({
   useSnapshotQuery: (options: NonNullable<(typeof state)["options"]>) => {
     state.options = options;
     const refetch = () => {};
+    const refuse = () => {};
     if (state.refusal !== null)
-      return { status: "error", data: undefined, error: state.refusal, refetch };
+      return { status: "error", data: undefined, error: state.refusal, refetch, refuse };
     return {
       status: "success",
       data: {
@@ -49,6 +58,7 @@ vi.mock("../queries/index.js", async (original) => ({
       },
       error: null,
       refetch,
+      refuse,
       isFetching: false,
       refreshFailure: null,
     };
@@ -99,5 +109,14 @@ describe("trigger editor after the server refuses to authorize it again", () => 
     assert.equal(options.retry?.(0, REFUSAL), false);
     assert.equal(options.retry?.(0, null), true);
     assert.equal(options.retry?.(2, null), false);
+  });
+
+  it("hands the abort signal to the editor read so leaving a visit cancels it", async () => {
+    await render();
+    const { signal } = new AbortController();
+    state.options?.queryFn({ signal });
+    assert.deepEqual(state.load.mock.calls, [
+      [{ data: { organizationSlug: "acme", triggerId: "t1" }, signal }],
+    ]);
   });
 });

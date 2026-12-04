@@ -3,6 +3,7 @@ import { getRequest, setResponseHeader, setResponseStatus } from "@tanstack/reac
 import { z } from "zod";
 import { respondError, respondOk, type Result } from "../contract/respond.js";
 import { classifyFailure, respondWithFailure } from "../failures/index.js";
+import { respondRefusing } from "./refusal.js";
 import type { BrowserStopResult } from "./run-stop.js";
 import { getApplication } from "../server/runtime.js";
 import { PAGE_SIZES } from "../components/app/page-size.js";
@@ -228,20 +229,22 @@ export const triggerEditorSnapshot = createServerFn({ method: "GET" })
         await dashboard.editorSnapshot(getRequest(), data.organizationSlug, data.triggerId),
       );
     } catch (error) {
-      return respondWithFailure(error, triggerContext("trigger.editor", data.organizationSlug), {
+      return respondRefusing(error, triggerContext("trigger.editor", data.organizationSlug), {
         fallback: "Hub couldn't load this trigger. Reload the page.",
       });
     }
   });
 
 export const triggerSteps = createServerFn({ method: "GET" })
-  .validator(scopeSchema.extend({ triggerId: z.string() }))
+  .validator(scopeSchema.extend({ triggerId: z.string(), redacted: z.boolean().optional() }))
   .handler(async ({ data }): Promise<Result<TriggerStepsView | null>> => {
     try {
       const dashboard = (await getApplication()).triggerDashboard;
       if (dashboard == null) throw new Error("trigger dashboard unavailable");
       return respondOk(
-        await dashboard.triggerSteps(getRequest(), data.organizationSlug, data.triggerId),
+        await dashboard.triggerSteps(getRequest(), data.organizationSlug, data.triggerId, {
+          redacted: data.redacted === true,
+        }),
       );
     } catch (error) {
       return respondWithFailure(error, triggerContext("trigger.steps", data.organizationSlug), {
@@ -306,7 +309,7 @@ export const saveTrigger = createServerFn({ method: "POST" })
       });
       return respondOk({ state: "complete" });
     } catch (error) {
-      return respondWithFailure(error, triggerContext("trigger.save", data.organizationSlug), {
+      return respondRefusing(error, triggerContext("trigger.save", data.organizationSlug), {
         fallback: error instanceof Error ? error.message : "Hub couldn't save this trigger.",
         forbidden: "You don't have permission to manage triggers.",
         validation: error instanceof Error ? error.message : "This trigger is invalid.",

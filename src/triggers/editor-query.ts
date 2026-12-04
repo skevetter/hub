@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { Result } from "../contract/respond.js";
 
 export function editorQueryKey(organizationSlug: string, triggerId: string) {
   return ["triggers", organizationSlug, "editor", triggerId] as const;
@@ -29,13 +30,7 @@ export function dropManagerQueries(
   });
 }
 
-/** A failed save may mean the editor is no longer allowed, so ask the server again. */
-export function reauthorizeEditor(
-  queryClient: Pick<QueryClient, "refetchQueries">,
-  scope: { organizationSlug: string; triggerId: string | undefined },
-): void {
-  void queryClient.refetchQueries({
-    queryKey: editorQueryKey(scope.organizationSlug, scope.triggerId ?? "new"),
-    exact: true,
-  });
+/** The server's message when it refused to authorize a save, null for any other outcome. */
+export function refusalOf(result: Result<unknown>): string | null {
+  return result.status === "error" && result.refused === true ? result.error.message : null;
 }

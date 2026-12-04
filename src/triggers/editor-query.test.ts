@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
-import { dropManagerQueries, reauthorizeEditor, stepsQueryKey } from "./editor-query.js";
+import { describe, expect, it } from "vitest";
+import { dropManagerQueries, refusalOf, stepsQueryKey } from "./editor-query.js";
 
 describe("queries that hold what only a manager may see", () => {
   it("drops the editor and manager steps of an organization and keeps a member's steps", () => {
@@ -25,13 +25,10 @@ describe("queries that hold what only a manager may see", () => {
     expect(stepsQueryKey("acme", "t1", true)).not.toStrictEqual(stepsQueryKey("acme", "t1", false));
   });
 
-  it("asks the server again for the editor's own snapshot after a failed save", () => {
-    const refetchQueries = vi.fn();
-    reauthorizeEditor({ refetchQueries }, { organizationSlug: "acme", triggerId: "t1" });
-    reauthorizeEditor({ refetchQueries }, { organizationSlug: "acme", triggerId: undefined });
-    expect(refetchQueries.mock.calls).toStrictEqual([
-      [{ queryKey: ["triggers", "acme", "editor", "t1"], exact: true }],
-      [{ queryKey: ["triggers", "acme", "editor", "new"], exact: true }],
-    ]);
+  it("reads a refusal from the outcome of a save, and only a refusal", () => {
+    const failure = { status: "error", error: { message: "Invalid." } } as const;
+    expect(refusalOf({ ...failure, error: { message: "No." }, refused: true })).toBe("No.");
+    expect(refusalOf(failure)).toBeNull();
+    expect(refusalOf({ status: "ok", data: null })).toBeNull();
   });
 });

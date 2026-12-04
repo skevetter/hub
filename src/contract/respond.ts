@@ -5,6 +5,8 @@ export interface Ok<T> {
 export interface Err {
   status: "error";
   error: { message: string };
+  /** The server declined to authorize the request, as opposed to failing to serve it. */
+  refused?: true;
 }
 export type Result<T> = Ok<T> | Err;
 

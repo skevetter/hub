@@ -93,6 +93,11 @@ describe("trigger steps section", () => {
     query.result = { status: "pending" };
     renderToStaticMarkup(<TriggerReadSteps organizationSlug="acme" triggerId="t1" canManage />);
     assert.deepEqual(query.options?.queryKey, ["triggers", "acme", "steps", "t1", "manager"]);
+    void query.options?.queryFn({ signal: new AbortController().signal });
+    assert.deepEqual(query.load.mock.calls.at(-1)?.[0]?.data, {
+      organizationSlug: "acme",
+      triggerId: "t1",
+    });
     renderToStaticMarkup(
       <TriggerReadSteps organizationSlug="acme" triggerId="t1" canManage={false} />,
     );
@@ -100,7 +105,7 @@ describe("trigger steps section", () => {
     const signal = new AbortController().signal;
     void query.options?.queryFn({ signal });
     const [call] = query.load.mock.calls.at(-1) ?? [];
-    assert.deepEqual(call?.data, { organizationSlug: "acme", triggerId: "t1" });
+    assert.deepEqual(call?.data, { organizationSlug: "acme", triggerId: "t1", redacted: true });
     assert.strictEqual(call?.signal, signal);
   });
 });

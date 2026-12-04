@@ -17,7 +17,7 @@ class SnapshotFailure extends Error {}
 
 const defaultRetry = (failureCount: number): boolean => failureCount < 2;
 
-/** Wraps a read so server Result failures reach the query's error channel and are remembered. */
+/** Wraps a read so server Result failures reach the query's error channel; refusals are remembered. */
 export function recordRefusals<T>(
   queryFn: (context: QueryFunctionContext) => Promise<Result<T>>,
   remember: (refusal: string | null) => void,
@@ -25,7 +25,7 @@ export function recordRefusals<T>(
   return async (context) => {
     const result = await queryFn(context);
     if (result.status === "error") {
-      remember(result.error.message);
+      if (result.refused === true) remember(result.error.message);
       throw new SnapshotFailure(result.error.message);
     }
     remember(null);
@@ -92,6 +92,8 @@ export function useSnapshotQuery<T>(options: {
   withholdAfterRefusal?: boolean;
 }): Snapshot<T> & {
   refetch: (options?: { cancelRefetch?: boolean }) => void;
+  /** Withholds content until a fresh answer arrives, for a refusal learned outside this read. */
+  refuse: (message: string) => void;
   isFetching: boolean;
   /** Set when a background refresh failed and the data shown is the last good answer. */
   refreshFailure: { message: string | null } | null;
@@ -111,5 +113,9 @@ export function useSnapshotQuery<T>(options: {
     },
     [reload],
   );
-  return { ...snapshotOf(query, withholdAfterRefusal ? refusal : undefined), refetch };
+  return {
+    ...snapshotOf(query, withholdAfterRefusal ? refusal : undefined),
+    refetch,
+    refuse: setRefusal,
+  };
 }
