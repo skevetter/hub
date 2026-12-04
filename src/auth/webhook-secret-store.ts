@@ -240,6 +240,7 @@ export class WebhookSecretStore {
     });
   }
 
+  /** The caller must already hold this key's queue from before it opened `transaction`. */
   private async change<T>(
     transaction: TransactionHandle,
     organizationId: string,
