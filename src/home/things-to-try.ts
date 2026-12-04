@@ -97,8 +97,8 @@ export function thingsToTry(
   canManageProfiles = false,
 ): TrySurface[] {
   const surfaces: TrySurface[] = [
-    appSurface(snapshot, "linear", "Linear"),
-    appSurface(snapshot, "github", "GitHub"),
+    appSurface(snapshot, "linear", "Linear", canManageProfiles),
+    appSurface(snapshot, "github", "GitHub", canManageProfiles),
   ];
   if (snapshot.sessionStarted !== null && profiles !== null) {
     surfaces.push({
@@ -152,6 +152,7 @@ function appSurface(
   snapshot: Pick<HomeSnapshot, "connections" | "triggers">,
   provider: "linear" | "github",
   label: string,
+  canManage: boolean,
 ): TrySurface {
   const connected = snapshot.connections.filter((connection) => connection.provider === provider);
   const examples = provider === "linear" ? LINEAR_EXAMPLES : GITHUB_PULL_REQUEST_EXAMPLES;
@@ -178,18 +179,41 @@ function appSurface(
   }
   const matching = findCommentTrigger(snapshot.triggers, provider);
   if (matching === undefined) {
-    const name = healthy[0]?.label;
-    return {
-      key: provider,
+    return missingTriggerSurface({
+      provider,
       label,
-      where: `${name ?? label} is connected. Create a comment trigger and configure its filters and reply output.`,
-      next: { label: "New trigger", path: "triggers/new/edit" },
-      readiness: "setup",
+      name: healthy[0]?.label ?? label,
+      canManage,
       examples,
-    };
+    });
   }
   const location = healthy.length === 1 ? ` in ${healthy[0]?.label ?? label}` : "";
   return matchedAppSurface(matching, provider, label, location);
+}
+
+function missingTriggerSurface({
+  provider,
+  label,
+  name,
+  canManage,
+  examples,
+}: {
+  provider: "linear" | "github";
+  label: string;
+  name: string;
+  canManage: boolean;
+  examples: readonly TryExample[];
+}): TrySurface {
+  return {
+    key: provider,
+    label,
+    where: canManage
+      ? `${name} is connected. Create a comment trigger and configure its filters and reply output.`
+      : `${name} is connected. Ask an organization admin to create a trigger.`,
+    ...(canManage ? { next: { label: "New trigger", path: "triggers/new/edit" } } : {}),
+    readiness: "setup",
+    examples,
+  };
 }
 
 function matchedAppSurface(

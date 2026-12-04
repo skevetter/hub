@@ -994,6 +994,7 @@ export const daemons = pgTable(
     ),
     status: text().$type<"active" | "revoked">().notNull(),
     presence: text().$type<"offline" | "connected">().default("offline").notNull(),
+    connectionId: uuid("connection_id"),
     connectedAt: timestamp("connected_at", { withTimezone: true }),
     disconnectedAt: timestamp("disconnected_at", { withTimezone: true }),
     daemonVersion: text("daemon_version"),

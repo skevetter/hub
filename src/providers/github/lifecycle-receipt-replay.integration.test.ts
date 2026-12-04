@@ -1,15 +1,156 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { it, vi } from "vitest";
-import type { DatabaseRuntime } from "../../db/runtime/index.js";
+import { createDatabase } from "../../db/pg.js";
+import { postgresDatabaseRuntime, type DatabaseRuntime } from "../../db/runtime/index.js";
 import { drainReceiptSweep } from "../../db/test-utils/receipt-expiry.js";
 import { NOW, OLD } from "../../db/test-utils/receipt-proof-fixture.js";
 import {
   TIMELINE_ORGANIZATION as organizationId,
   createTimelinePostgresHarness,
 } from "../../db/test-utils/run-timeline-postgres.js";
+import { testPostgresContainer } from "../../test-utils/postgres-container.js";
+import { createWebhookSource } from "../../triggers/github/webhook.js";
+import { WebhookSpool } from "../../triggers/github/webhook-spool.js";
 import { createGitHubLifecycle } from "./lifecycle.js";
 
 const owner = { providerApplicationId: "fixture-app", configurationVersion: 1 };
+
+it.each(["pool exhaustion", "connection loss"] as const)(
+  "buffers a Drizzle lifecycle delivery on %s",
+  async (fault) => {
+    const postgres = await testPostgresContainer().start();
+    const directory = await mkdtemp(join(tmpdir(), "hub-lifecycle-spool-"));
+    try {
+      const { runtime, locks } = await postgresDatabaseRuntime(postgres.getConnectionUri(), {
+        max: 1,
+        acquireTimeoutMs: 100,
+      });
+      try {
+        await runtime.migrate();
+        const recover = await interruptLifecycleIntake(runtime, fault);
+        try {
+          await verifyLifecycleSpool({
+            runtime,
+            database: createDatabase(runtime, locks),
+            directory,
+            recover,
+          });
+        } finally {
+          await recover();
+        }
+      } finally {
+        await runtime.close();
+      }
+    } finally {
+      await postgres.stop();
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+  120_000,
+);
+
+async function interruptLifecycleIntake(
+  runtime: DatabaseRuntime,
+  fault: "pool exhaustion" | "connection loss",
+): Promise<() => Promise<void>> {
+  if (fault === "pool exhaustion") return holdOnlyClient(runtime);
+  await runtime.query(`
+    create function disconnect_receipt_writer() returns trigger language plpgsql as $$
+    begin
+      perform pg_terminate_backend(pg_backend_pid());
+      return new;
+    end;
+    $$;
+    create trigger disconnect_receipt_writer before insert on github_installation_syncs
+      for each row execute function disconnect_receipt_writer();
+  `);
+  return async () => {
+    await runtime.query(
+      "drop trigger if exists disconnect_receipt_writer on github_installation_syncs",
+    );
+  };
+}
+
+async function holdOnlyClient(runtime: DatabaseRuntime): Promise<() => Promise<void>> {
+  const release = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  const held = runtime.transaction(async () => {
+    entered.resolve();
+    await release.promise;
+  });
+  await Promise.race([entered.promise, held]);
+  return async () => {
+    release.resolve();
+    await held;
+  };
+}
+
+async function verifyLifecycleSpool({
+  runtime,
+  database,
+  directory,
+  recover,
+}: {
+  runtime: DatabaseRuntime;
+  database: ReturnType<typeof createDatabase>;
+  directory: string;
+  recover: () => Promise<void>;
+}): Promise<void> {
+  const spool = new WebhookSpool({ directory, enabled: true, maxBytes: 10_000, maxFiles: 5 });
+  const secret = "test-lifecycle-secret";
+  const deliveryId = "postgres-lifecycle-outage";
+  const source = createWebhookSource(secret, {
+    spool,
+    replay: true,
+    providerApplicationId: owner.providerApplicationId,
+    accept: async () => assert.fail("installation event reached workflow intake"),
+    async applyLifecycle(input) {
+      await database.claimGitHubLifecycleReceipt({
+        ...input,
+        providerApplicationId: owner.providerApplicationId,
+      });
+    },
+  });
+  const timers = vi.spyOn(globalThis, "setTimeout");
+  const handler = async () => assert.fail("installation event reached a trigger handler");
+  try {
+    assert.equal((await source.handle(signedInstallation(secret, deliveryId))).status, 200);
+    assert.equal((await spool.entries()).length, 1);
+    await source.start(handler);
+    await vi.waitFor(() => assert.ok(timers.mock.calls.some(([, delay]) => delay === 60_000)));
+    assert.equal((await spool.entries()).length, 1);
+    await source.stop();
+    await recover();
+    await source.start(handler);
+    await vi.waitFor(async () => assert.deepEqual(await spool.entries(), []));
+    const receipt = await runtime.query(
+      "select 1 from github_installation_syncs where delivery_id = $1",
+      [deliveryId],
+    );
+    assert.equal(receipt.rowCount, 1);
+  } finally {
+    timers.mockRestore();
+    await source.stop();
+  }
+}
+
+function signedInstallation(secret: string, deliveryId: string): Request {
+  const body = JSON.stringify({ installation: { id: 42 } });
+  const signature = createHmac("sha256", secret).update(body).digest("hex");
+  return new Request("https://hub.test/webhook", {
+    method: "POST",
+    headers: {
+      "X-GitHub-Delivery": deliveryId,
+      "X-GitHub-Event": "installation",
+      "X-Hub-Signature-256": `sha256=${signature}`,
+    },
+    body,
+  });
+}
 
 async function bindInstallation(runtime: DatabaseRuntime, installationId: number): Promise<void> {
   await runtime.query(

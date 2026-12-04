@@ -4,12 +4,15 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Writable } from "node:stream";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { testPostgresContainer } from "../../../test-utils/postgres-container.js";
-import { afterAll, beforeAll, describe, it } from "vitest";
+import { afterAll, beforeAll, describe, it, vi } from "vitest";
 import { sql } from "drizzle-orm";
+import type { PoolClient, QueryConfig } from "pg";
 import { z } from "zod";
 import { reportFailure, runWithFailureTracking } from "../../../failures/index.js";
 import { createLogger } from "../../../logger.js";
-import { createPool, createPostgresRuntime } from "./postgres.js";
+import { isSpoolableDatabaseError } from "../../errors.js";
+import type { PostgresPool } from "./pool.js";
+import { createPool, createPostgresDrizzle, createPostgresRuntime } from "./postgres.js";
 
 const diagnosticSchema = z.object({
   phase: z.enum(["acquire", "query", "idle", "checkedOut"]),
@@ -20,6 +23,15 @@ const recordSchema = z.object({
   operation: z.string(),
   err: z.object({ message: z.string(), code: z.string().nullable(), diagnostic: diagnosticSchema }),
 });
+
+async function assertRollbackReportsOutage(client: PoolClient): Promise<void> {
+  await assert.rejects(client.query("rollback"), (error) => {
+    assert.ok(error instanceof Error);
+    assert.equal(error.message, "Client has encountered a connection error and is not queryable");
+    assert.equal(isSpoolableDatabaseError(error), true);
+    return true;
+  });
+}
 
 function capture() {
   let output = "";
@@ -55,6 +67,34 @@ function capture() {
         .filter(Boolean)
         .map((line) => recordSchema.parse(JSON.parse(line))),
   };
+}
+
+function disconnectNextCheckout(pool: PostgresPool): () => void {
+  let held: PoolClient | undefined;
+  pool.once("acquire", (client: PoolClient) => {
+    held = client;
+    // Termination runs ahead of BEGIN on the same connection.
+    client.query("select pg_terminate_backend(pg_backend_pid())", () => undefined);
+  });
+  pool.once("release", () => {
+    held = undefined;
+  });
+  return () => {
+    if (held) pool.releaseClient(held);
+  };
+}
+
+function stallNextBegin(pool: PostgresPool, begin: Promise<never>): Promise<PoolClient> {
+  const started = Promise.withResolvers<PoolClient>();
+  pool.once("acquire", (client: PoolClient) => {
+    const promiseClient: { query(config: QueryConfig): Promise<unknown> } = client;
+    vi.spyOn(promiseClient, "query").mockImplementationOnce((config) => {
+      started.resolve(client);
+      assert.equal(config.text, "begin");
+      return begin;
+    });
+  });
+  return started.promise;
 }
 
 describe("PostgreSQL failure diagnostics", () => {
@@ -170,6 +210,52 @@ describe("PostgreSQL failure diagnostics", () => {
     }
   });
 
+  it("returns the checkout when a disconnected client cannot begin a Drizzle transaction", async () => {
+    const pool = createPool(postgres.getConnectionUri(), { max: 1, acquireTimeoutMs: 1_000 });
+    const database = createPostgresDrizzle(pool);
+    const releaseLeakedCheckout = disconnectNextCheckout(pool);
+    try {
+      await assert.rejects(
+        database.transaction(async () => assert.fail("transaction callback ran")),
+        /Failed query: begin/u,
+      );
+      const result = await database.transaction(
+        (tx) => tx.execute(sql`select current_setting('transaction_read_only') as read_only`),
+        { accessMode: "read only" },
+      );
+      assert.deepEqual(result.rows, [{ read_only: "on" }]);
+    } finally {
+      releaseLeakedCheckout();
+      await pool.end();
+    }
+  });
+
+  it("discards a failed BEGIN before handing a connection to an existing pool waiter", async () => {
+    const pool = createPool(postgres.getConnectionUri(), { max: 1, acquireTimeoutMs: 1_000 });
+    const database = createPostgresDrizzle(pool);
+    const begin = Promise.withResolvers<never>();
+    const started = stallNextBegin(pool, begin.promise);
+    const failure = Object.assign(new Error("terminating connection"), { code: "57P01" });
+    const rejected = assert.rejects(
+      database.transaction(async () => assert.fail("transaction callback ran")),
+      { message: /Failed query: begin/u, cause: failure },
+    );
+    try {
+      const failedClient = await started;
+      const next = pool.connect();
+      const waiting = pool.waitingCount;
+      begin.reject(failure);
+      const client = await next;
+      pool.releaseClient(client);
+      await rejected;
+      assert.equal(waiting, 1);
+      assert.notEqual(client, failedClient, "waiter received the client whose BEGIN failed");
+    } finally {
+      begin.reject(failure);
+      await pool.end();
+    }
+  });
+
   it("survives a connection dropped under a checked-out client", async () => {
     const pool = createPool(postgres.getConnectionUri());
     const admin = createPool(postgres.getConnectionUri());
@@ -178,10 +264,12 @@ describe("PostgreSQL failure diagnostics", () => {
       await runWithFailureTracking(async () => {
         const client = await pool.connect();
         try {
+          await client.query("begin");
           const result = await client.query<{ pid: number }>("select pg_backend_pid() as pid");
           const ended = new Promise((resolve) => client.once("end", resolve));
           await admin.query("select pg_terminate_backend($1)", [result.rows[0]!.pid]);
           await ended;
+          await assertRollbackReportsOutage(client);
         } finally {
           pool.releaseClient(client);
         }

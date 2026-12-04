@@ -1251,7 +1251,7 @@ test("a failed shard keeps Vitest's human-readable errors alongside the JSON rep
     `
     writeFileSync(reportPath, JSON.stringify(report));
     console.log(process.argv.filter((arg) => /^--(test|hook|teardown)Timeout=/u.test(arg)).join(" "));
-    if (process.argv.includes("--reporter=default")) console.error("Unhandled Error: Worker exited unexpectedly");
+    if (process.env.HUB_TEST_PROGRESS_FILE) console.error("Unhandled Error: Worker exited unexpectedly");
     process.exitCode = 1;
     `,
   );

@@ -1,5 +1,7 @@
 import { SlackPickerService } from "./slack/picker-service.js";
+import type { SlackPickerChoices } from "./slack/picker-types.js";
 import assert from "node:assert/strict";
+import { dump } from "js-yaml";
 import { describe, it, vi } from "vitest";
 import type { AuthServer } from "../auth/server.js";
 import { createMemoryDatabase } from "../db/memory.js";
@@ -7,6 +9,7 @@ import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 import type { GitHubNotificationStore } from "./github-notifications/index.js";
 import { readRunProgressSettings } from "../run-progress/settings.js";
+import { ProjectCommandError } from "../projects/command-error.js";
 import { TriggerDashboard } from "./dashboard.js";
 import { OrganizationTriggerStore } from "./store.js";
 
@@ -20,6 +23,7 @@ describe("Slack picker access", () => {
       const dashboard = new TriggerDashboard(database, accountAuth(), acceptingAgentValidator());
       await assert.rejects(
         dashboard.slackPickerChoices(new Request("https://hub.test"), "acme", "connection"),
+        (error) => error instanceof ProjectCommandError && error.code === "forbidden",
       );
       assert.equal(lookup.mock.calls.length, 0);
       assert.equal(cache.mock.calls.length, 0);
@@ -29,9 +33,149 @@ describe("Slack picker access", () => {
       fetcher.mockRestore();
     }
   });
+
+  it("gives an owner choices only for a connection in their own organization", async () => {
+    const otherOrganization = {
+      ...MEMBERSHIP,
+      organizationId: "org-2",
+      organizationName: "Other",
+      organizationSlug: "other",
+      membershipId: "membership-2",
+      role: "member",
+    } as const;
+    const database = createMemoryDatabase({
+      memberships: [MEMBERSHIP, otherOrganization],
+      slackConnections: [
+        slackConnection("own-connection", "org-1", "T-OWN"),
+        slackConnection("foreign-connection", "org-2", "T-FOREIGN"),
+      ],
+    });
+    const sentinel: SlackPickerChoices = {
+      workspace: { id: "T-OWN", name: "T-OWN" },
+      channels: [],
+      availability: "available",
+      publicChannels: true,
+      privateChannels: false,
+      partial: false,
+    };
+    const choices = vi.spyOn(SlackPickerService.prototype, "choices").mockResolvedValue(sentinel);
+    try {
+      // The session's active organization is one where the caller is only a member: the lookup
+      // must follow the route organization that the role check used.
+      const auth = accountAuth("org-2");
+      const dashboard = new TriggerDashboard(database, auth, acceptingAgentValidator());
+      const request = new Request("https://hub.test");
+      assert.equal(await dashboard.slackPickerChoices(request, "acme", "own-connection"), sentinel);
+      assert.deepEqual(
+        choices.mock.calls.map(([connection]) => connection.id),
+        ["own-connection"],
+      );
+      for (const connectionId of ["foreign-connection", "missing-connection"]) {
+        assert.equal(await dashboard.slackPickerChoices(request, "acme", connectionId), null);
+      }
+      assert.equal(choices.mock.calls.length, 1);
+    } finally {
+      choices.mockRestore();
+    }
+  });
 });
 
+function slackConnection(id: string, organizationId: string, teamId: string) {
+  return {
+    id,
+    organizationId,
+    slug: id,
+    teamId,
+    teamName: teamId,
+    botUserId: "bot",
+    botAccessToken: "test-token",
+    scopes: ["channels:read"],
+    providerApplicationId: null,
+  };
+}
+
 describe("trigger dashboard read model", () => {
+  it.each([
+    ["script", true],
+    ["multi", true],
+    ["agent", false],
+  ] as const)("reports script steps for a saved %s trigger", async (kind, expected) => {
+    const database = createMemoryDatabase({ memberships: [MEMBERSHIP] });
+    await enrollTestDaemon(database, "org-1");
+    const validator = acceptingAgentValidator();
+    const store = new OrganizationTriggerStore(database, "org-1", validator);
+    await store.save({ yaml: SAVED_YAML[kind], userId: "user-1" });
+    const snapshot = await new TriggerDashboard(database, accountAuth(), validator).snapshot(
+      request(),
+      "acme",
+    );
+    assert.deepEqual(
+      {
+        manual: snapshot.triggers[0]?.manual,
+        noCallers: snapshot.triggers[0]?.noCallers,
+        runsScript: snapshot.triggers[0]?.runsScript,
+      },
+      { manual: true, noCallers: false, runsScript: expected },
+    );
+  });
+
+  it.each([
+    ["single_run", "invalid", { manual: false, noCallers: false, runsScript: false }],
+    ["legacy_multistep", "script", { manual: true, noCallers: false, runsScript: true }],
+    ["legacy_multistep", "agent", { manual: true, noCallers: false, runsScript: false }],
+    ["legacy_multistep", "invalid", { manual: false, noCallers: false, runsScript: false }],
+    ["legacy_multistep", "ordinary", { manual: false, noCallers: false, runsScript: false }],
+  ] as const)(
+    "reads facts from a stored %s revision that is %s",
+    async (format, kind, expected) => {
+      const database = createMemoryDatabase({ memberships: [MEMBERSHIP] });
+      await enrollTestDaemon(database, "org-1");
+      const validator = acceptingAgentValidator();
+      const store = new OrganizationTriggerStore(database, "org-1", validator);
+      const trigger = await store.save({ yaml: triggerYaml, userId: "user-1" });
+      const revision = await store.activeRevision(trigger);
+      const legacy = (stepKind: string) =>
+        dump({
+          name: "manual-task",
+          legacy_multistep: {
+            trigger: {
+              on: "manual.run",
+              filters: { from_users: ["alice"] },
+              steps: [{ id: "work", kind: stepKind }],
+            },
+            environments: [],
+          },
+        });
+      const yaml = {
+        ordinary: SAVED_YAML.agent,
+        agent: legacy("agent"),
+        invalid: "invalid: [",
+        script: legacy("script"),
+      }[kind];
+      const list = vi
+        .spyOn(OrganizationTriggerStore.prototype, "list")
+        .mockResolvedValue([{ ...trigger, format }]);
+      const active = vi
+        .spyOn(OrganizationTriggerStore.prototype, "activeRevision")
+        .mockResolvedValue({ ...revision, yaml });
+      try {
+        const dashboard = new TriggerDashboard(database, accountAuth(), validator);
+        const snapshot = await dashboard.snapshot(request(), "acme");
+        assert.deepEqual(
+          {
+            manual: snapshot.triggers[0]?.manual,
+            noCallers: snapshot.triggers[0]?.noCallers,
+            runsScript: snapshot.triggers[0]?.runsScript,
+          },
+          expected,
+        );
+      } finally {
+        list.mockRestore();
+        active.mockRestore();
+      }
+    },
+  );
+
   it("reads run summaries only for the visible filtered trigger page", async () => {
     const database = createMemoryDatabase({ memberships: [MEMBERSHIP] });
     await enrollTestDaemon(database, "org-1");
@@ -504,14 +648,35 @@ run:
   prompt: Handle it
 `;
 
-function accountAuth(): AuthServer {
+const NAMED_MANUAL = "on:\n  manual.run:\n    filters: { from_users: [alice] }\n";
+const SAVED_YAML = {
+  agent: triggerYaml,
+  script: `name: manual-task
+enabled: true
+${NAMED_MANUAL}run:
+  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+  script: echo ok
+`,
+  multi: `name: manual-task
+enabled: true
+${NAMED_MANUAL}target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+steps:
+  - id: build
+    script: echo ok
+  - id: review
+    agent: { provider: codex, mode: full-access }
+    prompt: Review
+`,
+} as const;
+
+function accountAuth(activeOrganizationId = "org-1"): AuthServer {
   return {
     handle: () => Promise.resolve(new Response()),
     resources: () => Promise.reject(new Error("unused")),
     resolveOrganizationAccess: () => Promise.reject(new Error("unused")),
     resolveAccount: () =>
       Promise.resolve({
-        session: { id: "session-1", activeOrganizationId: "org-1" },
+        session: { id: "session-1", activeOrganizationId },
         account: { id: "user-1", name: "User", email: "user@example.test" },
         isInstanceOperator: false,
       }),

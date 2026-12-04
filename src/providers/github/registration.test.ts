@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, vi } from "vitest";
 import { createGitHubAuth, type GitHubAuth } from "../../auth/github.js";
 import type { AuthServer } from "../../auth/server.js";
@@ -14,12 +17,17 @@ import {
   enrollTestDaemon,
   TEST_DAEMON_SLUG,
 } from "../../test-utils/project-configuration.js";
-import type { ProjectRecord, StartConnectionAttemptInput } from "../../db/types.js";
+import type {
+  GitHubInstallationSyncClaim,
+  ProjectRecord,
+  StartConnectionAttemptInput,
+} from "../../db/types.js";
 import type { GitHubConnectionClient } from "./client.js";
 import { createGitHubRegistration } from "./index.js";
 import { readRunProgressSettings } from "../../run-progress/settings.js";
 import type { GitHubConfigurationProvider } from "../../configuration/github-sync.js";
 import { configurationBundleFixture } from "../../test-utils/configuration-bundle.js";
+import { WebhookSpool } from "../../triggers/github/webhook-spool.js";
 
 describe("GitHub registration", () => {
   it("registers GitHub progress only for an enabled and configured App", () => {
@@ -524,21 +532,92 @@ describe("GitHub registration", () => {
     assert.deepEqual(registration.connection.actions, {});
   });
 
-  it("keeps signature verification available while the database is unavailable", async () => {
+  it("buffers verified webhooks without starting replay while the database is unavailable", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "hub-webhook-registration-"));
+    const spool = new WebhookSpool({ directory, enabled: true, maxBytes: 10_000, maxFiles: 5 });
     const registration = createGitHubRegistration({
       database: null,
       auth: null,
       applicationBaseUrl: "https://hub.test",
       publicBaseUrl: "https://hub.test",
       configuration: githubConfiguration(),
+      webhookSpool: spool,
     });
 
-    const response = await registration.requests[0]!.handle(
-      signedWebhookRequest("database-unavailable"),
-    );
+    const [source] = registration.sources;
+    const [endpoint] = registration.requests;
+    assert.ok(source);
+    assert.ok(endpoint);
+    const replay = vi.spyOn(spool, "maintain");
+    try {
+      await source.start(async () => assert.fail("database-less source replayed a delivery"));
+      const invalid = new Request("https://hub.test/webhook", { method: "POST" });
+      assert.equal((await endpoint.handle(invalid)).status, 401);
+      assert.deepEqual(await spool.entries(), []);
+      assert.equal(
+        (await endpoint.handle(signedWebhookRequest("database-unavailable"))).status,
+        200,
+      );
+      assert.equal((await spool.entries()).length, 1);
+      assert.equal(replay.mock.calls.length, 0);
+    } finally {
+      await source.stop();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 
-    assert.equal(response.status, 503);
-    assert.deepEqual(await response.json(), { error: "database_unavailable" });
+  it("replays a buffered installation delivery through the same durable lifecycle claim", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "hub-webhook-registration-"));
+    const settings = { directory, enabled: true, maxBytes: 10_000, maxFiles: 5 };
+    const options = {
+      auth: null,
+      applicationBaseUrl: "https://hub.test",
+      publicBaseUrl: "https://hub.test",
+      configuration: githubConfiguration(),
+      appAuth: githubAuth(),
+      connectionClient: new GitHubClientFake(),
+    };
+    const initialSpool = new WebhookSpool(settings);
+    const offline = createGitHubRegistration({
+      ...options,
+      database: null,
+      webhookSpool: initialSpool,
+    });
+    const database = createMemoryDatabase();
+    const results: GitHubInstallationSyncClaim[] = [];
+    const claimReceipt = database.claimGitHubLifecycleReceipt.bind(database);
+    const claim = vi
+      .spyOn(database, "claimGitHubLifecycleReceipt")
+      .mockImplementation(async (input) => {
+        const result = await claimReceipt(input);
+        results.push(result);
+        return result;
+      });
+    database.pendingGitHubInstallationSyncs = async () => [];
+    const spool = new WebhookSpool(settings);
+    const online = createGitHubRegistration({ ...options, database, webhookSpool: spool });
+    const [offlineWebhook] = offline.requests;
+    const [onlineWebhook] = online.requests;
+    const [source] = online.sources;
+    assert.ok(offlineWebhook && onlineWebhook && source);
+    const deliver = () => signedWebhookRequest("installation-outage", "installation");
+    try {
+      assert.equal((await offlineWebhook.handle(deliver())).status, 200);
+      const [entry] = await initialSpool.entries();
+      assert.ok(entry?.receivedAt);
+      await source.start(async () => assert.fail("lifecycle event reached workflow handler"));
+      await vi.waitFor(async () => assert.deepEqual(await spool.entries(), []));
+      assert.equal((await onlineWebhook.handle(deliver())).status, 200);
+      assert.equal(claim.mock.calls[0]?.[0].receivedAt.toISOString(), entry.receivedAt);
+      assert.deepEqual(
+        results.map(({ status }) => status),
+        ["claimed", "duplicate"],
+      );
+      assert.equal(results[0]?.installationSyncId, results[1]?.installationSyncId);
+    } finally {
+      await source.stop();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
 
@@ -703,7 +782,7 @@ function githubAuth() {
   };
 }
 
-function signedWebhookRequest(deliveryId: string): Request {
+function signedWebhookRequest(deliveryId: string, eventType = "issue_comment"): Request {
   const body = JSON.stringify({ installation: { id: 42 }, repository: { full_name: "acme/app" } });
   const signature = "sha256=" + createHmac("sha256", "webhook-secret").update(body).digest("hex");
   return new Request("https://hub.test/webhook", {
@@ -711,7 +790,7 @@ function signedWebhookRequest(deliveryId: string): Request {
     headers: {
       "content-type": "application/json",
       "x-github-delivery": deliveryId,
-      "x-github-event": "issue_comment",
+      "x-github-event": eventType,
       "x-hub-signature-256": signature,
     },
     body,

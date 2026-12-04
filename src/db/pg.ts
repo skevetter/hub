@@ -1051,7 +1051,7 @@ class PgDatabase implements Database {
           "select * from trigger_runs where id = $1",
           [id],
         );
-        const run = selected.rows[0]!;
+        const run = requireReturnedRow(selected.rows[0], "selected trigger run");
         const record = toTriggerRunRecord(run);
         if (record.outcome !== "accepted") throw new Error("trigger branch outcome conflict");
         return { run: record, created: admission.created };
@@ -1081,7 +1081,9 @@ class PgDatabase implements Database {
             "select * from trigger_runs where id = $1",
             [requiredExistingRun(marked.runId)],
           );
-          const record = toTriggerRunRecord(selected.rows[0]!);
+          const record = toTriggerRunRecord(
+            requireReturnedRow(selected.rows[0], "selected trigger run"),
+          );
           if (record.outcome !== "rejected") throw new Error("trigger branch outcome conflict");
           return { run: record, created: false };
         }
@@ -1407,6 +1409,7 @@ class PgDatabase implements Database {
               ? {}
               : { deadlineCondition: input.deadlineCondition }),
             ...(input.hubAction === undefined ? {} : { hubAction: input.hubAction }),
+            abortIf: input.abortIf,
           });
         }
         return completeLinkedWorkflowExecution(client, input, initial.workflow_step_run_id);
@@ -2377,11 +2380,42 @@ class PgDatabase implements Database {
     await query(this.pool, `update daemons set last_seen_at = now() where id = $1`, [id]);
   }
 
-  async setDaemonPresence(id: string, presence: "offline" | "connected"): Promise<void> {
+  async setDaemonPresence(
+    id: string,
+    presence: "offline" | "connected",
+    connectionId?: string,
+    alternateConnectionIds: readonly string[] = [],
+  ): Promise<void> {
+    if (presence === "connected") {
+      // A client timeout can leave the UPDATE running. Only send COMMIT after it returns.
+      await this.pool.transaction(async (client) => {
+        await client.query(
+          `update daemons set presence = 'connected', connection_id = $2, connected_at = now() where id = $1 and status = 'active'`,
+          [id, connectionId ?? null],
+        );
+      });
+      return;
+    }
+    if (alternateConnectionIds.length > 0) {
+      // The old value might not match yet if an unacknowledged COMMIT holds the row lock.
+      await query(
+        this.pool,
+        `with candidate_owner as materialized (
+           select id, connection_id from daemons where id = $1 for update
+         )
+         update daemons set presence = 'offline', connection_id = null, disconnected_at = now()
+         from candidate_owner
+         where daemons.id = candidate_owner.id
+           and (candidate_owner.connection_id is not distinct from $2
+             or candidate_owner.connection_id = any($3::uuid[]))`,
+        [id, connectionId ?? null, alternateConnectionIds],
+      );
+      return;
+    }
     await query(
       this.pool,
-      `update daemons set presence = $2, connected_at = case when $2 = 'connected' then now() else connected_at end, disconnected_at = case when $2 = 'offline' then now() else disconnected_at end where id = $1`,
-      [id, presence],
+      `update daemons set presence = 'offline', connection_id = null, disconnected_at = now() where id = $1 and connection_id is not distinct from $2`,
+      [id, connectionId ?? null],
     );
   }
 
@@ -2401,7 +2435,7 @@ class PgDatabase implements Database {
   async revokeDaemon(id: string): Promise<boolean> {
     return this.pool.transaction(async (client) => {
       const rows = await client.query(
-        `update daemons set status = 'revoked', presence = 'offline', disconnected_at = now()
+        `update daemons set status = 'revoked', presence = 'offline', connection_id = null, disconnected_at = now()
          where id = $1 and status = 'active' returning id`,
         [id],
       );
@@ -2938,12 +2972,12 @@ class PgDatabase implements Database {
     fields: TransitionAgentExecutionFields = {},
   ): Promise<TransitionAgentExecutionResult> {
     try {
-      const rows = await query<AgentExecutionRow>(
-        this.pool,
-        TRANSITION_AGENT_EXECUTION,
-        agentExecutionTransitionParameters(id, toStatus, fields),
-      );
-      const execution = rows.rows[0];
+      const parameters = agentExecutionTransitionParameters(id, toStatus, fields);
+      const execution =
+        fields.abortIf === undefined
+          ? (await query<AgentExecutionRow>(this.pool, TRANSITION_AGENT_EXECUTION, parameters))
+              .rows[0]
+          : await this.transitionAgentExecutionUnderLock(id, parameters, fields.abortIf);
 
       if (execution === undefined) {
         const existing = await this.findAgentExecutionById(id);
@@ -2961,6 +2995,19 @@ class PgDatabase implements Database {
     } catch (error) {
       throw toDatabaseError(error);
     }
+  }
+
+  private transitionAgentExecutionUnderLock(
+    id: string,
+    parameters: ReturnType<typeof agentExecutionTransitionParameters>,
+    abortIf: () => boolean,
+  ) {
+    return this.pool.transaction(async (client) => {
+      await client.query("select id from agent_executions where id = $1 for update", [id]);
+      if (abortIf()) return undefined;
+      const result = await client.query<AgentExecutionRow>(TRANSITION_AGENT_EXECUTION, parameters);
+      return result.rows[0];
+    });
   }
 
   async findRunningAgentExecutionsForMachine(machineId: string): Promise<AgentExecutionRecord[]> {
@@ -6802,7 +6849,7 @@ async function completeLinkedWorkflowExecution(
     input.executionId,
     stepRunId,
   );
-  if (run.payload_expiry_state != null || run.status === "canceled") {
+  if (run.payload_expiry_state != null || run.status === "canceled" || input.abortIf?.() === true) {
     return {
       execution: toAgentExecutionRecord({
         ...execution,

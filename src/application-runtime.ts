@@ -58,6 +58,7 @@ import { HomeDashboard } from "./home/dashboard.js";
 import type { ScriptLimits } from "./workflows/script-limits.js";
 import { runShutdownStage } from "./shutdown-stage.js";
 import type { TriggerSource } from "./triggers/index.js";
+import { aggregateSlackDelivery } from "./triggers/slack/source/health.js";
 import type { WebhookOptions } from "./webhook-config.js";
 import { GitHubProgressProvider } from "./run-progress/github.js";
 import { readRunProgressSettings, type RunProgressSettings } from "./run-progress/settings.js";
@@ -92,6 +93,7 @@ export interface ApplicationCompositionOptions {
   providerApplications?: ProviderApplications;
   publicBaseUrl?: string;
   completionTokenSecret?: string;
+  disconnectGraceMs?: number | undefined;
   testTriggerRoutes?: boolean;
   daemonConnections?: DaemonConnections;
   githubNotifications?: GitHubNotificationsOptions;
@@ -223,6 +225,7 @@ function hubApplicationSettings(
       ? {}
       : { completionTokenSecret: options.completionTokenSecret }),
     outputRegistry,
+    disconnectGraceMs: options.disconnectGraceMs,
     ...(options.daemonConnections === undefined
       ? {}
       : { daemonConnections: options.daemonConnections }),
@@ -271,6 +274,12 @@ function createApplicationSurface(input: ApplicationSurfaceOptions): Application
     resources,
     billing: options.billing,
     providerApplications: providerApplicationsFor(options),
+    slackHealth: () =>
+      aggregateSlackDelivery(
+        registrations.flatMap(({ slackDelivery }) =>
+          slackDelivery === undefined ? [] : [slackDelivery.status()],
+        ),
+      ),
     projectDashboard:
       options.database === null || options.auth === null
         ? null

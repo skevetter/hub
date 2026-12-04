@@ -368,9 +368,7 @@ describe("ProjectConfigurationStore resource compilation", () => {
     });
     const store = new ProjectConfigurationStore(database, project.id);
     const revision = await store.insertManualBundleRevision({
-      files: configurationBundleFixture(
-        dump(discordConfiguration({ guild: "1481169421832814616" })),
-      ),
+      files: configurationBundleFixture(dump(discordConfiguration({ guild: "999" }))),
       userId: "user-1",
     });
 
@@ -380,7 +378,7 @@ describe("ProjectConfigurationStore resource compilation", () => {
         {
           path: [".paseo/workflows/discord-mention.yml", "filters", "guild"],
           message:
-            '"1481169421832814616" does not match any Discord connection (connected: discord-primary "Primary guild")',
+            '"999" does not match any Discord connection (connected: discord-primary "Primary guild")',
         },
       ],
     });

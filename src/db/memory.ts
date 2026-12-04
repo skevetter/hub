@@ -213,7 +213,6 @@ import type {
   DroppedEventPageRequest,
   DroppedEventPresence,
   ProjectTriggerRoute,
-  MigrateProjectTriggerInput,
   MigrateProjectTriggersInput,
   OrganizationTriggerRecord,
   OrganizationTriggerRevisionRecord,
@@ -254,7 +253,6 @@ import type {
   ActivityRunPageRecord,
   ActivityRunPageRequest,
   ActivityRunScope,
-  TriggerListKey,
   TriggerListPage,
   TriggerListRequest,
   PendingHubActionScope,
@@ -309,6 +307,23 @@ import type {
   RunTimelineState,
   UpdateRunProgressMessageInput,
 } from "../run-timeline/store.js";
+import {
+  attachmentSourceKey,
+  commandLeaseActive,
+  commandStateEvent,
+  compareTriggerListKeys,
+  connectionPersistenceUnavailable,
+  entitlementSnapshot,
+  interactiveSessionLock,
+  replaySessionCommand,
+  replyRunEndedWithoutSuccess,
+  runtimeTriggerRoutes,
+  updateSessionParticipant,
+  usageKey,
+  type MemoryCliAuthorization,
+  type MemoryCliAuthorizationForPoll,
+  type MemoryTriggerMigrationPlan,
+} from "./memory/helpers/application.js";
 
 const OUTPUT_ATTEMPT_LEASE_MS = 5 * 60_000;
 
@@ -336,49 +351,6 @@ export interface MemoryDatabaseOptions {
   unsupportedLinearReceiptsPerHour?: number;
   githubConnections?: readonly GitHubConnectionRecord[];
   githubSyncOwner?: GitHubInstallationSyncOwner;
-}
-
-interface MemoryTriggerMigrationPlan {
-  candidate: MigrateProjectTriggerInput;
-  configuration: ReturnType<typeof parseCompiledHubConfig>;
-  routes: OrganizationTriggerRoute[];
-}
-
-function runtimeTriggerRoutes(
-  routes: readonly OrganizationTriggerRoute[],
-  configuration: ReturnType<typeof parseCompiledHubConfig>,
-  fallbackName: string,
-) {
-  return routes.map((route) => ({
-    provider: route.provider,
-    connectionId: route.connectionId,
-    resourceId: route.resourceId,
-    triggerName:
-      configuration.triggers.find(({ on }) => on === route.configuredEventName)?.name ??
-      configuration.triggers[0]?.name ??
-      fallbackName,
-  }));
-}
-
-function compareTriggerListKeys(left: TriggerListKey, right: TriggerListKey): number {
-  if (left.name !== right.name)
-    return Buffer.compare(Buffer.from(left.name), Buffer.from(right.name));
-  if (left.id === right.id) return 0;
-  return left.id < right.id ? -1 : 1;
-}
-
-function usageKey(organizationId: string, meter: string, periodStart: Date): string {
-  return `${organizationId}:${meter}:${periodStart.toISOString()}`;
-}
-
-/** Audit before/after snapshot carrying plan provenance, mirroring the Postgres store. */
-function entitlementSnapshot(record: OrganizationEntitlementsRecord): unknown {
-  return {
-    granted: record.granted,
-    overrides: record.overrides,
-    planId: record.planId,
-    planVersion: record.planVersion,
-  };
 }
 
 function transitionWithTerminalRun(
@@ -426,61 +398,9 @@ function nextCompensationNotBefore(
       );
 }
 
-function replaySessionCommand(
-  session: SessionRecord,
-  command: SessionCommandRecord,
-  hash: string,
-  input: AcceptCommandInput,
-): AcceptCommandResult {
-  return command.requestHash === hash
-    ? {
-        status: "replayed",
-        ...structuredClone({ session, command: replayCommand(command, input.bodyCutoff) }),
-      }
-    : refused("idempotency_conflict");
-}
-
-function commandLeaseActive(command: SessionCommandRecord, leaseNow: Date) {
-  return (
-    command.status === "dispatching" &&
-    command.claimExpiresAt !== null &&
-    command.claimExpiresAt > leaseNow
-  );
-}
-
-function updateSessionParticipant(
-  row: SessionWithParticipants,
-  input: SetParticipantInput,
-  current: SessionWithParticipants["participants"][number] | undefined,
-  { organizationId, userId }: { organizationId: string; userId: string },
-) {
-  if (input.role === null) {
-    row.participants = row.participants.filter((person) => person.userId !== input.userId);
-  } else if (current) {
-    current.role = input.role;
-    current.addedByUserId = userId;
-  } else {
-    row.participants.push({
-      userId: input.userId,
-      role: input.role,
-      organizationId,
-      sessionId: input.sessionId,
-      addedByUserId: userId,
-      createdAt: new Date(input.now),
-    });
-    row.participants.sort((a, b) => a.userId.localeCompare(b.userId));
-  }
-}
-
-function commandStateEvent(session: SessionRecord) {
-  return stateEvent(
-    session,
-    session.state === "running" ? "stop_unconfirmed" : session.stateReason,
-  );
-}
-
-function replyRunEndedWithoutSuccess(run: TriggerRunRecord | undefined) {
-  return run?.status === "failed" || run?.status === "timed_out" || run?.status === "canceled";
+function readMemoryValue<T>(value: T | undefined, message: string): T {
+  if (value === undefined) throw new Error(message);
+  return value;
 }
 
 function expiredLaunchRun(run: TriggerRunRecord | undefined, execution: AgentExecutionRecord) {
@@ -491,7 +411,13 @@ function expiredLaunchRun(run: TriggerRunRecord | undefined, execution: AgentExe
   );
 }
 
-const interactiveSessionLock = "isession-memory";
+function matchesPresenceOwner(
+  owner: string | undefined,
+  confirmed: string | undefined,
+  uncertain: readonly string[],
+): boolean {
+  return owner === confirmed || (owner !== undefined && uncertain.includes(owner));
+}
 
 export function createMemoryDatabase(
   options: MemoryDatabaseOptions = {},
@@ -724,7 +650,13 @@ class MemoryDatabase implements Database {
           ...structuredClone({
             session: prior.session,
             command: replayCommand(
-              this.interactiveCommands.get(prior.session.id)![0],
+              readMemoryValue(
+                readMemoryValue(
+                  this.interactiveCommands.get(prior.session.id),
+                  "interactive session commands unavailable",
+                )[0],
+                "interactive session start command unavailable",
+              ),
               input.bodyCutoff,
             ),
           }),
@@ -811,8 +743,11 @@ class MemoryDatabase implements Database {
       const { session } = row;
       const accessRefusal = this.sessionCommandAccessRefusal(row, userId, input);
       if (accessRefusal) return refused(accessRefusal);
-      const commands = this.interactiveCommands.get(session.id)!;
       if (input.kind === "retry") return this.rearmSessionMessage(row, input);
+      const commands = readMemoryValue(
+        this.interactiveCommands.get(session.id),
+        "interactive session commands unavailable",
+      );
       const hash = commandHash(input);
       const prior = commands.find(
         (command) =>
@@ -955,8 +890,10 @@ class MemoryDatabase implements Database {
   ) => {
     if (!this.scopedInteractiveSession(organizationId, sessionId)) return [];
     return structuredClone(
-      this.interactiveCommands
-        .get(sessionId.toLowerCase())!
+      readMemoryValue(
+        this.interactiveCommands.get(sessionId.toLowerCase()),
+        "interactive session commands unavailable",
+      )
         .filter(
           (command) =>
             command.kind === "message" &&
@@ -976,8 +913,10 @@ class MemoryDatabase implements Database {
   ) => {
     if (!this.scopedInteractiveSession(organizationId, sessionId)) return [];
     return structuredClone(
-      this.interactiveEvents
-        .get(sessionId.toLowerCase())!
+      readMemoryValue(
+        this.interactiveEvents.get(sessionId.toLowerCase()),
+        "interactive session events unavailable",
+      )
         .filter((event) => event.seq > afterSeq)
         .slice(0, limit),
     );
@@ -991,15 +930,16 @@ class MemoryDatabase implements Database {
       if (!this.activeSessionDaemon(session)) return undefined;
       const leaseNow = this.now();
       const drafts: SessionEventDraft[] = [];
-      const candidates = this.interactiveCommands
-        .get(session.id)!
-        .filter(
-          (command) =>
-            command.generation === session.generation &&
-            (input.lane !== "message" || command.kind === "message") &&
-            (input.lane !== "control" || command.kind !== "message") &&
-            (session.state !== "closed" || command.kind === "close"),
-        );
+      const candidates = readMemoryValue(
+        this.interactiveCommands.get(session.id),
+        "interactive session commands unavailable",
+      ).filter(
+        (command) =>
+          command.generation === session.generation &&
+          (input.lane !== "message" || command.kind === "message") &&
+          (input.lane !== "control" || command.kind !== "message") &&
+          (session.state !== "closed" || command.kind === "close"),
+      );
       if (candidates.some((command) => commandLeaseActive(command, leaseNow))) return undefined;
       const { nextSession, claimed } = this.claimSessionCandidate(row, input, {
         session,
@@ -1048,18 +988,19 @@ class MemoryDatabase implements Database {
       const row = this.scopedInteractiveSession(input.organizationId, input.sessionId);
       if (!row || row.session.generation !== input.generation) return false;
       const leaseNow = this.now();
-      const command = this.interactiveCommands
-        .get(row.session.id)!
-        .find(
-          (entry) =>
-            entry.id === input.commandId.toLowerCase() &&
-            entry.generation === input.generation &&
-            entry.status === "dispatching" &&
-            entry.claimOwner === input.claimOwner &&
-            entry.attempts === input.attempts &&
-            entry.claimExpiresAt !== null &&
-            entry.claimExpiresAt > leaseNow,
-        );
+      const command = readMemoryValue(
+        this.interactiveCommands.get(row.session.id),
+        "interactive session commands unavailable",
+      ).find(
+        (entry) =>
+          entry.id === input.commandId.toLowerCase() &&
+          entry.generation === input.generation &&
+          entry.status === "dispatching" &&
+          entry.claimOwner === input.claimOwner &&
+          entry.attempts === input.attempts &&
+          entry.claimExpiresAt !== null &&
+          entry.claimExpiresAt > leaseNow,
+      );
       if (!command) return false;
       Object.assign(
         command,
@@ -1315,14 +1256,15 @@ class MemoryDatabase implements Database {
       const refusal = commandRefusal(session, input);
       if (refusal) return refused(refusal);
     }
-    const command = this.interactiveCommands
-      .get(session.id)!
-      .find(
-        (entry) =>
-          entry.id === input.commandId.toLowerCase() &&
-          entry.authorUserId === userId &&
-          entry.generation === input.generation,
-      );
+    const command = readMemoryValue(
+      this.interactiveCommands.get(session.id),
+      "interactive session commands unavailable",
+    ).find(
+      (entry) =>
+        entry.id === input.commandId.toLowerCase() &&
+        entry.authorUserId === userId &&
+        entry.generation === input.generation,
+    );
     if (!command) return refused("not_retryable");
     if (prior)
       return {
@@ -1378,7 +1320,10 @@ class MemoryDatabase implements Database {
     now: Date,
   ) {
     const drafts: SessionEventDraft[] = [];
-    for (const command of this.interactiveCommands.get(session.id)!) {
+    for (const command of readMemoryValue(
+      this.interactiveCommands.get(session.id),
+      "interactive session commands unavailable",
+    )) {
       if (command.generation !== session.generation) continue;
       const patch = interruptCommand(command, kind, now);
       if (!patch) continue;
@@ -1394,7 +1339,10 @@ class MemoryDatabase implements Database {
     now: Date,
     drafts: readonly SessionEventDraft[],
   ) {
-    const events = this.interactiveEvents.get(session.id)!;
+    const events = readMemoryValue(
+      this.interactiveEvents.get(session.id),
+      "interactive session events unavailable",
+    );
     events.push(
       ...drafts.map((event, index) => ({
         ...event,
@@ -2283,6 +2231,7 @@ class MemoryDatabase implements Database {
   private readonly enrollmentTokens = new Map<string, EnrollmentTokenRecord>();
   private readonly cliAuthorizations = new Map<string, MemoryCliAuthorization>();
   private readonly daemons = new Map<string, DaemonRecord>();
+  private readonly daemonConnectionIds = new Map<string, string>();
   private readonly organizationEntitlements = new Map<string, OrganizationEntitlementsRecord>();
   private readonly entitlementChanges: EntitlementChangeRecord[] = [];
   private readonly organizationUsage = new Map<string, OrganizationUsageRecord>();
@@ -3515,7 +3464,7 @@ class MemoryDatabase implements Database {
 
   async completeWorkflowAgentExecution(input: WorkflowAgentCompletionInput) {
     const execution = this.readAgentExecution(input.executionId);
-    if (this.executionPayloadExpired(execution))
+    if (this.executionPayloadExpired(execution) || input.abortIf?.() === true)
       return { execution: this.projectExecutionPayload(execution), transitioned: false };
     if (execution.workflowStepRunId === null) {
       return this.transitionAgentExecution(execution.id, input.executionStatus, {
@@ -3529,6 +3478,15 @@ class MemoryDatabase implements Database {
     const observedAt = input.observedAt ?? this.now();
     const timedOut = this.timeoutWorkflowAgentIfDue(execution, step, run, observedAt);
     if (timedOut !== undefined) return timedOut;
+    return this.completeLiveWorkflowAgentExecution(execution, step, run, input);
+  }
+
+  private async completeLiveWorkflowAgentExecution(
+    execution: AgentExecutionRecord,
+    step: WorkflowStepRunRecord,
+    run: AcceptedTriggerRunRecord,
+    input: WorkflowAgentCompletionInput,
+  ) {
     const transitioned =
       execution.status === "spawning" || execution.status === "running"
         ? await this.transitionAgentExecution(
@@ -5214,10 +5172,26 @@ class MemoryDatabase implements Database {
       if (value) this.daemons.set(id, { ...value, lastSeenAt: new Date() });
     });
   }
-  async setDaemonPresence(id: string, presence: "offline" | "connected") {
+  async setDaemonPresence(
+    id: string,
+    presence: "offline" | "connected",
+    connectionId?: string,
+    alternateConnectionIds: readonly string[] = [],
+  ) {
     return this.withAdvisoryLock(interactiveSessionLock, async () => {
       const value = this.daemons.get(id);
-      if (!value) return;
+      if (!value || (presence === "connected" && value.status === "revoked")) return;
+      const owner = this.daemonConnectionIds.get(id);
+      if (
+        presence === "offline" &&
+        !matchesPresenceOwner(owner, connectionId, alternateConnectionIds)
+      )
+        return;
+      if (presence === "connected" && connectionId !== undefined) {
+        this.daemonConnectionIds.set(id, connectionId);
+      } else {
+        this.daemonConnectionIds.delete(id);
+      }
       this.daemons.set(id, {
         ...value,
         presence,
@@ -5245,6 +5219,7 @@ class MemoryDatabase implements Database {
     return this.withAdvisoryLock(interactiveSessionLock, async () => {
       const value = this.daemons.get(id);
       if (!value || value.status === "revoked") return false;
+      this.daemonConnectionIds.delete(id);
       this.daemons.set(id, {
         ...value,
         status: "revoked",
@@ -5611,7 +5586,7 @@ class MemoryDatabase implements Database {
     fields: TransitionAgentExecutionFields = {},
   ): Promise<TransitionAgentExecutionResult> {
     const execution = this.readAgentExecution(id);
-    if (isTerminalAgentExecutionStatus(execution.status)) {
+    if (isTerminalAgentExecutionStatus(execution.status) || fields.abortIf?.() === true) {
       return { execution: this.projectExecutionPayload(execution), transitioned: false };
     }
     if (agentExecutionDeadlineConditionFailed(execution, fields.deadlineCondition)) {
@@ -7892,10 +7867,6 @@ function emptyHubActionAcknowledgements(): AgentExecutionHubAcknowledgements {
   return { terminalAt: null, idleAt: null, finishExecutionCall: null };
 }
 
-function connectionPersistenceUnavailable(): never {
-  throw new Error("connection persistence requires PostgreSQL");
-}
-
 type MemoryEventInput =
   | AcceptGitHubEventInput
   | AcceptDiscordEventInput
@@ -7970,18 +7941,6 @@ type MemoryGitHubSync = GitHubLifecycleReceiptClaimInput &
     GitHubSyncPayloadEvidence,
     "id" | "connectionId" | "retryAt" | "settledAt" | "payloadExpiredAt"
   > & { auditLink: GitHubSyncAuditLink | null };
-
-interface MemoryCliAuthorization extends CliAuthorizationRecord {
-  deviceVerifier: string;
-  userCodeVerifier: string;
-  fingerprintVerifier: string;
-  nextPollAt: Date;
-  credential: { id: string; prefix: string; verifier: string } | null;
-}
-
-type MemoryCliAuthorizationForPoll =
-  | (MemoryCliAuthorization & { status: "approved"; approvedOrganizationId: string })
-  | (MemoryCliAuthorization & { status: Exclude<MemoryCliAuthorization["status"], "approved"> });
 
 function isRunningAcceptedWorkflowRun(
   run: TriggerRunRecord | undefined,
@@ -8143,14 +8102,6 @@ function freezeEvidence<T>(value: T): T {
   if (Object.isFrozen(value)) return value;
   for (const child of Object.values(value)) freezeEvidence(child);
   return Object.freeze(value);
-}
-
-function attachmentSourceKey(
-  providerEventReceiptId: string,
-  provider: AttachmentProvider,
-  sourceId: string,
-): string {
-  return `${providerEventReceiptId}:${provider}:${sourceId}`;
 }
 
 function hasBoundWebhookEvidence(evidence: unknown, id: string): boolean {

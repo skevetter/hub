@@ -78,15 +78,18 @@ for (const width of [390, 1280])
         elements.map((element) => element.getBoundingClientRect().height),
       );
     const loading = page.getByRole("group", { name: "Loading Home" });
-    let loadingHeights: number[];
+    let loadingHeights: number[] = [];
     try {
       await expect(loading).toBeVisible();
       const cells = loading.locator("div.grid-cols-2 > div");
       // The group is visible a frame before its cells have a box, and a cell without one reads 0.
+      // Keep the reading that passed: a second read after the poll can land on another frame.
       await expect
-        .poll(async () => (await dimensions(cells)).filter((height) => height > 0))
-        .toHaveLength(4);
-      loadingHeights = await dimensions(cells);
+        .poll(async () => {
+          loadingHeights = await dimensions(cells);
+          return loadingHeights.length === 4 && loadingHeights.every((height) => height > 0);
+        })
+        .toBe(true);
     } finally {
       releaseSnapshot();
     }

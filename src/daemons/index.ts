@@ -42,8 +42,10 @@ export interface DaemonModuleOptions {
   timeline?: RunTimeline;
   onRunReplyAnswer?: OnRunReplyAnswer;
   connectionForDaemon(daemonId: string): DaemonConnection | undefined;
+  daemonUsableEpoch?(daemonId: string): number;
   publicBaseUrl?: string;
   completionTokenSecret?: string;
+  disconnectGraceMs?: number | undefined;
   test?: DaemonModuleTestOptions;
 }
 
@@ -57,7 +59,9 @@ export function createDaemonModule(options: DaemonModuleOptions): DaemonModule {
     kind: "daemon-module",
     lifecycle: createDaemonDispatchLifecycle({
       database: options.database,
+      disconnectGraceMs: options.disconnectGraceMs,
       connectionForDaemon: (daemonId) => options.connectionForDaemon(daemonId),
+      daemonUsableEpoch: (daemonId) => options.daemonUsableEpoch?.(daemonId) ?? 0,
       ...(options.timeline === undefined ? {} : { timeline: options.timeline }),
       ...(options.onRunReplyAnswer === undefined
         ? {}

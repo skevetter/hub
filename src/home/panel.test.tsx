@@ -413,6 +413,11 @@ describe("Home runs", () => {
     [3, 5],
   ]);
 
+  it("does not render raw run sources", () => {
+    const markup = renderHome(ready);
+    assert.doesNotMatch(markup, /manual\.run/u);
+  });
+
   it("totals the days and counts the runs that did not finish", () => {
     const markup = renderHome({ ...ready, runDays: days });
     assert.equal(figure(markup, "runs"), "8 runs In 14 days.");
@@ -528,6 +533,28 @@ describe("Home things to try", () => {
     });
     assert.match(markup, /role="radio" aria-checked="true"[^>]*>(?:<svg.*?<\/svg>)?GitHub/u);
     assert.match(markup, /<ul aria-label="GitHub examples"|New trigger/u);
+  });
+
+  it("offers trigger creation on the connected card only to managers", () => {
+    const snapshot = {
+      ...fresh,
+      connections: [
+        { provider: "github" as const, slug: "gh", label: "Acme", needsAuthorization: false },
+      ],
+    };
+    const card = (markup: string) => markup.slice(markup.indexOf("Things to try"));
+    assert.match(
+      card(renderHome(snapshot)),
+      /href="\/o\/acme\/triggers\/new\/edit">New trigger<\/a>/u,
+    );
+    view.manageResources = false;
+    try {
+      const markup = card(renderHome(snapshot));
+      assert.doesNotMatch(markup, /triggers\/new\/edit/u);
+      assert.match(markup, /Ask an organization admin to create a trigger\./u);
+    } finally {
+      view.manageResources = true;
+    }
   });
 
   it("offers a Sessions tab only while sessions are on", () => {

@@ -4165,16 +4165,12 @@ class HubUser {
     const sheet = this.moreSheet();
     const mobile = (this.page.viewportSize()?.width ?? 1280) < 860;
     if (!mobile) {
-      await expect(
-        this.page.getByRole("button", { name: "Organization", exact: true }),
-      ).toContainText(name);
+      await expect(this.page.getByRole("button", { name: "Organization" })).toContainText(name);
       return;
     }
     const sheetWasOpen = await sheet.isVisible();
     if (!sheetWasOpen) await this.moreTrigger().click();
-    await expect(sheet.getByRole("button", { name: "Organization", exact: true })).toContainText(
-      name,
-    );
+    await expect(sheet.getByRole("button", { name: "Organization" })).toContainText(name);
     if (!sheetWasOpen) {
       await this.page.keyboard.press("Escape");
       await expect(sheet).toBeHidden();
@@ -4207,7 +4203,11 @@ class HubUser {
     await expect(organization).toBeFocused();
 
     await this.page.keyboard.press("Control+b");
-    await expect(identity).toBeHidden();
+    await expectClippedAway(identity);
+    const navigation = this.page.getByRole("navigation", { name: "Organization" });
+    const setupLabel = navigation.getByText("Setup", { exact: true });
+    // The clipped identity settles before the Setup label's fade does.
+    await expect(setupLabel).toHaveCSS("opacity", "0");
     await expectAccessible(this.page);
     await this.page.keyboard.press("Control+b");
     await expect(identity).toBeVisible();
@@ -4500,6 +4500,7 @@ class HubUser {
     if (organizationSlug === undefined) throw new Error("organization slug is unavailable");
     const response = await this.page.goto(`${this.origin}/o/${organizationSlug}/settings/billing`);
     expect(response?.status()).toBe(404);
+    await expect(this.page).toHaveTitle("Page not found - Paseo Hub");
   }
 
   async openPlanDialog(): Promise<void> {
@@ -5616,6 +5617,18 @@ async function seedSignedDelivery(
     },
   });
   expect(response.ok()).toBe(true);
+}
+
+/** A collapsed sidebar keeps its text in the accessible name, so the text is clipped, not removed. */
+async function expectClippedAway(locator: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      locator.evaluate((node) => {
+        const { width, height } = node.getBoundingClientRect();
+        return width <= 1 && height <= 1;
+      }),
+    )
+    .toBe(true);
 }
 
 async function expectAccessible(page: Page): Promise<void> {

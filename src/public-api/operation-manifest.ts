@@ -13,7 +13,7 @@ import type {
   PublicOperations,
   ValidateConfigurationResult,
   ValidateTriggerResult,
-} from "../public-operations/index.js";
+} from "../public-operations/types.js";
 import {
   DispatchManualRunRequestSchema,
   DispatchedManualRunSchema,

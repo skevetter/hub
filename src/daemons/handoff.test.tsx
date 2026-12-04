@@ -210,6 +210,10 @@ describe("the daemon handoff screen", () => {
     assert.match(screen, /Still waiting\? Check that/u);
     assert.match(screen, /CLI is installed/u);
     assert.match(screen, /href="https:\/\/paseo\.sh\/docs\/hub\/daemons"/u);
+    assert.match(
+      screen,
+      /Daemon setup guide<span class="sr-only"> \(opens in a new tab\)<\/span>/u,
+    );
     assert.ok(screen.includes("paseo hub login http://localhost:4173"));
     assert.match(screen, /Do this later/u);
   });

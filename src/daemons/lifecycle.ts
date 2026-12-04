@@ -69,6 +69,7 @@ import type { Logger } from "pino";
 import { isHubFinishExecutionToolName } from "../hub/protocol.js";
 import { inferredTurnEndResult, TURN_END_SETTLE_MS, TurnEndTracker } from "./turn-end.js";
 import { RunReplyCapture, type OnRunReplyAnswer } from "./reply-capture.js";
+import { DisconnectSweep } from "./disconnect-sweep.js";
 
 export interface DaemonDispatchResult {
   execution: AgentExecutionRecord;
@@ -105,6 +106,8 @@ interface FailAgentExecutionDetails {
   alreadyInterrupted?: boolean;
   lastInvalidOutput?: unknown;
   notifyProvider?: boolean;
+  /** Checked just before the terminal write; true leaves the execution untouched. */
+  abortIf?: () => boolean;
   deadlineCondition?: {
     kind: "hard" | "idle";
     deadlineAt: Date;
@@ -151,6 +154,7 @@ const systemExecutionDeadlineClock: ExecutionDeadlineClock = {
 export interface DaemonDispatchLifecycleOptions {
   database: Database;
   connectionForDaemon(daemonId: string): DaemonConnection | undefined;
+  daemonUsableEpoch?(daemonId: string): number;
   executionCapabilities?: OutputExecutorRegistry;
   providers?: readonly TriggerProvider[];
   executionAuthority?: ExecutionAuthority;
@@ -160,6 +164,7 @@ export interface DaemonDispatchLifecycleOptions {
   finishCalls?: FinishCallRegistry;
   publicBaseUrl?: string;
   completionTokenSecret?: string;
+  disconnectGraceMs?: number | undefined;
   test?: {
     logger?: Logger;
     dispatchTimeoutMs?: number;
@@ -218,6 +223,7 @@ export class DaemonDispatchLifecycle {
   private readonly turnEndTimers = new Map<string, () => void>();
   private readonly turnEndRuns = new Set<Promise<void>>();
   private readonly replyCapture: RunReplyCapture | undefined;
+  private disconnectSweep: DisconnectSweep | undefined;
   private stopping = false;
   private stopRecoveryTimer: (() => void) | undefined;
   private stopRecoveryRun: Promise<void> | undefined;
@@ -242,6 +248,11 @@ export class DaemonDispatchLifecycle {
     return this.executionSubscriptions.size;
   }
 
+  startPeriodicRecovery(): void {
+    this.startStopInterruptRecovery();
+    this.startDisconnectSweep();
+  }
+
   startStopInterruptRecovery(): void {
     if (this.stopping || this.stopRecoveryTimer !== undefined || this.stopRecoveryRun !== undefined)
       return;
@@ -259,10 +270,40 @@ export class DaemonDispatchLifecycle {
     }, STOP_RECOVERY_INTERVAL_MS);
   }
 
+  private startDisconnectSweep(): void {
+    const graceMs = this.options.disconnectGraceMs ?? 0;
+    if (this.stopping || graceMs <= 0 || this.disconnectSweep !== undefined) return;
+    const hasConnection = (daemonId: string) =>
+      this.options.connectionForDaemon(daemonId) !== undefined;
+    const usableEpoch = (daemonId: string) => this.options.daemonUsableEpoch?.(daemonId) ?? 0;
+    this.disconnectSweep = new DisconnectSweep({
+      database: this.options.database,
+      hasConnection,
+      usableEpoch,
+      failExecution: async (executionId, { daemonId, epoch }) => {
+        // Shutdown closes the daemon sockets itself, which must not read as an outage.
+        const keep = () =>
+          this.stopping ||
+          this.activeExecutionDispatches.has(executionId) ||
+          hasConnection(daemonId) ||
+          usableEpoch(daemonId) !== epoch;
+        if (keep()) return;
+        // Checked again just before the terminal write, after the reads that precede it.
+        await this.failAgentExecution(executionId, "daemon_disconnected", { abortIf: keep });
+      },
+      graceMs,
+      now: () => this.now(),
+      logger: this.logger,
+      schedule: (callback, delayMs) => this.scheduleDeadline(callback, delayMs),
+    });
+    this.disconnectSweep.start();
+  }
+
   async stop(): Promise<void> {
     this.stopping = true;
     this.stopRecoveryTimer?.();
     this.stopRecoveryTimer = undefined;
+    const sweepStopped = this.disconnectSweep?.stop();
     for (const unsubscribe of this.executionSubscriptions.values()) unsubscribe();
     this.executionSubscriptions.clear();
     for (const clear of this.deadlineTimersByExecution.values()) clear();
@@ -274,6 +315,7 @@ export class DaemonDispatchLifecycle {
     this.startedExecutions.clear();
     await Promise.allSettled([
       this.stopRecoveryRun,
+      sweepStopped,
       ...this.daemonRecoveries,
       ...this.reconcilingHubActions.values(),
       ...this.pendingStreamHandlersByExecution.values(),
@@ -1257,7 +1299,7 @@ export class DaemonDispatchLifecycle {
     const { fields, workflow } = successfulExecutionTransition(existing, options);
     const transition = await this.transitionTerminalAgentExecution(
       executionId,
-      "succeeded",
+      { status: "succeeded" },
       fields,
       workflow,
     );
@@ -1307,7 +1349,7 @@ export class DaemonDispatchLifecycle {
     );
     const transition = await this.transitionTerminalAgentExecution(
       executionId,
-      "failed",
+      { status: "failed", ...(details.abortIf === undefined ? {} : { abortIf: details.abortIf }) },
       fields,
       workflow,
     );
@@ -1334,12 +1376,13 @@ export class DaemonDispatchLifecycle {
 
   private async transitionTerminalAgentExecution(
     executionId: string,
-    status: "succeeded" | "failed",
+    { status, abortIf }: { status: "succeeded" | "failed"; abortIf?: () => boolean },
     fields: TransitionAgentExecutionFields,
     workflow: Pick<WorkflowAgentCompletionInput, "stepStatus" | "stepOutput" | "failureReason">,
   ): Promise<TransitionAgentExecutionResult> {
     const execution = await this.options.database.findAgentExecutionById(executionId);
     if (execution === undefined) throw new Error(`agent execution not found: ${executionId}`);
+    if (abortIf?.() === true) return { execution, transitioned: false };
     const hubAction =
       fields.hubAction === undefined ? deriveHubAction(execution, status) : fields.hubAction;
     if (execution.workflowStepRunId !== null) {
@@ -1358,11 +1401,13 @@ export class DaemonDispatchLifecycle {
           : { deadlineCondition: fields.deadlineCondition }),
         observedAt: new Date(this.now()),
         hubAction,
+        abortIf,
       });
     }
     return this.options.database.transitionAgentExecution(executionId, status, {
       ...fields,
       hubAction,
+      abortIf,
     });
   }
 
@@ -2243,8 +2288,9 @@ function assertIdleRefreshEvent(
     case "turn_started":
     case "attention_required":
       return;
+    default:
+      assertNeverAgentStreamEvent(event);
   }
-  assertNeverAgentStreamEvent(event);
 }
 
 function finishExecutionToolCall(event: DaemonAgentStreamEvent) {
@@ -2478,7 +2524,8 @@ async function notifyIndividualExecution(
       reason: failureReason ?? executionFailureReason(execution) ?? "agent_execution_failed",
       reactionState: execution.reactionState,
     });
-  } else if (execution.status === "succeeded") {
+  }
+  if (execution.status === "succeeded") {
     return notifyAgentExecutionCompleted({
       provider,
       triggerContext: execution.triggerContext,
@@ -2486,14 +2533,13 @@ async function notifyIndividualExecution(
       result: { status: "succeeded" },
       reactionState: execution.reactionState,
     });
-  } else {
-    return notifyAgentExecutionStarted({
-      provider,
-      triggerContext: execution.triggerContext,
-      outputContext: execution.outputContext,
-      reactionState: execution.reactionState,
-    });
   }
+  return notifyAgentExecutionStarted({
+    provider,
+    triggerContext: execution.triggerContext,
+    outputContext: execution.outputContext,
+    reactionState: execution.reactionState,
+  });
 }
 
 function executionFailureReason(execution: AgentExecutionRecord | undefined): string | undefined {
