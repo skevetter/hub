@@ -58,14 +58,22 @@ export function choiceStatus(choices: Choices): string {
     ? "Showing part of this workspace. Paste a channel ID if you don't see it. "
     : "";
   if (status) return `${partial}${status}`;
-  if (!choices.publicChannels && !choices.privateChannels)
-    return `${partial}Public and private channels cannot be listed. Enter IDs manually.`;
-  if (!choices.publicChannels)
-    return `${partial}Public channels cannot be listed. Enter IDs manually.`;
-  if (!choices.privateChannels)
-    return `${partial}Private channels cannot be listed. Enter IDs manually.`;
-  if (choices.channels.length === 0) return `${partial}No channels found. Enter IDs manually.`;
-  return partial;
+  return `${partial}${listingStatus(choices)}`;
+}
+
+/** Add channel has nothing to offer when no channel was listed, so say so beside the cause. */
+function listingStatus(choices: SlackPickerChoices): string {
+  const { publicChannels, privateChannels, channels } = choices;
+  if (publicChannels && privateChannels) {
+    return channels.length === 0 ? "No channels found. Enter IDs manually." : "";
+  }
+  if (!publicChannels && !privateChannels) {
+    return "Public and private channels cannot be listed, so Add channel is off. Enter IDs manually.";
+  }
+  const missing = publicChannels ? "Private" : "Public";
+  const found = publicChannels ? "public" : "private";
+  if (channels.length > 0) return `${missing} channels cannot be listed. Enter IDs manually.`;
+  return `${missing} channels cannot be listed and no ${found} channels were found, so Add channel is off. Enter IDs manually.`;
 }
 
 export function channelPickerOptions(channels: SlackPickerChoices["channels"] | undefined) {
