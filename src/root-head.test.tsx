@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "vitest";
-import { Route } from "./routes/__root.js";
+import { loadRoute } from "./test-utils/load-route.js";
 
 it("limits referrers to same-origin requests so CSRF checks work over HTTP", async () => {
-  const head = await Route.options.head?.(undefined!);
+  const { router } = await loadRoute("/");
+  const meta = router.state.matches[0]?.meta;
 
-  assert.equal(head?.meta?.find((meta) => meta?.name === "referrer")?.content, "same-origin");
+  assert.equal(meta?.find((entry) => entry?.name === "referrer")?.content, "same-origin");
 });
