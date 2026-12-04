@@ -3,12 +3,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { createHubApplication } from "../app.js";
 import type { AuthServer } from "../auth/server.js";
 import { createMemoryDatabase } from "../db/memory.js";
+import { logger } from "../logger.js";
 import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 import { TriggerDashboard, type TriggerDashboardOptions } from "./dashboard.js";
 import { createManualRunProvider } from "./manual/provider.js";
 import { OrganizationTriggerStore } from "./store.js";
+import { migrateMergedWorkflows } from "./test-utils/merged-workflows.js";
 
 const { getRequest, setResponseStatus, getApplication } = vi.hoisted(() => ({
   getRequest: vi.fn(() => new Request("https://hub.test", { method: "POST" })),
@@ -87,18 +89,26 @@ function harness() {
   return { database, application };
 }
 
-function triggerYaml(options: { actor?: string; script?: boolean; scheduled?: boolean }) {
+function triggerYaml(options: {
+  actor?: string;
+  script?: boolean;
+  scheduled?: boolean;
+  required?: boolean;
+  filtered?: boolean;
+}) {
   const event = options.scheduled
     ? "  schedule.tick:\n    recurrence: { start: '2099-01-01T00:00:00', rule: FREQ=DAILY, timezone: UTC }"
-    : `  manual.run:\n    filters: { from_users: [${JSON.stringify(options.actor ?? "*")}] }`;
+    : `  manual.run:\n    filters: { from_users: [${JSON.stringify(options.actor ?? "*")}]${options.filtered ? ", inputs: { mode: prod }" : ""} }`;
   const action = options.script
     ? "  script: printf ok"
     : "  agent: { provider: codex, mode: full-access }\n  prompt: Run it";
-  return `name: manual-task\non:\n${event}\ninputs:\n  count: { type: number }\nrun:\n  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }\n${action}\n`;
+  const mode = options.filtered ? "\n  mode: { type: string, default: dev }" : "";
+  return `name: manual-task\non:\n${event}\ninputs:\n  count: { type: number${options.required ? ", required: true" : ""} }${mode}\nrun:\n  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }\n${action}\n`;
 }
 
 describe("Run now", () => {
   let hub: ReturnType<typeof harness>;
+  let dashboard: TriggerDashboard;
 
   beforeEach(async () => {
     hub = harness();
@@ -122,6 +132,12 @@ describe("Run now", () => {
       },
     );
     getApplication.mockResolvedValue({ triggerDashboard });
+    dashboard = triggerDashboard;
+  }
+
+  async function runNow(triggerId: string) {
+    const snapshot = await dashboard.snapshot(new Request("https://hub.test"), "acme");
+    return snapshot.triggers.find(({ id }) => id === triggerId)?.runNow;
   }
 
   async function save(options: Parameters<typeof triggerYaml>[0] & { organization?: string } = {}) {
@@ -206,6 +222,108 @@ describe("Run now", () => {
     expect(await hub.database.findTriggerRunForOrganization(organizationId, runId)).toMatchObject({
       startedByUserId: memberId,
       triggerContext: { event: { manual: { actor: email } } },
+    });
+  });
+
+  it.each([
+    ["an allowed caller", {}, { eligible: true }, undefined],
+    ["a caller outside the allowlist", { actor: "someone-else" }, "actor_forbidden", undefined],
+    ["a script workflow", { actor: "script-key", script: true }, "key_actor_required", undefined],
+    ["a required input without a default", { required: true }, "invalid_input", undefined],
+    [
+      "a default that fails the input filters",
+      { filtered: true },
+      "trigger_filters_rejected",
+      "dispatch_conflict",
+    ],
+  ] as const)(
+    "shows the same Run now outcome as dispatch for %s",
+    async (_label, options, expected, dispatchCode) => {
+      const trigger = await save(options);
+      const shown = await runNow(trigger.id);
+      const result = await run(trigger.id);
+      expect(shown).toStrictEqual(
+        typeof expected === "string" ? { eligible: false, reason: expected } : expected,
+      );
+      if (typeof expected === "string") {
+        expect(result).toMatchObject({
+          status: "error",
+          error: { code: dispatchCode ?? expected },
+        });
+        expect(await hub.database.listTriggerRunsForProject(trigger.runtimeProjectId, 10)).toEqual(
+          [],
+        );
+      } else {
+        expect(result).toMatchObject({ status: "ok" });
+      }
+    },
+  );
+
+  it("says an unverified email cannot run, without exposing the allowlist", async () => {
+    const query = vi
+      .fn<NonNullable<TriggerDashboardOptions["databaseQuery"]>["query"]>()
+      .mockResolvedValue({ rows: [{ email_verified: false }], rowCount: 1 });
+    useAccount(memberId, email, { verifiedActorEmailRequired: true, databaseQuery: { query } });
+    const trigger = await save({ actor: email });
+    const shown = await runNow(trigger.id);
+    expect(shown).toStrictEqual({ eligible: false, reason: "unverified_email" });
+    expect(JSON.stringify(shown)).not.toContain(email);
+  });
+
+  it("keeps the trigger list when the active configuration cannot be read", async () => {
+    const trigger = await save();
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    const read = vi
+      .spyOn(hub.database, "findActiveProjectConfiguration")
+      .mockRejectedValue(new Error("database down"));
+    try {
+      expect(await runNow(trigger.id)).toBeNull();
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      read.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  it("keeps the trigger list when the mail verification lookup fails", async () => {
+    const query = vi
+      .fn<NonNullable<TriggerDashboardOptions["databaseQuery"]>["query"]>()
+      .mockRejectedValue(new Error("database down"));
+    useAccount(memberId, email, { verifiedActorEmailRequired: true, databaseQuery: { query } });
+    const trigger = await save({ actor: email });
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      expect(await runNow(trigger.id)).toBeNull();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("leaves Run now undecided for a trigger that is off or not manual", async () => {
+    const trigger = await save({ scheduled: true });
+    expect(await runNow(trigger.id)).toBeNull();
+  });
+
+  describe("a workflow renamed when projects were merged", () => {
+    async function runNames(projectId: string) {
+      const runs = await hub.database.listTriggerRunsForProject(projectId, 10);
+      return runs.map((entry) => entry.configuredTriggerName);
+    }
+
+    it("is runnable, and the run lands on that trigger and no other", async () => {
+      const { plain, renamed } = await migrateMergedWorkflows(hub.database, organizationId);
+      expect(renamed.format).toBe("legacy_multistep");
+      expect(await runNow(renamed.id)).toStrictEqual({ eligible: true });
+      expect(await run(renamed.id)).toMatchObject({ status: "ok" });
+      expect(await runNames(renamed.runtimeProjectId)).toStrictEqual(["request"]);
+      expect(await runNames(plain.runtimeProjectId)).toStrictEqual([]);
+    });
+
+    it("keeps the trigger whose page name equals the other's compiled name on its own project", async () => {
+      const { plain, renamed } = await migrateMergedWorkflows(hub.database, organizationId);
+      expect(await run(plain.id)).toMatchObject({ status: "ok" });
+      expect(await runNames(plain.runtimeProjectId)).toStrictEqual(["request"]);
+      expect(await runNames(renamed.runtimeProjectId)).toStrictEqual([]);
     });
   });
 

@@ -131,7 +131,7 @@ function triggerRunReason(trigger: Trigger, canManage: boolean) {
     script: trigger.runsScript,
     noCallers: trigger.noCallers,
     legacy: trigger.format === "legacy_multistep",
-    blockers: trigger.blockers,
+    eligibility: trigger.runNow,
     canManage,
   });
 }
@@ -258,7 +258,7 @@ function useManualRun(scope: TriggerReadScope) {
 
 function triggerState(trigger: Trigger): TriggerState {
   if (!trigger.enabled) return { label: "Off", tone: "neutral" };
-  if (trigger.blockers.length > 0 || (trigger.noCallers && trigger.manualOnly)) {
+  if (trigger.noCallers && trigger.manualOnly) {
     return { label: "Blocked", tone: "warning" };
   }
   return { label: "On", tone: "success" };

@@ -6,9 +6,9 @@ import type { ProviderEventReplayMetadata } from "../db/types.js";
 import { hasPostgresText, isPostgresJson } from "../http/json-storage.js";
 import { formatInvocationRejection } from "../triggers/invocation.js";
 import {
-  authorizeManualIdentity,
   ManualRunRejected,
   parseManualInvocation,
+  resolveManualTrigger,
   type ManualRunPayload,
 } from "../triggers/manual/provider.js";
 import { authorizeMarkedManualReplay, type ManualDispatchIdentity } from "./manual-replay.js";
@@ -67,11 +67,7 @@ async function prepareManualRun(
   if (input.expectedVersionId !== undefined && input.expectedVersionId !== stored.revision.id) {
     throw new ManualRunRejected("expected_configuration_not_current");
   }
-  const trigger = stored.configuration.triggers.find(
-    (candidate) => candidate.name === input.trigger && candidate.on === "manual.run",
-  );
-  if (trigger === undefined) throw new ManualRunRejected("trigger_not_found");
-  authorizeManualIdentity(trigger, identity);
+  const trigger = resolveManualTrigger(stored.configuration.triggers, input.trigger, identity);
   const payload: ManualRunPayload = {
     ...(input.expectedVersionId === undefined
       ? {}
