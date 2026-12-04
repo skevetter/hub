@@ -546,20 +546,35 @@ run:
     }
   });
 
-  it("runs every recovery step on the first tick after a restart", async () => {
+  it("runs every recovery step on the first tick after a restart, not on a repeated start", async () => {
     vi.useFakeTimers();
     const fixture = await workflowFixture();
-    const deadlines = vi.spyOn(fixture.database, "recoverWorkflowDeadlines");
+    const { database } = fixture;
+    const steps = [
+      vi.spyOn(database, "recoverWorkflowDeadlines"),
+      vi.spyOn(database, "recoverWorkflowWakeups"),
+      vi.spyOn(database, "claimPendingWorkflowRunTerminalNotification"),
+    ];
+    const counts = () => steps.map((spy) => spy.mock.calls.length);
     const { engine } = idleWorkerEngine(fixture);
     try {
       engine.start();
       await vi.advanceTimersByTimeAsync(0);
-      const first = deadlines.mock.calls.length;
-      assert.ok(first >= 1, "no recovery on the first start");
+      const first = counts();
+      assert.ok(
+        first.every((count) => count >= 1),
+        `no recovery on the first start: ${first.join(",")}`,
+      );
+      engine.start();
+      await vi.advanceTimersByTimeAsync(10);
+      assert.deepEqual(counts(), first, "a start while running reset the cadence");
       await engine.stop();
       engine.start();
       await vi.advanceTimersByTimeAsync(0);
-      assert.ok(deadlines.mock.calls.length > first, "no recovery on the first tick after restart");
+      const restarted = counts();
+      for (const [index, count] of restarted.entries()) {
+        assert.ok(count > (first[index] ?? count), `step ${index} did not run after restart`);
+      }
     } finally {
       await engine.stop();
       vi.useRealTimers();
