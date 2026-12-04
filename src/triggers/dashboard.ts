@@ -42,6 +42,9 @@ import type { RunDetailSnapshot, RunEventPage } from "./run-events.js";
 import type { RunTimelineState } from "../run-timeline/store.js";
 import type { DispatchResolvedManualRun } from "../public-operations/manual-dispatch.js";
 import type { DispatchManualRunResult } from "../public-operations/types.js";
+import type { ManualDispatchIdentity } from "../public-operations/manual-replay.js";
+import { readRunNowTarget, runNowEligibility, type RunNowEligibility } from "./run-now-target.js";
+import { logger } from "../logger.js";
 import { z } from "zod";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -50,6 +53,13 @@ const NOTIFICATION_EVENT = "github.notification";
 const triggerIdSchema = z.uuid();
 
 type DashboardTenant = Awaited<ReturnType<typeof resolveRouteTenant>>["tenant"];
+type DashboardAccount = Awaited<ReturnType<typeof resolveRouteTenant>>["account"];
+
+interface RunNowViewer {
+  identity: ManualDispatchIdentity;
+  /** True unless this Hub requires a verified mail address and the viewer's is not. */
+  emailAllowed(): Promise<boolean>;
+}
 type ActivityCursor = ReturnType<typeof decodeActivityCursor>;
 
 interface ActorEmailQuery {
@@ -112,7 +122,7 @@ export class TriggerDashboard {
   }
 
   async snapshot(request: Request, organizationSlug: string) {
-    const { tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+    const { account, tenant } = await resolveRouteTenant(this.auth, this.database, request, {
       organizationSlug,
     });
     const store = new OrganizationTriggerStore(
@@ -120,11 +130,11 @@ export class TriggerDashboard {
       tenant.organization.id,
       this.agentValidator,
     );
-    return this.snapshotData(tenant, store, await store.list(), { includeActivity: true });
+    return this.snapshotData(tenant, store, await store.list(), { account, includeActivity: true });
   }
 
   async editorSnapshot(request: Request, organizationSlug: string, triggerId: string) {
-    const { tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+    const { account, tenant } = await resolveRouteTenant(this.auth, this.database, request, {
       organizationSlug,
     });
     const store = new OrganizationTriggerStore(
@@ -136,6 +146,7 @@ export class TriggerDashboard {
       ? await store.find(triggerId)
       : undefined;
     return this.snapshotData(tenant, store, trigger === undefined ? [] : [trigger], {
+      account,
       includeActivity: false,
       hasNotifications: false,
     });
@@ -162,7 +173,7 @@ export class TriggerDashboard {
   }
 
   async triggerPage(request: Request, organizationSlug: string, input: TriggerSearch) {
-    const { tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+    const { account, tenant } = await resolveRouteTenant(this.auth, this.database, request, {
       organizationSlug,
     });
     const organizationId = tenant.organization.id;
@@ -188,6 +199,7 @@ export class TriggerDashboard {
       requested.records.length === 0 && position !== undefined ? await read(undefined) : requested;
     return {
       ...(await this.snapshotData(tenant, store, page.records, {
+        account,
         includeActivity: true,
         hasNotifications,
       })),
@@ -201,9 +213,14 @@ export class TriggerDashboard {
     tenant: DashboardTenant,
     store: OrganizationTriggerStore,
     triggers: readonly OrganizationTriggerRecord[],
-    { includeActivity, hasNotifications }: { includeActivity: boolean; hasNotifications?: boolean },
+    {
+      account,
+      includeActivity,
+      hasNotifications,
+    }: { account: DashboardAccount; includeActivity: boolean; hasNotifications?: boolean },
   ) {
     const now = this.options.now?.() ?? new Date();
+    const viewer = this.runNowViewer(tenant.organization.id, account);
     const [daemons, connections, triggerViews] = await Promise.all([
       this.database.listDaemonsForOrganization(tenant.organization.id),
       this.database.organizationConnectionUsage(tenant.organization.id),
@@ -215,7 +232,8 @@ export class TriggerDashboard {
               found === undefined || run.receivedAt > found.receivedAt ? run : found,
             undefined,
           );
-          return triggerView(store, trigger, latest, summarizeRecentRuns(own, now));
+          const view = await triggerView(store, trigger, latest, summarizeRecentRuns(own, now));
+          return { ...view, runNow: await this.runNowFor(trigger, view, viewer) };
         }),
       ),
     ]);
@@ -321,27 +339,65 @@ export class TriggerDashboard {
     if (trigger?.enabled !== true) return { status: "trigger_not_found" };
     if (this.options.dispatchManualRun === undefined)
       return { status: "infrastructure_unavailable" };
-    const { id, email } = account.account;
-    if (
-      this.options.verifiedActorEmailRequired === true &&
-      !(await this.hasVerifiedActorEmail(id, email))
-    ) {
+    const viewer = this.runNowViewer(organizationId, account);
+    if (!(await viewer.emailAllowed())) {
       return { status: "actor_forbidden", reason: "unverified_email" };
     }
+    const name = await this.manualDispatchName(trigger);
+    if (name === undefined) return { status: "trigger_not_found" };
     return this.options.dispatchManualRun({
+      identity: viewer.identity,
+      projectId: trigger.runtimeProjectId,
+      input: {
+        trigger: name,
+        deliveryKey: input.deliveryKey,
+        input: input.input === undefined ? "" : input.input,
+      },
+    });
+  }
+
+  /** The compiled name dispatch matches; the page name when the active configuration is unreadable. */
+  private async manualDispatchName(trigger: OrganizationTriggerRecord) {
+    const target = await readRunNowTarget(this.database, trigger);
+    return target === undefined ? trigger.name : target.name;
+  }
+
+  private runNowViewer(organizationId: string, { account }: DashboardAccount): RunNowViewer {
+    const { id, email } = account;
+    let allowed: Promise<boolean> | undefined;
+    return {
       identity: {
         organizationId,
         actor: email.toLowerCase(),
         authenticatedBy: { kind: "browser-session", credentialId: id, boundActor: null },
         startedByUserId: id,
       },
-      projectId: trigger.runtimeProjectId,
-      input: {
-        trigger: trigger.name,
-        deliveryKey: input.deliveryKey,
-        input: input.input === undefined ? "" : input.input,
-      },
-    });
+      emailAllowed: () =>
+        (allowed ??=
+          this.options.verifiedActorEmailRequired === true
+            ? this.hasVerifiedActorEmail(id, email)
+            : Promise.resolve(true)),
+    };
+  }
+
+  /** What dispatch would do for this viewer; null when the trigger is off, not manual, or this Hub could not tell. */
+  private async runNowFor(
+    trigger: OrganizationTriggerRecord,
+    { enabled, manual }: { enabled: boolean; manual: boolean },
+    viewer: RunNowViewer,
+  ): Promise<RunNowEligibility | null> {
+    if (!enabled || !manual) return null;
+    try {
+      if (!(await viewer.emailAllowed())) return { eligible: false, reason: "unverified_email" };
+      return runNowEligibility(await readRunNowTarget(this.database, trigger), viewer.identity);
+    } catch (error) {
+      // One unreadable answer must not take the whole list down; the page then says it could not check.
+      logger.warn(
+        { operation: "trigger_run_now.eligibility", triggerId: trigger.id, err: error },
+        "could not decide Run now eligibility",
+      );
+      return null;
+    }
   }
 
   private async hasVerifiedActorEmail(userId: string, email: string): Promise<boolean> {
