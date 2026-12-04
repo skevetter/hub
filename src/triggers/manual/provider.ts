@@ -73,6 +73,63 @@ export class ManualRunRejected extends Error {
   }
 }
 
+export type ManualRunUnavailableReason =
+  | "trigger_not_found"
+  | "actor_forbidden"
+  | "key_actor_required"
+  | "invalid_input"
+  | "trigger_filters_rejected";
+
+export type ManualRunEligibility =
+  | { eligible: true }
+  | { eligible: false; reason: ManualRunUnavailableReason };
+
+function unavailableReason(code: ManualRunRejectionCode): ManualRunUnavailableReason | undefined {
+  return code === "trigger_not_found" || code === "actor_forbidden" || code === "key_actor_required"
+    ? code
+    : undefined;
+}
+
+export function findManualTrigger(
+  triggers: readonly CompiledTrigger[],
+  name: string,
+): CompiledTrigger | undefined {
+  return triggers.find((candidate) => candidate.name === name && candidate.on === "manual.run");
+}
+
+/** The compiled name match and the caller check that every manual dispatch applies, in order. */
+export function resolveManualTrigger(
+  triggers: readonly CompiledTrigger[],
+  name: string,
+  identity: ManualRunIdentity,
+): CompiledTrigger {
+  const trigger = findManualTrigger(triggers, name);
+  if (trigger === undefined) throw new ManualRunRejected("trigger_not_found");
+  authorizeManualIdentity(trigger, identity);
+  return trigger;
+}
+
+/** Whether a manual dispatch of this trigger, with no input, would be accepted for this caller. */
+export function manualRunEligibility(
+  triggers: readonly CompiledTrigger[],
+  request: { trigger: string; identity: ManualRunIdentity },
+): ManualRunEligibility {
+  const { trigger: name, identity } = request;
+  try {
+    const trigger = resolveManualTrigger(triggers, name, identity);
+    const empty = { trigger: name, actor: identity.actor, input: "" };
+    const invocation = parseManualInvocation(empty, trigger.inputs);
+    if (invocation.status === "rejected") return { eligible: false, reason: "invalid_input" };
+    return manualInvocationPassesFilters(trigger, invocation)
+      ? { eligible: true }
+      : { eligible: false, reason: "trigger_filters_rejected" };
+  } catch (error) {
+    const reason = error instanceof ManualRunRejected ? unavailableReason(error.code) : undefined;
+    if (reason === undefined) throw error;
+    return { eligible: false, reason };
+  }
+}
+
 export function parseManualInvocation(
   payload: ManualRunPayload,
   definitions: InvocationInputDefinitions,
@@ -148,9 +205,7 @@ export function createManualRunProvider(
       ) {
         throw new ManualRunRejected("expected_configuration_not_current");
       }
-      const trigger = stored.configuration.triggers.find(
-        (candidate) => candidate.name === payload.trigger && candidate.on === "manual.run",
-      );
+      const trigger = findManualTrigger(stored.configuration.triggers, payload.trigger);
       if (!trigger) throw new ManualRunRejected("trigger_not_found");
       authorizeManualTrigger(trigger, payload, external.manualRetryAuthorization);
       const invocation = parseManualInvocation(payload, trigger.inputs);

@@ -21,6 +21,17 @@ const state = vi.hoisted(() => ({
     updatedAt: "2026-01-01T00:00:00Z",
     blockers: [] as string[],
     target: null as null | { daemon: string; cwd: string },
+    runNow: null as
+      | null
+      | { eligible: true }
+      | {
+          eligible: false;
+          reason:
+            | "actor_forbidden"
+            | "invalid_input"
+            | "trigger_filters_rejected"
+            | "trigger_not_found";
+        },
   },
   canManage: true,
 }));
@@ -61,6 +72,7 @@ describe("trigger read run action", () => {
   beforeEach(() => {
     state.result = undefined;
     state.trigger.blockers = [];
+    state.trigger.runNow = { eligible: true };
     Object.assign(state.trigger, {
       manual: true,
       manualOnly: true,
@@ -82,20 +94,36 @@ describe("trigger read run action", () => {
     ],
     [
       { enabled: true, runsScript: true },
-      "Run now is unavailable for a trigger that runs a script. Start it from the API with a key bound to an allowed actor.",
+      "Run now is unavailable for a trigger that runs a script. Scripts run only for an API key bound to an allowed actor.",
     ],
     [
       { enabled: true, noCallers: true },
       "Run now is unavailable because no one is allowed to run this trigger. Add allowed users in Edit.",
     ],
     [
-      { enabled: true, blockers: ["trigger has multiple steps", "run is conditional"] },
-      "Run now is unavailable because this trigger is blocked: trigger has multiple steps.",
+      { enabled: true, runNow: null },
+      "Run now is unavailable because Hub could not check whether you can run this trigger. Reload the page to try again.",
+    ],
+    [
+      { enabled: true, runNow: { eligible: false, reason: "actor_forbidden" } },
+      "Run now is unavailable because this trigger doesn't allow your account.",
+    ],
+    [
+      { enabled: true, runNow: { eligible: false, reason: "invalid_input" } },
+      "Run now sends no input, and this trigger has a required input with no default.",
+    ],
+    [
+      { enabled: true, runNow: { eligible: false, reason: "trigger_filters_rejected" } },
+      "This trigger's input filters reject a run that sends no input.",
+    ],
+    [
+      { enabled: true, runNow: { eligible: false, reason: "trigger_not_found" } },
+      "Run now is unavailable because Hub cannot find this trigger's manual event in its active configuration.",
     ],
   ])("shows and associates the reason in both layouts", (trigger, reason) => {
     Object.assign(state.trigger, trigger);
     const html = renderTrigger();
-    expect(html.split(reason)).toHaveLength(3);
+    expect(html.split(reason.replaceAll("'", "&#x27;"))).toHaveLength(3);
     expect(html).toContain('aria-describedby="run-reason-desktop"');
     expect(html).toContain('aria-describedby="run-reason-phone"');
     expect(html).toContain('id="run-reason-desktop"');
@@ -103,6 +131,18 @@ describe("trigger read run action", () => {
     expect(
       html.match(/<button[^>]*disabled=""[^>]*aria-describedby="run-reason-(?:desktop|phone)"/gu),
     ).toHaveLength(2);
+  });
+
+  it("keeps a migrated workflow with conversion blockers On with Run now enabled when the server allows it", () => {
+    Object.assign(state.trigger, {
+      enabled: true,
+      blockers: ["trigger has multiple steps", "run is conditional"],
+      runNow: { eligible: true },
+    });
+    const html = renderTrigger();
+    expect(html).not.toContain("Blocked");
+    expect(html).not.toContain("Run now is unavailable");
+    expect(html.match(/<button[^>]*disabled=""[^>]*>Run now<\/button>/gu)).toBeNull();
   });
 
   it("marks a trigger with no allowed callers as blocked without a form draft", () => {
