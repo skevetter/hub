@@ -1,9 +1,6 @@
 {
   "version": 1,
   "files": {
-    "e2e/api-reference.spec.ts": {
-      "typescript(no-non-null-assertion)": 2
-    },
     "e2e/app.ts": {
       "eslint(no-unused-expressions)": 1,
       "promise(no-multiple-resolved)": 1,
@@ -12,14 +9,12 @@
       "unicorn(no-array-reverse)": 2
     },
     "e2e/apps.spec.ts": {
-      "eslint(no-nested-ternary)": 2,
       "typescript(no-non-null-assertion)": 1
     },
     "e2e/data-tables.spec.ts": {
       "typescript(no-unsafe-type-assertion)": 1
     },
     "e2e/helpers/apps.ts": {
-      "eslint(no-nested-ternary)": 1,
       "typescript(no-non-null-assertion)": 8
     },
     "e2e/helpers/hub.ts": {
@@ -29,17 +24,10 @@
     "e2e/helpers/logs.ts": {
       "eslint(no-control-regex)": 1,
       "typescript(no-base-to-string)": 1,
-      "typescript(no-non-null-assertion)": 14,
       "typescript(no-unsafe-type-assertion)": 2
     },
     "e2e/helpers/projects/assertions.ts": {
       "typescript(no-non-null-assertion)": 1
-    },
-    "e2e/helpers/projects/navigation.ts": {
-      "typescript(no-non-null-assertion)": 1
-    },
-    "e2e/helpers/snapshot-recovery.ts": {
-      "typescript(no-non-null-assertion)": 6
     },
     "e2e/hx-overview.spec.ts": {
       "hub-ratchet(oxlint-disable)": 1
@@ -47,14 +35,8 @@
     "e2e/hx-screens.spec.ts": {
       "hub-ratchet(oxlint-disable)": 1
     },
-    "e2e/hx-sessions.spec.ts": {
-      "typescript(no-non-null-assertion)": 3
-    },
     "e2e/page-alert.spec.ts": {
       "typescript(no-non-null-assertion)": 3
-    },
-    "e2e/prebuilt-source.spec.ts": {
-      "typescript(no-non-null-assertion)": 1
     },
     "e2e/reader-cache.spec.ts": {
       "typescript(no-deprecated)": 1

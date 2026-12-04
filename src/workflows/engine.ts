@@ -251,6 +251,7 @@ export class DurableWorkflowEngine {
   start(): void {
     this.stopped = false;
     if (this.workerTimer !== undefined) return;
+    this.cadence.reset();
     this.workerTimer = setInterval(() => this.startProcessing(), this.workerIntervalMs);
     this.workerTimer.unref();
     this.startProcessing();

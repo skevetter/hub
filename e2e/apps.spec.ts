@@ -607,17 +607,15 @@ test("every way a provider can send the operator back is answered in that sectio
         focus: "error" as const,
       },
     ];
+    const sectionNames = {
+      github: "GitHub",
+      slack: "Slack",
+      discord: "Discord",
+      linear: "Linear",
+    } as const;
     for (const outcome of returns) {
       await session.returnFromProvider(outcome.provider, outcome.result);
-      const section = surface.section(
-        outcome.provider === "github"
-          ? "GitHub"
-          : outcome.provider === "slack"
-            ? "Slack"
-            : outcome.provider === "discord"
-              ? "Discord"
-              : "Linear",
-      );
+      const section = surface.section(sectionNames[outcome.provider]);
       // The provider's own section opens, takes the keyboard, and says what happened there.
       await section.expectExpanded();
       if (outcome.focus === "error") await section.expectFocusedError(outcome.copy);

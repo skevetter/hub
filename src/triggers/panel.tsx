@@ -1312,15 +1312,17 @@ export function ProgressMessageField({
 
 type TriggerEventCardProps = TriggerFieldProps & {
   connections: TriggerSnapshot["connections"];
+  organizationSlug: string;
+  discoverChoices: boolean;
   progressMessagesEnabled: boolean;
 };
 
 function TriggerEventCard({
   form,
   errors,
-  connections,
   progressMessagesEnabled,
   onChange,
+  ...eventScope
 }: TriggerEventCardProps) {
   const [pendingEvent, setPendingEvent] = useState<TriggerFormValue["event"]>();
   const proposedEvent =
@@ -1344,7 +1346,7 @@ function TriggerEventCard({
       <TriggerEventSelector
         form={form}
         errors={errors}
-        connections={connections}
+        connections={eventScope.connections}
         onChange={onChange}
         selectEvent={selectEvent}
       />
@@ -1357,7 +1359,7 @@ function TriggerEventCard({
         />
       )}
       <TriggerAdvancedFilters form={form} />
-      <EventFields value={form} errors={errors} onChange={onChange} />
+      <EventFields value={form} errors={errors} onChange={onChange} {...eventScope} />
       <ProgressMessageField
         event={form.event}
         checked={form.progressMessage === true}
@@ -1532,6 +1534,8 @@ function TriggerForm({ form, errors, triggerId, snapshot, yaml, onChange }: Trig
           form={form}
           errors={errors}
           connections={snapshot.connections}
+          organizationSlug={snapshot.organization.slug}
+          discoverChoices={snapshot.canManage}
           progressMessagesEnabled={snapshot.progressMessagesEnabled}
           onChange={onChange}
         />
