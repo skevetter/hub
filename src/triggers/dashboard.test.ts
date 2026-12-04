@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { dump } from "js-yaml";
 import { describe, it, vi } from "vitest";
 import type { AuthServer } from "../auth/server.js";
 import { createMemoryDatabase } from "../db/memory.js";
@@ -10,6 +11,87 @@ import { TriggerDashboard } from "./dashboard.js";
 import { OrganizationTriggerStore } from "./store.js";
 
 describe("trigger dashboard read model", () => {
+  it.each([
+    ["script", true],
+    ["multi", true],
+    ["agent", false],
+  ] as const)("reports script steps for a saved %s trigger", async (kind, expected) => {
+    const database = createMemoryDatabase({ memberships: [MEMBERSHIP] });
+    await enrollTestDaemon(database, "org-1");
+    const validator = acceptingAgentValidator();
+    const store = new OrganizationTriggerStore(database, "org-1", validator);
+    await store.save({ yaml: SAVED_YAML[kind], userId: "user-1" });
+    const snapshot = await new TriggerDashboard(database, accountAuth(), validator).snapshot(
+      request(),
+      "acme",
+    );
+    assert.deepEqual(
+      {
+        manual: snapshot.triggers[0]?.manual,
+        noCallers: snapshot.triggers[0]?.noCallers,
+        runsScript: snapshot.triggers[0]?.runsScript,
+      },
+      { manual: true, noCallers: false, runsScript: expected },
+    );
+  });
+
+  it.each([
+    ["single_run", "invalid", { manual: false, noCallers: false, runsScript: false }],
+    ["legacy_multistep", "script", { manual: true, noCallers: false, runsScript: true }],
+    ["legacy_multistep", "agent", { manual: true, noCallers: false, runsScript: false }],
+    ["legacy_multistep", "invalid", { manual: false, noCallers: false, runsScript: false }],
+    ["legacy_multistep", "ordinary", { manual: false, noCallers: false, runsScript: false }],
+  ] as const)(
+    "reads facts from a stored %s revision that is %s",
+    async (format, kind, expected) => {
+      const database = createMemoryDatabase({ memberships: [MEMBERSHIP] });
+      await enrollTestDaemon(database, "org-1");
+      const validator = acceptingAgentValidator();
+      const store = new OrganizationTriggerStore(database, "org-1", validator);
+      const trigger = await store.save({ yaml: triggerYaml, userId: "user-1" });
+      const revision = await store.activeRevision(trigger);
+      const legacy = (stepKind: string) =>
+        dump({
+          name: "manual-task",
+          legacy_multistep: {
+            trigger: {
+              on: "manual.run",
+              filters: { from_users: ["alice"] },
+              steps: [{ id: "work", kind: stepKind }],
+            },
+            environments: [],
+          },
+        });
+      const yaml = {
+        ordinary: SAVED_YAML.agent,
+        agent: legacy("agent"),
+        invalid: "invalid: [",
+        script: legacy("script"),
+      }[kind];
+      const list = vi
+        .spyOn(OrganizationTriggerStore.prototype, "list")
+        .mockResolvedValue([{ ...trigger, format }]);
+      const active = vi
+        .spyOn(OrganizationTriggerStore.prototype, "activeRevision")
+        .mockResolvedValue({ ...revision, yaml });
+      try {
+        const dashboard = new TriggerDashboard(database, accountAuth(), validator);
+        const snapshot = await dashboard.snapshot(request(), "acme");
+        assert.deepEqual(
+          {
+            manual: snapshot.triggers[0]?.manual,
+            noCallers: snapshot.triggers[0]?.noCallers,
+            runsScript: snapshot.triggers[0]?.runsScript,
+          },
+          expected,
+        );
+      } finally {
+        list.mockRestore();
+        active.mockRestore();
+      }
+    },
+  );
+
   it("reads run summaries only for the visible filtered trigger page", async () => {
     const database = createMemoryDatabase({ memberships: [MEMBERSHIP] });
     await enrollTestDaemon(database, "org-1");
@@ -481,6 +563,27 @@ run:
   agent: { provider: codex, mode: full-access }
   prompt: Handle it
 `;
+
+const NAMED_MANUAL = "on:\n  manual.run:\n    filters: { from_users: [alice] }\n";
+const SAVED_YAML = {
+  agent: triggerYaml,
+  script: `name: manual-task
+enabled: true
+${NAMED_MANUAL}run:
+  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+  script: echo ok
+`,
+  multi: `name: manual-task
+enabled: true
+${NAMED_MANUAL}target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+steps:
+  - id: build
+    script: echo ok
+  - id: review
+    agent: { provider: codex, mode: full-access }
+    prompt: Review
+`,
+} as const;
 
 function accountAuth(): AuthServer {
   return {

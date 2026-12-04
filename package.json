@@ -133,7 +133,7 @@
     "typescript": "npm:@typescript/typescript6@~6.0.2",
     "typescript-native": "npm:typescript@^7.0.2",
     "vite": "7.3.8",
-    "vitest": "^3.2.4"
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "@types/chai": "5.0.1"

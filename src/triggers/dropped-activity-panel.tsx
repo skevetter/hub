@@ -356,7 +356,7 @@ function DroppedSourceFilter({
   );
 }
 
-function DroppedEvent({
+export function DroppedEvent({
   event,
   organizationSlug,
 }: {

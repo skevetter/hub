@@ -1,22 +1,12 @@
 import { useServerFn } from "@tanstack/react-start";
-import { parseDocument } from "yaml";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine } from "../components/app/loading.js";
 import { Section } from "../components/app/section.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { webhookSettings } from "../webhooks/functions.js";
-import { TriggerDocumentSchema } from "./configuration/schema.js";
+import type { ManualAccess } from "./run-now-reason.js";
 import { WebhookInvocation } from "./webhook-card.js";
 import { WebhookKeys } from "./webhook-keys.js";
-
-export function canInvokeManually(yaml: string): boolean {
-  try {
-    const parsed = TriggerDocumentSchema.safeParse(parseDocument(yaml).toJS());
-    return parsed.success && parsed.data.on["manual.run"] !== undefined;
-  } catch {
-    return false;
-  }
-}
 
 export function TriggerInvocation({
   organizationSlug,
@@ -24,12 +14,14 @@ export function TriggerInvocation({
   manual,
   enabled,
   canManage,
+  access,
 }: {
   organizationSlug: string;
   triggerName: string;
   manual: boolean;
   enabled: boolean;
   canManage: boolean;
+  access: ManualAccess;
 }) {
   return (
     <>
@@ -39,6 +31,7 @@ export function TriggerInvocation({
             organizationSlug={organizationSlug}
             triggerName={triggerName}
             enabled={enabled}
+            access={access}
           />
         ) : (
           <p>This trigger runs when its configured event arrives.</p>
@@ -59,10 +52,12 @@ function ManualInvocation({
   organizationSlug,
   triggerName,
   enabled,
+  access,
 }: {
   organizationSlug: string;
   triggerName: string;
   enabled: boolean;
+  access: ManualAccess;
 }) {
   const load = useServerFn(webhookSettings);
   const settings = useSnapshotQuery({
@@ -82,7 +77,7 @@ function ManualInvocation({
   }
   return (
     <>
-      <p>Use Run now or send an authenticated webhook request.</p>
+      <p>{invocationText(access, enabled)}</p>
       <WebhookInvocation
         baseUrl={settings.data.baseUrl}
         triggerName={triggerName}
@@ -91,4 +86,12 @@ function ManualInvocation({
       />
     </>
   );
+}
+
+function invocationText(access: ManualAccess, enabled: boolean): string {
+  if (access === "run-now") return "Use Run now or send an authenticated webhook request.";
+  if (access === "webhook") return "Send an authenticated webhook request.";
+  return enabled
+    ? "Run now and webhook requests are unavailable because no one is allowed to run this trigger."
+    : "Run now and webhook requests are unavailable while this trigger is off.";
 }

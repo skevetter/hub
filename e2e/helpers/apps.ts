@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { DaemonHandoffSurface } from "./daemon-handoff.js";
 
 export type AppProvider = "GitHub" | "Slack" | "Discord" | "Linear";
@@ -187,14 +187,14 @@ export class AppSection {
     await expect(this.header()).toBeFocused();
   }
 
-  async fill(values: Readonly<Record<string, string>>): Promise<void> {
+  async fillFields(values: Readonly<Record<string, string>>): Promise<void> {
     for (const [label, value] of Object.entries(values)) {
       await this.form().getByLabel(label, { exact: true }).fill(value);
     }
   }
 
   async fillWorkingCredentials(): Promise<void> {
-    await this.fill(WORKING_CREDENTIALS[this.provider]);
+    await this.fillFields(WORKING_CREDENTIALS[this.provider]);
   }
 
   async value(label: string): Promise<string> {

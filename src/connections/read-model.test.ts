@@ -96,7 +96,14 @@ describe("organization connection snapshot", () => {
           teamName: "Acme Slack",
           botUserId: "UBOT",
           botAccessToken: "slack-secret",
-          scopes: ["chat:write", "app_mentions:read", "future:scope", "chat:write"],
+          scopes: [
+            "chat:write",
+            "app_mentions:read",
+            "groups:read",
+            "channels:read",
+            "future:scope",
+            "chat:write",
+          ],
           providerApplicationId: null,
         },
       ],
@@ -135,7 +142,16 @@ describe("organization connection snapshot", () => {
     });
 
     expect(connections).toMatchObject({
-      slack: [{ grantedAccess: ["read app mentions", "post messages"] }],
+      slack: [
+        {
+          grantedAccess: [
+            "read app mentions",
+            "list public channels",
+            "post messages",
+            "list private channels it was invited to",
+          ],
+        },
+      ],
       linear: [
         {
           grantedAccess: [
