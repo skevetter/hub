@@ -1133,6 +1133,7 @@ export interface WorkflowAgentCompletionInput {
   completedByAgent?: boolean;
   deadlineCondition?: TransitionAgentExecutionFields["deadlineCondition"];
   hubAction?: HubAction | null;
+  abortIf?: TransitionAgentExecutionFields["abortIf"];
 }
 
 export interface EnrollDaemonInput {
@@ -1424,6 +1425,8 @@ export interface RecordConfigurationSyncAttemptInput {
 export interface TransitionAgentExecutionFields {
   result?: unknown;
   completedByAgent?: boolean;
+  /** Checked before transition writes, after acquiring any execution locks. */
+  abortIf?: (() => boolean) | undefined;
   deadlineCondition?: {
     kind: "hard" | "idle";
     deadlineAt: Date;

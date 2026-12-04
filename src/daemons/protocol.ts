@@ -91,6 +91,8 @@ export interface DaemonConnection {
 export interface DaemonConnections {
   connection(daemonId: string): DaemonConnection | undefined;
   dispatchableDaemonIds(): readonly string[];
+  /** Changes whenever the daemon becomes usable; absent means outages cannot be told apart. */
+  usableEpoch?(daemonId: string): number;
 }
 
 /** A durable daemon request may have succeeded before its acknowledgement was lost. */

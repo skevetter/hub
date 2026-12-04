@@ -3455,7 +3455,7 @@ class MemoryDatabase implements Database {
 
   async completeWorkflowAgentExecution(input: WorkflowAgentCompletionInput) {
     const execution = this.readAgentExecution(input.executionId);
-    if (this.executionPayloadExpired(execution))
+    if (this.executionPayloadExpired(execution) || input.abortIf?.() === true)
       return { execution: this.projectExecutionPayload(execution), transitioned: false };
     if (execution.workflowStepRunId === null) {
       return this.transitionAgentExecution(execution.id, input.executionStatus, {
@@ -3469,6 +3469,15 @@ class MemoryDatabase implements Database {
     const observedAt = input.observedAt ?? this.now();
     const timedOut = this.timeoutWorkflowAgentIfDue(execution, step, run, observedAt);
     if (timedOut !== undefined) return timedOut;
+    return this.completeLiveWorkflowAgentExecution(execution, step, run, input);
+  }
+
+  private async completeLiveWorkflowAgentExecution(
+    execution: AgentExecutionRecord,
+    step: WorkflowStepRunRecord,
+    run: AcceptedTriggerRunRecord,
+    input: WorkflowAgentCompletionInput,
+  ) {
     const transitioned =
       execution.status === "spawning" || execution.status === "running"
         ? await this.transitionAgentExecution(
@@ -5551,7 +5560,7 @@ class MemoryDatabase implements Database {
     fields: TransitionAgentExecutionFields = {},
   ): Promise<TransitionAgentExecutionResult> {
     const execution = this.readAgentExecution(id);
-    if (isTerminalAgentExecutionStatus(execution.status)) {
+    if (isTerminalAgentExecutionStatus(execution.status) || fields.abortIf?.() === true) {
       return { execution: this.projectExecutionPayload(execution), transitioned: false };
     }
     if (agentExecutionDeadlineConditionFailed(execution, fields.deadlineCondition)) {
