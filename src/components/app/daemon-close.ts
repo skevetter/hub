@@ -1,5 +1,6 @@
 const REASON_LABELS: Readonly<Record<string, string>> = {
   "heartbeat timeout": "no heartbeat",
+  "handshake timeout": "did not finish connecting",
   revoked: "revoked",
   "daemon session permissions do not match enrollment": "permissions do not match",
   "invalid daemon message": "invalid message",

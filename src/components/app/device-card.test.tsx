@@ -89,6 +89,10 @@ it("says how an offline device last disconnected and never for a connected one",
     );
   assert.match(card("offline", "peer"), /Disconnected: connection lost \(code 1006\)/u);
   assert.match(card("offline", "heartbeat timeout"), /Disconnected: no heartbeat \(code 1006\)/u);
+  assert.match(
+    card("offline", "handshake timeout"),
+    /Disconnected: did not finish connecting \(code 1006\)/u,
+  );
   assert.match(card("offline", "revoked"), /Disconnected: revoked \(code 1006\)/u);
   assert.doesNotMatch(card("connected", "heartbeat timeout"), /Disconnected/u);
 });

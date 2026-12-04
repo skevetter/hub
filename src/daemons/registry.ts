@@ -1,6 +1,7 @@
 import { DaemonAgents, DaemonFrameNotSentError } from "./agents/index.js";
 import { daemonVersionFrom } from "./version.js";
 import { startHeartbeat } from "./heartbeat.js";
+import { HANDSHAKE_CLOSE_CAUSE, startHandshakeDeadline } from "./handshake-deadline.js";
 import { bearer, matchesVerifier, rejectUpgrade } from "./upgrade-auth.js";
 import { OfflineWatches } from "./offline-watches.js";
 import { DaemonTerminals } from "./terminals/index.js";
@@ -72,6 +73,7 @@ interface ActiveSocket {
   localCloseReason: string | undefined;
   quietShutdown: boolean;
   stopHeartbeat: () => void;
+  stopHandshakeDeadline: () => void;
 }
 
 export type DaemonSessionProtocol = "legacy" | "session-v1";
@@ -135,8 +137,14 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     if (previous) closeFromHub(previous, 4001, "replaced");
     socket.on("message", (data) => this.receive(active, readText(data)));
     socket.on("close", (code: number) => this.closed(active, code));
-    if (sessionProtocol === "legacy") this.markReady(active, { version: null });
-    else sendHello(daemon, socket);
+    if (sessionProtocol === "legacy") {
+      this.markReady(active, { version: null });
+      return;
+    }
+    sendHello(daemon, socket);
+    active.stopHandshakeDeadline = startHandshakeDeadline(socket, () =>
+      closeFromHub(active, 4408, HANDSHAKE_CLOSE_CAUSE),
+    );
   }
 
   private reportSocketErrors(daemonId: string, socket: WebSocket): void {
@@ -180,6 +188,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       localCloseReason: undefined,
       quietShutdown: false,
       stopHeartbeat: () => undefined,
+      stopHandshakeDeadline: () => undefined,
     };
     active.stopHeartbeat = startHeartbeat(socket, () => {
       active.heartbeatExpired = true;
@@ -190,6 +199,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   private closed(active: ActiveSocket, code: number): void {
     const daemonId = active.daemon.id;
     active.stopHeartbeat();
+    active.stopHandshakeDeadline();
     const close = closeInfo(active, code);
     this.logClose(active, close);
     active.agents.close();
@@ -525,6 +535,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   private markReady(active: ActiveSocket, info?: { version: string | null }): void {
     if (active.ready) return;
     active.ready = true;
+    active.stopHandshakeDeadline();
     this.offlineWatches.clear(active.daemon.id);
     if (isDispatchable(active)) this.bumpUsableEpoch(active.daemon.id);
     const { id } = active.daemon;
