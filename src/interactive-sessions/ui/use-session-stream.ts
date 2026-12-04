@@ -137,7 +137,10 @@ class SessionStream {
     });
     const source = new EventSource(`${this.path}?${query.toString()}`);
     this.source = source;
-    const initialGap = initial && snapshot.hubSeq > 0 && this.view.agent.cursor === null;
+    // Until history has been read, the server's "behind" replay for a cursor-less stream is
+    // expected and the read that follows this open covers it.
+    const initialGap =
+      !this.historyReleased && snapshot.hubSeq > 0 && this.view.agent.cursor === null;
     const live = () => this.active && this.source === source;
 
     clearTimeout(this.openDeadline);
