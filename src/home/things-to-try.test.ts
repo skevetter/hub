@@ -62,9 +62,19 @@ describe("things to try", () => {
       enabled: false,
       commentEvents: [{ on: "linear.comment_created", hasReplyOutput: true, commentPrefix: null }],
     };
-    const [surface] = thingsToTry({ ...nothing, connections: [linear], triggers: [paused] });
+    const [surface] = thingsToTry(
+      { ...nothing, connections: [linear], triggers: [paused] },
+      null,
+      true,
+    );
     assert.deepEqual(surface?.next, { label: "New trigger", path: "triggers/new/edit" });
     assert.match(surface?.where ?? "", /Acme is connected/u);
+  });
+
+  it("asks a member to contact an admin instead of linking to the trigger editor", () => {
+    const [surface] = thingsToTry({ ...nothing, connections: [linear] });
+    assert.equal(surface?.next, undefined);
+    assert.match(surface?.where ?? "", /Ask an organization admin to create a trigger\./u);
   });
 
   it("names the workspace and the trigger once both exist, and asks for nothing more", () => {
@@ -86,7 +96,11 @@ describe("things to try", () => {
 
   it("does not ask for a comment when the only enabled trigger listens for assignments", () => {
     const trigger = { id: "t", name: "on-assign", event: "linear.issue_assigned", enabled: true };
-    const [surface] = thingsToTry({ ...nothing, connections: [linear], triggers: [trigger] });
+    const [surface] = thingsToTry(
+      { ...nothing, connections: [linear], triggers: [trigger] },
+      null,
+      true,
+    );
     assert.doesNotMatch(surface?.where ?? "", /Comment on an issue/u);
     assert.deepEqual(surface?.next, { label: "New trigger", path: "triggers/new/edit" });
   });
@@ -161,7 +175,11 @@ describe("things to try", () => {
   it("does not count a GitHub notification trigger as listening to repository comments", () => {
     const github = { ...linear, provider: "github" as const };
     const inbox = { id: "t", name: "inbox", event: "github.notification", enabled: true };
-    const surface = thingsToTry({ ...nothing, connections: [github], triggers: [inbox] })[1];
+    const surface = thingsToTry(
+      { ...nothing, connections: [github], triggers: [inbox] },
+      null,
+      true,
+    )[1];
     assert.deepEqual(surface?.next, { label: "New trigger", path: "triggers/new/edit" });
   });
 

@@ -25,9 +25,11 @@ const ACCESS_LABELS = {
   slack: [
     ["app_mentions:read", "read app mentions"],
     ["channels:history", "read public channel history"],
+    ["channels:read", "list public channels"],
     ["chat:write", "post messages"],
     ["files:read", "read shared files"],
     ["groups:history", "read private channel history"],
+    ["groups:read", "list private channels it was invited to"],
     ["reactions:write", "add reactions"],
     ["users:read", "read member profiles"],
   ],

@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { load } from "js-yaml";
 import { z } from "zod";
-import { SLACK_REQUIRED_BOT_SCOPES } from "../providers/slack/client.js";
+import {
+  createSlackConnectionClient,
+  SLACK_DISCOVERY_BOT_SCOPES,
+  SLACK_REQUIRED_BOT_SCOPES,
+} from "../providers/slack/client.js";
 import {
   PROVIDER_GUIDES,
   guideFields,
@@ -22,7 +26,7 @@ const LOCAL = "http://127.0.0.1:6791";
 const webhookManifestSchema = z.object({
   oauth_config: z.object({
     redirect_urls: z.array(z.string()),
-    scopes: z.object({ bot: z.array(z.string()) }),
+    scopes: z.object({ bot: z.array(z.string()), bot_optional: z.array(z.string()) }),
   }),
   settings: z.object({ event_subscriptions: z.object({ request_url: z.string() }) }),
 });
@@ -31,9 +35,12 @@ function stepText(step: GuideStep): string {
   return step.segments.map((segment) => segment.value).join("");
 }
 
-test("the Slack manifest asks for exactly the scopes Hub checks installations against", () => {
+const EVERY_SCOPE = [...SLACK_REQUIRED_BOT_SCOPES, ...SLACK_DISCOVERY_BOT_SCOPES];
+
+test("the Slack manifest asks for the required scopes and declares channel discovery optional", () => {
   const manifest = webhookManifestSchema.parse(load(slackManifest(ORIGIN, "webhook")));
-  assert.deepEqual(manifest.oauth_config.scopes.bot, [...SLACK_REQUIRED_BOT_SCOPES]);
+  assert.deepEqual(manifest.oauth_config.scopes.bot, EVERY_SCOPE);
+  assert.deepEqual(manifest.oauth_config.scopes.bot_optional, [...SLACK_DISCOVERY_BOT_SCOPES]);
   assert.deepEqual(manifest.oauth_config.redirect_urls, [
     `${ORIGIN}/api/integrations/slack/callback`,
   ]);
@@ -43,11 +50,30 @@ test("the Slack manifest asks for exactly the scopes Hub checks installations ag
   );
   const socket = z
     .object({
-      oauth_config: z.object({ scopes: z.object({ bot: z.array(z.string()) }) }),
+      oauth_config: z.object({
+        scopes: z.object({ bot: z.array(z.string()), bot_optional: z.array(z.string()) }),
+      }),
       settings: z.object({ socket_mode_enabled: z.literal(true) }),
     })
     .parse(load(slackManifest(LOCAL, "socket")));
-  assert.deepEqual(socket.oauth_config.scopes.bot, [...SLACK_REQUIRED_BOT_SCOPES]);
+  assert.deepEqual(socket.oauth_config.scopes.bot, EVERY_SCOPE);
+  assert.deepEqual(socket.oauth_config.scopes.bot_optional, [...SLACK_DISCOVERY_BOT_SCOPES]);
+});
+
+test("every scope the authorize URL requests is declared by the generated manifest", () => {
+  const client = createSlackConnectionClient({
+    appId: "A1",
+    clientId: "client-1",
+    clientSecret: "secret-1",
+    publicBaseUrl: ORIGIN,
+  });
+  const requested = new URL(client.authorizationUrl("state")).searchParams.get("scope");
+  const declared = new Set(
+    webhookManifestSchema.parse(load(slackManifest(ORIGIN, "webhook"))).oauth_config.scopes.bot,
+  );
+
+  assert.ok(requested !== null && requested !== "");
+  for (const scope of requested.split(",")) assert.ok(declared.has(scope), scope);
 });
 
 test("generated URLs are built from the resolved callback origin", () => {
