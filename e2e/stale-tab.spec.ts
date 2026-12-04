@@ -71,7 +71,7 @@ test("an old tab after a deploy shows a reload prompt, and the server logs a war
     expect(marker).toBe("set");
     await page.waitForTimeout(1500);
     await expect(notice).toBeVisible();
-    expect(await page.evaluate(() => Reflect.get(window, "staleTabMarker"))).toBe("kept");
+    expect(await page.evaluate((): unknown => Reflect.get(window, "staleTabMarker"))).toBe("kept");
   });
 
   await test.step("the server logged a warning, not an error", async () => {
@@ -96,7 +96,9 @@ test("an old tab after a deploy shows a reload prompt, and the server logs a war
     await page.unroute("**/_serverFn/**");
     await notice.getByRole("button", { name: "Reload", exact: true }).click();
     await expect(notice).toBeHidden();
-    expect(await page.evaluate(() => Reflect.get(window, "staleTabMarker"))).toBeUndefined();
+    expect(
+      await page.evaluate((): unknown => Reflect.get(window, "staleTabMarker")),
+    ).toBeUndefined();
     await projectApp(page).navigation.openOrganizationSection("Daemons");
     await expect(
       page.getByRole("heading", { name: "Daemons", exact: true, level: 1 }),
