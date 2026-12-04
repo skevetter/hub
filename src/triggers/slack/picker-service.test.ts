@@ -63,6 +63,44 @@ describe("Slack picker", () => {
     expect(result.partial).toBe(false);
     if (error !== "missing_scope") expect(JSON.stringify(result)).not.toContain(error);
   });
+  it.each([["true"], [1], [{}]])(
+    "rejects a Slack response whose ok is %j even with valid channels",
+    async (ok) => {
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(json({ ok, channels: [channel] }));
+      expect(await new SlackPickerService({ fetch: fetcher }).choices(installation)).toMatchObject({
+        availability: "unavailable",
+        channels: [],
+        partial: false,
+      });
+    },
+  );
+  it.each([
+    ["a transient Slack error", json({ ok: false, error: "internal_error" }), "unavailable"],
+    ["HTTP 429", new Response(null, { status: 429 }), "rate_limited"],
+  ])("keeps earlier pages on a later page with %s", async (_label, later, availability) => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([channel], "next"))
+      .mockResolvedValueOnce(later);
+    expect(await new SlackPickerService({ fetch: fetcher }).choices(installation)).toMatchObject({
+      availability,
+      channels: [{ id: "C1", name: "general" }],
+      partial: true,
+    });
+  });
+  it("clears earlier pages on a later non-auth HTTP 4xx", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([channel], "next"))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+    expect(await new SlackPickerService({ fetch: fetcher }).choices(installation)).toMatchObject({
+      availability: "unavailable",
+      channels: [],
+      partial: false,
+    });
+  });
   it("clears earlier pages when a later page is malformed", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
