@@ -12,12 +12,14 @@ const state = vi.hoisted(() => ({
     name: "Test",
     enabled: true,
     runsScript: false,
-    yaml: "manual",
+    yaml: "yaml",
+    manual: true,
+    noCallers: false,
     event: "manual.run",
     provider: "manual",
     updatedAt: "2026-01-01T00:00:00Z",
     blockers: [] as string[],
-    draft: null as null | { manualNoCallers: boolean; daemon: string; cwd: string },
+    draft: null as null | { daemon: string; cwd: string },
   },
 }));
 
@@ -44,10 +46,7 @@ vi.mock("./read-runs.js", () => ({
   triggerReadRunsKey: () => [],
 }));
 vi.mock("./read-steps.js", () => ({ TriggerReadSteps: () => null }));
-vi.mock("./read-invocation.js", () => ({
-  TriggerInvocation: () => null,
-  canInvokeManually: (yaml: string) => yaml === "manual",
-}));
+vi.mock("./read-invocation.js", () => ({ TriggerInvocation: () => null }));
 vi.mock("./configuration/describe.js", () => ({
   describeTriggerYaml: () => "Description",
   triggerEventClause: () => "an event arrives",
@@ -61,42 +60,32 @@ describe("trigger read run action", () => {
   beforeEach(() => {
     state.result = undefined;
     state.trigger.blockers = [];
+    Object.assign(state.trigger, {
+      manual: true,
+      noCallers: false,
+      runsScript: false,
+      draft: null,
+    });
   });
   it.each([
     [
-      { enabled: false, yaml: "manual", runsScript: false, draft: null },
+      { enabled: false },
       "Run now is unavailable because this trigger is off. Turn it on from Edit.",
     ],
     [
-      { enabled: true, yaml: "event", runsScript: false, draft: null },
+      { enabled: true, manual: false },
       "Run now is only for triggers with a manual event. This one starts when its configured event arrives.",
     ],
     [
-      {
-        enabled: true,
-        yaml: "manual",
-        runsScript: true,
-        draft: null,
-      },
+      { enabled: true, runsScript: true },
       "Run now is unavailable for a trigger that runs a script. Start it from the API with a key bound to an allowed actor.",
     ],
     [
-      {
-        enabled: true,
-        yaml: "manual",
-        runsScript: false,
-        draft: { manualNoCallers: true, daemon: "box", cwd: "/" },
-      },
+      { enabled: true, noCallers: true },
       "Run now is unavailable because no one is allowed to run this trigger. Add allowed users in Edit.",
     ],
     [
-      {
-        enabled: true,
-        yaml: "manual",
-        runsScript: false,
-        draft: null,
-        blockers: ["trigger has multiple steps", "run is conditional"],
-      },
+      { enabled: true, blockers: ["trigger has multiple steps", "run is conditional"] },
       "Run now is unavailable because this trigger is blocked: trigger has multiple steps.",
     ],
   ])("shows and associates the reason in both layouts", (trigger, reason) => {
@@ -112,8 +101,13 @@ describe("trigger read run action", () => {
     ).toHaveLength(2);
   });
 
+  it("marks a trigger with no allowed callers as blocked without a form draft", () => {
+    Object.assign(state.trigger, { enabled: true, noCallers: true, draft: null });
+    expect(renderTrigger()).toContain("Blocked");
+  });
+
   it("shows no reason for an enabled manual trigger", () => {
-    Object.assign(state.trigger, { enabled: true, yaml: "manual", runsScript: false, draft: null });
+    Object.assign(state.trigger, { enabled: true });
     const html = renderTrigger();
     expect(html).not.toContain("Run now is unavailable");
     expect(html).not.toContain("aria-describedby");
@@ -123,12 +117,7 @@ describe("trigger read run action", () => {
   });
 
   it("keeps a started run link beside the unavailable reason", () => {
-    Object.assign(state.trigger, {
-      enabled: false,
-      yaml: "manual",
-      runsScript: false,
-      draft: null,
-    });
+    Object.assign(state.trigger, { enabled: false });
     state.result = { status: "ok", data: { runId: "run1" } };
     const html = renderTrigger();
     expect(html.split("Run now is unavailable because this trigger is off.")).toHaveLength(3);
@@ -136,12 +125,7 @@ describe("trigger read run action", () => {
   });
 
   it("keeps a run error beside the unavailable reason", () => {
-    Object.assign(state.trigger, {
-      enabled: false,
-      yaml: "manual",
-      runsScript: false,
-      draft: null,
-    });
+    Object.assign(state.trigger, { enabled: false });
     state.result = { status: "error", error: { message: "Run failed." } };
     const html = renderTrigger();
     expect(html.split("Run now is unavailable because this trigger is off.")).toHaveLength(3);

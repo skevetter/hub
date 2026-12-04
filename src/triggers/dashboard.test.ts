@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { dump } from "js-yaml";
 import { describe, it, vi } from "vitest";
 import type { AuthServer } from "../auth/server.js";
 import { createMemoryDatabase } from "../db/memory.js";
@@ -18,6 +19,7 @@ describe("trigger dashboard read model", () => {
     ["legacy_multistep", "script", true],
     ["legacy_multistep", "agent", false],
     ["legacy_multistep", "invalid", false],
+    ["legacy_multistep", "ordinary", false],
   ] as const)(
     "reports script steps for %s snapshots with %s YAML",
     async (format, kind, expected) => {
@@ -27,8 +29,21 @@ describe("trigger dashboard read model", () => {
       const store = new OrganizationTriggerStore(database, "org-1", validator);
       const trigger = await store.save({ yaml: triggerYaml, userId: "user-1" });
       const revision = await store.activeRevision(trigger);
+      const scriptYaml = triggerYaml.replace(
+        "  agent: { provider: codex, mode: full-access }\n  prompt: Handle it",
+        "  script: echo ok",
+      );
+      const legacy = (stepKind: string) =>
+        dump({
+          name: "manual-task",
+          legacy_multistep: {
+            trigger: { on: "manual.run", steps: [{ id: "work", kind: stepKind }] },
+            environments: [],
+          },
+        });
       const yaml = {
-        agent: triggerYaml,
+        ordinary: scriptYaml,
+        agent: format === "legacy_multistep" ? legacy("agent") : triggerYaml,
         invalid: "invalid: [",
         multi: `name: manual-task
 on:
@@ -41,10 +56,7 @@ steps:
     agent: { provider: codex }
     prompt: Review
 `,
-        script: triggerYaml.replace(
-          "  agent: { provider: codex, mode: full-access }\n  prompt: Handle it",
-          "  script: echo ok",
-        ),
+        script: format === "legacy_multistep" ? legacy("script") : scriptYaml,
       }[kind];
       const list = vi
         .spyOn(OrganizationTriggerStore.prototype, "list")

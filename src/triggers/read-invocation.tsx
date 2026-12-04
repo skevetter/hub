@@ -1,22 +1,11 @@
 import { useServerFn } from "@tanstack/react-start";
-import { parseDocument } from "yaml";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine } from "../components/app/loading.js";
 import { Section } from "../components/app/section.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { webhookSettings } from "../webhooks/functions.js";
-import { TriggerDocumentSchema } from "./configuration/schema.js";
 import { WebhookInvocation } from "./webhook-card.js";
 import { WebhookKeys } from "./webhook-keys.js";
-
-export function canInvokeManually(yaml: string): boolean {
-  try {
-    const parsed = TriggerDocumentSchema.safeParse(parseDocument(yaml).toJS());
-    return parsed.success && parsed.data.on["manual.run"] !== undefined;
-  } catch {
-    return false;
-  }
-}
 
 export function TriggerInvocation({
   organizationSlug,

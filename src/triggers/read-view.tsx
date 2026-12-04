@@ -23,7 +23,7 @@ import {
   type TriggerReadScope,
 } from "./read-runs.js";
 import { TriggerReadSteps } from "./read-steps.js";
-import { TriggerInvocation, canInvokeManually } from "./read-invocation.js";
+import { TriggerInvocation } from "./read-invocation.js";
 import { runNowBlockedReason } from "./run-now-reason.js";
 
 type Trigger = TriggerSnapshot["triggers"][number];
@@ -75,10 +75,9 @@ function TriggerReadView({
   canManage: boolean;
 }) {
   useCrumbLabel(`/o/${scope.organizationSlug}/triggers/${scope.triggerId}`, trigger.name);
-  const manual = canInvokeManually(trigger.yaml);
   const state = triggerState(trigger);
   const runner = useManualRun(scope);
-  const reason = triggerRunReason(trigger, manual, canManage);
+  const reason = triggerRunReason(trigger, canManage);
   const description =
     describeTriggerYaml(trigger.yaml) ??
     `When ${triggerEventClause(trigger.event)}, run the configured action on the configured daemon.`;
@@ -100,7 +99,7 @@ function TriggerReadView({
           <TriggerInvocation
             organizationSlug={scope.organizationSlug}
             triggerName={trigger.name}
-            manual={manual}
+            manual={trigger.manual}
             enabled={trigger.enabled}
             canManage={canManage}
           />
@@ -120,12 +119,12 @@ function TriggerReadView({
   );
 }
 
-function triggerRunReason(trigger: Trigger, manual: boolean, canManage: boolean) {
+function triggerRunReason(trigger: Trigger, canManage: boolean) {
   return runNowBlockedReason({
     enabled: trigger.enabled,
-    manual,
+    manual: trigger.manual,
     script: trigger.runsScript,
-    noCallers: trigger.draft?.manualNoCallers === true,
+    noCallers: trigger.noCallers,
     blockers: trigger.blockers,
     canManage,
   });
@@ -253,7 +252,7 @@ function useManualRun(scope: TriggerReadScope) {
 
 function triggerState(trigger: Trigger): TriggerState {
   if (!trigger.enabled) return { label: "Off", tone: "neutral" };
-  if (trigger.blockers.length > 0 || trigger.draft?.manualNoCallers === true) {
+  if (trigger.blockers.length > 0 || trigger.noCallers) {
     return { label: "Blocked", tone: "warning" };
   }
   return { label: "On", tone: "success" };
