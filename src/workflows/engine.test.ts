@@ -581,21 +581,18 @@ run:
     }
   });
 
-  it("paces recovery by the injected clock", async () => {
+  it("keeps pacing recovery by wall time when the injected clock is frozen", async () => {
     vi.useFakeTimers();
     const fixture = await workflowFixture();
     const deadlines = vi.spyOn(fixture.database, "recoverWorkflowDeadlines");
-    let current = new Date("2026-01-01T00:00:00.000Z");
-    const { engine } = idleWorkerEngine(fixture, () => current);
+    const frozen = new Date("2026-01-01T00:00:00.000Z");
+    const { engine } = idleWorkerEngine(fixture, () => frozen);
     try {
       engine.start();
       await vi.advanceTimersByTimeAsync(0);
       const first = deadlines.mock.calls.length;
-      await vi.advanceTimersByTimeAsync(100);
-      assert.equal(deadlines.mock.calls.length, first, "recovery ran without the clock moving");
-      current = new Date(current.getTime() + 60_000);
-      await vi.advanceTimersByTimeAsync(10);
-      assert.ok(deadlines.mock.calls.length > first, "recovery did not follow the clock");
+      await vi.advanceTimersByTimeAsync(60_010);
+      assert.ok(deadlines.mock.calls.length > first, "recovery stalled behind a frozen clock");
     } finally {
       await engine.stop();
       vi.useRealTimers();

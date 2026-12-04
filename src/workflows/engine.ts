@@ -258,7 +258,7 @@ export class DurableWorkflowEngine {
   }
 
   private startProcessing(): void {
-    void this.runCycle(this.cadence.due(this.now().getTime())).catch((error: unknown) => {
+    void this.runCycle(this.cadence.due(Date.now())).catch((error: unknown) => {
       this.report(error, "workflow.worker.recover");
     });
   }
@@ -542,7 +542,7 @@ export class DurableWorkflowEngine {
   private async runCycle(work: WorkerCycleWork): Promise<void> {
     if (this.options.database === null || this.stopped) return;
     if (this.processing !== undefined) return this.processing;
-    this.cadence.started(work, this.now().getTime());
+    this.cadence.started(work, Date.now());
     this.processingFull = work.maintenance && work.terminalRecovery;
     this.processing = this.processAvailableImpl(work).finally(() => {
       this.processing = undefined;
