@@ -1470,6 +1470,37 @@ describe("dispatch retries transient failures", () => {
     }
   });
 
+  it("recovery leaves a database retry to the replacement connection's recovery", async () => {
+    const {
+      database,
+      intent,
+      lifecycle,
+      calls,
+      sleeps,
+      agents,
+      replaceConnection,
+      duringNextSleep,
+    } = await dispatchFixture();
+    const get = vi.spyOn(agents, "get").mockRejectedValue(new DaemonResponseLostError());
+    try {
+      await assert.rejects(lifecycle.dispatchLaunchMachineIntent(intent), DaemonResponseLostError);
+      const [waiting] = await database.findPendingAgentExecutions();
+      get.mockResolvedValue({ id: AGENT_ID, workspaceId: "workspace-dispatch", status: "idle" });
+      vi.spyOn(database, "attachAgentToExecution").mockRejectedValueOnce(poolTimeout());
+      duringNextSleep(replaceConnection);
+      sleeps.length = 0;
+
+      await lifecycle.recoverDaemon(recovered());
+      assert.equal(calls.sends.length, 0, "the old connection's recovery sent on the replacement");
+      await lifecycle.recoverDaemon(recovered());
+
+      assert.equal(calls.sends.length, 1);
+      assert.equal((await database.findAgentExecutionById(waiting?.id ?? ""))?.status, "running");
+    } finally {
+      await lifecycle.stop();
+    }
+  });
+
   it("fails at once on an error that is not transient", async () => {
     const { database, intent, lifecycle, sleeps } = await dispatchFixture();
     vi.spyOn(database, "saveAgentSession").mockRejectedValueOnce(new Error("constraint violated"));

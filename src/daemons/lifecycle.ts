@@ -1855,23 +1855,22 @@ export class DaemonDispatchLifecycle {
   ): Promise<string> {
     let promptSendStarted = false;
     let attemptAgents: AgentConnection | undefined;
-    let lostResponse: DaemonResponseLostError | undefined;
+    let lastError: Error | undefined;
     const connectionUnchanged = () =>
       attemptAgents !== undefined &&
       this.options.connectionForDaemon(input.daemonId)?.agents === attemptAgents;
-    const responseLostOnCurrentConnection = (error: unknown) =>
-      error instanceof DaemonResponseLostError &&
-      !(error instanceof DaemonFrameNotSentError) &&
-      connectionUnchanged();
+    const repeatable = (error: unknown) =>
+      isTransientDatabaseError(error) ||
+      (error instanceof DaemonResponseLostError && !(error instanceof DaemonFrameNotSentError));
     try {
       return await retryWithBackoff(
         (attempt) => {
           // The caller can time out while this waits to repeat; a repeat then has no owner.
           if (attempt > 1 && isCanceled())
             throw new DaemonSpawnAckTimeoutError(this.dispatchTimeoutMs);
-          // The socket can close or be replaced while waiting; leave that to reconnect recovery.
-          if (lostResponse !== undefined && (this.stopping || !connectionUnchanged()))
-            throw lostResponse;
+          // The socket can close or be replaced while waiting; leave that to reconnect recovery,
+          // which would otherwise send a second time on the replacement.
+          if (lastError !== undefined && (this.stopping || !connectionUnchanged())) throw lastError;
           return this.dispatchSession({
             ...input,
             beforePromptSend: () => {
@@ -1885,12 +1884,13 @@ export class DaemonDispatchLifecycle {
         {
           ...this.options.test?.retry,
           isRetryable: (error) => {
-            lostResponse = error instanceof DaemonResponseLostError ? error : undefined;
+            lastError = error instanceof Error ? error : undefined;
             return (
               !promptSendStarted &&
               !isCanceled() &&
               !this.stopping &&
-              (isTransientDatabaseError(error) || responseLostOnCurrentConnection(error))
+              connectionUnchanged() &&
+              repeatable(error)
             );
           },
           onRetry: (retry) => this.logDispatchRepeat(input.executionId, retry),
