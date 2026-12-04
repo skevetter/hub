@@ -19,6 +19,12 @@ const PORTAL_LINKS: Readonly<Record<AppProvider, string>> = {
   Linear: "Open Linear API applications",
 };
 
+/** Providers whose save button reads differently from the default "Verify and save". */
+const SAVE_BUTTON_NAMES: Readonly<Partial<Record<AppProvider, string | RegExp>>> = {
+  Slack: /^(?:Connect Slack|Save and continue to Slack)$/u,
+  Linear: "Save and continue to Linear",
+};
+
 const APP_SUMMARIES: Readonly<Record<AppProvider, string>> = {
   GitHub: "Reads issues and pull requests, and lets agents push.",
   Slack: "Reads mentions in your workspace and replies in the thread.",
@@ -208,12 +214,7 @@ export class AppSection {
   async save(): Promise<void> {
     await this.body()
       .getByRole("button", {
-        name:
-          this.provider === "Slack"
-            ? /^(?:Connect Slack|Save and continue to Slack)$/u
-            : this.provider === "Linear"
-              ? "Save and continue to Linear"
-              : "Verify and save",
+        name: SAVE_BUTTON_NAMES[this.provider] ?? "Verify and save",
       })
       .click();
   }
