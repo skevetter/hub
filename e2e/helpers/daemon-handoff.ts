@@ -42,7 +42,7 @@ export class DaemonHandoffSurface {
 
   async copyCommand(): Promise<string> {
     await this.page.getByRole("button", { name: "Copy Command", exact: true }).click();
-    return await this.page.evaluate(() => navigator.clipboard.readText());
+    return this.page.evaluate(() => navigator.clipboard.readText());
   }
 
   async expectConnected(slug: string): Promise<void> {

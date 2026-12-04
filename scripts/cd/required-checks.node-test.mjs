@@ -10,6 +10,7 @@ function needs() {
     unit: { result: "success" },
     browser: { result: "skipped" },
     "hub-e2e": { result: "skipped" },
+    replies: { result: "skipped" },
     "workflow-lint": { result: "skipped" },
   };
 }
@@ -33,7 +34,26 @@ test("only skips suites explicitly excluded by the path or nightly tier", () => 
   assert.equal(requiredChecks(result, false), true);
   result.static.result = "skipped";
   result["hub-e2e"].result = "success";
+  result.replies.result = "success";
   assert.equal(requiredChecks(result, true), true);
   result["workflow-lint"].result = "cancelled";
   assert.equal(requiredChecks(result, true), false);
+});
+
+test("requires the reply suites in the nightly tier and skips them on pull requests", () => {
+  const result = needs();
+  assert.equal(requiredChecks(result, false), true);
+  result.replies.result = "failure";
+  assert.equal(requiredChecks(result, false), false);
+  const nightly = needs();
+  nightly.static.result = "skipped";
+  nightly["docker-smoke"].result = "skipped";
+  nightly.unit.result = "skipped";
+  nightly.browser.result = "success";
+  nightly["hub-e2e"].result = "success";
+  assert.equal(requiredChecks(nightly, true), false);
+  nightly.replies.result = "cancelled";
+  assert.equal(requiredChecks(nightly, true), false);
+  nightly.replies.result = "success";
+  assert.equal(requiredChecks(nightly, true), true);
 });

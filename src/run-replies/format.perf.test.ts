@@ -17,14 +17,24 @@ const shapes: Array<[string, (size: number) => string]> = [
   ["> chain", (n) => ">".repeat(n)],
 ];
 
+// The fastest of a few warm calls: a slow algorithm is slow on every call, while a pause from
+// the machine hits one.
+function fastestWarmCall(text: string): number {
+  let fastest = Number.POSITIVE_INFINITY;
+  for (let call = 0; call < 5; call += 1) {
+    const started = performance.now();
+    formatRunReply({ text, truncated: false }, []);
+    fastest = Math.min(fastest, performance.now() - started);
+  }
+  return fastest;
+}
+
 describe.skipIf(process.env["HUB_REPLY_PERF"] !== "1")("reply formatting time", () => {
   it.each(shapes)("stays under 100 ms warm for %s", (_name, build) => {
     for (const size of [16_384, 1_048_576]) {
       const text = build(size).slice(0, size);
       formatRunReply({ text, truncated: false }, []);
-      const started = performance.now();
-      formatRunReply({ text, truncated: false }, []);
-      const elapsed = performance.now() - started;
+      const elapsed = fastestWarmCall(text);
       assert.ok(elapsed < 100, `${size} characters took ${elapsed.toFixed(1)} ms`);
     }
   });

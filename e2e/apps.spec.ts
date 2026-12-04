@@ -26,7 +26,7 @@ async function openSetup(
   hub: PaseoHub,
   environmentApps?: readonly ("github" | "slack" | "discord" | "linear")[],
 ): Promise<AppSetupSession> {
-  return await hub.openAppSetup({
+  return hub.openAppSetup({
     account: OPERATOR,
     ...(environmentApps === undefined ? {} : { environmentApps }),
   });
