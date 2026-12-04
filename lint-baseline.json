@@ -11,13 +11,9 @@
       "typescript(use-unknown-in-catch-callback-variable)": 1,
       "unicorn(no-array-reverse)": 2
     },
-    "e2e/apps-mobile.spec.ts": {
-      "unicorn(no-array-fill-with-reference-type)": 2
-    },
     "e2e/apps.spec.ts": {
       "eslint(no-nested-ternary)": 2,
-      "typescript(no-non-null-assertion)": 1,
-      "unicorn(no-array-fill-with-reference-type)": 9
+      "typescript(no-non-null-assertion)": 1
     },
     "e2e/data-tables.spec.ts": {
       "typescript(no-unsafe-type-assertion)": 1
