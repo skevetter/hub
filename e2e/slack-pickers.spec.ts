@@ -121,7 +121,9 @@ test("keeps manual Slack filters usable without discovery scopes", async ({ hub,
   await page.getByRole("combobox", { name: "Connection", exact: true }).click();
   await page.locator('[role="option"][data-value="company-slack"]').click();
   await expect(
-    page.getByText("Slack hasn't granted access to list channels.", { exact: false }),
+    page.getByText("Slack hasn't granted access to list channels. Add channel is off.", {
+      exact: false,
+    }),
   ).toBeVisible();
   const workspace = page.getByLabel("Workspace", { exact: true });
   const channels = page.getByLabel("Channels", { exact: true });
@@ -263,6 +265,7 @@ test("explains a rejected, rate limited or unauthorized Slack lookup and keeps m
     await expect(page.getByText(message)).toBeVisible();
     await expect(picker).toBeDisabled();
     await expect(channels).toHaveValue("C123");
+    await expect(channels).toBeEditable();
   }
   await channels.fill("C123\nC456");
   await expect(channels).toHaveValue("C123\nC456");

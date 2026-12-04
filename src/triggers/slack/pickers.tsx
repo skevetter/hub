@@ -41,7 +41,7 @@ function availabilityStatus(choices: Choices): string {
   if (choices === "loading") return "Loading Slack choices...";
   if (choices === "error") return "Couldn't load Slack choices. Enter IDs manually.";
   if (choices.availability === "missing_scope")
-    return "Slack hasn't granted access to list channels. Paste the channel ID, or update the Slack connection's permissions.";
+    return "Slack hasn't granted access to list channels. Add channel is off. Paste the channel ID, or update the Slack connection's permissions.";
   if (choices.availability === "rate_limited")
     return "Slack is rate limited. Enter channel IDs manually.";
   if (choices.availability === "unauthorized")

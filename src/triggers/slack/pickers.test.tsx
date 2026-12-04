@@ -33,7 +33,7 @@ describe("Slack picker helpers", () => {
     assert.equal(choiceStatus("error"), "Couldn't load Slack choices. Enter IDs manually.");
     assert.equal(
       choiceStatus({ ...available, availability: "missing_scope" }),
-      "Slack hasn't granted access to list channels. Paste the channel ID, or update the Slack connection's permissions.",
+      "Slack hasn't granted access to list channels. Add channel is off. Paste the channel ID, or update the Slack connection's permissions.",
     );
     assert.equal(
       choiceStatus({ ...available, availability: "rate_limited" }),
