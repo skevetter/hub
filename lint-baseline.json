@@ -8,7 +8,6 @@
       "eslint(no-unused-expressions)": 1,
       "promise(no-multiple-resolved)": 1,
       "typescript(no-unsafe-type-assertion)": 3,
-      "typescript(return-await)": 1,
       "typescript(use-unknown-in-catch-callback-variable)": 1,
       "unicorn(no-array-reverse)": 2
     },
@@ -18,7 +17,6 @@
     "e2e/apps.spec.ts": {
       "eslint(no-nested-ternary)": 2,
       "typescript(no-non-null-assertion)": 1,
-      "typescript(return-await)": 1,
       "unicorn(no-array-fill-with-reference-type)": 9
     },
     "e2e/data-tables.spec.ts": {
@@ -27,11 +25,7 @@
     "e2e/helpers/apps.ts": {
       "eslint(no-nested-ternary)": 1,
       "eslint(no-unused-vars)": 1,
-      "typescript(no-non-null-assertion)": 8,
-      "typescript(return-await)": 6
-    },
-    "e2e/helpers/daemon-handoff.ts": {
-      "typescript(return-await)": 1
+      "typescript(no-non-null-assertion)": 8
     },
     "e2e/helpers/hub.ts": {
       "eslint(max-lines)": 1,
@@ -51,9 +45,6 @@
     },
     "e2e/helpers/snapshot-recovery.ts": {
       "typescript(no-non-null-assertion)": 6
-    },
-    "e2e/helpers/triggers.ts": {
-      "typescript(return-await)": 1
     },
     "e2e/hx-overview.spec.ts": {
       "hub-ratchet(oxlint-disable)": 1
