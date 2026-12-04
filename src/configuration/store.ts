@@ -24,7 +24,7 @@ import {
   type HubBundleAgentValidationTarget,
   type HubBundleFile,
 } from "../config/bundle.js";
-import { type PromptPartialBundleFile } from "../config/prompt-partials.js";
+import type { PromptPartialBundleFile } from "../config/prompt-partials.js";
 import type {
   ConnectionProvider,
   Database,

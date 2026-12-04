@@ -25,13 +25,13 @@ export function summarizeRecentRuns(
 }
 
 /**
- * The line under "Last triggered". One failed run among many reads as "1 of 12 failed", not as
- * the trigger failing. Undefined when there were no runs in the window. Runs that have not
+ * The line under "Last triggered". One run that did not finish among many reads as "1 of 12 did not
+ * finish", not as the trigger failing. Undefined when there were no runs in the window. Runs that have not
  * finished are not counted as failures, so a window of only running runs falls back to `latest`.
  */
 export function recentRunsLabel(recent: RecentRuns, latest: string): string | undefined {
   if (recent.total === 0) return undefined;
   if (recent.failed === 0) return recent.succeeded === recent.total ? "Succeeded" : latest;
-  if (recent.failed === recent.total) return "Failed";
-  return `${String(recent.failed)} of ${String(recent.total)} failed`;
+  if (recent.failed === recent.total) return "Did not finish";
+  return `${String(recent.failed)} of ${String(recent.total)} did not finish`;
 }

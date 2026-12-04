@@ -26,7 +26,7 @@ Objective type on a strict grid, set flush left. Colour carries meaning and noth
 The signature move has two parts:
 
 1. **Figures.** The number a section is about is set as an oversized flush-left numeral over a heavy rule: "3 running", "1 needs you", "14 runs today", "6m 31s". `Figure` owns it.
-2. **State blocks.** Every record row starts with a solid colour block carrying a text label: red for needs a person, ultramarine for live, ink for done, grey for off. A failed run nobody has opened keeps its block and says "Not opened yet". `StateBlock` owns it.
+2. **State blocks.** Every record row starts with a solid colour block carrying a text label: red for needs a person, ultramarine for live, ink for done, grey for off. A failed run nobody has opened keeps its block and says "Not opened yet". `StateBlock` owns it. A run that failed or timed out reads "Did not finish" wherever it shows one status: lists, Home, filters, the trigger list and the run page, which adds the exact status beside it. Steps keep the exact status. Pagers say Newer and Older under time-ordered lists and Previous and Next under lists in name order.
 
 ## Hard rules
 
