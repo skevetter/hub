@@ -9,7 +9,8 @@ import { ReceiptRetention } from "../receipt-retention/index.js";
 import { logger } from "../logger.js";
 import { beginHttpShutdown, createFetchServer } from "../http/node-server.js";
 import { githubSignerUrl } from "../webhooks/contract.js";
-import { ProblemSchema, ReceivedWebhookSchema, publicOpenApiDocument } from "./index.js";
+import { ProblemSchema, ReceivedWebhookSchema } from "./contracts.js";
+import { publicOpenApiDocument } from "./openapi.js";
 import { testSigningSettings, webhookFixture } from "./test-utils/webhook-fixture.js";
 
 const randomFixture = vi.hoisted(() => ({ nextToken: undefined as Buffer | undefined }));

@@ -12,14 +12,11 @@ import type {
   PublicOperations,
   ReceiveWebhookInput,
   ReceiveWebhookResult,
-} from "../public-operations/index.js";
+} from "../public-operations/types.js";
 import { DEFAULT_WEBHOOK_OPTIONS, type WebhookOptions } from "../webhook-config.js";
-import {
-  createPublicApi,
-  ProblemSchema,
-  publicOpenApiDocument,
-  ReceivedWebhookSchema,
-} from "./index.js";
+import { ProblemSchema, ReceivedWebhookSchema } from "./contracts.js";
+import { createPublicApi } from "./index.js";
+import { publicOpenApiDocument } from "./openapi.js";
 
 const access: PublicAuthorization = {
   kind: "apiKey",

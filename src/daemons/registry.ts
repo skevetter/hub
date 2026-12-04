@@ -59,10 +59,10 @@ interface ActiveSocket {
   agents: DaemonAgents;
   terminals: DaemonTerminals;
   generation: number;
+  connectionId: string;
   socket: WebSocket;
   daemon: DaemonRecord;
   ready: boolean;
-  presenceReady: Promise<void>;
   providerSnapshotSupported: boolean;
   acceptedAt: number;
   heartbeatExpired: boolean;
@@ -100,7 +100,16 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   private readonly disconnectedHandlers = new Set<DaemonDisconnectedHandler>();
   private readonly revokedHandlers = new Set<DaemonRevokedHandler>();
   private readonly presenceWrites = new Set<Promise<void>>();
+  private readonly presenceDrains = new Set<Set<Promise<void>>>();
+  // Presence writes for one daemon run one at a time, whichever socket they belong to, so a late
+  // write for a replaced socket cannot land after the newer socket's write.
+  private readonly presenceTails = new Map<string, Promise<void>>();
+  private readonly presenceOwners = new Map<
+    string,
+    { confirmed?: string; uncertain: Set<string> }
+  >();
   private generation = 0;
+  private readonly usableEpochs = new Map<string, number>();
 
   constructor(
     private readonly database: Pick<
@@ -150,10 +159,10 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       ),
       terminals: new DaemonTerminals((frame) => socket.send(frame)),
       generation: ++this.generation,
+      connectionId: randomUUID(),
       socket,
       daemon,
       ready: false,
-      presenceReady: Promise.resolve(),
       providerSnapshotSupported: false,
       acceptedAt: performance.now(),
       heartbeatExpired: false,
@@ -174,16 +183,8 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     if (this.active.get(daemonId)?.generation !== active.generation) return;
     this.active.delete(daemonId);
     this.rejectGeneration(daemonId, active.generation);
-    const write = active.presenceReady.then(() =>
-      this.database.setDaemonPresence(daemonId, "offline"),
-    );
-    this.presenceWrites.add(write);
-    void write.then(
-      () => this.presenceWrites.delete(write),
-      (error: unknown) => {
-        this.report(error, "daemon.presence.offline", daemonId);
-      },
-    );
+    const write = this.queuePresence(daemonId, () => this.writeOffline(daemonId));
+    void write.catch((error: unknown) => this.report(error, "daemon.presence.offline", daemonId));
     for (const handler of this.disconnectedHandlers) {
       this.observeHandler(() => handler(active.daemon), "daemon.disconnected.handler", daemonId);
     }
@@ -250,9 +251,20 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     );
   }
 
+  usableEpoch(daemonId: string): number {
+    return this.usableEpochs.get(daemonId) ?? 0;
+  }
+
   updatePermissions(daemon: DaemonRecord): void {
     const active = this.active.get(daemon.id);
-    if (active) active.daemon = daemon;
+    if (active === undefined) return;
+    const wasDispatchable = isDispatchable(active);
+    active.daemon = daemon;
+    if (!wasDispatchable && isDispatchable(active)) this.bumpUsableEpoch(daemon.id);
+  }
+
+  private bumpUsableEpoch(daemonId: string): void {
+    this.usableEpochs.set(daemonId, this.usableEpoch(daemonId) + 1);
   }
 
   async revoke(daemon: DaemonRecord, persistRevocation: () => Promise<boolean>): Promise<void> {
@@ -274,55 +286,65 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   }
 
   async stop(): Promise<void> {
-    const activeDaemons = Array.from(this.active.values());
-    const sockets = activeDaemons.map((active) => {
-      const { promise, resolve, reject } = Promise.withResolvers<void>();
-      if (active.socket.readyState === WebSocket.CLOSED) {
-        resolve();
-        return promise;
+    const writes = new Set(this.presenceWrites);
+    this.presenceDrains.add(writes);
+    try {
+      const sockets = await Promise.allSettled(
+        [...this.active.values()].map((active) => this.closeForShutdown(active)),
+      );
+      const presence = await Promise.allSettled(writes);
+      for (const [daemonId, pending] of this.pendingByDaemon) {
+        for (const request of pending.values()) request.reject(new DaemonDisconnectedError());
+        this.pendingByDaemon.delete(daemonId);
       }
-      const cleanup = () => {
-        clearTimeout(timer);
-        active.socket.off("close", finish);
-      };
-      const finish = () => {
-        cleanup();
-        resolve();
-      };
-      const fail = (error: unknown) => {
-        cleanup();
-        reject(error);
-      };
-      let timer = setTimeout(() => {
-        this.report(
-          new Error("daemon socket close exceeded the shutdown deadline"),
-          "daemon.socket.close",
-          active.daemon.id,
-          "network",
-        );
-        timer = setTimeout(() => {
-          fail(new Error("daemon socket did not close after termination"));
-        }, 1000);
-        try {
-          active.socket.terminate();
-        } catch (error) {
-          fail(error);
-        }
+      const failure = [...sockets, ...presence].find((result) => result.status === "rejected");
+      if (failure !== undefined) throw failure.reason;
+    } finally {
+      this.presenceDrains.delete(writes);
+    }
+  }
+
+  private closeForShutdown(active: ActiveSocket): Promise<void> {
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    if (active.socket.readyState === WebSocket.CLOSED) {
+      resolve();
+      return promise;
+    }
+    const cleanup = () => {
+      clearTimeout(timer);
+      active.socket.off("close", finish);
+    };
+    const finish = () => {
+      cleanup();
+      resolve();
+    };
+    const fail = (error: unknown) => {
+      cleanup();
+      reject(error);
+    };
+    let timer = setTimeout(() => {
+      this.report(
+        new Error("daemon socket close exceeded the shutdown deadline"),
+        "daemon.socket.close",
+        active.daemon.id,
+        "network",
+      );
+      timer = setTimeout(() => {
+        fail(new Error("daemon socket did not close after termination"));
       }, 1000);
-      active.socket.once("close", finish);
       try {
-        active.socket.close(1001, "server shutdown");
+        active.socket.terminate();
       } catch (error) {
         fail(error);
       }
-      return promise;
-    });
-    await Promise.all(sockets);
-    await Promise.all(this.presenceWrites);
-    for (const [daemonId, pending] of this.pendingByDaemon) {
-      for (const request of pending.values()) request.reject(new DaemonDisconnectedError());
-      this.pendingByDaemon.delete(daemonId);
+    }, 1000);
+    active.socket.once("close", finish);
+    try {
+      active.socket.close(1001, "server shutdown");
+    } catch (error) {
+      fail(error);
     }
+    return promise;
   }
 
   private getProviderSnapshot(
@@ -469,29 +491,81 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   private markReady(active: ActiveSocket, info?: { version: string | null }): void {
     if (active.ready) return;
     active.ready = true;
-    const write = Promise.all([
-      this.database.touchDaemon(active.daemon.id),
-      this.database.setDaemonPresence(active.daemon.id, "connected"),
-      info === undefined
-        ? undefined
-        : this.database.setDaemonVersion(active.daemon.id, info.version),
-    ]).then(
+    if (isDispatchable(active)) this.bumpUsableEpoch(active.daemon.id);
+    const { id } = active.daemon;
+    // Wait for the replaced socket's connected write so two writes for one daemon cannot land
+    // out of order and leave the older connection id in the row.
+    const write = this.queuePresence(id, () => this.writeConnected(active, info));
+    void write
+      .then(() => this.notifyConnected(active))
+      .catch((error: unknown) => this.report(error, "daemon.presence.connected", id));
+  }
+
+  private async writeConnected(
+    active: ActiveSocket,
+    info?: { version: string | null },
+  ): Promise<void> {
+    const {
+      daemon: { id },
+      connectionId,
+    } = active;
+    const owners = this.presenceOwners.get(id) ?? { uncertain: new Set<string>() };
+    owners.uncertain.add(connectionId);
+    this.presenceOwners.set(id, owners);
+    const results = await Promise.allSettled([
+      Promise.resolve().then(() => this.database.setDaemonPresence(id, "connected", connectionId)),
+      Promise.resolve().then(() => this.database.touchDaemon(id)),
+      Promise.resolve().then(() =>
+        info === undefined ? undefined : this.database.setDaemonVersion(id, info.version),
+      ),
+    ]);
+    if (results[0].status === "fulfilled") {
+      this.presenceOwners.set(id, { confirmed: connectionId, uncertain: new Set() });
+    }
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed !== undefined) this.report(failed.reason, "daemon.presence.connected", id);
+  }
+
+  private notifyConnected(active: ActiveSocket): undefined {
+    const { id } = active.daemon;
+    for (const handler of this.connectedHandlers) {
+      if (!active.ready || this.active.get(id) !== active) break;
+      this.observeHandler(() => handler(active.daemon), "daemon.connected.handler", id);
+    }
+    return undefined;
+  }
+
+  private async writeOffline(daemonId: string): Promise<void> {
+    const owners = this.presenceOwners.get(daemonId);
+    // A commit acknowledgement can be lost after PostgreSQL changed the owner.
+    if (owners !== undefined && owners.uncertain.size > 0) {
+      await this.database.setDaemonPresence(daemonId, "offline", owners.confirmed, [
+        ...owners.uncertain,
+      ]);
+    } else {
+      await this.database.setDaemonPresence(daemonId, "offline", owners?.confirmed);
+    }
+    this.presenceOwners.delete(daemonId);
+  }
+
+  private queuePresence(daemonId: string, write: () => Promise<void>): Promise<void> {
+    const pendingWrite = (this.presenceTails.get(daemonId) ?? Promise.resolve()).then(write);
+    this.presenceWrites.add(pendingWrite);
+    for (const drain of this.presenceDrains) drain.add(pendingWrite);
+    const settled = pendingWrite.then(
       () => undefined,
-      (error: unknown) => this.report(error, "daemon.presence.connected", active.daemon.id),
+      () => undefined,
     );
-    active.presenceReady = write;
-    this.presenceWrites.add(write);
-    void write.then(() => {
-      this.presenceWrites.delete(write);
-      for (const handler of this.connectedHandlers) {
-        this.observeHandler(
-          () => handler(active.daemon),
-          "daemon.connected.handler",
-          active.daemon.id,
-        );
+    this.presenceTails.set(daemonId, settled);
+    void settled.then(() => {
+      this.presenceWrites.delete(pendingWrite);
+      if (this.presenceTails.get(daemonId) === settled) {
+        this.presenceTails.delete(daemonId);
+        if (!this.active.has(daemonId)) this.presenceOwners.delete(daemonId);
       }
       return undefined;
     });
+    return pendingWrite;
   }
 
   private logClose(active: ActiveSocket, code: number, reason: Buffer): void {

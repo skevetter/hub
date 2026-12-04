@@ -5,14 +5,10 @@ import type { OperationAuthenticator } from "../auth/operation-auth.js";
 import { SigningRequestError } from "../auth/webhook-secret-store.js";
 import { DatabaseUnavailableError } from "../db/errors.js";
 import { embeddedLocks } from "../db/runtime/locks/index.js";
-import type { PublicAuthorization, PublicOperations } from "../public-operations/index.js";
+import type { PublicAuthorization, PublicOperations } from "../public-operations/types.js";
 import { DEFAULT_WEBHOOK_OPTIONS } from "../webhook-config.js";
-import {
-  createPublicApi,
-  publicOperationManifest,
-  type PublicApiComposition,
-  type PublicOperationId,
-} from "./index.js";
+import { createPublicApi, type PublicApiComposition } from "./index.js";
+import { publicOperationManifest, type PublicOperationId } from "./operation-manifest.js";
 
 type Results = {
   [K in keyof PublicOperations]-?: readonly Awaited<ReturnType<NonNullable<PublicOperations[K]>>>[];

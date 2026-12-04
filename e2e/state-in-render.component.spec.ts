@@ -16,12 +16,12 @@ async function buildFixture(): Promise<string> {
     logLevel: "silent",
     build: {
       write: false,
-      rollupOptions: {
+      rolldownOptions: {
         input: resolve("e2e/fixtures/state-in-render.tsx"),
-        output: { inlineDynamicImports: true },
+        output: { codeSplitting: false },
       },
     },
-    esbuild: { jsx: "automatic" },
+    oxc: { jsx: { runtime: "automatic" } },
   });
   if (Array.isArray(bundle) || !("output" in bundle)) throw new Error("Expected a fixture bundle");
   const script = bundle.output.find((entry) => entry.type === "chunk");
