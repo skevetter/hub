@@ -797,7 +797,6 @@ async function triggerView(
   if (trigger.format === "legacy_multistep") {
     return {
       ...common,
-      blockers: stringArray(record(revision.sourceEvidence)?.["conversionBlockers"]),
       draft: null,
       event,
       provider: triggerProvider(event, lastTriggered?.provider),
@@ -808,7 +807,6 @@ async function triggerView(
   const formEvent = editable ? projection.value.event : event;
   return {
     ...common,
-    blockers: [],
     draft: editable ? projection.value : null,
     event: formEvent,
     provider: triggerProvider(formEvent, lastTriggered?.provider),
@@ -844,12 +842,6 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value))
     : undefined;
-}
-
-function stringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === "string")
-    : [];
 }
 
 function string(value: unknown): string | undefined {

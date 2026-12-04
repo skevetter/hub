@@ -5,7 +5,6 @@ interface RunNowOptions {
   noCallers: boolean;
   /** A preserved multi-step workflow, which cannot be edited in the trigger editor. */
   legacy: boolean;
-  blockers: readonly string[];
   canManage: boolean;
 }
 
@@ -15,7 +14,6 @@ export function runNowBlockedReason({
   script,
   noCallers,
   legacy,
-  blockers,
   canManage,
 }: RunNowOptions): string | null {
   if (!enabled) {
@@ -36,9 +34,6 @@ export function runNowBlockedReason({
     return canManage
       ? "Run now is unavailable because no one is allowed to run this trigger. Add allowed users in Edit."
       : "Run now is unavailable because no one is allowed to run this trigger. An organization admin can change that.";
-  }
-  if (blockers.length > 0) {
-    return `Run now is unavailable because this trigger is blocked: ${blockers[0]}.`;
   }
   return null;
 }

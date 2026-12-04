@@ -7,7 +7,6 @@ const ready = {
   script: false,
   noCallers: false,
   legacy: false,
-  blockers: [],
   canManage: true,
 };
 
@@ -37,10 +36,8 @@ describe("run now blocked reason", () => {
     );
   });
 
-  it("explains a script before audience and conversion blockers", () => {
-    expect(
-      runNowBlockedReason({ ...ready, script: true, noCallers: true, blockers: ["other"] }),
-    ).toBe(
+  it("explains a script before the audience", () => {
+    expect(runNowBlockedReason({ ...ready, script: true, noCallers: true })).toBe(
       "Run now is unavailable for a trigger that runs a script. Start it from the API with a key bound to an allowed actor.",
     );
   });
@@ -55,9 +52,7 @@ describe("run now blocked reason", () => {
       "Run now is unavailable because no one is allowed to run this trigger. An organization admin can change that.",
     ],
   ])("explains an empty audience to manager %s", (canManage, expected) => {
-    expect(runNowBlockedReason({ ...ready, noCallers: true, blockers: ["other"], canManage })).toBe(
-      expected,
-    );
+    expect(runNowBlockedReason({ ...ready, noCallers: true, canManage })).toBe(expected);
   });
 
   it("points a manager of a legacy workflow to the migration guide instead of Edit", () => {
@@ -66,13 +61,8 @@ describe("run now blocked reason", () => {
     );
   });
 
-  it("shows only the first conversion blocker", () => {
-    expect(
-      runNowBlockedReason({
-        ...ready,
-        blockers: ["trigger has multiple steps", "run is conditional"],
-      }),
-    ).toBe("Run now is unavailable because this trigger is blocked: trigger has multiple steps.");
+  it("leaves a legacy workflow runnable when it has an audience", () => {
+    expect(runNowBlockedReason({ ...ready, legacy: true })).toBeNull();
   });
 
   it.each([true, false])("returns null for an available trigger for manager %s", (canManage) => {

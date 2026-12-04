@@ -19,7 +19,6 @@ const state = vi.hoisted(() => ({
     event: "manual.run",
     provider: "manual",
     updatedAt: "2026-01-01T00:00:00Z",
-    blockers: [] as string[],
     draft: null as null | { daemon: string; cwd: string },
   },
 }));
@@ -60,8 +59,8 @@ function renderTrigger() {
 describe("trigger read run action", () => {
   beforeEach(() => {
     state.result = undefined;
-    state.trigger.blockers = [];
     Object.assign(state.trigger, {
+      format: "single_run",
       manual: true,
       manualOnly: true,
       noCallers: false,
@@ -86,10 +85,6 @@ describe("trigger read run action", () => {
       { enabled: true, noCallers: true },
       "Run now is unavailable because no one is allowed to run this trigger. Add allowed users in Edit.",
     ],
-    [
-      { enabled: true, blockers: ["trigger has multiple steps", "run is conditional"] },
-      "Run now is unavailable because this trigger is blocked: trigger has multiple steps.",
-    ],
   ])("shows and associates the reason in both layouts", (trigger, reason) => {
     Object.assign(state.trigger, trigger);
     const html = renderTrigger();
@@ -101,6 +96,16 @@ describe("trigger read run action", () => {
     expect(
       html.match(/<button[^>]*disabled=""[^>]*aria-describedby="run-reason-(?:desktop|phone)"/gu),
     ).toHaveLength(2);
+  });
+
+  it("keeps Run now available on a migrated multi-step workflow that has an audience", () => {
+    Object.assign(state.trigger, { enabled: true, format: "legacy_multistep", draft: null });
+    const html = renderTrigger();
+    expect(html).not.toContain("Blocked");
+    expect(html).not.toContain("Run now is unavailable");
+    const buttons = html.match(/<button\b[^>]*>Run now<\/button>/gu);
+    expect(buttons).toHaveLength(2);
+    expect(buttons?.every((button) => !/\sdisabled(?:[=>\s])/u.test(button))).toBe(true);
   });
 
   it("marks a trigger with no allowed callers as blocked without a form draft", () => {
