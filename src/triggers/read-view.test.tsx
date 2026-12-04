@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
     runsScript: false,
     yaml: "yaml",
     manual: true,
+    manualOnly: true,
     noCallers: false,
     event: "manual.run",
     provider: "manual",
@@ -62,6 +63,7 @@ describe("trigger read run action", () => {
     state.trigger.blockers = [];
     Object.assign(state.trigger, {
       manual: true,
+      manualOnly: true,
       noCallers: false,
       runsScript: false,
       draft: null,
@@ -104,6 +106,14 @@ describe("trigger read run action", () => {
   it("marks a trigger with no allowed callers as blocked without a form draft", () => {
     Object.assign(state.trigger, { enabled: true, noCallers: true, draft: null });
     expect(renderTrigger()).toContain("Blocked");
+  });
+
+  it("keeps a trigger with another event On while Run now explains the empty audience", () => {
+    Object.assign(state.trigger, { enabled: true, noCallers: true, manualOnly: false });
+    const html = renderTrigger();
+    expect(html).not.toContain("Blocked");
+    expect(html).toContain("Run now is unavailable because no one is allowed to run this trigger.");
+    expect(html.match(/<button[^>]*disabled=""[^>]*>Run now<\/button>/gu)).toHaveLength(2);
   });
 
   it("shows no reason for an enabled manual trigger", () => {

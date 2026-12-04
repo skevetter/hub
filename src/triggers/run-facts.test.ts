@@ -38,93 +38,82 @@ function legacyYaml(event: string, filters: string, steps: string): string {
   return trigger?.yaml ?? "";
 }
 
+const NONE = { manual: false, manualOnly: false, noCallers: false, runsScript: false };
+
+function singleRun(on: string, run: string): string {
+  return `name: doc
+on:
+${on}
+run:
+  target: { daemon: devbox, cwd: /workspace }
+${run}
+`;
+}
+
+const AGENT_RUN = "  agent: { provider: codex }\n  prompt: Go";
+
 describe("trigger run facts", () => {
   it.each([
     [
       "manual.run",
       "filters: { from_users: [] }\n",
       [agentStep("a"), agentStep("b")],
-      [true, true, false],
+      { manual: true, manualOnly: true, noCallers: true, runsScript: false },
     ],
-    ["manual.run", "", [agentStep("a"), agentStep("b")], [true, true, false]],
+    [
+      "manual.run",
+      "",
+      [agentStep("a"), agentStep("b")],
+      { manual: true, manualOnly: true, noCallers: true, runsScript: false },
+    ],
     [
       "manual.run",
       "filters: { from_users: [alice] }\n",
       [agentStep("a"), scriptStep],
-      [true, false, true],
+      { manual: true, manualOnly: true, noCallers: false, runsScript: true },
     ],
-    [
-      "github.push",
-      "filters: { from_users: [octocat] }\n",
-      [agentStep("a"), agentStep("b")],
-      [false, false, false],
-    ],
-  ] as const)(
-    "reads a migrated multi-step wrapper for %s",
-    (event, filters, steps, [manual, noCallers, runsScript]) => {
-      const yaml = legacyYaml(event, filters, steps.join(""));
-      assert.match(yaml, /^legacy_multistep:/mu);
-      assert.deepEqual(triggerRunFacts("legacy_multistep", yaml), {
-        manual,
-        noCallers,
-        runsScript,
-      });
-    },
-  );
-
-  it("treats an unreadable legacy document as having no run facts", () => {
-    assert.deepEqual(triggerRunFacts("legacy_multistep", "invalid: ["), {
-      manual: false,
-      noCallers: false,
-      runsScript: false,
-    });
+    ["github.push", "filters: { from_users: [octocat] }\n", [agentStep("a"), agentStep("b")], NONE],
+  ] as const)("reads a migrated multi-step wrapper for %s", (event, filters, steps, expected) => {
+    const yaml = legacyYaml(event, filters, steps.join(""));
+    assert.match(yaml, /^legacy_multistep:/mu);
+    assert.deepEqual(triggerRunFacts("legacy_multistep", yaml), expected);
   });
 
-  it("finds an empty manual audience in a document with several events", () => {
-    const yaml = `name: multi
-on:
-  github.push: {}
-  manual.run:
-    filters: { from_users: [] }
-run:
-  target: { daemon: devbox, cwd: /workspace }
-  agent: { provider: codex }
-  prompt: Go
-`;
+  it("treats an unreadable legacy document as having no run facts", () => {
+    assert.deepEqual(triggerRunFacts("legacy_multistep", "invalid: ["), NONE);
+  });
+
+  it("finds an empty manual audience beside another event, which is not manual only", () => {
+    const yaml = singleRun(
+      "  github.push:\n    filters: { from_users: [octocat] }\n  manual.run:\n    filters: { from_users: [] }",
+      AGENT_RUN,
+    );
     assert.deepEqual(triggerRunFacts("single_run", yaml), {
       manual: true,
+      manualOnly: false,
       noCallers: true,
       runsScript: false,
     });
   });
 
   it("reads a manual event that is built with a YAML merge key", () => {
-    const yaml = `name: merged
-on:
-  manual.run:
-    <<: {}
-run:
-  target: { daemon: devbox, cwd: /workspace }
-  agent: { provider: codex }
-  prompt: Go
-`;
+    const yaml = singleRun("  manual.run:\n    <<: {}", AGENT_RUN);
     assert.deepEqual(triggerRunFacts("single_run", yaml), {
       manual: true,
+      manualOnly: true,
       noCallers: false,
       runsScript: false,
     });
   });
 
-  it("does not flag a manual event that allows callers", () => {
-    const yaml = `name: one
-on:
-  manual.run: {}
-run:
-  target: { daemon: devbox, cwd: /workspace }
-  script: echo ok
-`;
+  it("does not flag a manual script trigger that names its callers", () => {
+    const yaml = singleRun(
+      "  manual.run:\n    filters: { from_users: [alice] }",
+      "  script: echo ok",
+    );
     assert.deepEqual(triggerRunFacts("single_run", yaml), {
       manual: true,
+      manualOnly: true,
       noCallers: false,
       runsScript: true,
     });

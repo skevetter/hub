@@ -102,6 +102,7 @@ function TriggerReadView({
             manual={trigger.manual}
             enabled={trigger.enabled}
             canManage={canManage}
+            runNowAvailable={reason === null}
           />
         </div>
         <TriggerFacts trigger={trigger} />
@@ -253,7 +254,7 @@ function useManualRun(scope: TriggerReadScope) {
 
 function triggerState(trigger: Trigger): TriggerState {
   if (!trigger.enabled) return { label: "Off", tone: "neutral" };
-  if (trigger.blockers.length > 0 || trigger.noCallers) {
+  if (trigger.blockers.length > 0 || (trigger.noCallers && trigger.manualOnly)) {
     return { label: "Blocked", tone: "warning" };
   }
   return { label: "On", tone: "success" };

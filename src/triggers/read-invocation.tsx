@@ -13,12 +13,14 @@ export function TriggerInvocation({
   manual,
   enabled,
   canManage,
+  runNowAvailable,
 }: {
   organizationSlug: string;
   triggerName: string;
   manual: boolean;
   enabled: boolean;
   canManage: boolean;
+  runNowAvailable: boolean;
 }) {
   return (
     <>
@@ -28,6 +30,7 @@ export function TriggerInvocation({
             organizationSlug={organizationSlug}
             triggerName={triggerName}
             enabled={enabled}
+            runNowAvailable={runNowAvailable}
           />
         ) : (
           <p>This trigger runs when its configured event arrives.</p>
@@ -48,10 +51,12 @@ function ManualInvocation({
   organizationSlug,
   triggerName,
   enabled,
+  runNowAvailable,
 }: {
   organizationSlug: string;
   triggerName: string;
   enabled: boolean;
+  runNowAvailable: boolean;
 }) {
   const load = useServerFn(webhookSettings);
   const settings = useSnapshotQuery({
@@ -71,7 +76,11 @@ function ManualInvocation({
   }
   return (
     <>
-      <p>Use Run now or send an authenticated webhook request.</p>
+      <p>
+        {runNowAvailable
+          ? "Use Run now or send an authenticated webhook request."
+          : "Send an authenticated webhook request."}
+      </p>
       <WebhookInvocation
         baseUrl={settings.data.baseUrl}
         triggerName={triggerName}
