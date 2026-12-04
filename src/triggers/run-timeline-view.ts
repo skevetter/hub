@@ -1,3 +1,4 @@
+import { runState } from "../components/app/state-label.js";
 import type { RunEvent } from "./run-events.js";
 
 export interface TimelineRow {
@@ -168,9 +169,14 @@ const detailByKind: Record<RunEvent["kind"], (input: DetailInput) => string> = {
   turn_failed: ({ data }) => text(data["error"]),
   turn_canceled: ({ data }) => text(data["reason"]),
   step_finished: stepFinishedDetail,
-  run_finished: ({ data }) => joinDetail([text(data["status"]), text(data["failure"])]),
+  run_finished: ({ data }) => joinDetail([finishedStatus(data["status"]), text(data["failure"])]),
   truncated: truncatedDetail,
 };
+
+function finishedStatus(status: unknown): string {
+  const value = text(status);
+  return value === "" ? "" : runState(value).label;
+}
 
 function eventDetail({ kind, data, stepId }: RunEvent, droppedCount: number) {
   const detail = Object.hasOwn(detailByKind, kind) ? detailByKind[kind] : stepIdDetail;
