@@ -128,6 +128,7 @@ describe("session stream view and event order", () => {
   it("keeps startup replay quiet, projects gaps and ignores stale state frames", async () => {
     const { source, view } = await setup();
     expect(source.url).toContain("?organization=org&after=1");
+    source.dispatchEvent(new Event("open"));
     source.frame("gap", { reason: "behind" });
     expect(view().missedUpdates).toBe(false);
     source.frame("gap", { reason: "daemon_disconnected" });
@@ -224,6 +225,25 @@ describe("first history read", () => {
       "first",
       "second",
     ]);
+  });
+
+  it("keeps a snapshot refresh from reading history before the stream opens", async () => {
+    const timeline: string[] = [];
+    const { source, view, refresh } = await setup();
+    hooks.readHistory.mockImplementation(async () => historyOf(timeline));
+    hooks.readSession.mockResolvedValueOnce({
+      status: "ok",
+      data: { ...initial, hubSeq: 2, session: { ...initial.session, state: "idle" } },
+    });
+    expect(await refresh()).toBe(true);
+    expect(view().snapshot?.session.state).toBe("idle");
+    timeline.push("emitted before the stream opened");
+    expect(hooks.readHistory).not.toHaveBeenCalled();
+
+    source.dispatchEvent(new Event("open"));
+    await vi.waitFor(() => expect(view().history).toBe("ready"));
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
+    expect(view().agent.rows).toHaveLength(1);
   });
 
   it("reads history once however many times the stream opens", async () => {

@@ -69,7 +69,9 @@ class SessionStream {
   private active = false;
   private failures = 0;
   private historyRequest = 0;
-  private historyStarted = false;
+  // History reads wait until the stream has opened, failed or timed out: the Hub keeps agent
+  // items only while the stream is subscribed, so an earlier read can leave an unseen gap.
+  private historyReleased = false;
   private presenceVersion = 0;
 
   constructor(organizationSlug: string, initial: SessionSnapshot) {
@@ -97,7 +99,7 @@ class SessionStream {
   readonly start = () => {
     this.active = true;
     this.lifecycle += 1;
-    this.historyStarted = false;
+    this.historyReleased = false;
     this.open(true);
     return () => this.stop();
   };
@@ -139,7 +141,7 @@ class SessionStream {
     const live = () => this.active && this.source === source;
 
     clearTimeout(this.openDeadline);
-    if (!this.historyStarted) {
+    if (!this.historyReleased) {
       this.openDeadline = setTimeout(() => {
         if (live()) this.failStream();
       }, OPEN_DEADLINE_MS);
@@ -151,8 +153,6 @@ class SessionStream {
       this.failures = 0;
       this.stopPolling();
       this.publish({ reconnecting: false });
-      // The Hub keeps agent items for this session only once the stream is subscribed, so a
-      // history read started earlier can miss an item that is also not on the stream.
       this.loadFirstHistory();
       if (!initial) void this.refresh();
     });
@@ -432,11 +432,13 @@ class SessionStream {
   };
 
   private loadFirstHistory() {
-    if (!this.historyStarted) void this.history();
+    if (this.historyReleased) return;
+    this.historyReleased = true;
+    void this.history();
   }
 
   private async history(before: AgentCursor | null = null) {
-    this.historyStarted = true;
+    if (!this.historyReleased) return;
     const request = ++this.historyRequest;
     const lifecycle = this.lifecycle;
     const epoch = this.view.agent.epoch;
