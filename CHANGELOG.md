@@ -31,7 +31,7 @@
 
 ### Fixed
 
-- Hub closes a daemon connection that answers pings but does not send its server info within 30 seconds, so the daemon goes offline, shows "did not finish connecting" on the Daemons page, and can trigger the 10 minute offline warning.
+- Hub closes a daemon connection that answers pings but does not send its server info within 30 seconds, so the daemon goes offline and Hub logs the close as "handshake timeout". If the daemon does not return, the 10 minute offline warning follows.
 - GitHub reactions settle without retrying when the target is gone and GitHub returns 410.
 
 - A Slack event that hangs in Hub's intake or in a trigger handler no longer blocks later Slack events on the same connection. Hub still acknowledges an event only after it is accepted and handed to the trigger handlers. It stops waiting after 30 seconds, leaves that event unacknowledged so Slack redelivers it, and logs a warning with the event type and receipt id. A reconnect no longer queues behind the old connection, and a frame left over from a replaced connection can no longer change the new one. While 32 events still have handler work in flight, even if one of their handlers already failed, Hub leaves new events unacknowledged instead of starting more, and it starts no handler once it is stopping.

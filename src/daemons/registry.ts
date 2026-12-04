@@ -71,6 +71,7 @@ interface ActiveSocket {
   acceptedAt: number;
   heartbeatExpired: boolean;
   localCloseReason: string | undefined;
+  closing: boolean;
   quietShutdown: boolean;
   stopHeartbeat: () => void;
   stopHandshakeDeadline: () => void;
@@ -186,6 +187,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       acceptedAt: performance.now(),
       heartbeatExpired: false,
       localCloseReason: undefined,
+      closing: false,
       quietShutdown: false,
       stopHeartbeat: () => undefined,
       stopHandshakeDeadline: () => undefined,
@@ -533,7 +535,8 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   }
 
   private markReady(active: ActiveSocket, info?: { version: string | null }): void {
-    if (active.ready) return;
+    // A frame that was already in flight when Hub started closing must not make the socket usable.
+    if (active.ready || active.closing) return;
     active.ready = true;
     active.stopHandshakeDeadline();
     this.offlineWatches.clear(active.daemon.id);
@@ -791,6 +794,7 @@ function sendHello(daemon: DaemonRecord, socket: WebSocket): void {
 function closeFromHub(active: ActiveSocket, code: number, reason: string): void {
   // Shutdown stays quiet even when an earlier heartbeat or peer close owns the cause.
   if (reason === SHUTDOWN_CLOSE_CAUSE) active.quietShutdown = true;
+  active.closing = true;
   // A socket the peer is already closing was not closed by Hub.
   if (active.socket.readyState === WebSocket.OPEN) active.localCloseReason ??= reason;
   active.socket.close(code, reason);

@@ -261,6 +261,12 @@ describe("daemon socket deadlines", () => {
       return () => done;
     }
 
+    function connectedWriteCount(write: { mock: { calls: unknown[][] } }): number {
+      let count = 0;
+      for (const call of write.mock.calls) if (call[1] === "connected") count += 1;
+      return count;
+    }
+
     function offlineWarnings(stream: FailureLogStream) {
       return stream
         .records()
@@ -311,6 +317,32 @@ describe("daemon socket deadlines", () => {
         code: 1006,
         reason: "handshake timeout",
       });
+      await vi.advanceTimersByTimeAsync(600_000);
+      const [warning] = offlineWarnings(stream);
+      assert.equal(warning?.["closeReason"], "handshake timeout");
+      assert.equal(offlineWarnings(stream).length, 1);
+    });
+
+    it("ignores server info that arrives after the handshake close started", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream, setDaemonPresence } = setup(true);
+      const { socket } = openSocket({ closeEmits: false });
+      registry.accept(daemon, socket);
+      await vi.advanceTimersByTimeAsync(30_000);
+      const connectedWrites = connectedWriteCount(setDaemonPresence);
+      const info = {
+        type: "status",
+        payload: {
+          status: "server_info",
+          serverId: daemon.serverId,
+          permissions: daemon.permissions,
+        },
+      };
+      socket.emit("message", Buffer.from(JSON.stringify({ type: "session", message: info })));
+      await vi.advanceTimersByTimeAsync(0);
+      assert.deepEqual(registry.dispatchableDaemonIds(), []);
+      assert.equal(connectedWriteCount(setDaemonPresence), connectedWrites);
+      socket.emit("close", 1006, Buffer.alloc(0));
       await vi.advanceTimersByTimeAsync(600_000);
       assert.equal(offlineWarnings(stream).length, 1);
     });
