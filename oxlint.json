@@ -48,6 +48,7 @@
     "sonarjs/cognitive-complexity": ["error", 15],
     "hub-strict/max-return-values": ["error", { "max": 3 }],
     "default-case": "error",
+    "eqeqeq": ["error", "always", { "null": "ignore" }],
     "no-else-return": "error",
     "unicorn/no-array-for-each": "error",
     "import/no-default-export": "error",
