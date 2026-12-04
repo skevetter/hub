@@ -43,6 +43,22 @@ describe("daemon socket deadlines", () => {
     return socket;
   }
 
+  function openSocket(options: { closeEmits: boolean }) {
+    const socket = unopenedSocket();
+    const state = { current: WebSocket.OPEN as number };
+    Object.defineProperty(socket, "readyState", { get: () => state.current });
+    vi.spyOn(socket, "ping").mockImplementation(() => {});
+    vi.spyOn(socket, "terminate").mockImplementation(() => {
+      state.current = WebSocket.CLOSED;
+    });
+    vi.spyOn(socket, "close").mockImplementation(() => {
+      if (state.current !== WebSocket.OPEN) return;
+      state.current = WebSocket.CLOSING;
+      if (options.closeEmits) socket.emit("close", 1001, Buffer.alloc(0));
+    });
+    return { socket, state };
+  }
+
   function setup(closeImmediately: boolean) {
     const now = new Date();
     const daemon: DaemonRecord = {
@@ -207,7 +223,7 @@ describe("daemon socket deadlines", () => {
 
   it("records the reason Hub gave for its own close and still goes offline when storing fails", async () => {
     const { registry, daemon, setDaemonPresence, recordDaemonClose, stream } = setup(true);
-    registry.accept(daemon, closableSocket(), "legacy");
+    registry.accept(daemon, openSocket({ closeEmits: true }).socket, "legacy");
     await new Promise((resolve) => setImmediate(resolve));
     recordDaemonClose.mockRejectedValueOnce(new Error("close write failed"));
 
@@ -291,6 +307,54 @@ describe("daemon socket deadlines", () => {
       persisted.resolve(true);
       await revoking;
       await vi.advanceTimersByTimeAsync(20 * 60_000);
+      assert.equal(offlineWarnings(stream).length, 0);
+    });
+
+    it("does not warn when a heartbeat close completes after the daemon was revoked", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream, recordDaemonClose } = setup(true);
+      const { socket } = openSocket({ closeEmits: false });
+      registry.accept(daemon, socket, "legacy");
+      await vi.advanceTimersByTimeAsync(90_000);
+      await registry.revoke(daemon, persistRevocation);
+      socket.emit("close", 1006, Buffer.alloc(0));
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      assert.equal(offlineWarnings(stream).length, 0);
+      assert.deepEqual(recordDaemonClose.mock.calls.at(-1)?.[2], {
+        code: 1006,
+        reason: "heartbeat timeout",
+      });
+    });
+
+    it("does not warn when a Hub close completes after shutdown started", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream, recordDaemonClose } = setup(true);
+      const { socket } = openSocket({ closeEmits: false });
+      registry.accept(daemon, socket, "legacy");
+      await vi.advanceTimersByTimeAsync(0);
+      socket.emit("message", Buffer.from("not json"));
+      const stopping = registry.stop();
+      socket.emit("close", 1006, Buffer.alloc(0));
+      await stopping;
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      assert.equal(offlineWarnings(stream).length, 0);
+      assert.deepEqual(recordDaemonClose.mock.calls.at(-1)?.[2], {
+        code: 1006,
+        reason: "invalid daemon message",
+      });
+    });
+
+    it("does not blame Hub for a close the peer already started", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream, recordDaemonClose } = setup(true);
+      const { socket, state } = openSocket({ closeEmits: false });
+      registry.accept(daemon, socket, "legacy");
+      await vi.advanceTimersByTimeAsync(0);
+      state.current = WebSocket.CLOSING;
+      const stopping = registry.stop();
+      socket.emit("close", 1000, Buffer.alloc(0));
+      await stopping;
+      assert.deepEqual(recordDaemonClose.mock.calls.at(-1)?.[2], { code: 1000, reason: "peer" });
       assert.equal(offlineWarnings(stream).length, 0);
     });
 

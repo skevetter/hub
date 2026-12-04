@@ -231,6 +231,50 @@ describe.each(["memory", "PostgreSQL"])("%s daemon presence", (backend) => {
   );
 
   it.skipIf(backend !== "PostgreSQL")(
+    "records a close for an owner whose commit is still in flight, and skips it on rollback",
+    async () => {
+      assert.ok(runtime);
+      const former = randomUUID();
+      const candidate = randomUUID();
+      await database.setDaemonPresence(daemonId, "connected", former);
+      for (const commit of [false, true]) {
+        const changed = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const writing = runtime
+          .transaction(async (client) => {
+            await client.query(`update daemons set connection_id = $2 where id = $1`, [
+              daemonId,
+              candidate,
+            ]);
+            changed.resolve();
+            await release.promise;
+            if (!commit) throw new Error("rollback");
+          })
+          .catch(() => undefined);
+        await Promise.race([changed.promise, writing]);
+        const closing = database.recordDaemonClose(daemonId, candidate, {
+          code: 1006,
+          reason: "peer",
+        });
+        try {
+          await vi.waitFor(async () => {
+            const lock = await runtime?.query(
+              `select 1 from pg_stat_activity where wait_event_type = 'Lock' and query like 'with candidate_owner%'`,
+            );
+            assert.equal(lock?.rowCount, 1);
+          });
+        } finally {
+          release.resolve();
+          await Promise.all([writing, closing]);
+        }
+        const record = await database.findDaemonById(daemonId);
+        assert.equal(record?.lastCloseCode, commit ? 1006 : null);
+        assert.equal(record?.lastCloseReason, commit ? "peer" : null);
+      }
+    },
+  );
+
+  it.skipIf(backend !== "PostgreSQL")(
     "waits for a possible owner to commit before comparing",
     async () => {
       assert.ok(runtime);

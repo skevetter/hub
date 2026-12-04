@@ -68,6 +68,7 @@ interface ActiveSocket {
   acceptedAt: number;
   heartbeatExpired: boolean;
   localCloseReason: string | undefined;
+  quietShutdown: boolean;
   stopHeartbeat: () => void;
 }
 
@@ -85,7 +86,7 @@ const DAEMON_OFFLINE_WARNING_MS = 10 * 60_000;
 const HEARTBEAT_CLOSE_CAUSE = "heartbeat timeout";
 // A close frame's reason is peer-supplied, so reasons come from what Hub did, never from the frame.
 const PEER_CLOSE_CAUSE = "peer";
-const SILENT_CLOSE_CAUSES: ReadonlySet<string> = new Set(["revoked", "server shutdown"]);
+const QUIET_CLOSE_REASONS: ReadonlySet<string> = new Set(["revoked", "server shutdown"]);
 
 type DaemonConnectedHandler = (daemon: DaemonRecord) => void | Promise<void>;
 type DaemonDisconnectedHandler = (daemon: DaemonRecord) => void;
@@ -166,6 +167,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       acceptedAt: performance.now(),
       heartbeatExpired: false,
       localCloseReason: undefined,
+      quietShutdown: false,
       stopHeartbeat: () => undefined,
     };
     active.stopHeartbeat = startHeartbeat(socket, () => {
@@ -188,7 +190,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       this.writeOffline(daemonId, active.connectionId, close),
     );
     void write.catch((error: unknown) => this.report(error, "daemon.presence.offline", daemonId));
-    if (!SILENT_CLOSE_CAUSES.has(close.reason)) {
+    if (!active.quietShutdown) {
       this.offlineWatches.start(daemonId, () => this.warnOffline(daemonId, close));
     }
     for (const handler of this.disconnectedHandlers) {
@@ -777,7 +779,10 @@ function startHeartbeat(socket: WebSocket, onExpired: () => void): () => void {
 }
 
 function closeFromHub(active: ActiveSocket, code: number, reason: string): void {
-  active.localCloseReason ??= reason;
+  // Revocation and shutdown stay quiet even when an earlier heartbeat or peer close owns the cause.
+  if (QUIET_CLOSE_REASONS.has(reason)) active.quietShutdown = true;
+  // A socket the peer is already closing was not closed by Hub.
+  if (active.socket.readyState === WebSocket.OPEN) active.localCloseReason ??= reason;
   active.socket.close(code, reason);
 }
 

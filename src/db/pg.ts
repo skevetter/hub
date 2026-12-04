@@ -2421,10 +2421,15 @@ class PgDatabase implements Database {
   }
 
   async recordDaemonClose(id: string, connectionId: string, close: DaemonCloseInfo): Promise<void> {
+    // Lock the row before comparing: an unacknowledged COMMIT can still be changing the owner.
     await query(
       this.pool,
-      `update daemons set last_close_code = $3, last_close_reason = $4
-       where id = $1 and connection_id = $2`,
+      `with candidate_owner as materialized (
+         select id, connection_id from daemons where id = $1 for update
+       )
+       update daemons set last_close_code = $3, last_close_reason = $4
+       from candidate_owner
+       where daemons.id = candidate_owner.id and candidate_owner.connection_id = $2`,
       [id, connectionId, close.code, close.reason],
     );
   }
