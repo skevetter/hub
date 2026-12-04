@@ -247,6 +247,7 @@ export class HubHarness {
   }> = [];
   private readonly terminalExecutionIds: string[] = [];
   private publicBaseUrlEnabled = true;
+  private disconnectGraceMs: number | undefined;
   private completionTokenSecretEnabled = true;
   private readonly authorityMints: Array<{
     projectId: string;
@@ -493,6 +494,15 @@ export class HubHarness {
     const acknowledged = await action;
     await this.completePendingCleanup(replacement.daemonId);
     return acknowledged;
+  }
+
+  /** The database stamps real time; the harness clock is fake, so align the outage start with it. */
+  async stampDisconnectAtClock(): Promise<void> {
+    const client = testDatabaseRuntime(this.requireDatabase());
+    await client.query(`update daemons set disconnected_at = $2 where id = $1`, [
+      this.requireDaemon().daemonId,
+      this.clock.nowDate(),
+    ]);
   }
 
   async observeOfflinePresence(): Promise<void> {
@@ -1342,8 +1352,9 @@ export class HubHarness {
       await this.observeConnectedPresence(replacement.daemonId, previousConnectedAt);
     }
   }
-  async restartAppWithoutDaemonReconnect(): Promise<void> {
+  async restartAppWithoutDaemonReconnect(disconnectGraceMs?: number): Promise<void> {
     await this.stopApp();
+    this.disconnectGraceMs = disconnectGraceMs;
     await this.startApp();
   }
   omitAgentSnapshotOnReconnect(): void {
@@ -1904,6 +1915,7 @@ export class HubHarness {
         : {}),
       ...(this.publicBaseUrlEnabled ? { publicBaseUrl: this.origin } : {}),
       daemonClock: this.clock,
+      disconnectGraceMs: this.disconnectGraceMs,
       executionDeadlineClock: this.clock,
       executionAuthority: this.executionAuthority,
       dispatchTimeoutMs: 30_000,
@@ -2266,8 +2278,9 @@ function materializeTestWorktree(worktree: WorktreeTarget): WorktreeTarget {
       };
     case "checkout-pr":
       return worktree;
+    default:
+      throw new Error(`unhandled worktree mode: ${JSON.stringify(worktree)}`);
   }
-  throw new Error(`unhandled worktree mode: ${JSON.stringify(worktree)}`);
 }
 
 class HubClock implements DaemonClock, ExecutionDeadlineClock {
@@ -2851,6 +2864,8 @@ export class TestDaemon {
       case "create_agent_request":
         this.createAgent(request);
         return;
+      default:
+        break;
     }
   }
 

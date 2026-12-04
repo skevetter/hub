@@ -314,19 +314,24 @@ export class OrganizationTriggers {
        where trigger_id = (select id from organization_triggers where name = $1)`,
       [name],
     );
+    // The write above is another process's edit to the clock, which may skip the database for up
+    // to 5 s (IDLE_RECHECK_MS) before its next 1 s tick sees it; the default 5 s is shorter.
     await expect
-      .poll(async () => {
-        const rows = await application.query(
-          `select r.id from trigger_runs r
-           join provider_event_receipts e on e.id = r.provider_event_receipt_id
-           where e.source = 'schedule.tick'`,
-        );
-        return rows.length;
-      })
+      .poll(
+        async () => {
+          const rows = await application.query(
+            `select r.id from trigger_runs r
+             join provider_event_receipts e on e.id = r.provider_event_receipt_id
+             where e.source = 'schedule.tick'`,
+          );
+          return rows.length;
+        },
+        { timeout: 15_000 },
+      )
       .toBe(1);
     await expect
       .poll(async () => {
-        return await application.query(
+        return application.query(
           `select e.status, r.failure_reason from agent_executions e
            join workflow_step_runs s on s.agent_execution_id = e.id
            join trigger_runs r on r.id = s.trigger_run_id`,
@@ -338,7 +343,7 @@ export class OrganizationTriggers {
     await this.page.reload();
     const row = this.page.getByRole("row").filter({ hasText: name });
     await expect(row.getByRole("cell", { name: "schedule", exact: true })).toBeVisible();
-    await expect(row.getByRole("cell", { name: "schedule.tick", exact: true })).toBeVisible();
+    await expect(row.getByRole("cell", { name: "Schedule", exact: true })).toBeVisible();
     await this.page.screenshot({ path: "e2e/screenshots/schedules/activity.png" });
   }
 

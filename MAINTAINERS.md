@@ -44,6 +44,10 @@ reference.
 Use the repository formatter through `npm run format` or `npm run format:files`. This repository
 uses Oxfmt, not Prettier.
 
+The Node build and typechecks call `typescript-native`'s TypeScript 7 launcher directly because
+the `tsc` on npm's PATH can point to TypeScript 6. Scripts and tests that import `typescript` use
+the TypeScript 6 JavaScript API.
+
 ## Publish a release
 
 [Main](.github/workflows/main.yml) checks the pushed commit and packs that exact commit in a

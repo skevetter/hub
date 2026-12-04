@@ -32,6 +32,7 @@ import {
 } from "./server/runtime.js";
 import { createApplicationRuntime } from "./application-runtime.js";
 import { readScriptLimits } from "./workflows/script-limits.js";
+import { readDaemonDisconnectGraceMs } from "./daemons/disconnect-grace.js";
 import {
   composeBilling,
   createStripeBillingClient,
@@ -173,6 +174,7 @@ function readProductionSettings() {
   const runProgress = readRunProgressSettings(process.env);
   const runReplyLimit = readRunReplyLimit(process.env);
   const interactiveSessions = readInteractiveSessionSettings(process.env);
+  const disconnectGraceMs = readDaemonDisconnectGraceMs(process.env);
   const pilotConfig = linearPilotConfigFromEnv(process.env);
   if (pilotConfig.status === "invalid")
     throw new Error(`PASEO_HUB_LINEAR_PILOT is invalid: ${pilotConfig.reason}`);
@@ -191,6 +193,7 @@ function readProductionSettings() {
       runProgress,
       runReplyLimit,
       interactiveSessions,
+      disconnectGraceMs,
       runPayloadRetention,
     },
   };

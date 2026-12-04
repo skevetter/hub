@@ -13,6 +13,7 @@ import { Card } from "../components/app/card.js";
 import { CopyField } from "../components/app/copy-field.js";
 import { DeviceCard } from "../components/app/device-card.js";
 import { EmptyState } from "../components/app/empty-state.js";
+import { NewTabHint } from "../components/app/new-tab-hint.js";
 import type { SummaryRow } from "../components/app/summary-panel.js";
 import { Button } from "../components/ui/button.js";
 import { deviceStatus, type DeviceProfileName } from "./device-details.js";
@@ -78,6 +79,7 @@ function ConnectDaemonHint() {
         <a href={DAEMON_DOCS_URL} target="_blank" rel="noreferrer">
           <BookOpen aria-hidden="true" />
           How to connect a daemon
+          <NewTabHint />
         </a>
       </Button>
     </>

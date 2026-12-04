@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "vitest";
 
 const SPECS = ["e2e/apps.spec.ts", "e2e/apps-mobile.spec.ts"];
-const INTERACTION = /\.(?:collapse|expand|fill|save|click)\(/u;
+const INTERACTION = /\.(?:collapse|expand|fill|fillFields|save|click)\(/u;
 
 function specSources(): Promise<readonly string[]> {
   return Promise.all(SPECS.map((path) => readFile(path, "utf8")));

@@ -10,6 +10,7 @@ export function requiredChecks(needs, nightly) {
     unit: !nightly,
     browser: nightly || changes.outputs.ui === "true",
     "hub-e2e": nightly || changes.outputs.e2e === "true",
+    replies: nightly,
     "workflow-lint": !nightly && changes.outputs.workflows === "true",
   };
   return Object.entries(expected).every(([name, required]) => {

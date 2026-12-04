@@ -15,12 +15,12 @@ import { readInteractiveSessionSettings } from "../interactive-sessions/settings
 import { FakeAgents } from "../interactive-sessions/test-utils/fake-agents.js";
 import { prepareProfile, surfaceTenant, type SurfaceTenant } from "../surfaces/store.contract.js";
 import * as pilotSession from "./session.js";
-import {
-  type LinearPilotCommand,
-  type LinearPilotRetirement,
-  type LinearPilotSessionHooks,
-  type LinearPilotStopRequest,
-  type LinearPilotTerminal,
+import type {
+  LinearPilotCommand,
+  LinearPilotRetirement,
+  LinearPilotSessionHooks,
+  LinearPilotStopRequest,
+  LinearPilotTerminal,
 } from "./session.js";
 
 const { LINEAR_PILOT_FRESH_BODY } = pilotSession;
