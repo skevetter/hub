@@ -60,6 +60,23 @@ test("keeps every daily surface at organization scope", async ({ hub, page }) =>
   await page.screenshot({ path: `${SHOTS}/01-organization-scope.png`, fullPage: true });
 });
 
+test("names the tab for each page it opens without a reload", async ({ hub, page }) => {
+  const app = projectApp(page);
+  await hub.signUpAs("owner", owner);
+  await hub.createOrganization("owner", "Acme");
+  await expect(page).toHaveTitle("Home - Paseo Hub");
+  await page.evaluate(() => {
+    document.documentElement.dataset["clientNavigation"] = "kept";
+  });
+
+  for (const section of ["Triggers", "Daemons", "Activity"] as const) {
+    await app.navigation.openOrganizationSection(section);
+    await expect(page).toHaveTitle(`${section} - Paseo Hub`);
+  }
+  // A full page load would have dropped the marker, so each title came from client navigation.
+  await expect(page.locator("html")).toHaveAttribute("data-client-navigation", "kept");
+});
+
 test("groups organization administration under one Settings entry", async ({ hub, page }) => {
   const app = projectApp(page);
   await hub.signUpAs("owner", owner);
