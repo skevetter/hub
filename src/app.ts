@@ -63,10 +63,8 @@ import { runShutdownStage } from "./shutdown-stage.js";
 import { CliAuthorizations } from "./cli-authorizations/index.js";
 import type { BrowserOrganizationAccess } from "./auth/browser-organization-access.js";
 import { createPublicApi, type PublicApi, type PublicApiComposition } from "./public-api/index.js";
-import {
-  createPublicOperations,
-  type PublicOperationCapabilities,
-} from "./public-operations/index.js";
+import { createPublicOperations } from "./public-operations/index.js";
+import type { PublicOperationCapabilities } from "./public-operations/types.js";
 import type { DispatchResolvedManualRun } from "./public-operations/manual-dispatch.js";
 import { createDatabasePublicOperationRepository } from "./public-operations/database-adapter.js";
 import type { EntitlementsService } from "./entitlements/service.js";
