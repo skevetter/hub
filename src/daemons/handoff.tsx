@@ -7,6 +7,7 @@ import { AuthCard, AuthLayout } from "../components/app/auth-layout.js";
 import { CopyField } from "../components/app/copy-field.js";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine } from "../components/app/loading.js";
+import { NewTabHint } from "../components/app/new-tab-hint.js";
 import { Button } from "../components/ui/button.js";
 import { daemonList, type BrowserDaemon, type BrowserDaemonList } from "./functions.js";
 import { daemonsQueryKey } from "./status.js";
@@ -221,6 +222,7 @@ function WaitingChecks() {
           className="text-link underline underline-offset-2"
         >
           Daemon setup guide
+          <NewTabHint />
         </a>
       </p>
     </div>

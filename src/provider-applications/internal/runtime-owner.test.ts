@@ -149,18 +149,9 @@ describe("dynamic provider runtime", () => {
       registrationFactory: ({ configuration }) =>
         downstreamRegistration(providerConfigurationId(configuration), [], []),
     });
-    const stable = runtime
-      .registrations()
-      .find((registration) => registration.connection.name === "github")!;
-    await stable.sources[0]!.start(() => Promise.resolve());
-    const trigger = stable.triggerProviders[0]!({
-      configurationStoreForProject: () => {
-        throw new Error("unused");
-      },
-      connectionsForProject: () => {
-        throw new Error("unused");
-      },
-    })!;
+    const stable = registrationNamed(runtime, "github");
+    await firstOf(stable.sources).start(() => Promise.resolve());
+    const trigger = triggerOf(stable);
 
     const candidate = await runtime.prepare({
       provider: "github",
@@ -186,10 +177,8 @@ describe("dynamic provider runtime", () => {
       registrationFactory: ({ configuration }) =>
         fakeRegistration(configurationId(configuration), { started, stopped, completed }),
     });
-    const stable = runtime
-      .registrations()
-      .find((registration) => registration.connection.name === "slack")!;
-    await stable.sources[0]!.start(() => Promise.resolve());
+    const stable = registrationNamed(runtime, "slack");
+    await firstOf(stable.sources).start(() => Promise.resolve());
 
     const first = await runtime.prepare({
       provider: "slack",
@@ -200,17 +189,10 @@ describe("dynamic provider runtime", () => {
     });
     await first.start();
     first.publish();
-    const trigger = stable.triggerProviders[0]!({
-      configurationStoreForProject: () => {
-        throw new Error("unused");
-      },
-      connectionsForProject: () => {
-        throw new Error("unused");
-      },
-    })!;
+    const trigger = triggerOf(stable);
     const matches = await trigger.match(externalTrigger());
     if (typeof matches === "string") throw new Error("expected a match");
-    const oldMatch = matches[0];
+    const oldMatch = firstOf(matches);
 
     const second = await runtime.prepare({
       provider: "slack",
@@ -226,14 +208,15 @@ describe("dynamic provider runtime", () => {
     // The replaced source retires immediately; later callbacks use the active registration.
     assert.deepEqual(stopped, ["A1"]);
 
-    await trigger.onAgentExecutionCompleted?.(oldMatch!.triggerContext, oldMatch!.outputContext, {
+    await trigger.onAgentExecutionCompleted?.(oldMatch.triggerContext, oldMatch.outputContext, {
       status: "succeeded",
     });
-    await trigger.onAgentExecutionTerminal?.("execution-1", oldMatch!.triggerContext);
+    await trigger.onAgentExecutionTerminal?.("execution-1", oldMatch.triggerContext);
     await new Promise((resolve) => setImmediate(resolve));
-    const response = await stable.connection.actions["start"]!(
-      new Request("https://hub.test/start", { method: "POST" }),
-    );
+    const response = await present(
+      stable.connection.actions["start"],
+      "the start action",
+    )(new Request("https://hub.test/start", { method: "POST" }));
     assert.deepEqual(started, ["A1", "A2"]);
     assert.deepEqual(stopped, ["A1"]);
     assert.deepEqual(completed, ["A2"]);
@@ -251,18 +234,9 @@ describe("dynamic provider runtime", () => {
       registrationFactory: ({ configuration }) =>
         downstreamRegistration(configurationId(configuration), used, stopped),
     });
-    const stable = runtime
-      .registrations()
-      .find((registration) => registration.connection.name === "slack")!;
-    await stable.sources[0]!.start(() => Promise.resolve());
-    const trigger = stable.triggerProviders[0]!({
-      configurationStoreForProject: () => {
-        throw new Error("unused");
-      },
-      connectionsForProject: () => {
-        throw new Error("unused");
-      },
-    })!;
+    const stable = registrationNamed(runtime, "slack");
+    await firstOf(stable.sources).start(() => Promise.resolve());
+    const trigger = triggerOf(stable);
     const first = await runtime.prepare({
       provider: "slack",
       configuration: slackConfiguration("A1"),
@@ -274,7 +248,7 @@ describe("dynamic provider runtime", () => {
     first.publish();
     const matches = await trigger.match(externalTrigger());
     if (typeof matches === "string") throw new Error("expected a match");
-    const match = matches[0]!;
+    const match = firstOf(matches);
     await trigger.materializeLaunch?.({
       executionId: "execution-1",
       organizationId: "org",
@@ -292,13 +266,13 @@ describe("dynamic provider runtime", () => {
     await second.start();
     second.publish();
 
-    await stable.outputs[0]!.execute({
+    await firstOf(stable.outputs).execute({
       agentExecutionId: "execution-1",
       toolType: "slack.reply",
       args: { content: "reply" },
       outputContext: match.outputContext,
     });
-    await stable.attachment!.resolve({
+    await present(stable.attachment, "an attachment resolver").resolve({
       organizationId: "org",
       connectionId: "connection",
       locator: {},
@@ -321,20 +295,9 @@ describe("dynamic provider runtime", () => {
       registrationFactory: ({ configuration }) =>
         downstreamRegistration(providerConfigurationId(configuration), used, []),
     });
-    const github = runtime
-      .registrations()
-      .find((registration) => registration.connection.name === "github")!;
-    const discord = runtime
-      .registrations()
-      .find((registration) => registration.connection.name === "discord")!;
-    const discordTrigger = discord.triggerProviders[0]!({
-      configurationStoreForProject: () => {
-        throw new Error("unused");
-      },
-      connectionsForProject: () => {
-        throw new Error("unused");
-      },
-    })!;
+    const github = registrationNamed(runtime, "github");
+    const discord = registrationNamed(runtime, "discord");
+    const discordTrigger = triggerOf(discord);
     const githubCandidate = await runtime.prepare({
       provider: "github",
       configuration: providerConfiguration("github", "A1"),
@@ -359,7 +322,7 @@ describe("dynamic provider runtime", () => {
       source: "discord.mention",
     });
     if (typeof matches === "string") throw new Error("expected a match");
-    const match = matches[0]!;
+    const match = firstOf(matches);
     await discordTrigger.materializeLaunch?.({
       executionId: "execution-1",
       organizationId: "org",
@@ -367,10 +330,10 @@ describe("dynamic provider runtime", () => {
       triggerContext: match.triggerContext,
     });
 
-    await github.integration!.resolve("project", "github", "token", {
+    await present(github.integration, "an integration").resolve("project", "github", "token", {
       executionId: "execution-1",
     });
-    const authority = await github.integration!.githubAuthority!.mint({
+    const authority = await githubAuthorityOf(github).mint({
       projectId: "project",
       connectionSlug: "github",
       repositories: ["acme/repository"],
@@ -378,7 +341,7 @@ describe("dynamic provider runtime", () => {
     });
 
     assert.deepEqual(used, ["launch:D1", "integration:A1", "authority-mint:A1"]);
-    await github.integration!.githubAuthority!.revoke(authority.token);
+    await githubAuthorityOf(github).revoke(authority.token);
   });
 
   it("reports an unavailable capability with a stable diagnostic code", async () => {
@@ -387,13 +350,11 @@ describe("dynamic provider runtime", () => {
       auth: testAuth(),
       applicationBaseUrl: "https://hub.test",
     });
-    const github = runtime
-      .registrations()
-      .find((registration) => registration.connection.name === "github")!;
+    const github = registrationNamed(runtime, "github");
 
     await assert.rejects(
       async () =>
-        github.integration!.githubAuthority!.mint({
+        githubAuthorityOf(github).mint({
           projectId: "project",
           connectionSlug: "github",
           repositories: ["acme/repository"],
@@ -414,10 +375,8 @@ describe("dynamic provider runtime", () => {
       registrationFactory: ({ configuration }) =>
         downstreamRegistration(providerConfigurationId(configuration), used, stopped),
     });
-    const stable = runtime
-      .registrations()
-      .find((registration) => registration.connection.name === "github")!;
-    await stable.sources[0]!.start(() => Promise.resolve());
+    const stable = registrationNamed(runtime, "github");
+    await firstOf(stable.sources).start(() => Promise.resolve());
     const first = await runtime.prepare({
       provider: "github",
       configuration: providerConfiguration("github", "A1"),
@@ -427,17 +386,10 @@ describe("dynamic provider runtime", () => {
     });
     await first.start();
     first.publish();
-    const trigger = stable.triggerProviders[0]!({
-      configurationStoreForProject: () => {
-        throw new Error("unused");
-      },
-      connectionsForProject: () => {
-        throw new Error("unused");
-      },
-    })!;
+    const trigger = triggerOf(stable);
     const matches = await trigger.match({ ...externalTrigger(), source: "github.push" });
     if (typeof matches === "string") throw new Error("expected a match");
-    const match = matches[0]!;
+    const match = firstOf(matches);
     await trigger.materializeLaunch?.({
       executionId: "execution-1",
       organizationId: "org",
@@ -456,10 +408,10 @@ describe("dynamic provider runtime", () => {
     second.publish();
 
     assert.deepEqual(stopped, ["A1"]);
-    await stable.integration!.resolve("project", "github", "token", {
+    await present(stable.integration, "an integration").resolve("project", "github", "token", {
       executionId: "execution-1",
     });
-    const authority = await stable.integration!.githubAuthority!.mint({
+    const authority = await githubAuthorityOf(stable).mint({
       projectId: "project",
       connectionSlug: "github",
       repositories: ["acme/repository"],
@@ -472,7 +424,7 @@ describe("dynamic provider runtime", () => {
     await trigger.onAgentExecutionTerminal?.("execution-1", match.triggerContext);
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(stopped, ["A1"]);
-    await stable.integration!.githubAuthority!.revoke(authority.token);
+    await githubAuthorityOf(stable).revoke(authority.token);
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(used.at(-1), "authority-revoke:A2");
     assert.deepEqual(stopped, ["A1"]);
@@ -490,10 +442,8 @@ describe("dynamic provider runtime", () => {
           configurationId(configuration) === "A2",
         ),
     });
-    const stable = runtime
-      .registrations()
-      .find((registration) => registration.connection.name === "slack")!;
-    await stable.sources[0]!.start(() => Promise.resolve());
+    const stable = registrationNamed(runtime, "slack");
+    await firstOf(stable.sources).start(() => Promise.resolve());
     const first = await runtime.prepare({
       provider: "slack",
       configuration: slackConfiguration("A1"),
@@ -513,9 +463,10 @@ describe("dynamic provider runtime", () => {
 
     await assert.rejects(() => failed.start(), /start failed/u);
     await failed.close();
-    const response = await stable.connection.actions["start"]!(
-      new Request("https://hub.test/start", { method: "POST" }),
-    );
+    const response = await present(
+      stable.connection.actions["start"],
+      "the start action",
+    )(new Request("https://hub.test/start", { method: "POST" }));
     assert.deepEqual(await response.json(), { url: "https://provider.test/A1" });
     assert.equal(runtime.identity("slack")?.id, "A1");
   });
@@ -529,10 +480,8 @@ describe("dynamic provider runtime", () => {
         registrationFactory: ({ provider: candidateProvider, configuration }) =>
           connectionRegistration(candidateProvider, providerConfigurationId(configuration)),
       });
-      const stable = runtime
-        .registrations()
-        .find((registration) => registration.connection.name === provider)!;
-      await stable.sources[0]!.start(() => Promise.resolve());
+      const stable = registrationNamed(runtime, provider);
+      await firstOf(stable.sources).start(() => Promise.resolve());
       const candidate = await runtime.prepare({
         provider,
         configuration: providerConfiguration(provider, "one"),
@@ -544,9 +493,10 @@ describe("dynamic provider runtime", () => {
       await candidate.start();
       candidate.publish();
 
-      const response = await stable.connection.actions["start"]!(
-        new Request("https://hub.test/start", { method: "POST" }),
-      );
+      const response = await present(
+        stable.connection.actions["start"],
+        "the start action",
+      )(new Request("https://hub.test/start", { method: "POST" }));
       assert.deepEqual(await response.json(), { url: `https://provider.test/${provider}/one` });
     });
 
@@ -562,10 +512,8 @@ describe("dynamic provider runtime", () => {
             providerConfigurationId(configuration) === "two",
           ),
       });
-      const stable = runtime
-        .registrations()
-        .find((registration) => registration.connection.name === provider)!;
-      await stable.sources[0]!.start(() => Promise.resolve());
+      const stable = registrationNamed(runtime, provider);
+      await firstOf(stable.sources).start(() => Promise.resolve());
       const first = await runtime.prepare({
         provider,
         configuration: providerConfiguration(provider, "one"),
@@ -586,9 +534,10 @@ describe("dynamic provider runtime", () => {
       await assert.rejects(() => replacement.start(), /start failed/u);
       await replacement.close();
 
-      const response = await stable.connection.actions["start"]!(
-        new Request("https://hub.test/start", { method: "POST" }),
-      );
+      const response = await present(
+        stable.connection.actions["start"],
+        "the start action",
+      )(new Request("https://hub.test/start", { method: "POST" }));
       assert.deepEqual(await response.json(), { url: `https://provider.test/${provider}/one` });
       assert.equal(runtime.identity(provider)?.id, "one");
     });
@@ -621,13 +570,12 @@ describe("dynamic provider runtime", () => {
       configurationVersion: 2,
     });
     active.publish();
-    const stable = runtime
-      .registrations()
-      .find((registration) => registration.connection.name === "slack")!;
+    const stable = registrationNamed(runtime, "slack");
 
-    const response = await stable.connection.actions["callback"]!(
-      new Request("https://hub.test/callback?state=attempt-state"),
-    );
+    const response = await present(
+      stable.connection.actions["callback"],
+      "the callback action",
+    )(new Request("https://hub.test/callback?state=attempt-state"));
 
     assert.deepEqual(await response.json(), { callbackFor: "old" });
   });
@@ -652,10 +600,8 @@ describe("dynamic provider runtime", () => {
         ],
       }),
     });
-    const stable = runtime
-      .registrations()
-      .find((registration) => registration.connection.name === "slack")!;
-    await stable.sources[0]!.start((event) => {
+    const stable = registrationNamed(runtime, "slack");
+    await firstOf(stable.sources).start((event) => {
       accepted.push(String(event.payload));
       return Promise.resolve();
     });
@@ -667,9 +613,17 @@ describe("dynamic provider runtime", () => {
       configurationVersion: 1,
     });
     await first.start();
-    await assert.rejects(sourceHandlers.get("one")!(durableEvent("before-first-publish")));
+    await assert.rejects(
+      present(
+        sourceHandlers.get("one"),
+        "the one source handler",
+      )(durableEvent("before-first-publish")),
+    );
     first.publish();
-    await sourceHandlers.get("one")!(durableEvent("first-active"));
+    await present(
+      sourceHandlers.get("one"),
+      "the one source handler",
+    )(durableEvent("first-active"));
     const second = await runtime.prepare({
       provider: "slack",
       configuration: slackConfiguration("two"),
@@ -678,10 +632,20 @@ describe("dynamic provider runtime", () => {
       configurationVersion: 2,
     });
     await second.start();
-    await assert.rejects(sourceHandlers.get("two")!(durableEvent("before-second-publish")));
+    await assert.rejects(
+      present(
+        sourceHandlers.get("two"),
+        "the two source handler",
+      )(durableEvent("before-second-publish")),
+    );
     second.publish();
-    await assert.rejects(sourceHandlers.get("one")!(durableEvent("retired")));
-    await sourceHandlers.get("two")!(durableEvent("second-active"));
+    await assert.rejects(
+      present(sourceHandlers.get("one"), "the one source handler")(durableEvent("retired")),
+    );
+    await present(
+      sourceHandlers.get("two"),
+      "the two source handler",
+    )(durableEvent("second-active"));
 
     assert.deepEqual(accepted, ["first-active", "second-active"]);
   });
@@ -920,6 +884,43 @@ function durableEvent(payload: string): DurableProviderEvent {
     connectionId: null,
     resourceId: null,
   };
+}
+
+function present<T>(value: T | null | undefined, what: string): T {
+  if (value === undefined || value === null) throw new Error(`expected ${what}`);
+  return value;
+}
+
+function firstOf<T>(items: readonly T[]): T {
+  return present(items[0], "the list to have a first item");
+}
+
+function registrationNamed(runtime: DynamicProviderRuntime, name: string): ProviderRegistration {
+  return present(
+    runtime.registrations().find((candidate) => candidate.connection.name === name),
+    `a ${name} registration`,
+  );
+}
+
+function triggerOf(stable: ProviderRegistration) {
+  return present(
+    firstOf(stable.triggerProviders)({
+      configurationStoreForProject: () => {
+        throw new Error("unused");
+      },
+      connectionsForProject: () => {
+        throw new Error("unused");
+      },
+    }),
+    "a trigger provider",
+  );
+}
+
+function githubAuthorityOf(stable: ProviderRegistration) {
+  return present(
+    present(stable.integration, "an integration").githubAuthority,
+    "a GitHub authority",
+  );
 }
 
 function testAuth(): AuthServer {

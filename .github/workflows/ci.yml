@@ -199,7 +199,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
-          cache: "npm"
       - name: Point the Paseo source at the workspace inside the container
         run: echo "PASEO_E2E_WORKTREE=$GITHUB_WORKSPACE/paseo-source" >> "$GITHUB_ENV"
       - name: Require the exact Paseo companion commit
@@ -254,6 +253,15 @@ jobs:
         env:
           SHARD: ${{ matrix.index }}/${{ strategy.job-total }}
         run: npm run test:e2e:browser -- --shard "$SHARD"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: browser-traces-${{ matrix.index }}-attempt-${{ github.run_attempt }}
+          path: |
+            test-results/**
+            !test-results/port-leases/**
+          retention-days: 7
+          if-no-files-found: warn
 
   hub-e2e:
     name: hub-e2e

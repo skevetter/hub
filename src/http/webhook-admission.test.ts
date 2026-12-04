@@ -3,7 +3,7 @@ import { request } from "node:http";
 import { once } from "node:events";
 import { it } from "vitest";
 import { createPublicApi } from "../public-api/index.js";
-import type { PublicOperations } from "../public-operations/index.js";
+import type { PublicOperations } from "../public-operations/types.js";
 import { beginHttpShutdown, createFetchServer } from "./node-server.js";
 
 it("rejects webhook POST after HTTP shutdown begins before authentication or operations", async () => {
