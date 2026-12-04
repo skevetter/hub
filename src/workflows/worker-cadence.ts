@@ -32,6 +32,12 @@ export class WorkerCadence {
     };
   }
 
+  /** A restarted worker has no history, so its first tick runs every recovery statement. */
+  reset(): void {
+    this.lastMaintenanceAt = Number.NEGATIVE_INFINITY;
+    this.lastTerminalRecoveryAt = Number.NEGATIVE_INFINITY;
+  }
+
   /** A cycle that claimed work can race a completion, so the next tick recovers too. */
   expediteMaintenance(): void {
     this.lastMaintenanceAt = Number.NEGATIVE_INFINITY;

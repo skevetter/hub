@@ -546,6 +546,59 @@ run:
     }
   });
 
+  it("runs every recovery step on the first tick after a restart, not on a repeated start", async () => {
+    vi.useFakeTimers();
+    const fixture = await workflowFixture();
+    const { database } = fixture;
+    const steps = [
+      vi.spyOn(database, "recoverWorkflowDeadlines"),
+      vi.spyOn(database, "recoverWorkflowWakeups"),
+      vi.spyOn(database, "claimPendingWorkflowRunTerminalNotification"),
+    ];
+    const counts = () => steps.map((spy) => spy.mock.calls.length);
+    const { engine } = idleWorkerEngine(fixture);
+    try {
+      engine.start();
+      await vi.advanceTimersByTimeAsync(0);
+      const first = counts();
+      assert.ok(
+        first.every((count) => count >= 1),
+        `no recovery on the first start: ${first.join(",")}`,
+      );
+      engine.start();
+      await vi.advanceTimersByTimeAsync(10);
+      assert.deepEqual(counts(), first, "a start while running reset the cadence");
+      await engine.stop();
+      engine.start();
+      await vi.advanceTimersByTimeAsync(0);
+      const restarted = counts();
+      for (const [index, count] of restarted.entries()) {
+        assert.ok(count > (first[index] ?? count), `step ${index} did not run after restart`);
+      }
+    } finally {
+      await engine.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps pacing recovery by wall time when the injected clock is frozen", async () => {
+    vi.useFakeTimers();
+    const fixture = await workflowFixture();
+    const deadlines = vi.spyOn(fixture.database, "recoverWorkflowDeadlines");
+    const frozen = new Date("2026-01-01T00:00:00.000Z");
+    const { engine } = idleWorkerEngine(fixture, () => frozen);
+    try {
+      engine.start();
+      await vi.advanceTimersByTimeAsync(0);
+      const first = deadlines.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60_010);
+      assert.ok(deadlines.mock.calls.length > first, "recovery stalled behind a frozen clock");
+    } finally {
+      await engine.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("recovers on the next tick after a cycle claimed a wakeup, even between maintenance runs", async () => {
     vi.useFakeTimers();
     const fixture = await workflowFixture();
@@ -2681,8 +2734,9 @@ async function assertMaterializedIntent(intent: LaunchMachineIntent, fixture: Fi
   );
 }
 
-function idleWorkerEngine(fixture: Fixture) {
+function idleWorkerEngine(fixture: Fixture, now?: () => Date) {
   return createDurableWorkflowHandler({
+    ...(now === undefined ? {} : { now }),
     database: fixture.database,
     entitlements: fixture.entitlements,
     providers: [providerMatch(fixture.configuration, fixture.revisionId)],

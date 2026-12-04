@@ -19,6 +19,13 @@ describe("WorkerCadence", () => {
     expect(worker.due(15_000)).toEqual({ maintenance: true, terminalRecovery: true });
   });
 
+  it("is fully due again after a reset", () => {
+    const worker = cadence();
+    worker.started(FULL_WORKER_CYCLE, 10_000);
+    worker.reset();
+    expect(worker.due(10_001)).toEqual(FULL_WORKER_CYCLE);
+  });
+
   it("stays due when the cycle that was due did not start", () => {
     const worker = cadence();
     worker.started(FULL_WORKER_CYCLE, 0);
