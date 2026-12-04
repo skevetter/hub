@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type SubmitEvent, type ReactN
 import { Card, CardSkeleton } from "../components/app/card.js";
 import { FormField } from "../components/app/form-field.js";
 import { CopyBlock, CopyField } from "../components/app/copy-field.js";
+import { NewTabHint } from "../components/app/new-tab-hint.js";
 import { Disclosure } from "../components/app/disclosure.js";
 import { FailureAlert, NoticeAlert, WarningAlert } from "../components/app/failure-alert.js";
 import { FormActions } from "../components/app/form-actions.js";
@@ -1089,7 +1090,7 @@ function renderStepAttachments(
   );
 }
 
-function Segment({ segment }: { segment: StepSegment }) {
+export function Segment({ segment }: { segment: StepSegment }) {
   // Instruction prose is muted; the controls to find in the portal are not. That contrast is
   // what makes a step scannable without relying on font weight.
   if (segment.kind === "term") {
@@ -1101,6 +1102,7 @@ function Segment({ segment }: { segment: StepSegment }) {
         <a href={segment.href} target="_blank" rel="noreferrer">
           {segment.value}
           <ExternalLink aria-hidden="true" className="size-3" />
+          <NewTabHint />
         </a>
       </Button>
     );

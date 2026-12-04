@@ -349,10 +349,12 @@ export class AppSection {
   async stepOrder(): Promise<readonly string[]> {
     const sentences = await this.steps().locator("> li > span:first-child").allInnerTexts();
     // An inline link is a flex box, so the browser puts a space either side of it. That is a
-    // rendering artefact of the icon, not a space in the copy.
+    // rendering artefact of the icon, not a space in the copy. The screen-reader-only new-tab
+    // hint on a portal link is read back as text too, and is not part of the step's sentence.
     return sentences.map((text) =>
       text
         .replace(/\s+/gu, " ")
+        .replace(/ \(opens in a new tab\)/gu, "")
         .replace(/\s+([,.:;])/gu, "$1")
         .trim(),
     );
