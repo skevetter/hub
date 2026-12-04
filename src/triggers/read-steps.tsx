@@ -1,10 +1,12 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { useEffect } from "react";
 import { CodeBlock } from "../components/app/copy-field.js";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine } from "../components/app/loading.js";
 import { Section } from "../components/app/section.js";
 import { useSnapshotQuery } from "../queries/index.js";
-import { stepsQueryKey } from "./editor-query.js";
+import { resetManagerQueries, stepsQueryKey } from "./editor-query.js";
 import { triggerSteps } from "./functions.js";
 import type { TriggerReadScope } from "./read-runs.js";
 import type { TriggerStepsView, TriggerStepView } from "./step-view.js";
@@ -17,12 +19,18 @@ export function TriggerReadSteps({
   const load = useServerFn(triggerSteps);
   const snapshot = useSnapshotQuery({
     queryKey: stepsQueryKey(organizationSlug, triggerId, canManage),
+    withholdAfterRefusal: true,
     queryFn: ({ signal }) =>
       load({
         data: { organizationSlug, triggerId, ...(canManage ? {} : { redacted: true }) },
         signal,
       }),
   });
+  const queryClient = useQueryClient();
+  const { refused } = snapshot;
+  useEffect(() => {
+    if (refused) void resetManagerQueries(queryClient, organizationSlug);
+  }, [refused, queryClient, organizationSlug]);
   if (snapshot.status === "pending") {
     return (
       <Section title="Steps">

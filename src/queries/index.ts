@@ -20,15 +20,17 @@ const defaultRetry = (failureCount: number): boolean => failureCount < 2;
 /** Wraps a read so server Result failures reach the query's error channel; refusals are remembered. */
 export function recordRefusals<T>(
   queryFn: (context: QueryFunctionContext) => Promise<Result<T>>,
-  remember: (refusal: string | null) => void,
+  remember?: (refusal: string | null) => void,
 ): (context: QueryFunctionContext) => Promise<T> {
   return async (context) => {
     const result = await queryFn(context);
+    // A cancelled read still settles, but the query discards it, so it must not move the lock.
+    const record = context.signal.aborted ? undefined : remember;
     if (result.status === "error") {
-      if (result.refused === true) remember(result.error.message);
+      if (result.refused === true) record?.(result.error.message);
       throw new SnapshotFailure(result.error.message);
     }
-    remember(null);
+    record?.(null);
     return result.data;
   };
 }
@@ -94,6 +96,8 @@ export function useSnapshotQuery<T>(options: {
   refetch: (options?: { cancelRefetch?: boolean }) => void;
   /** Withholds content until a fresh answer arrives, for a refusal learned outside this read. */
   refuse: (message: string) => void;
+  /** Whether the server's refusal is why content is withheld. Always false without the lock. */
+  refused: boolean;
   isFetching: boolean;
   /** Set when a background refresh failed and the data shown is the last good answer. */
   refreshFailure: { message: string | null } | null;
@@ -102,7 +106,7 @@ export function useSnapshotQuery<T>(options: {
   const [refusal, setRefusal] = useState<string | null>(null);
   const query = useQuery({
     ...queryOptions,
-    queryFn: recordRefusals(options.queryFn, setRefusal),
+    queryFn: recordRefusals(options.queryFn, withholdAfterRefusal ? setRefusal : undefined),
     retry: (failureCount, error) =>
       retry(failureCount, error instanceof SnapshotFailure ? error.message : null),
   });
@@ -117,5 +121,6 @@ export function useSnapshotQuery<T>(options: {
     ...snapshotOf(query, withholdAfterRefusal ? refusal : undefined),
     refetch,
     refuse: setRefusal,
+    refused: withholdAfterRefusal && refusal !== null,
   };
 }

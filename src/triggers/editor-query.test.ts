@@ -1,6 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import { dropManagerQueries, refusalOf, stepsQueryKey } from "./editor-query.js";
+import {
+  dropManagerQueries,
+  refusalOf,
+  resetManagerQueries,
+  stepsQueryKey,
+} from "./editor-query.js";
 
 describe("queries that hold what only a manager may see", () => {
   it("drops the editor and manager steps of an organization and keeps a member's steps", () => {
@@ -19,6 +24,18 @@ describe("queries that hold what only a manager may see", () => {
       .getAll()
       .map(({ queryKey }) => queryKey);
     expect(left).toStrictEqual([keys[2], keys[3], keys[4]]);
+  });
+
+  it("clears what a refused viewer was shown", async () => {
+    const client = new QueryClient();
+    const observed = stepsQueryKey("acme", "t1", true);
+    client.setQueryData(observed, "manager steps");
+    client.setQueryData(["triggers", "acme", "editor", "t1"], "editor");
+    client.setQueryData(stepsQueryKey("acme", "t1", false), "member steps");
+    await resetManagerQueries(client, "acme");
+    expect(client.getQueryData(observed)).toBeUndefined();
+    expect(client.getQueryData(["triggers", "acme", "editor", "t1"])).toBeUndefined();
+    expect(client.getQueryData(stepsQueryKey("acme", "t1", false))).toBe("member steps");
   });
 
   it("keeps a manager's and a member's steps apart", () => {

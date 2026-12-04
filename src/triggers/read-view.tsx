@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine, Spinner } from "../components/app/loading.js";
@@ -14,7 +14,7 @@ import { Button } from "../components/ui/button.js";
 import { useCrumbLabel } from "../navigation/crumb-label-context.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { triggerEventClause } from "./configuration/describe.js";
-import { dropManagerQueries } from "./editor-query.js";
+import { dropManagerQueries, resetManagerQueries } from "./editor-query.js";
 import { runManualTrigger, triggerReadSnapshot, type TriggerSnapshot } from "./functions.js";
 import { TRIGGER_PROVIDER_LABELS } from "./list-providers.js";
 import {
@@ -46,7 +46,12 @@ export function TriggerReadPanel(scope: TriggerReadScope) {
       }
       return result;
     },
+    withholdAfterRefusal: true,
   });
+  const { refused } = snapshot;
+  useEffect(() => {
+    if (refused) void resetManagerQueries(queryClient, organizationSlug);
+  }, [refused, queryClient, organizationSlug]);
   if (snapshot.status === "pending") {
     return (
       <>

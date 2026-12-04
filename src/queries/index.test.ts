@@ -51,6 +51,39 @@ describe("a snapshot read that can be refused", () => {
     });
   });
 
+  it("does not let a read the query cancelled unlock a refusal learned elsewhere", async () => {
+    let refusal: string | null = null;
+    const slow: { release: (result: Result<string>) => void }[] = [];
+    const answers = [
+      async () => ok("secret"),
+      () => new Promise<Result<string>>((release) => slow.push({ release })),
+      async () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ];
+    const observer = new QueryObserver(new QueryClient(), {
+      queryKey: ["editor"],
+      retry: false,
+      queryFn: recordRefusals(
+        () => (answers.shift() ?? (async () => ok("none")))(),
+        (message) => {
+          refusal = message;
+        },
+      ),
+    });
+    await observer.refetch();
+    const unfinished = observer.refetch();
+    refusal = "Forbidden";
+    const replacement = observer.refetch();
+    slow[0]?.release(ok("secret again"));
+    await Promise.allSettled([unfinished, replacement]);
+    expect(refusal).toBe("Forbidden");
+    expect(snapshotOf(observer.getCurrentResult(), refusal)).toMatchObject({
+      status: "error",
+      data: undefined,
+    });
+  });
+
   it("does not let a request from an earlier visit answer a later one", async () => {
     const client = new QueryClient();
     const signals: AbortSignal[] = [];

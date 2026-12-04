@@ -213,7 +213,7 @@ export const triggerReadSnapshot = createServerFn({ method: "GET" })
         await dashboard.readSnapshot(getRequest(), data.organizationSlug, data.triggerId),
       );
     } catch (error) {
-      return respondWithFailure(error, triggerContext("trigger.read", data.organizationSlug), {
+      return respondRefusing(error, triggerContext("trigger.read", data.organizationSlug), {
         fallback: "Hub couldn't load this trigger. Reload the page.",
       });
     }
@@ -247,7 +247,7 @@ export const triggerSteps = createServerFn({ method: "GET" })
         }),
       );
     } catch (error) {
-      return respondWithFailure(error, triggerContext("trigger.steps", data.organizationSlug), {
+      return respondRefusing(error, triggerContext("trigger.steps", data.organizationSlug), {
         fallback: "Hub couldn't load this trigger's steps.",
       });
     }
