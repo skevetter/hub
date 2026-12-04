@@ -140,6 +140,21 @@ run:
   prompt: Go.
 `;
 
+// Two events and a reused first key: a manager has no draft either, so the stored document and
+// the run history decide, and only a member is told the event is configured.
+const MULTI_ANCHORED_EVENT_YAML = `name: sentinel-multi-anchored
+on:
+  &event schedule.tick :
+    recurrence: { start: "2026-01-01T08:15:00", rule: "FREQ=DAILY", timezone: UTC }
+  "manual.run":
+    filters: { from_users: ["*"] }
+run:
+  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+  agent: { provider: codex, mode: full-access }
+  env: { NOTE: *event }
+  prompt: Go.
+`;
+
 // Two events leave no editor draft, so the event comes from the stored document alone.
 const QUOTED_EVENT_YAML = `name: sentinel-quoted
 on:
@@ -212,7 +227,8 @@ describe("trigger views by role", () => {
     | "aliasedTimezone"
     | "aliasedConnection"
     | "quoted"
-    | "soleEvent",
+    | "soleEvent"
+    | "multiAnchored",
     string
   > = {
     agent: "",
@@ -224,6 +240,7 @@ describe("trigger views by role", () => {
     aliasedConnection: "",
     quoted: "",
     soleEvent: "",
+    multiAnchored: "",
   };
   const aliasedEvents: string[] = [];
 
@@ -240,6 +257,7 @@ describe("trigger views by role", () => {
       ["aliasedConnection", ALIASED_CONNECTION_YAML],
       ["quoted", QUOTED_EVENT_YAML],
       ["soleEvent", SOLE_ANCHORED_EVENT_YAML],
+      ["multiAnchored", MULTI_ANCHORED_EVENT_YAML],
     ] as const) {
       ids[key] = (await store.save({ yaml, userId: "user-owner" })).id;
     }
@@ -385,6 +403,19 @@ describe("trigger views by role", () => {
       provider: "schedule",
       eventSummary: { kind: "Schedule", detail: "Every day at 08:15 (UTC)" },
     });
+  });
+
+  it("tells only a member that a reused first event key is configured", async () => {
+    const view = async (user: string) =>
+      (await dashboardFor(user).readSnapshot(request(), "acme", ids.multiAnchored)).triggers[0];
+    expect(await view("user-member")).toMatchObject({
+      event: "configured.event",
+      provider: "configured",
+      eventSummary: { kind: "Configured event" },
+    });
+    const manager = await view("user-owner");
+    expect(manager).toMatchObject({ event: "manual.run", provider: "manual" });
+    expect(manager?.eventSummary.kind).not.toBe("Configured event");
   });
 
   it("reads a quoted event key from the parsed document", async () => {

@@ -109,7 +109,9 @@ describe("trigger read run action", () => {
     state.loaded = { status: "ok", data: { canManage: false, triggers: [state.trigger] } };
     await state.queryOptions?.queryFn();
     expect(state.seeded).toStrictEqual([]);
-    expect(state.removed).toStrictEqual([{ queryKey: ["triggers", "acme", "editor"] }]);
+    expect(state.removed).toHaveLength(2);
+    expect(state.removed[0]).toStrictEqual({ queryKey: ["triggers", "acme", "editor"] });
+    expect(state.removed[1]).toMatchObject({ queryKey: ["triggers", "acme", "steps"] });
   });
 
   it.each([

@@ -82,6 +82,7 @@ import {
   type TriggerListPage,
 } from "./functions.js";
 import { savedToast } from "./saved-toast.js";
+import { editorQueryKey, reauthorizeEditor } from "./editor-query.js";
 import { EventFields } from "./event-fields.js";
 import { triggerSecondaryLine } from "./script-fields.js";
 import { NotificationStatusCard } from "./notification-status-card.js";
@@ -632,9 +633,9 @@ export function TriggerEditorPanel({ triggerId }: { triggerId: string }) {
   const navigate = triggerEditorRoute.useNavigate();
   const listTarget = triggerPageTarget(organizationSlug, search, search.cursor);
   const save = useSaveTrigger(organizationSlug, () => navigate(listTarget));
-  // A refusal on a later read means the last answer no longer shows what it protects.
-  if (snapshot.status !== "success" || snapshot.refreshFailure?.message != null) {
-    return <EditorSnapshotState snapshot={snapshot} />;
+  if (snapshot.status === "pending") return <TriggerEditorSkeleton />;
+  if (snapshot.status === "error") {
+    return <TriggerLoadError error={snapshot.error} onRetry={snapshot.refetch} />;
   }
   const data = snapshot.data;
   const trigger = triggerId === "new" ? null : data.triggers.find(({ id }) => id === triggerId);
@@ -676,9 +677,10 @@ export function TriggerEditorPanel({ triggerId }: { triggerId: string }) {
 function useEditorSnapshot(organizationSlug: string, triggerId: string) {
   const load = useServerFn(triggerEditorSnapshot);
   return useSnapshotQuery({
-    queryKey: ["triggers", organizationSlug, "editor", triggerId],
+    queryKey: editorQueryKey(organizationSlug, triggerId),
     queryFn: () => load({ data: { organizationSlug, triggerId } }),
     gcTime: 0,
+    withholdAfterRefusal: true,
     retry: (failureCount, message) => message === null && failureCount < 2,
   });
 }
@@ -689,24 +691,15 @@ function useSaveTrigger(organizationSlug: string, onSaved: () => Promise<void>) 
   return useMutation({
     mutationFn: saveCommand,
     onSuccess: async (result, variables) => {
-      if (result.status !== "ok") return;
+      if (result.status !== "ok") {
+        reauthorizeEditor(queryClient, { organizationSlug, triggerId: variables.data.triggerId });
+        return;
+      }
       await queryClient.invalidateQueries({ queryKey: ["triggers", organizationSlug] });
       await onSaved();
       toast(savedToast(organizationSlug, variables.data.triggerId));
     },
   });
-}
-
-function EditorSnapshotState({
-  snapshot,
-}: {
-  snapshot: Pick<ReturnType<typeof useEditorSnapshot>, "status" | "error" | "refreshFailure"> & {
-    refetch: () => void;
-  };
-}) {
-  if (snapshot.status === "pending") return <TriggerEditorSkeleton />;
-  const error = snapshot.refreshFailure?.message ?? snapshot.error;
-  return <TriggerLoadError error={error} onRetry={snapshot.refetch} />;
 }
 
 function TriggerLoadError({ error, onRetry }: { error: string | null; onRetry: () => void }) {

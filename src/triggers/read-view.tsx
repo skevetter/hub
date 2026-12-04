@@ -14,6 +14,7 @@ import { Button } from "../components/ui/button.js";
 import { useCrumbLabel } from "../navigation/crumb-label-context.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { triggerEventClause } from "./configuration/describe.js";
+import { dropManagerQueries } from "./editor-query.js";
 import { runManualTrigger, triggerReadSnapshot, type TriggerSnapshot } from "./functions.js";
 import { TRIGGER_PROVIDER_LABELS } from "./list-providers.js";
 import {
@@ -38,10 +39,10 @@ export function TriggerReadPanel(scope: TriggerReadScope) {
     queryKey: ["triggers", organizationSlug, "read", triggerId],
     queryFn: async () => {
       const result = await load({ data: scope });
-      // An editor snapshot is the manager's authorization to edit, so it is never reused after a
-      // read shows the viewer can no longer manage.
+      // An editor snapshot or the manager's steps must not outlive a read that shows the viewer
+      // can no longer manage.
       if (result.status === "ok" && !result.data.canManage) {
-        queryClient.removeQueries({ queryKey: ["triggers", organizationSlug, "editor"] });
+        dropManagerQueries(queryClient, organizationSlug);
       }
       return result;
     },
@@ -104,7 +105,7 @@ function TriggerReadView({
       <div className="grid min-w-0 gap-6 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2">
           <TriggerReadRuns {...scope} />
-          <TriggerReadSteps {...scope} />
+          <TriggerReadSteps {...scope} canManage={canManage} />
           <TriggerInvocation
             organizationSlug={scope.organizationSlug}
             triggerName={trigger.name}

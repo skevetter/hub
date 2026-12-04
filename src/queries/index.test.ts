@@ -1,0 +1,65 @@
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { describe, expect, it } from "vitest";
+import type { Result } from "../contract/respond.js";
+import { recordRefusals, snapshotOf } from "./index.js";
+
+const ok = (data: string): Result<string> => ({ status: "ok", data });
+const refused: Result<string> = { status: "error", error: { message: "Forbidden" } };
+
+/** Plays one answer per fetch against a real client, as a screen would see them. */
+function player(answers: (Result<string> | Error)[], lock: boolean) {
+  const queue = [...answers];
+  let refusal: string | null = null;
+  const observer = new QueryObserver(new QueryClient(), {
+    queryKey: ["snapshot"],
+    retry: false,
+    queryFn: recordRefusals(
+      async () => {
+        const next = queue.shift();
+        if (next === undefined) throw new Error("no answer left");
+        if (next instanceof Error) throw next;
+        return next;
+      },
+      (message) => {
+        refusal = message;
+      },
+    ),
+  });
+  return async () => {
+    await observer.refetch();
+    const { status, data, error, refreshFailure } = snapshotOf(
+      observer.getCurrentResult(),
+      lock ? refusal : undefined,
+    );
+    return { status, data, error, refreshFailure };
+  };
+}
+
+describe("a snapshot read that can be refused", () => {
+  it("keeps showing the last answer through a refusal when nothing locks it", async () => {
+    const next = player([ok("secret"), refused], false);
+    expect(await next()).toMatchObject({ status: "success", data: "secret" });
+    expect(await next()).toMatchObject({
+      status: "success",
+      data: "secret",
+      refreshFailure: { message: "Forbidden" },
+    });
+  });
+
+  it("withholds the last answer after a refusal until a fresh answer arrives", async () => {
+    const next = player(
+      [ok("secret"), refused, new TypeError("Failed to fetch"), ok("fresh")],
+      true,
+    );
+    expect(await next()).toMatchObject({ status: "success", data: "secret" });
+    expect(await next()).toMatchObject({ status: "error", data: undefined, error: "Forbidden" });
+    expect(await next()).toMatchObject({ status: "error", data: undefined });
+    expect(await next()).toMatchObject({ status: "success", data: "fresh", refreshFailure: null });
+  });
+
+  it("keeps the last answer through a network failure when no refusal came before it", async () => {
+    const next = player([ok("secret"), new TypeError("Failed to fetch")], true);
+    await next();
+    expect(await next()).toMatchObject({ status: "success", data: "secret" });
+  });
+});

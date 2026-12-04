@@ -18,9 +18,10 @@ const state = vi.hoisted(() => ({
     | {
         queryKey: unknown;
         gcTime?: number;
+        withholdAfterRefusal?: boolean;
         retry?: (failureCount: number, message: string | null) => boolean;
       },
-  refreshFailure: null as { message: string | null } | null,
+  refusal: null as string | null,
 }));
 
 vi.mock("@tanstack/react-start", async (original) => ({
@@ -37,6 +38,9 @@ vi.mock("../queries/index.js", async (original) => ({
   ...(await original<typeof QueriesModule>()),
   useSnapshotQuery: (options: NonNullable<(typeof state)["options"]>) => {
     state.options = options;
+    const refetch = () => {};
+    if (state.refusal !== null)
+      return { status: "error", data: undefined, error: state.refusal, refetch };
     return {
       status: "success",
       data: {
@@ -44,9 +48,9 @@ vi.mock("../queries/index.js", async (original) => ({
         triggers: [{ id: "t1", name: "Secret trigger", yaml: "name: secret-yaml" }],
       },
       error: null,
-      refetch: () => {},
+      refetch,
       isFetching: false,
-      refreshFailure: state.refreshFailure,
+      refreshFailure: null,
     };
   },
 }));
@@ -59,7 +63,7 @@ describe("trigger editor after the server refuses to authorize it again", () => 
     RootRoute.options.component = Outlet;
     ShellRoute.options.component = Outlet;
     state.options = undefined;
-    state.refreshFailure = null;
+    state.refusal = null;
   });
   afterEach(() => {
     if (root === undefined) delete RootRoute.options.component;
@@ -77,8 +81,8 @@ describe("trigger editor after the server refuses to authorize it again", () => 
     );
   }
 
-  it("replaces the form with the refusal and keeps the last snapshot off the page", async () => {
-    state.refreshFailure = { message: REFUSAL };
+  it("shows the refusal in place of the form", async () => {
+    state.refusal = REFUSAL;
     const html = await render();
     assert.match(html, /Triggers unavailable/u);
     assert.ok(html.includes("You can&#x27;t edit triggers in this organization."));
@@ -91,6 +95,7 @@ describe("trigger editor after the server refuses to authorize it again", () => 
     assert.ok(options !== undefined);
     assert.deepEqual(options.queryKey, ["triggers", "acme", "editor", "t1"]);
     assert.equal(options.gcTime, 0);
+    assert.equal(options.withholdAfterRefusal, true);
     assert.equal(options.retry?.(0, REFUSAL), false);
     assert.equal(options.retry?.(0, null), true);
     assert.equal(options.retry?.(2, null), false);

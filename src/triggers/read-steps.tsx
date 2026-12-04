@@ -4,14 +4,19 @@ import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine } from "../components/app/loading.js";
 import { Section } from "../components/app/section.js";
 import { useSnapshotQuery } from "../queries/index.js";
+import { stepsQueryKey } from "./editor-query.js";
 import { triggerSteps } from "./functions.js";
 import type { TriggerReadScope } from "./read-runs.js";
 import type { TriggerStepsView, TriggerStepView } from "./step-view.js";
 
-export function TriggerReadSteps({ organizationSlug, triggerId }: TriggerReadScope) {
+export function TriggerReadSteps({
+  organizationSlug,
+  triggerId,
+  canManage,
+}: TriggerReadScope & { canManage: boolean }) {
   const load = useServerFn(triggerSteps);
   const snapshot = useSnapshotQuery({
-    queryKey: ["triggers", organizationSlug, "steps", triggerId],
+    queryKey: stepsQueryKey(organizationSlug, triggerId, canManage),
     queryFn: ({ signal }) => load({ data: { organizationSlug, triggerId }, signal }),
   });
   if (snapshot.status === "pending") {

@@ -76,7 +76,9 @@ describe("trigger steps section", () => {
 
   it("shows a retry in its own section when the steps read fails", () => {
     query.result = { status: "error", error: "Hub is down", refetch: () => {} };
-    const html = renderToStaticMarkup(<TriggerReadSteps organizationSlug="acme" triggerId="t1" />);
+    const html = renderToStaticMarkup(
+      <TriggerReadSteps organizationSlug="acme" triggerId="t1" canManage />,
+    );
     const positions = [
       html.indexOf(">Steps</h2>"),
       html.indexOf("Steps unavailable"),
@@ -89,8 +91,12 @@ describe("trigger steps section", () => {
 
   it("passes the query's abort signal to the read so a stale request is cancelled", () => {
     query.result = { status: "pending" };
-    renderToStaticMarkup(<TriggerReadSteps organizationSlug="acme" triggerId="t1" />);
-    assert.deepEqual(query.options?.queryKey, ["triggers", "acme", "steps", "t1"]);
+    renderToStaticMarkup(<TriggerReadSteps organizationSlug="acme" triggerId="t1" canManage />);
+    assert.deepEqual(query.options?.queryKey, ["triggers", "acme", "steps", "t1", "manager"]);
+    renderToStaticMarkup(
+      <TriggerReadSteps organizationSlug="acme" triggerId="t1" canManage={false} />,
+    );
+    assert.deepEqual(query.options?.queryKey, ["triggers", "acme", "steps", "t1", "member"]);
     const signal = new AbortController().signal;
     void query.options?.queryFn({ signal });
     const [call] = query.load.mock.calls.at(-1) ?? [];

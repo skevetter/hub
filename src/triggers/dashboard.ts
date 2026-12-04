@@ -952,7 +952,7 @@ async function triggerView({
   canManage,
 }: TriggerViewInput) {
   const revision = await store.activeRevision(trigger);
-  const event = triggerEvent(revision.yaml, lastTriggered?.source);
+  const event = triggerEvent(revision.yaml, lastTriggered?.source, canManage);
   const legacy = trigger.format === "legacy_multistep";
   const draft = legacy ? null : editableDraft(revision.yaml);
   // The draft projects the event from the resolved document, so only a manager may rely on it.
@@ -1031,10 +1031,11 @@ function managerFields({
   return { blockers, yaml: revision.yaml, draft };
 }
 
-function triggerEvent(yaml: string, fallback: string | undefined): string {
+/** Only a member is told the event is configured; a manager can read the document itself. */
+function triggerEvent(yaml: string, fallback: string | undefined, canManage: boolean): string {
   const declared = declaredTriggerEvent(yaml);
   if (declared !== undefined) return declared;
-  return declaresReusedEvent(yaml) ? CONFIGURED_EVENT : (fallback ?? "manual.run");
+  return !canManage && declaresReusedEvent(yaml) ? CONFIGURED_EVENT : (fallback ?? "manual.run");
 }
 
 function triggerProvider(
