@@ -601,8 +601,11 @@ export class OrganizationAccess {
   ): Promise<T> {
     const run = () => this.inManagerTransaction(access, operation);
     if (serializedKeyId === undefined) return run();
-    // Keeps a member from holding a key's queue; the transaction still re-checks the role.
-    if (!access.capabilities.manageResources) throw new ProductRequestError(403, "forbidden");
+    // Keeps a member from holding a key's queue. The role is confirmed under the membership lock
+    // first, because a promotion in flight is not visible to the unlocked read behind `access`.
+    if (!access.capabilities.manageResources) {
+      await this.inManagerTransaction(access, async () => undefined);
+    }
     return withApiKeySerialization(serializedKeyId, run);
   }
 

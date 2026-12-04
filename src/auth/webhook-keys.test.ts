@@ -614,6 +614,37 @@ run:
       10_000,
     );
 
+    it("waits for a promotion in flight before refusing a member", async () => {
+      await joinIdentityB("member");
+      let promoted = false;
+      const promotingLocks: Locks = {
+        withLock: (key, work) => locks.withLock(key, work),
+        tryTxLock: (transaction, key) => locks.tryTxLock(transaction, key),
+        async withTxLock(transaction, key) {
+          if (key === "paseo-organization-membership:identity-b" && !promoted) {
+            // The promotion commits after the request read the member role and before it locks.
+            promoted = true;
+            await transaction.query(`update member set role = 'admin' where id = $1`, [readOnly]);
+          }
+          return locks.withTxLock(transaction, key);
+        },
+      };
+      const racing = createTestAuth(signingSettings, promotingLocks);
+      try {
+        const response = await browserRequest(
+          "/api/auth/paseo/revoke-api-key",
+          { id: randomUUID() },
+          racing,
+          "identity-b",
+        );
+        assert.notEqual(response.status, 403);
+        assert.equal(promoted, true);
+      } finally {
+        await racing.close();
+        await leaveIdentityB();
+      }
+    });
+
     async function refusalsFor(slug: string): Promise<unknown[]> {
       const list = await browserRequest("/api/auth/paseo/api-keys", undefined, auth, slug);
       const revoke = await browserRequest(
