@@ -1516,6 +1516,20 @@ describe("dispatch retries transient failures", () => {
     }
   });
 
+  it("keeps repeating a first dispatch after a database error when shutdown starts", async () => {
+    const { database, intent, lifecycle, duringNextSleep } = await dispatchFixture();
+    vi.spyOn(database, "attachAgentToExecution").mockRejectedValueOnce(poolTimeout());
+    const dispatch = vi.spyOn(AgentSessions.prototype, "dispatch");
+    duringNextSleep(() => void lifecycle.stop());
+    try {
+      await lifecycle.dispatchLaunchMachineIntent(intent).catch(() => undefined);
+      assert.equal(dispatch.mock.calls.length, 2, "the database retry was dropped on shutdown");
+    } finally {
+      dispatch.mockRestore();
+      await lifecycle.stop();
+    }
+  });
+
   it("fails at once on an error that is not transient", async () => {
     const { database, intent, lifecycle, sleeps } = await dispatchFixture();
     vi.spyOn(database, "saveAgentSession").mockRejectedValueOnce(new Error("constraint violated"));

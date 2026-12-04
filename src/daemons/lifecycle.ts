@@ -1864,12 +1864,11 @@ export class DaemonDispatchLifecycle {
     const connectionUnchanged = () =>
       attemptAgents !== undefined &&
       this.options.connectionForDaemon(input.daemonId)?.agents === attemptAgents;
-    const repeatable = (error: unknown) =>
-      isTransientDatabaseError(error) ||
-      (error instanceof DaemonResponseLostError && !(error instanceof DaemonFrameNotSentError));
     const needsOwnConnection = (error: unknown) =>
       ownConnectionOnly || error instanceof DaemonResponseLostError;
     const replacedFor = (error: unknown) => needsOwnConnection(error) && !connectionUnchanged();
+    const abandoned = (error: Error) =>
+      replacedFor(error) || (this.stopping && needsOwnConnection(error));
     try {
       return await retryWithBackoff(
         (attempt) => {
@@ -1877,7 +1876,7 @@ export class DaemonDispatchLifecycle {
           if (attempt > 1 && isCanceled())
             throw new DaemonSpawnAckTimeoutError(this.dispatchTimeoutMs);
           // The socket can close or be replaced while waiting; leave that to reconnect recovery.
-          if (lastError !== undefined && (this.stopping || replacedFor(lastError))) throw lastError;
+          if (lastError !== undefined && abandoned(lastError)) throw lastError;
           return this.dispatchSession({
             ...input,
             beforePromptSend: () => {
@@ -1897,7 +1896,7 @@ export class DaemonDispatchLifecycle {
               !isCanceled() &&
               !this.stopping &&
               !replacedFor(error) &&
-              repeatable(error)
+              isRepeatableDispatchError(error)
             );
           },
           onRetry: (retry) => this.logDispatchRepeat(input.executionId, retry),
@@ -2806,6 +2805,13 @@ function hasProviderName(value: object): value is { provider?: unknown } {
 
 function assertNeverAgentStreamEvent(value: never): never {
   throw new Error(`unhandled daemon agent stream event: ${JSON.stringify(value)}`);
+}
+
+function isRepeatableDispatchError(error: unknown): boolean {
+  return (
+    isTransientDatabaseError(error) ||
+    (error instanceof DaemonResponseLostError && !(error instanceof DaemonFrameNotSentError))
+  );
 }
 
 async function withDispatchTimeout<T>(
