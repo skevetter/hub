@@ -21,7 +21,8 @@ import {
   projectTriggerForm,
   type TriggerFormValue,
 } from "./configuration/editor.js";
-import { describeTriggerYaml } from "./configuration/describe.js";
+import { describeTriggerYaml, literalPathReader } from "./configuration/describe.js";
+import { declaredTriggerEvent } from "./event-key.js";
 import { OrganizationTriggerStore } from "./store.js";
 import { triggerRunFacts } from "./run-facts.js";
 import { memberTimelineData } from "../run-timeline/member-redaction.js";
@@ -971,19 +972,29 @@ async function triggerView({
     event: formEvent,
     provider: triggerProvider(formEvent, lastTriggered?.provider),
     description: describeTriggerYaml(revision.yaml, { namedCallers: canManage }) ?? null,
-    eventSummary: eventSummaryView(draft, formEvent, canManage),
+    eventSummary: eventSummaryView({ draft, event: formEvent, yaml: revision.yaml, canManage }),
     target: triggerTarget(source),
     action: triggerAction(source, trigger.format),
     ...managerFields({ revision, draft, legacy, canManage }),
   };
 }
 
-/** A member gets the event kind alone when the detail's value is shared with another field. */
-function eventSummaryView(draft: TriggerFormValue | null, event: string, canManage: boolean) {
+/**
+ * A member gets the event kind alone unless the detail's value is written out where it stands: a
+ * value that is, or contains, a YAML anchor or alias may also be an environment value or a prompt.
+ */
+function eventSummaryView(options: {
+  draft: TriggerFormValue | null;
+  event: string;
+  yaml: string;
+  canManage: boolean;
+}) {
+  const { draft, event, yaml, canManage } = options;
   const summary = describeTriggerEvent(draft, event);
   if (canManage || summary.detail === undefined) return summary;
   const field = draft?.event === "schedule.tick" ? "recurrence" : "connection";
-  return draft?.sharedFields?.includes(field) === true ? { kind: summary.kind } : summary;
+  const literal = literalPathReader(yaml)?.(["on", event, field]) === true;
+  return literal ? summary : { kind: summary.kind };
 }
 
 function editableDraft(yaml: string): TriggerFormValue | null {
@@ -1014,10 +1025,7 @@ function managerFields({
 }
 
 function triggerEvent(yaml: string, fallback: string | undefined): string {
-  const inline = /^on:\s+([a-z]+(?:\.[a-z_]+)+)\s*$/mu.exec(yaml)?.[1];
-  if (inline !== undefined) return inline;
-  const nested = /^on:\s*$[\s\S]*?^\s{2}([a-z]+(?:\.[a-z_]+)+):\s*$/mu.exec(yaml)?.[1];
-  return nested ?? fallback ?? "manual.run";
+  return declaredTriggerEvent(yaml) ?? fallback ?? "manual.run";
 }
 
 function triggerProvider(

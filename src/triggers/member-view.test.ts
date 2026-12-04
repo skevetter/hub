@@ -68,6 +68,54 @@ run:
   prompt: Go.
 `;
 
+// The same values reached the other way: the env value is the anchor and the event field the alias.
+const ALIASED_SCHEDULE_YAML = `name: sentinel-aliased-schedule
+run:
+  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+  agent: { provider: codex, mode: full-access }
+  env: { RULE: &rule "FREQ=DAILY" }
+  prompt: Go.
+on:
+  schedule.tick:
+    recurrence: { start: "2026-01-01T08:15:00", rule: *rule, timezone: UTC }
+`;
+
+const ALIASED_CONNECTION_YAML = `name: sentinel-aliased-connection
+run:
+  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+  agent: { provider: codex, mode: full-access }
+  env: { CONNECTION: &connection acme-slack }
+  prompt: Go.
+on:
+  slack.mention:
+    connection: *connection
+    filters: { from_users: ["*"] }
+`;
+
+const ALIASED_TIMEZONE_YAML = `name: sentinel-aliased-timezone
+run:
+  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+  agent: { provider: codex, mode: full-access }
+  env: { ZONE: &zone UTC }
+  prompt: Go.
+on:
+  schedule.tick:
+    recurrence: { start: "2026-01-01T08:15:00", rule: "FREQ=DAILY", timezone: *zone }
+`;
+
+// Two events leave no editor draft, so the event comes from the stored document alone.
+const QUOTED_EVENT_YAML = `name: sentinel-quoted
+on:
+  'schedule.tick':
+    recurrence: { start: "2026-01-01T08:15:00", rule: "FREQ=DAILY", timezone: UTC }
+  "manual.run":
+    filters: { from_users: ["*"] }
+run:
+  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+  agent: { provider: codex, mode: full-access }
+  prompt: Go.
+`;
+
 function authFor(userId: string | null): AuthServer {
   return {
     handle: async () => new Response(),
@@ -102,12 +150,41 @@ const MEMBERSHIPS = (["owner", "admin", "member"] as const).map((role) => ({
 const request = () => new Request("https://hub.test");
 
 describe("trigger views by role", () => {
-  const database = createMemoryDatabase({ memberships: MEMBERSHIPS });
-  const ids: { agent: string; steps: string; shared: string; schedule: string } = {
+  const database = createMemoryDatabase({
+    memberships: MEMBERSHIPS,
+    slackConnections: [
+      {
+        id: "4f0e7f7a-2f4e-4b64-8a52-9d6b8f1f2c11",
+        organizationId: "org-1",
+        slug: "acme-slack",
+        teamId: "T-ACME",
+        teamName: "Acme",
+        botUserId: "bot",
+        botAccessToken: "test-token",
+        scopes: ["channels:read"],
+        providerApplicationId: null,
+      },
+    ],
+  });
+  const ids: Record<
+    | "agent"
+    | "steps"
+    | "shared"
+    | "schedule"
+    | "aliasedSchedule"
+    | "aliasedTimezone"
+    | "aliasedConnection"
+    | "quoted",
+    string
+  > = {
     agent: "",
     steps: "",
     shared: "",
     schedule: "",
+    aliasedSchedule: "",
+    aliasedTimezone: "",
+    aliasedConnection: "",
+    quoted: "",
   };
 
   beforeAll(async () => {
@@ -117,6 +194,14 @@ describe("trigger views by role", () => {
     ids.steps = (await store.save({ yaml: STEPS_YAML, userId: "user-owner" })).id;
     ids.shared = (await store.save({ yaml: SHARED_YAML, userId: "user-owner" })).id;
     ids.schedule = (await store.save({ yaml: SHARED_SCHEDULE_YAML, userId: "user-owner" })).id;
+    for (const [key, yaml] of [
+      ["aliasedSchedule", ALIASED_SCHEDULE_YAML],
+      ["aliasedTimezone", ALIASED_TIMEZONE_YAML],
+      ["aliasedConnection", ALIASED_CONNECTION_YAML],
+      ["quoted", QUOTED_EVENT_YAML],
+    ] as const) {
+      ids[key] = (await store.save({ yaml, userId: "user-owner" })).id;
+    }
   });
 
   const dashboardFor = (userId: string | null) =>
@@ -207,14 +292,31 @@ describe("trigger views by role", () => {
   });
 
   it("gives a member the event kind alone when its schedule is shared with env", async () => {
+    const summary = async (user: string, id: string) =>
+      (await dashboardFor(user).readSnapshot(request(), "acme", id)).triggers[0]?.eventSummary;
+    for (const id of [ids.schedule, ids.aliasedSchedule, ids.aliasedTimezone]) {
+      expect(await summary("user-member", id)).toStrictEqual({ kind: "Schedule" });
+      expect(await summary("user-owner", id)).toStrictEqual({
+        kind: "Schedule",
+        detail: "Every day at 08:15 (UTC)",
+      });
+    }
+  });
+
+  it("hides a connection that is an alias of an env value from a member", async () => {
     const summary = async (user: string) =>
-      (await dashboardFor(user).readSnapshot(request(), "acme", ids.schedule)).triggers[0]
+      (await dashboardFor(user).readSnapshot(request(), "acme", ids.aliasedConnection)).triggers[0]
         ?.eventSummary;
-    expect(await summary("user-member")).toStrictEqual({ kind: "Schedule" });
+    expect(await summary("user-member")).toStrictEqual({ kind: "Slack mention" });
     expect(await summary("user-owner")).toStrictEqual({
-      kind: "Schedule",
-      detail: "Every day at 08:15 (UTC)",
+      kind: "Slack mention",
+      detail: "acme-slack",
     });
+  });
+
+  it("reads a quoted event key from the parsed document", async () => {
+    const page = await dashboardFor("user-member").readSnapshot(request(), "acme", ids.quoted);
+    expect(page.triggers[0]).toMatchObject({ event: "schedule.tick", provider: "schedule" });
   });
 
   it("describes the trigger to a member without naming who may start it", async () => {
