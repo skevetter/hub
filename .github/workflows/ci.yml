@@ -183,12 +183,13 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright@sha256:dcf385f7a31aa1cbb0a7a0c97a539142bf70480b661f89f26a774ec1fe2edd1d
       options: --init --ipc=host
+    defaults:
+      run:
+        shell: bash -e {0}
     strategy:
       fail-fast: false
       matrix:
         index: [1, 2, 3, 4, 5]
-    env:
-      PASEO_E2E_WORKTREE: ${{ github.workspace }}/paseo-source
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -197,6 +198,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: "npm"
+      - name: Point the Paseo source at the workspace inside the container
+        run: echo "PASEO_E2E_WORKTREE=$GITHUB_WORKSPACE/paseo-source" >> "$GITHUB_ENV"
       - name: Require the exact Paseo companion commit
         run: |
           [[ "$PASEO_E2E_COMMIT" =~ ^[0-9a-f]{40}$ ]] || {
