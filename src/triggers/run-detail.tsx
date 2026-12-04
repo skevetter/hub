@@ -19,6 +19,7 @@ import { useSnapshotQuery } from "../queries/index.js";
 import { runDetailSnapshot, stopRun } from "./functions.js";
 import type { RunDaemonWait } from "./run-daemon-wait.js";
 import type { RunConnection, RunDetailSnapshot, RunEventPage } from "./run-events.js";
+import { progressMessageIsSetting, progressMessageLabel } from "./run-progress-message.js";
 import { RunPromptSection } from "./run-prompt.js";
 import { RunResultSection, runResult } from "./run-result.js";
 import { RunSteps } from "./run-steps.js";
@@ -35,6 +36,8 @@ import { pollRunDetail } from "./run-event-subscription.js";
 import { runDetailKey, useRunEvents } from "./use-run-events.js";
 import { runReadClock, runReadResult } from "./run-read.js";
 import { replyFailureLabels } from "../run-replies/store.js";
+
+export { progressMessageIsSetting, progressMessageLabel } from "./run-progress-message.js";
 
 const TIMELINE_COLUMNS = [
   { header: "Time" },
@@ -224,11 +227,11 @@ export function RunDetailView({
   );
   const terminal = timeline.status !== "running";
   const timing = useMemo(() => runTiming(detail, timeline), [detail, timeline]);
-  const summary = useMemo(
-    () => runSummaryRows(detail, timeline, connection, timing),
-    [detail, timeline, connection, timing],
-  );
   const result = useMemo(() => runResult(detail), [detail]);
+  const summary = useMemo(
+    () => runSummaryRows({ detail, timeline, connection, timing, result }),
+    [detail, timeline, connection, timing, result],
+  );
   return (
     <>
       <div className="min-w-0 max-w-full overflow-hidden [&_p]:break-words">
@@ -253,7 +256,7 @@ export function RunDetailView({
       </Section>
       {renderRunTimeline(timeline, events, rows)}
       <RunSteps steps={detail.steps} events={events} terminal={terminal} />
-      <RunTechnicalDetails run={run} rows={rows} />
+      <RunTechnicalDetails detail={detail} rows={rows} />
     </>
   );
 }
@@ -511,12 +514,19 @@ function RunStatus({ status }: { status: string }) {
   );
 }
 
-function runSummaryRows(
-  detail: RunDetailSnapshot,
-  timeline: RunEventPage,
-  connection: RunConnection,
-  timing: ReturnType<typeof runTiming>,
-) {
+function runSummaryRows({
+  detail,
+  timeline,
+  connection,
+  timing,
+  result,
+}: {
+  detail: RunDetailSnapshot;
+  timeline: RunEventPage;
+  connection: RunConnection;
+  timing: ReturnType<typeof runTiming>;
+  result: ReturnType<typeof runResult>;
+}) {
   const { run } = detail;
   const status = timeline.status;
   const { startedAt, completedAt, durationMs } = timing;
@@ -546,12 +556,16 @@ function runSummaryRows(
       ),
     },
     ...runProviderRows(detail),
-    { label: "Repository", value: run.repo ?? "-" },
-    { label: "Received", value: <RelativeTime value={run.receivedAt} /> },
+    ...(run.repo ? [{ label: "Repository", value: run.repo }] : []),
+    ...(Math.abs(Date.parse(startedAt) - Date.parse(run.receivedAt)) > 1000
+      ? [{ label: "Received", value: <RelativeTime value={run.receivedAt} /> }]
+      : []),
     ...(completedAt === null
       ? []
       : [{ label: "Completed", value: <RelativeTime value={completedAt} /> }]),
-    ...(run.failureReason === null ? [] : [{ label: "Failure reason", value: run.failureReason }]),
+    ...(run.failureReason === null || result.kind === "failed"
+      ? []
+      : [{ label: "Failure reason", value: run.failureReason }]),
   ];
 }
 
@@ -585,17 +599,21 @@ function runProviderRows(detail: RunDetailSnapshot) {
             ),
           },
         ]),
-    {
-      label: "Progress message",
-      value:
-        run.payloadSummary?.progress.link == null ? (
-          progressMessageLabel(detail)
-        ) : (
-          <a className="text-link hover:underline" href={run.payloadSummary.progress.link}>
-            {progressMessageLabel(detail)}
-          </a>
-        ),
-    },
+    ...(progressMessageIsSetting(detail)
+      ? []
+      : [
+          {
+            label: "Progress message",
+            value:
+              run.payloadSummary?.progress.link == null ? (
+                progressMessageLabel(detail)
+              ) : (
+                <a className="text-link hover:underline" href={run.payloadSummary.progress.link}>
+                  {progressMessageLabel(detail)}
+                </a>
+              ),
+          },
+        ]),
     ...(detail.reply === undefined
       ? []
       : [
@@ -627,40 +645,4 @@ function timelineNotice(timeline: RunEventPage) {
 export function ConnectionPill({ connection }: { connection: RunConnection }) {
   if (connection === null) return null;
   return <StatusPill tone={connection === "Live" ? "success" : "neutral"}>{connection}</StatusPill>;
-}
-
-export function progressMessageLabel(
-  detail: Pick<RunDetailSnapshot, "progress" | "progressMessagesEnabled" | "progressUnavailable"> &
-    Partial<Pick<RunDetailSnapshot, "run">>,
-) {
-  const summary = detail.run?.payloadSummary?.progress;
-  if (summary !== undefined) {
-    if (summary.status === "posted") return "Posted";
-    return summary.status === "failed" ? "Posting failed" : "Unavailable";
-  }
-  const progress = detail.progress;
-  if (progress === null && detail.progressUnavailable) return "Unavailable";
-  if (progress === null)
-    return detail.progressMessagesEnabled
-      ? "Off for this trigger"
-      : "Not posted: this Hub has progress messages off";
-  return liveProgressMessageLabel(progress);
-}
-
-function liveProgressMessageLabel(progress: NonNullable<RunDetailSnapshot["progress"]>) {
-  if (progress.state === "active" || progress.state === "finished") {
-    const providers = { github: "GitHub", slack: "Slack", linear: "Linear" };
-    return `Posted to ${providers[progress.provider]}`;
-  }
-  if (progress.state === "gone") return "Message was deleted";
-  if (progress.state === "pending" || progress.state === "creating") return "Not posted yet";
-  const reasons: Record<string, string> = {
-    public_repository: "public repository",
-    visibility_changed: "repository became public",
-    no_credential: "no credential",
-    org_not_mapped: "this organization is not approved for the GitHub credential",
-    repo_not_allowed: "this repository is not approved for the GitHub credential",
-    no_destination: "no place to post",
-  };
-  return `Not posted: ${progress.failure === null ? "could not confirm the message was created" : (reasons[progress.failure] ?? "could not confirm the message was created")}`;
 }

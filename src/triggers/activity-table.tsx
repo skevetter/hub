@@ -5,6 +5,7 @@ import { StateBlock } from "../components/app/state-block.js";
 import { runListState } from "../components/app/state-label.js";
 import { TwoLine } from "../components/app/two-line.js";
 import { ProviderGlyph } from "../connections/provider-glyph.js";
+import { runSourceLabel } from "./run-source-label.js";
 import type { TriggerActivityPage } from "./functions.js";
 import type { ComponentProps } from "react";
 
@@ -54,7 +55,7 @@ export function TriggerActivityTable({
               <TwoLine
                 primary={
                   run.payloadExpiredAt == null
-                    ? (run.webhookSummary?.headline ?? run.source)
+                    ? (run.webhookSummary?.headline ?? runSourceLabel(run.source, run.provider))
                     : "Run payload expired"
                 }
                 {...(run.webhookSummary?.prompt === undefined

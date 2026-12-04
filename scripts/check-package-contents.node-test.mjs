@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { unexpectedTestFiles } from "./check-package-contents.mjs";
 
 const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+const compiler = "node node_modules/typescript-native/bin/tsc";
 
 test("flags test files, helpers, fixtures and harness output", () => {
   const leaked = [
@@ -74,13 +75,15 @@ test("the build config keeps one harness entry and the package builds from it", 
   assert.deepEqual(build.files, ["src/e2e/harness/browser-child.ts"]);
   assert.ok(build.exclude.includes("src/e2e/**"));
   const { scripts } = readJson("../package.json");
-  assert.ok(scripts["build:node"].endsWith(" && tsgo -p tsconfig.build.json"));
-  assert.equal(scripts["typecheck:node"], "tsgo --noEmit -p tsconfig.json");
+  assert.ok(scripts["build:node"].endsWith(` && ${compiler} -p tsconfig.build.json`));
+  assert.equal(scripts["typecheck:node"], `${compiler} --noEmit -p tsconfig.json`);
+  assert.equal(scripts["typecheck:start"], `${compiler} --noEmit -p tsconfig.start.json`);
+  assert.equal(scripts["typecheck:e2e"], `${compiler} --noEmit -p tsconfig.e2e.json`);
 });
 
 test("build:node removes stale output before emitting", () => {
   const { scripts } = readJson("../package.json");
-  const [clean] = scripts["build:node"].split(" && tsgo ");
+  const [clean] = scripts["build:node"].split(` && ${compiler} `);
   const cwd = mkdtempSync(join(tmpdir(), "hub-dist-clean-"));
   try {
     mkdirSync(join(cwd, "dist", "db"), { recursive: true });

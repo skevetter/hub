@@ -331,7 +331,7 @@ export class OrganizationTriggers {
       .toBe(1);
     await expect
       .poll(async () => {
-        return await application.query(
+        return application.query(
           `select e.status, r.failure_reason from agent_executions e
            join workflow_step_runs s on s.agent_execution_id = e.id
            join trigger_runs r on r.id = s.trigger_run_id`,
@@ -343,7 +343,7 @@ export class OrganizationTriggers {
     await this.page.reload();
     const row = this.page.getByRole("row").filter({ hasText: name });
     await expect(row.getByRole("cell", { name: "schedule", exact: true })).toBeVisible();
-    await expect(row.getByRole("cell", { name: "schedule.tick", exact: true })).toBeVisible();
+    await expect(row.getByRole("cell", { name: "Schedule", exact: true })).toBeVisible();
     await this.page.screenshot({ path: "e2e/screenshots/schedules/activity.png" });
   }
 
