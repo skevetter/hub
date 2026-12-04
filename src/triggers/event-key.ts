@@ -2,9 +2,14 @@ import { isMap, isScalar, isSeq, parseDocument } from "yaml";
 
 const EVENT_KEY = /^[a-z]+(?:\.[a-z_]+)+(?![\s\S])/u;
 
-/** The text of a plain scalar node. An alias is not one: it stands for text written elsewhere. */
+/**
+ * The text of a plain scalar node. An alias is not one: it stands for text written elsewhere. A
+ * scalar with an anchor is not one either: the document may reuse it as an env value or a prompt.
+ */
 function scalarText(node: unknown): string | undefined {
-  return isScalar(node) && typeof node.value === "string" ? node.value : undefined;
+  return isScalar(node) && node.anchor === undefined && typeof node.value === "string"
+    ? node.value
+    : undefined;
 }
 
 function firstEventNode(declared: unknown): unknown {
@@ -16,7 +21,7 @@ function firstEventNode(declared: unknown): unknown {
 /**
  * The first event a stored trigger document declares under `on`, read from the parsed document so
  * text elsewhere in it (a prompt block, a quoted key) can never stand in for the event. An event
- * written as an alias is skipped, since it may be a value the author keeps elsewhere. Undefined
+ * written as an alias, or with an anchor, is skipped, since it may be a value the author keeps elsewhere. Undefined
  * when the document does not parse or declares nothing shaped like an event.
  */
 export function declaredTriggerEvent(yaml: string): string | undefined {

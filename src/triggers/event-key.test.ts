@@ -20,6 +20,11 @@ describe("declaredTriggerEvent", () => {
     ["an alias as the key", "x: &event internal.customer\non:\n  *event : {}\n"],
     ["an alias as the first list item", "x: &event internal.customer\non: [*event, manual.run]\n"],
     ["an alias as the value", "x: &event internal.customer\non: *event\n"],
+    ["a prompt alias as the key", "prompt: &event internal.customer\non:\n  *event : {}\n"],
+    ["an anchored key", "on:\n  &event internal.customer : {}\nenv: { E: *event }\n"],
+    ["an anchored list item", "on: [&event internal.customer]\nenv: { E: *event }\n"],
+    ["text after the event name", 'on:\n  "manual.run extra": {}\n'],
+    ["a document with an error", "on:\n  manual.run: {}\n  manual.run: {}\n"],
   ])("does not take the event from %s", (_name, yaml) => {
     expect(declaredTriggerEvent(yaml)).toBeUndefined();
   });

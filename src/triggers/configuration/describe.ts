@@ -2,6 +2,7 @@ import {
   isAlias,
   isMap,
   isNode,
+  isScalar,
   isSeq,
   parseDocument,
   visit,
@@ -327,6 +328,14 @@ function childNode(node: unknown, key: string | number, aliasTargets: Set<Node>)
   return node.get(key, true);
 }
 
+/** Whether the document reuses the key node of an event, so its text may be a value elsewhere. */
+function isSharedKey(document: Document, event: string | number, aliasTargets: Set<Node>) {
+  const events = document.get("on", true);
+  if (!isMap(events)) return false;
+  const pair = events.items.find((item) => isScalar(item.key) && item.key.value === event);
+  return pair !== undefined && isNode(pair.key) && aliasTargets.has(pair.key);
+}
+
 function isLiteralAt(
   document: Document,
   path: readonly (string | number)[],
@@ -336,7 +345,8 @@ function isLiteralAt(
   for (const key of path) node = childNode(node, key, aliasTargets);
   if (!isNode(node)) return false;
   // Event names are safe when the authored mapping key is literal, even if the rule is opaque.
-  if (path.length === 2 && path[0] === "on") return true;
+  if (path.length === 2 && path[0] === "on")
+    return !isSharedKey(document, path[1] ?? "", aliasTargets);
   let literal = true;
   visit(node, (_key, value) => {
     if (isNode(value) && (isAlias(value) || aliasTargets.has(value))) {
