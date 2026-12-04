@@ -1,7 +1,8 @@
 /**
  * Runs a function component or hook through repeated renders with working state and effects, for
  * tests that need an effect to run without a browser. A test mocks `react` with `hookRuntime`,
- * so only the hooks below are supported and a child element is never rendered.
+ * so only the hooks below are supported and a child element is never rendered. It does not model
+ * unmount, update batching or the double effects of StrictMode.
  */
 class Cell<T> {
   constructor(public value: T) {}

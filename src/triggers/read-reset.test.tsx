@@ -73,6 +73,30 @@ describe("the manager data a read page clears when the server shows access was l
     expect(state.reset).toHaveBeenCalledOnce();
   });
 
+  it("clears it when a read that was allowed is refused on a later answer", () => {
+    state.snapshot = success({ canManage: true, triggers: [] });
+    const page = renderWithEffects(TriggerReadPanel, scope);
+    expect(state.reset).not.toHaveBeenCalled();
+    state.snapshot = withheld;
+    page.rerender();
+    expect(state.reset).toHaveBeenCalledExactlyOnceWith(state.client, "acme");
+  });
+
+  it("clears it when steps that were allowed are refused, or come back redacted, later", () => {
+    state.snapshot = success(fullSteps);
+    const steps = renderWithEffects(TriggerReadSteps, { ...scope, canManage: true });
+    expect(state.reset).not.toHaveBeenCalled();
+    state.snapshot = withheld;
+    steps.rerender();
+    expect(state.reset).toHaveBeenCalledOnce();
+    state.reset.mockClear();
+    state.snapshot = success(fullSteps);
+    const again = renderWithEffects(TriggerReadSteps, { ...scope, canManage: true });
+    state.snapshot = success(redactedSteps);
+    again.rerender();
+    expect(state.reset).toHaveBeenCalledExactlyOnceWith(state.client, "acme");
+  });
+
   it("leaves it when the trigger read was not refused", () => {
     state.snapshot = success({ canManage: true, triggers: [] });
     renderWithEffects(TriggerReadPanel, scope);
