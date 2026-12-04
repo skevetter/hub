@@ -2,6 +2,7 @@ import { Monitor } from "lucide-react";
 import type { ReactNode } from "react";
 import { Skeleton } from "../ui/skeleton.js";
 import { Card } from "./card.js";
+import { describeDaemonClose } from "./daemon-close.js";
 import { RelativeTime } from "./relative-time.js";
 import { daemonState, pillTone, type DaemonState } from "./state-label.js";
 import { StatusPill } from "./status-pill.js";
@@ -19,6 +20,8 @@ export function DeviceCard({
   lastSeenAt,
   connectedAt = null,
   version = null,
+  closeCode = null,
+  closeReason = null,
   details,
   actions,
 }: {
@@ -28,6 +31,8 @@ export function DeviceCard({
   lastSeenAt: string;
   connectedAt?: string | null;
   version?: string | null;
+  closeCode?: number | null;
+  closeReason?: string | null;
   details: readonly SummaryRow[];
   actions?: ReactNode;
 }) {
@@ -60,11 +65,25 @@ export function DeviceCard({
             </>
           )}
         </span>
+        <DisconnectNote status={status} code={closeCode} reason={closeReason} />
         {version === null ? null : <span>Paseo {version}</span>}
       </div>
       <SummaryPanel label={name} rows={details} inline />
     </Card>
   );
+}
+
+function DisconnectNote({
+  status,
+  code,
+  reason,
+}: {
+  status: DaemonState;
+  code: number | null;
+  reason: string | null;
+}) {
+  if (status === "connected" || code === null) return null;
+  return <span>Disconnected: {describeDaemonClose(code, reason)}</span>;
 }
 
 export function DeviceCardSkeleton({ detailCount }: { detailCount: 2 | 3 }) {

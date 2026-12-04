@@ -1,14 +1,17 @@
 import { DaemonAgents, DaemonFrameNotSentError } from "./agents/index.js";
 import { daemonVersionFrom } from "./version.js";
+import { startHeartbeat } from "./heartbeat.js";
+import { bearer, matchesVerifier, rejectUpgrade } from "./upgrade-auth.js";
+import { OfflineWatches } from "./offline-watches.js";
 import { DaemonTerminals } from "./terminals/index.js";
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import type { z } from "zod";
 import type { Logger } from "pino";
 import type { CompiledAgent } from "../config/compiler.js";
-import type { Database, DaemonRecord } from "../db/types.js";
+import type { Database, DaemonCloseInfo, DaemonRecord } from "../db/types.js";
 import { reportFailure, type FailureKind } from "../failures/index.js";
 import { logger as defaultLogger } from "../logger.js";
 import {
@@ -66,6 +69,8 @@ interface ActiveSocket {
   providerSnapshotSupported: boolean;
   acceptedAt: number;
   heartbeatExpired: boolean;
+  localCloseReason: string | undefined;
+  quietShutdown: boolean;
   stopHeartbeat: () => void;
 }
 
@@ -74,20 +79,11 @@ export type DaemonSessionProtocol = "legacy" | "session-v1";
 const DAEMON_SESSION_PROTOCOL_HEADER = "x-paseo-session-protocol";
 const DAEMON_SESSION_PROTOCOL_VERSION = "1";
 const DAEMON_REQUEST_DEADLINE_MS = 20_000;
-// Proxies such as Cloudflare drop a WebSocket that carries no frames for about 100 seconds, and
-// daemons before 0.12.0 send no keepalive of their own. Protocol pings are answered by every
-// daemon version without application support.
-const DAEMON_PING_INTERVAL_MS = 30_000;
-const DAEMON_PONG_TIMEOUT_MS = 90_000;
-// Close reasons are peer-supplied text, so only reasons Hub itself sends are logged verbatim.
-const LOGGED_CLOSE_REASONS: ReadonlySet<string> = new Set([
-  "",
-  "replaced",
-  "revoked",
-  "invalid daemon message",
-  "daemon session permissions do not match enrollment",
-  "server shutdown",
-]);
+const DAEMON_OFFLINE_WARNING_MS = 10 * 60_000;
+const HEARTBEAT_CLOSE_CAUSE = "heartbeat timeout";
+// A close frame's reason is peer-supplied, so reasons come from what Hub did, never from the frame.
+const PEER_CLOSE_CAUSE = "peer";
+const SHUTDOWN_CLOSE_CAUSE = "server shutdown";
 
 type DaemonConnectedHandler = (daemon: DaemonRecord) => void | Promise<void>;
 type DaemonDisconnectedHandler = (daemon: DaemonRecord) => void;
@@ -109,12 +105,15 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     { confirmed?: string; uncertain: Set<string> }
   >();
   private generation = 0;
+  private stopping = false;
+  private readonly revokedDaemons = new Set<string>();
   private readonly usableEpochs = new Map<string, number>();
+  private readonly offlineWatches = new OfflineWatches(DAEMON_OFFLINE_WARNING_MS);
 
   constructor(
     private readonly database: Pick<
       Database,
-      "setDaemonPresence" | "setDaemonVersion" | "touchDaemon"
+      "setDaemonPresence" | "setDaemonVersion" | "touchDaemon" | "recordDaemonClose"
     >,
     private readonly clock: DaemonClock = systemDaemonClock,
     private readonly failureLogger: Pick<Logger, "info" | "warn" | "error"> = defaultLogger,
@@ -125,14 +124,22 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     socket: WebSocket,
     sessionProtocol: DaemonSessionProtocol = "session-v1",
   ): void {
+    this.reportSocketErrors(daemon.id, socket);
+    if (this.refuseAdmission(daemon.id, socket)) return;
     const previous = this.active.get(daemon.id);
     if (previous) this.rejectGeneration(daemon.id, previous.generation);
     const active = this.createActiveSocket(daemon, socket);
     this.active.set(daemon.id, active);
     previous?.agents.close();
     previous?.terminals.close();
-    previous?.socket.close(4001, "replaced");
+    if (previous) closeFromHub(previous, 4001, "replaced");
     socket.on("message", (data) => this.receive(active, readText(data)));
+    socket.on("close", (code: number) => this.closed(active, code));
+    if (sessionProtocol === "legacy") this.markReady(active, { version: null });
+    else sendHello(daemon, socket);
+  }
+
+  private reportSocketErrors(daemonId: string, socket: WebSocket): void {
     socket.on("error", (error) => {
       // A peer that sends a malformed control frame (e.g. an invalid close
       // status code) makes the `ws` receiver emit `error` on this socket.
@@ -140,11 +147,15 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       // uncaught exception, which without this listener kills the whole
       // Hub process over one bad daemon connection. Report and let the
       // subsequent `close` event drive the normal offline-presence cleanup.
-      this.report(error, "daemon.socket.error", daemon.id, "network");
+      this.report(error, "daemon.socket.error", daemonId, "network");
     });
-    socket.on("close", (code: number, reason: Buffer) => this.closed(active, code, reason));
-    if (sessionProtocol === "legacy") this.markReady(active, { version: null });
-    else sendHello(daemon, socket);
+  }
+
+  // An upgrade can read the daemon before a revocation commits and arrive here after it.
+  private refuseAdmission(daemonId: string, socket: WebSocket): boolean {
+    if (this.stopping) socket.close(1001, SHUTDOWN_CLOSE_CAUSE);
+    else if (this.revokedDaemons.has(daemonId)) socket.close(4403, "revoked");
+    return this.stopping || this.revokedDaemons.has(daemonId);
   }
 
   private createActiveSocket(daemon: DaemonRecord, socket: WebSocket): ActiveSocket {
@@ -166,6 +177,8 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       providerSnapshotSupported: false,
       acceptedAt: performance.now(),
       heartbeatExpired: false,
+      localCloseReason: undefined,
+      quietShutdown: false,
       stopHeartbeat: () => undefined,
     };
     active.stopHeartbeat = startHeartbeat(socket, () => {
@@ -174,17 +187,23 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     return active;
   }
 
-  private closed(active: ActiveSocket, code: number, reason: Buffer): void {
+  private closed(active: ActiveSocket, code: number): void {
     const daemonId = active.daemon.id;
     active.stopHeartbeat();
-    this.logClose(active, code, reason);
+    const close = closeInfo(active, code);
+    this.logClose(active, close);
     active.agents.close();
     active.terminals.close();
     if (this.active.get(daemonId)?.generation !== active.generation) return;
     this.active.delete(daemonId);
     this.rejectGeneration(daemonId, active.generation);
-    const write = this.queuePresence(daemonId, () => this.writeOffline(daemonId));
+    const write = this.queuePresence(daemonId, () =>
+      this.writeOffline(daemonId, active.connectionId, close),
+    );
     void write.catch((error: unknown) => this.report(error, "daemon.presence.offline", daemonId));
+    if (!active.quietShutdown && !this.revokedDaemons.has(daemonId)) {
+      this.offlineWatches.start(daemonId, () => this.warnOffline(daemonId, close));
+    }
     for (const handler of this.disconnectedHandlers) {
       this.observeHandler(() => handler(active.daemon), "daemon.disconnected.handler", daemonId);
     }
@@ -270,7 +289,12 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   async revoke(daemon: DaemonRecord, persistRevocation: () => Promise<boolean>): Promise<void> {
     const previous = this.active.get(daemon.id);
     this.closeRevokedConnection(daemon.id);
+    // A close seen while this runs keeps its warning if the revocation fails, because the
+    // daemon is still enrolled. Success clears it below.
     await persistRevocation();
+    this.revokedDaemons.add(daemon.id);
+    // A reconnect that dropped while the revocation was being persisted may have armed a watch.
+    this.offlineWatches.clear(daemon.id);
     // A reconnect could have been admitted while the revocation was being persisted.
     if (this.active.get(daemon.id) !== previous) this.closeRevokedConnection(daemon.id);
     await Promise.all(Array.from(this.revokedHandlers, async (handler) => handler(daemon)));
@@ -282,12 +306,20 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     active.ready = false;
     active.agents.close();
     active.terminals.close();
-    active.socket.close(4403, "revoked");
+    closeFromHub(active, 4403, "revoked");
+  }
+
+  // The HTTP layer destroys upgraded sockets before stop() runs, so shutdown is marked first.
+  beginShutdown(): void {
+    this.stopping = true;
+    this.offlineWatches.clearAll();
+    for (const active of this.active.values()) closeFromHub(active, 1001, SHUTDOWN_CLOSE_CAUSE);
   }
 
   async stop(): Promise<void> {
     const writes = new Set(this.presenceWrites);
     this.presenceDrains.add(writes);
+    this.beginShutdown();
     try {
       const sockets = await Promise.allSettled(
         [...this.active.values()].map((active) => this.closeForShutdown(active)),
@@ -300,6 +332,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       const failure = [...sockets, ...presence].find((result) => result.status === "rejected");
       if (failure !== undefined) throw failure.reason;
     } finally {
+      this.stopping = false;
       this.presenceDrains.delete(writes);
     }
   }
@@ -340,7 +373,8 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     }, 1000);
     active.socket.once("close", finish);
     try {
-      active.socket.close(1001, "server shutdown");
+      // beginShutdown() already closed the sockets it saw.
+      if (!active.quietShutdown) closeFromHub(active, 1001, SHUTDOWN_CLOSE_CAUSE);
     } catch (error) {
       fail(error);
     }
@@ -443,7 +477,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       value = JSON.parse(raw);
     } catch (error) {
       this.report(error, "daemon.websocket.message.parse", active.daemon.id, "validation");
-      active.socket.close(4400, "invalid daemon message");
+      closeFromHub(active, 4400, "invalid daemon message");
       return;
     }
     if (active.agents.receive(value) || active.terminals.receive(value)) return;
@@ -481,7 +515,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     version: string | null = null,
   ): void {
     if (!samePermissions(permissions, active.daemon.permissions)) {
-      active.socket.close(4403, "daemon session permissions do not match enrollment");
+      closeFromHub(active, 4403, "daemon session permissions do not match enrollment");
       return;
     }
     active.providerSnapshotSupported = providerSnapshotSupported;
@@ -491,6 +525,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   private markReady(active: ActiveSocket, info?: { version: string | null }): void {
     if (active.ready) return;
     active.ready = true;
+    this.offlineWatches.clear(active.daemon.id);
     if (isDispatchable(active)) this.bumpUsableEpoch(active.daemon.id);
     const { id } = active.daemon;
     // Wait for the replaced socket's connected write so two writes for one daemon cannot land
@@ -535,8 +570,40 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     return undefined;
   }
 
-  private async writeOffline(daemonId: string): Promise<void> {
+  private warnOffline(daemonId: string, close: DaemonCloseInfo): void {
+    this.failureLogger.warn(
+      {
+        operation: "daemon.offline.prolonged",
+        component: "daemons",
+        daemonId,
+        offlineMs: DAEMON_OFFLINE_WARNING_MS,
+        closeCode: close.code,
+        closeReason: close.reason,
+      },
+      "daemon offline for more than 10 minutes",
+    );
+  }
+
+  private async recordClose(
+    daemonId: string,
+    connectionId: string,
+    close: DaemonCloseInfo,
+  ): Promise<void> {
+    try {
+      await this.database.recordDaemonClose(daemonId, connectionId, close);
+    } catch (error) {
+      // Presence must still go offline when the close details cannot be stored.
+      this.report(error, "daemon.presence.close", daemonId);
+    }
+  }
+
+  private async writeOffline(
+    daemonId: string,
+    closingConnectionId: string,
+    close: DaemonCloseInfo,
+  ): Promise<void> {
     const owners = this.presenceOwners.get(daemonId);
+    await this.recordClose(daemonId, closingConnectionId, close);
     // A commit acknowledgement can be lost after PostgreSQL changed the owner.
     if (owners !== undefined && owners.uncertain.size > 0) {
       await this.database.setDaemonPresence(daemonId, "offline", owners.confirmed, [
@@ -568,14 +635,14 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     return pendingWrite;
   }
 
-  private logClose(active: ActiveSocket, code: number, reason: Buffer): void {
+  private logClose(active: ActiveSocket, close: DaemonCloseInfo): void {
     const fields = {
       operation: "daemon.socket.closed",
       component: "daemons",
       daemonId: active.daemon.id,
       generation: active.generation,
-      closeCode: code,
-      closeReason: loggedCloseReason(reason),
+      closeCode: close.code,
+      closeReason: close.reason,
       connectedMs: Math.round(performance.now() - active.acceptedAt),
     };
     if (active.heartbeatExpired) {
@@ -710,31 +777,19 @@ function sendHello(daemon: DaemonRecord, socket: WebSocket): void {
   );
 }
 
-function startHeartbeat(socket: WebSocket, onExpired: () => void): () => void {
-  if (socket.readyState !== WebSocket.OPEN) return () => undefined;
-  const pings = setInterval(() => {
-    if (socket.readyState === WebSocket.OPEN) socket.ping();
-  }, DAEMON_PING_INTERVAL_MS);
-  const deadline = setTimeout(() => {
-    clearInterval(pings);
-    if (socket.readyState !== WebSocket.OPEN) return;
-    onExpired();
-    socket.terminate();
-  }, DAEMON_PONG_TIMEOUT_MS);
-  pings.unref?.();
-  deadline.unref?.();
-  const pong = () => deadline.refresh();
-  socket.on("pong", pong);
-  return () => {
-    clearInterval(pings);
-    clearTimeout(deadline);
-    socket.off("pong", pong);
-  };
+function closeFromHub(active: ActiveSocket, code: number, reason: string): void {
+  // Shutdown stays quiet even when an earlier heartbeat or peer close owns the cause.
+  if (reason === SHUTDOWN_CLOSE_CAUSE) active.quietShutdown = true;
+  // A socket the peer is already closing was not closed by Hub.
+  if (active.socket.readyState === WebSocket.OPEN) active.localCloseReason ??= reason;
+  active.socket.close(code, reason);
 }
 
-function loggedCloseReason(reason: Buffer): string {
-  const text = reason.toString("utf8");
-  return LOGGED_CLOSE_REASONS.has(text) ? text : "unrecognized";
+function closeInfo(active: ActiveSocket, code: number): DaemonCloseInfo {
+  const reason = active.heartbeatExpired
+    ? HEARTBEAT_CLOSE_CAUSE
+    : (active.localCloseReason ?? PEER_CLOSE_CAUSE);
+  return { code, reason };
 }
 
 function samePermissions(actual: readonly string[], expected: readonly string[]): boolean {
@@ -781,22 +836,6 @@ export function createDaemonUpgradeHandler(
       registry.accept(daemon, webSocket, sessionProtocol),
     );
   };
-}
-
-function hash(value: string): string {
-  return createHash("sha256").update(value).digest("base64url");
-}
-function matchesVerifier(value: string, verifier: string): boolean {
-  const actual = Buffer.from(hash(value));
-  const expected = Buffer.from(verifier);
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
-}
-function bearer(value: string | undefined): string | undefined {
-  return value?.startsWith("Bearer ") ? value.slice(7) : undefined;
-}
-function rejectUpgrade(socket: Duplex, status: 401 | 403): void {
-  socket.write(`HTTP/1.1 ${status} Rejected\r\nConnection: close\r\n\r\n`);
-  socket.destroy();
 }
 
 function readText(data: RawData): string {

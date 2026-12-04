@@ -126,6 +126,7 @@ export interface HubRuntime {
   };
   processWorkflowOutbox(): Promise<void>;
   handleUpgrade: ReturnType<typeof createDaemonUpgradeHandler> | null;
+  beginDaemonShutdown(): void;
   start(sources?: readonly TriggerSource[]): Promise<void>;
   stop(): Promise<void>;
 }
@@ -391,6 +392,7 @@ function createAppRuntime(
       options.database === null || daemons === null
         ? null
         : createDaemonUpgradeHandler(options.database, daemons),
+    beginDaemonShutdown: () => daemons?.beginShutdown(),
     ...createRuntimeLifecycle(options, dependencies),
   };
 }

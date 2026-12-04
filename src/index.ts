@@ -88,7 +88,8 @@ export async function stopProductionRuntime(): Promise<void> {
 
 export async function beginProductionShutdown(): Promise<void> {
   if (!hasApplication()) return;
-  const { runStream, interactiveSessions } = await getApplication();
+  const { runStream, interactiveSessions, hub } = await getApplication();
+  hub.beginDaemonShutdown();
   if (!interactiveSessions) return runStream.beginShutdown();
   await Promise.all([runStream.beginShutdown(), interactiveSessions.stream.beginShutdown()]);
 }

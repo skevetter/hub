@@ -998,6 +998,8 @@ export const daemons = pgTable(
     connectedAt: timestamp("connected_at", { withTimezone: true }),
     disconnectedAt: timestamp("disconnected_at", { withTimezone: true }),
     daemonVersion: text("daemon_version"),
+    lastCloseCode: integer("last_close_code"),
+    lastCloseReason: text("last_close_reason"),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },

@@ -18,6 +18,8 @@ const daemon: BrowserDaemon = {
   presence: "connected",
   connectedAt: "2026-11-20T19:00:00.000Z",
   daemonVersion: "0.18.1",
+  lastCloseCode: null,
+  lastCloseReason: null,
   lastSeenAt: "2026-11-20T18:00:00.000Z",
   registeredAt: "2026-11-20T18:00:00.000Z",
   permissions: ["hub.execute"],
@@ -30,6 +32,20 @@ const revoked: BrowserDaemon = { ...daemon, status: "revoked" };
 const connectedOnly: BrowserDaemon = { ...daemon, permissions: [] };
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("shows the recorded close on an offline daemon card only", () => {
+  const closed: BrowserDaemon = {
+    ...offline,
+    lastCloseCode: 1006,
+    lastCloseReason: "peer",
+  };
+  const render = (value: BrowserDaemon) =>
+    renderToStaticMarkup(
+      <DaemonDevice daemon={value} organizationSlug="acme" providers={providers} />,
+    );
+  assert.match(render(closed), /Disconnected: connection lost \(code 1006\)/u);
+  assert.doesNotMatch(render({ ...closed, presence: "connected" }), /Disconnected/u);
+});
 
 it("renders connected provider labels, permission wording, and linked profile names", () => {
   const markup = renderToStaticMarkup(

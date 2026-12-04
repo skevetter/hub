@@ -156,6 +156,7 @@ import type {
   ProviderEventReplayMetadata,
   EnrollDaemonInput,
   EnrollmentTokenRecord,
+  DaemonCloseInfo,
   DaemonRecord,
   CliAuthorizationRecord,
   CliAuthorizationDecisionInput,
@@ -5125,6 +5126,8 @@ class MemoryDatabase implements Database {
       connectedAt: null,
       disconnectedAt: null,
       daemonVersion: null,
+      lastCloseCode: null,
+      lastCloseReason: null,
       lastSeenAt: input.now,
       createdAt: input.now,
     };
@@ -5198,6 +5201,13 @@ class MemoryDatabase implements Database {
         connectedAt: presence === "connected" ? new Date() : value.connectedAt,
         disconnectedAt: presence === "offline" ? new Date() : value.disconnectedAt,
       });
+    });
+  }
+  async recordDaemonClose(id: string, connectionId: string, close: DaemonCloseInfo) {
+    return this.withAdvisoryLock(interactiveSessionLock, async () => {
+      const value = this.daemons.get(id);
+      if (!value || this.daemonConnectionIds.get(id) !== connectionId) return;
+      this.daemons.set(id, { ...value, lastCloseCode: close.code, lastCloseReason: close.reason });
     });
   }
   async setDaemonVersion(id: string, version: string | null) {

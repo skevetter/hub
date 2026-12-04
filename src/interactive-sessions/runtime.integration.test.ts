@@ -268,7 +268,9 @@ it("starts, steers, queues and stops through the real embedded runtime, then re-
       params: { sessionId: start.sessionId },
     });
     expect(stream.status).toBe(200);
+    const beginDaemonShutdown = vi.spyOn(runtime.hub, "beginDaemonShutdown");
     await beginProductionShutdown();
+    expect(beginDaemonShutdown).toHaveBeenCalledOnce();
     expect(await stream.text()).toContain('event: shutdown\ndata: {"reconnectMs":5000}');
 
     await fixture.stop();

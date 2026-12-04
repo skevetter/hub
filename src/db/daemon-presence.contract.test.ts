@@ -43,6 +43,60 @@ describe.each(["memory", "PostgreSQL"])("%s daemon presence", (backend) => {
     daemonId = await enrollDaemon(database, organizationId);
   });
 
+  it("records the last close only for the connection that owns the row", async () => {
+    const older = randomUUID();
+    const current = randomUUID();
+    await database.setDaemonPresence(daemonId, "connected", older);
+    await database.setDaemonPresence(daemonId, "connected", current);
+
+    await database.recordDaemonClose(daemonId, older, { code: 1006, reason: "peer" });
+    const ignored = await database.findDaemonById(daemonId);
+    assert.equal(ignored?.lastCloseCode, null);
+    assert.equal(ignored?.lastCloseReason, null);
+
+    await database.recordDaemonClose(daemonId, current, {
+      code: 1001,
+      reason: "server shutdown",
+    });
+    const recorded = await database.findDaemonById(daemonId);
+    assert.equal(recorded?.lastCloseCode, 1001);
+    assert.equal(recorded?.lastCloseReason, "server shutdown");
+    assert.equal(recorded?.presence, "connected");
+  });
+
+  it("records nothing for a daemon without an owning connection", async () => {
+    await database.recordDaemonClose(daemonId, randomUUID(), { code: 1006, reason: "peer" });
+    assert.equal((await database.findDaemonById(daemonId))?.lastCloseCode, null);
+
+    const first = randomUUID();
+    await database.setDaemonPresence(daemonId, "connected", first);
+    await database.recordDaemonClose(daemonId, first, { code: 1006, reason: "peer" });
+    await database.setDaemonPresence(daemonId, "offline", first);
+
+    await database.recordDaemonClose(daemonId, first, { code: 4001, reason: "replaced" });
+
+    const record = await database.findDaemonById(daemonId);
+    assert.equal(record?.presence, "offline");
+    assert.equal(record?.lastCloseCode, 1006);
+    assert.equal(record?.lastCloseReason, "peer");
+  });
+
+  it("keeps the last close through a reconnect and a late stale close", async () => {
+    const first = randomUUID();
+    const second = randomUUID();
+    await database.setDaemonPresence(daemonId, "connected", first);
+    await database.recordDaemonClose(daemonId, first, { code: 1006, reason: "peer" });
+    await database.setDaemonPresence(daemonId, "offline", first);
+    await database.setDaemonPresence(daemonId, "connected", second);
+
+    await database.recordDaemonClose(daemonId, first, { code: 4001, reason: "replaced" });
+
+    const record = await database.findDaemonById(daemonId);
+    assert.equal(record?.presence, "connected");
+    assert.equal(record?.lastCloseCode, 1006);
+    assert.equal(record?.lastCloseReason, "peer");
+  });
+
   it("ignores a late close from an older connection after reconnect", async () => {
     const older = randomUUID();
     const current = randomUUID();
@@ -173,6 +227,50 @@ describe.each(["memory", "PostgreSQL"])("%s daemon presence", (backend) => {
       assert.equal((await database.findDaemonById(daemonId))?.presence, "connected");
       await database.setDaemonPresence(daemonId, "offline", former);
       assert.equal((await database.findDaemonById(daemonId))?.presence, "offline");
+    },
+  );
+
+  it.skipIf(backend !== "PostgreSQL")(
+    "records a close for an owner whose commit is still in flight, and skips it on rollback",
+    async () => {
+      assert.ok(runtime);
+      const former = randomUUID();
+      const candidate = randomUUID();
+      await database.setDaemonPresence(daemonId, "connected", former);
+      for (const commit of [false, true]) {
+        const changed = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const writing = runtime
+          .transaction(async (client) => {
+            await client.query(`update daemons set connection_id = $2 where id = $1`, [
+              daemonId,
+              candidate,
+            ]);
+            changed.resolve();
+            await release.promise;
+            if (!commit) throw new Error("rollback");
+          })
+          .catch(() => undefined);
+        await Promise.race([changed.promise, writing]);
+        const closing = database.recordDaemonClose(daemonId, candidate, {
+          code: 1006,
+          reason: "peer",
+        });
+        try {
+          await vi.waitFor(async () => {
+            const lock = await runtime?.query(
+              `select 1 from pg_stat_activity where wait_event_type = 'Lock' and query like 'with candidate_owner%'`,
+            );
+            assert.equal(lock?.rowCount, 1);
+          });
+        } finally {
+          release.resolve();
+          await Promise.all([writing, closing]);
+        }
+        const record = await database.findDaemonById(daemonId);
+        assert.equal(record?.lastCloseCode, commit ? 1006 : null);
+        assert.equal(record?.lastCloseReason, commit ? "peer" : null);
+      }
     },
   );
 

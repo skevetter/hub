@@ -385,6 +385,8 @@ class DaemonPresence {
 
   async touchDaemon(_id: string): Promise<void> {}
 
+  async recordDaemonClose(): Promise<void> {}
+
   async setDaemonVersion(_id: string, _version: string | null): Promise<void> {}
 
   async waitUntilWriting(): Promise<void> {
@@ -514,6 +516,8 @@ function daemonRecord(): DaemonRecord {
     connectedAt: now,
     disconnectedAt: null,
     daemonVersion: null,
+    lastCloseCode: null,
+    lastCloseReason: null,
     lastSeenAt: now,
     createdAt: now,
   };

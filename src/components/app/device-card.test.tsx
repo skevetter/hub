@@ -74,6 +74,42 @@ it("shows the daemon version only when one is known", () => {
   assert.doesNotMatch(card(null), /Paseo /u);
 });
 
+it("says how an offline device last disconnected and never for a connected one", () => {
+  const card = (status: "offline" | "connected", reason: string | null) =>
+    renderToStaticMarkup(
+      <DeviceCard
+        name="build-studio"
+        id="4e0b6391-8ff2-4c7e-b94c-f0ba48e4a11a"
+        status={status}
+        lastSeenAt="2026-11-20T18:00:00.000Z"
+        closeCode={1006}
+        closeReason={reason}
+        details={details}
+      />,
+    );
+  assert.match(card("offline", "peer"), /Disconnected: connection lost \(code 1006\)/u);
+  assert.match(card("offline", "heartbeat timeout"), /Disconnected: no heartbeat \(code 1006\)/u);
+  assert.match(card("offline", "revoked"), /Disconnected: revoked \(code 1006\)/u);
+  assert.doesNotMatch(card("connected", "heartbeat timeout"), /Disconnected/u);
+});
+
+it("falls back to the bare close code and omits the line without a recorded close", () => {
+  const card = (closeCode: number | null, closeReason: string | null) =>
+    renderToStaticMarkup(
+      <DeviceCard
+        name="build-studio"
+        id="4e0b6391-8ff2-4c7e-b94c-f0ba48e4a11a"
+        status="offline"
+        lastSeenAt="2026-11-20T18:00:00.000Z"
+        closeCode={closeCode}
+        closeReason={closeReason}
+        details={details}
+      />,
+    );
+  assert.match(card(4999, null), /Disconnected: code 4999/u);
+  assert.doesNotMatch(card(null, null), /Disconnected/u);
+});
+
 it("marks the card skeleton busy", () => {
   const markup = renderToStaticMarkup(<DeviceCardSkeleton detailCount={3} />);
   assert.match(markup, /aria-busy="true"/u);
