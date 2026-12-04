@@ -495,6 +495,17 @@ describe("GitHub webhook disk spool", () => {
     assert.equal(accept.mock.calls.length, 1);
   });
 
+  it("keeps replaying pending deliveries when spool maintenance fails", async () => {
+    const { path, spool } = await fixture();
+    assert.ok(await spool.append(delivery("maintenance-fails")));
+    vi.spyOn(spool, "maintain").mockRejectedValue(new Error("EISDIR"));
+    const accept = vi.fn(async () => DROPPED);
+    const endpoint = source(spool, { replay: true, accept });
+    await endpoint.start(async () => undefined);
+    await vi.waitFor(async () => assert.deepEqual(await files(path), []));
+    assert.equal(accept.mock.calls.length, 1);
+  });
+
   it("does not reach database intake while a registered handler is unpublished", async () => {
     const { path, spool } = await fixture();
     assert.ok(await spool.append(delivery("unpublished")));

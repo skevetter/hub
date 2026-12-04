@@ -64,7 +64,7 @@ export class WebhookReplayer {
   }
 
   private async pass(signal: AbortSignal): Promise<number> {
-    await this.spool.maintain();
+    await this.spool.maintain().catch(() => this.spool.warn("SpoolDiskError"));
     const entries = await this.spool.entries();
     if (entries.length > 0) {
       this.log.info({ count: entries.length }, "GitHub webhook spool depth");
