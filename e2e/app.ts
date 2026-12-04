@@ -11,6 +11,7 @@ import { test as base, type TestInfo } from "@playwright/test";
 import { z } from "zod";
 import { PaseoHub, type BuiltApplication, type BuiltApplicationOptions } from "./helpers/hub.js";
 import { SourcePaseo } from "./helpers/source-paseo.js";
+import { StaleTabLifecycle } from "./helpers/stale-tab-lifecycle.js";
 import type {
   BrowserDiscordEvent,
   BrowserProviderScenario,
@@ -27,6 +28,8 @@ export const test = base.extend<{
   billing: boolean;
   bootPrimary: boolean;
   providerScenario: BrowserProviderScenario;
+  recordStaleTabLifecycle: boolean;
+  staleTabLifecycle: StaleTabLifecycle | undefined;
 }>({
   // Set with `test.use({ billing: true })` to configure the primary app with the fixture Stripe
   // catalog — the money test in billing-subscription.spec.ts needs a billing-configured instance.
@@ -35,8 +38,28 @@ export const test = base.extend<{
   // Set with `test.use({ bootPrimary: false })` for journeys that start every application they
   // use. Reading a property of `hub.primaryApplication()` then throws instead of booting one.
   bootPrimary: [true, { option: true }],
+  recordStaleTabLifecycle: [false, { option: true }],
+  staleTabLifecycle: async ({ recordStaleTabLifecycle }, provide, testInfo) => {
+    const lifecycle = recordStaleTabLifecycle ? new StaleTabLifecycle() : undefined;
+    try {
+      await provide(lifecycle);
+    } finally {
+      await lifecycle?.settleChildExit();
+      const line = lifecycle?.failureLine(testInfo.status, testInfo.expectedStatus);
+      if (line !== undefined) process.stderr.write(`${line}\n`);
+    }
+  },
   hub: async (
-    { browser, browserName, page, context, billing, bootPrimary, providerScenario },
+    {
+      browser,
+      browserName,
+      page,
+      context,
+      billing,
+      bootPrimary,
+      providerScenario,
+      staleTabLifecycle,
+    },
     provide,
     testInfo,
   ) => {
@@ -53,7 +76,10 @@ export const test = base.extend<{
         };
       });
       const primary = bootPrimary
-        ? await applications.start({ databaseProfile: "fresh", billing, providerScenario })
+        ? await applications.start(
+            { databaseProfile: "fresh", billing, providerScenario },
+            staleTabLifecycle,
+          )
         : absentPrimary();
       await provide(
         new PaseoHub(
@@ -69,6 +95,7 @@ export const test = base.extend<{
         await attachApplicationLogs(testInfo, bootPrimary ? primary : undefined, applications);
       }
     } finally {
+      staleTabLifecycle?.teardownStarted();
       await applications.stop();
     }
   },
@@ -111,11 +138,14 @@ class BuiltApplications {
 
   private readonly sourcePaseos: SourcePaseo[] = [];
 
-  async start(options: BuiltApplicationOptions = {}): Promise<BuiltApplication> {
+  async start(
+    options: BuiltApplicationOptions = {},
+    lifecycle?: StaleTabLifecycle,
+  ): Promise<BuiltApplication> {
     const prepared = await prepareApplication(options);
     const { dataDirectory, portLease, reverseProxyPortLease, tls, origin } = prepared;
-    const { machineKeyFile, environment } = prepared;
-    let server = spawnApplicationServer(environment);
+    let server = spawnApplicationServer(prepared.environment);
+    lifecycle?.watchChild(server);
     let serverPortHandoff = handoffPortWhenRequested(server, portLease);
     const output: string[] = [];
     const proxy =
@@ -147,7 +177,7 @@ class BuiltApplications {
       restart: async () => {
         await stopServer(server);
         await portLease.reacquire();
-        server = spawnApplicationServer(environment);
+        server = spawnApplicationServer(prepared.environment);
         serverPortHandoff = handoffPortWhenRequested(server, portLease);
         application.server = server;
         await serverPortHandoff;
@@ -164,7 +194,8 @@ class BuiltApplications {
     this.running.push(application);
     await serverPortHandoff;
     await serverReady(server, origin, output);
-    application.machineKey = (await readFile(machineKeyFile, "utf8")).trim();
+    lifecycle?.appReady();
+    application.machineKey = (await readFile(prepared.machineKeyFile, "utf8")).trim();
     return application;
   }
 
