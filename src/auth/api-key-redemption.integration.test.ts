@@ -12,7 +12,7 @@ import {
 import type { Database } from "../db/types.js";
 import { OrganizationApiKeys } from "./api-keys.js";
 
-const WAIT_MS = 400;
+const LOCK_WAIT_LIMIT_MS = 10_000;
 
 describe("enrollment token redemption against API-key revocation", () => {
   let postgres: StartedPostgreSqlContainer;
@@ -83,19 +83,64 @@ describe("enrollment token redemption against API-key revocation", () => {
     return result.id;
   }
 
-  async function settlesWithin<T>(work: Promise<T>, ms: number): Promise<boolean> {
-    const timeout = new Promise<false>((resolve) => setTimeout(() => resolve(false), ms));
-    return Promise.race([work.then(() => true as const), timeout]);
+  type HolderTransaction = Parameters<Parameters<typeof holder.transaction>[0]>[0];
+
+  async function backendPid(transaction: HolderTransaction): Promise<number> {
+    const result = await transaction.query<{ pid: number }>(`select pg_backend_pid() as pid`);
+    const row = result.rows[0];
+    assert.ok(row !== undefined);
+    return row.pid;
+  }
+
+  /** True once another backend is blocked on an advisory lock the holder backend owns. */
+  async function waiterBlockedOnHolder(holderPid: number): Promise<boolean> {
+    const result = await holder.query(
+      `select 1
+         from pg_locks waiting
+         join pg_locks owned
+           on owned.locktype = 'advisory' and owned.granted
+          and owned.classid = waiting.classid and owned.objid = waiting.objid
+          and owned.objsubid = waiting.objsubid
+        where waiting.locktype = 'advisory' and not waiting.granted
+          and owned.pid = $1 and waiting.pid <> $1`,
+      [holderPid],
+    );
+    return result.rows.length > 0;
+  }
+
+  async function expectBlockedOnAdvisoryLock<T>(
+    holderPid: number,
+    redemption: Promise<T>,
+  ): Promise<void> {
+    let settled = false;
+    void redemption.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    const deadline = Date.now() + LOCK_WAIT_LIMIT_MS;
+    while (!(await waiterBlockedOnHolder(holderPid))) {
+      assert.ok(Date.now() < deadline, "redemption never waited on the holder's advisory lock");
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(settled, false);
   }
 
   it("waits for a revocation that holds the key lock and then refuses the token", async () => {
     const { verifier } = await keyWithToken();
-    const capturedClock = new Date();
+    const captured = await holder.query<{ at: Date }>(`select clock_timestamp() as at`);
+    const capturedClock = captured.rows[0]?.at;
+    assert.ok(capturedClock instanceof Date);
+    await holder.query(`select pg_sleep(0.01)`);
     let redemption: ReturnType<typeof redeem> | undefined;
     await holder.transaction(async (transaction) => {
+      const started = await transaction.query<{ later: boolean }>(
+        `select now() > $1::timestamptz as later`,
+        [capturedClock],
+      );
+      assert.equal(started.rows[0]?.later, true);
       await keys.revokeForCreator("org", "creator", transaction);
       redemption = redeem(verifier, { now: capturedClock });
-      assert.equal(await settlesWithin(redemption, WAIT_MS), false);
+      await expectBlockedOnAdvisoryLock(await backendPid(transaction), redemption);
     });
     assert.equal(await redemption, undefined);
   });
@@ -106,7 +151,7 @@ describe("enrollment token redemption against API-key revocation", () => {
     await holder.transaction(async (transaction) => {
       await testDatabaseLocks(database).withTxLock(transaction, keyId);
       redemption = redeem(verifier);
-      assert.equal(await settlesWithin(redemption, WAIT_MS), false);
+      await expectBlockedOnAdvisoryLock(await backendPid(transaction), redemption);
     });
     enrolledId(await redemption);
 
