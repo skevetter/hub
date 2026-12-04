@@ -128,6 +128,14 @@ describe("a snapshot read that can be refused", () => {
     expect(await next()).toMatchObject({ status: "success", data: "fresh", refreshFailure: null });
   });
 
+  it("stays locked through a service failure answer that follows a refusal", async () => {
+    const next = player([ok("secret"), refused, serviceFailure, ok("fresh")], true);
+    await next();
+    await next();
+    expect(await next()).toMatchObject({ status: "error", data: undefined, error: "Forbidden" });
+    expect(await next()).toMatchObject({ status: "success", data: "fresh" });
+  });
+
   it("keeps the last answer through a network failure when no refusal came before it", async () => {
     const next = player([ok("secret"), new TypeError("Failed to fetch")], true);
     await next();

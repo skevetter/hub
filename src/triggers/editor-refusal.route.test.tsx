@@ -25,6 +25,8 @@ const state = vi.hoisted(() => ({
       },
   refusal: null as string | null,
   load: vi.fn(),
+  refuse: vi.fn(),
+  save: undefined as undefined | { refuse: (message: string) => void },
 }));
 
 vi.mock("@tanstack/react-start", async (original) => ({
@@ -37,6 +39,13 @@ vi.mock("./functions.js", async (original) => ({
   triggerEditorSnapshot: state.load,
 }));
 
+vi.mock("./save-trigger.js", () => ({
+  useSaveTrigger: (_slug: string, outcome: NonNullable<(typeof state)["save"]>) => {
+    state.save = outcome;
+    return { isPending: false, data: undefined, mutate: () => {} };
+  },
+}));
+
 vi.mock("../projects/context.js", async (original) => ({
   ...(await original<typeof ProjectsContextModule>()),
   useRouteTenant: () => ({ account: { id: "fixture" }, organization: { slug: "acme" } }),
@@ -47,7 +56,7 @@ vi.mock("../queries/index.js", async (original) => ({
   useSnapshotQuery: (options: NonNullable<(typeof state)["options"]>) => {
     state.options = options;
     const refetch = () => {};
-    const refuse = () => {};
+    const refuse = state.refuse;
     if (state.refusal !== null)
       return { status: "error", data: undefined, error: state.refusal, refetch, refuse };
     return {
@@ -74,6 +83,8 @@ describe("trigger editor after the server refuses to authorize it again", () => 
     ShellRoute.options.component = Outlet;
     state.options = undefined;
     state.refusal = null;
+    state.refuse.mockClear();
+    state.save = undefined;
   });
   afterEach(() => {
     if (root === undefined) delete RootRoute.options.component;
@@ -109,6 +120,12 @@ describe("trigger editor after the server refuses to authorize it again", () => 
     assert.equal(options.retry?.(0, REFUSAL), false);
     assert.equal(options.retry?.(0, null), true);
     assert.equal(options.retry?.(2, null), false);
+  });
+
+  it("gives a refused save the editor's own way to withhold its content", async () => {
+    await render();
+    state.save?.refuse("No.");
+    assert.deepEqual(state.refuse.mock.calls, [["No."]]);
   });
 
   it("hands the abort signal to the editor read so leaving a visit cancels it", async () => {
