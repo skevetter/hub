@@ -165,11 +165,7 @@ class BuiltApplications {
       ...(tls === undefined ? {} : { tlsRoot: tls.root }),
       logs: () => output.join(""),
       ...applicationCommands(() => server),
-      query: async (sql, params = []) => {
-        const rows = await deliverCommandForData(server, { type: "database-query", sql, params });
-        if (!Array.isArray(rows)) throw new Error("database query returned invalid rows");
-        return rows as Record<string, unknown>[];
-      },
+      query: (sql, params = []) => queryDatabaseRows(server, sql, params),
       installUnroutedSlackFixture: (input) =>
         deliverCommand(server, { type: "install-unrouted-slack-fixture", ...input }),
       installProviderDispatchFixture: (input) =>
@@ -200,13 +196,8 @@ class BuiltApplications {
   }
 
   async stop(): Promise<void> {
-    await Promise.all(
-      this.sourcePaseos
-        .splice(0)
-        .reverse()
-        .map((source) => source.stop()),
-    );
-    const applications = this.running.splice(0).reverse();
+    await Promise.all(newestFirst(this.sourcePaseos.splice(0)).map((source) => source.stop()));
+    const applications = newestFirst(this.running.splice(0));
     await Promise.all(
       applications.map(async (application) => {
         await stopServer(application.server);
@@ -602,7 +593,7 @@ async function reservePort(): Promise<PortLease> {
       await lease.close();
     } catch (error) {
       await closeServer(server);
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      if (hasErrorCode(error, "EEXIST")) continue;
       throw error;
     }
     let reservation: NetServer | undefined = server;
@@ -626,12 +617,36 @@ async function reservePort(): Promise<PortLease> {
       },
       release: async () => {
         await handoff();
-        await unlink(leasePath).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== "ENOENT") throw error;
+        await unlink(leasePath).catch((error: unknown) => {
+          if (!hasErrorCode(error, "ENOENT")) throw error;
         });
       },
     };
   }
+}
+
+function newestFirst<T>(items: readonly T[]): T[] {
+  return items.reduceRight<T[]>((ordered, item) => {
+    ordered.push(item);
+    return ordered;
+  }, []);
+}
+
+const databaseRowsSchema = z.array(z.record(z.string(), z.unknown()));
+
+async function queryDatabaseRows(
+  server: ChildProcess,
+  sql: string,
+  params: readonly unknown[],
+): Promise<Record<string, unknown>[]> {
+  const rows = await deliverCommandForData(server, { type: "database-query", sql, params });
+  const parsed = databaseRowsSchema.safeParse(rows);
+  if (!parsed.success) throw new Error("database query returned invalid rows");
+  return parsed.data;
+}
+
+function hasErrorCode(error: unknown, code: string): boolean {
+  return error instanceof Error && "code" in error && error.code === code;
 }
 
 function createPortReservationServer(): NetServer {
@@ -653,7 +668,8 @@ async function handoffPortWhenRequested(server: ChildProcess, lease: PortLease):
       void lease.handoff().then(
         () =>
           server.send({ type: "port-handoff-ready" }, (error) => {
-            error === null ? resolve() : reject(error);
+            if (error === null) resolve();
+            else reject(error);
           }),
         reject,
       );

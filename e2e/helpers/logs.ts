@@ -14,6 +14,7 @@ export interface FailureRecord {
 
 const HEADLINE = /^\[[^\]]+\]\s+(?:TRACE|DEBUG|INFO|WARN|ERROR|FATAL):\s*(.*)$/u;
 const ENTRY = /^ {4}(\w+):\s*(.*)$/u;
+const ANSI_SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gu");
 
 /**
  * The records a built Hub wrote, as fields rather than as text.
@@ -30,7 +31,7 @@ export function failureRecords(logs: string): readonly FailureRecord[] {
     const line = lines[index] ?? "";
     const json = parseObject(line);
     if (json !== undefined) {
-      records.push(fromFields(json, String(json["msg"] ?? ""), line));
+      records.push(fromFields(json, messageText(json["msg"]), line));
       continue;
     }
     const headline = HEADLINE.exec(line);
@@ -40,6 +41,15 @@ export function failureRecords(logs: string): readonly FailureRecord[] {
     records.push(fromFields(prettyFields(block), headline[1] ?? "", [line, ...block].join("\n")));
   }
   return records;
+}
+
+function messageText(value: unknown): string {
+  if (typeof value === "string") return value;
+  return value === undefined || value === null ? "" : JSON.stringify(value);
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }
 
 function continuationLines(lines: readonly string[], start: number): string[] {
@@ -53,7 +63,7 @@ export function recordsFor(logs: string, operation: string): readonly FailureRec
 }
 
 export function stripAnsi(logs: string): string {
-  return logs.replace(/\[[0-9;]*m/gu, "");
+  return logs.replace(ANSI_SGR, "");
 }
 
 /**
@@ -91,9 +101,7 @@ function fromFields(
     ...text(fields, "provider"),
     ...text(fields, "failureKind"),
     ...text(fields, "requestId"),
-    ...(typeof diagnostic === "object" && diagnostic !== null
-      ? { diagnostic: diagnostic as Record<string, unknown> }
-      : {}),
+    ...(isObject(diagnostic) ? { diagnostic } : {}),
   };
 }
 
@@ -153,9 +161,7 @@ function parseObject(value: string): Record<string, unknown> | undefined {
   if (!trimmed.startsWith("{")) return undefined;
   try {
     const parsed: unknown = JSON.parse(trimmed);
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : undefined;
+    return isObject(parsed) && !Array.isArray(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }

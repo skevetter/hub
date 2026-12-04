@@ -2,11 +2,7 @@
   "version": 1,
   "files": {
     "e2e/app.ts": {
-      "eslint(no-unused-expressions)": 1,
-      "promise(no-multiple-resolved)": 1,
-      "typescript(no-unsafe-type-assertion)": 3,
-      "typescript(use-unknown-in-catch-callback-variable)": 1,
-      "unicorn(no-array-reverse)": 2
+      "typescript(no-unsafe-type-assertion)": 1
     },
     "e2e/apps.spec.ts": {
       "typescript(no-non-null-assertion)": 1
@@ -20,11 +16,6 @@
     "e2e/helpers/hub.ts": {
       "eslint(max-lines)": 1,
       "typescript(no-non-null-assertion)": 1
-    },
-    "e2e/helpers/logs.ts": {
-      "eslint(no-control-regex)": 1,
-      "typescript(no-base-to-string)": 1,
-      "typescript(no-unsafe-type-assertion)": 2
     },
     "e2e/helpers/projects/assertions.ts": {
       "typescript(no-non-null-assertion)": 1
@@ -40,15 +31,6 @@
     },
     "e2e/reader-cache.spec.ts": {
       "typescript(no-deprecated)": 1
-    },
-    "e2e/sessions.spec.ts": {
-      "eslint(no-shadow)": 1
-    },
-    "e2e/stale-tab.spec.ts": {
-      "typescript(no-unsafe-return)": 2
-    },
-    "e2e/trigger-view.spec.ts": {
-      "typescript(no-unsafe-return)": 1
     },
     "scripts/cd/changed-paths.mjs": {
       "eslint(no-console)": 1,
