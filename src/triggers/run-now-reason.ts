@@ -8,6 +8,7 @@ export type RunNowEligibilityView =
         | "actor_forbidden"
         | "key_actor_required"
         | "invalid_input"
+        | "trigger_filters_rejected"
         | "unverified_email";
     };
 
@@ -16,9 +17,11 @@ const ELIGIBILITY_REASONS = {
     "Run now is unavailable because Hub cannot find this trigger's manual event in its active configuration.",
   actor_forbidden: "Run now is unavailable because this trigger doesn't allow your account.",
   key_actor_required:
-    "Run now is unavailable for a trigger that runs a script. Start it from the API with a key bound to an allowed actor.",
+    "Run now is unavailable for a trigger that runs a script. Scripts run only for an API key bound to an allowed actor.",
   invalid_input:
-    "Run now sends no input, and this trigger has a required input without a default. Start it from the API with that input.",
+    "Run now sends no input, and this trigger has a required input without a default. Give the input a default to allow Run now.",
+  trigger_filters_rejected:
+    "Run now sends no input, so this trigger would run with its default inputs, and those do not match its input filters.",
   unverified_email: "Run now is unavailable until you verify your email.",
 } as const;
 
@@ -55,7 +58,7 @@ export function runNowBlockedReason({
     return "Run now is only for triggers with a manual event. This one starts when its configured event arrives.";
   }
   if (script) {
-    return "Run now is unavailable for a trigger that runs a script. Start it from the API with a key bound to an allowed actor.";
+    return "Run now is unavailable for a trigger that runs a script. Scripts run only for an API key bound to an allowed actor.";
   }
   if (noCallers) return noCallersReason(legacy, canManage);
   if (eligibility === null) return ELIGIBILITY_UNKNOWN;

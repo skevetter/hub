@@ -94,14 +94,16 @@ function triggerYaml(options: {
   script?: boolean;
   scheduled?: boolean;
   required?: boolean;
+  filtered?: boolean;
 }) {
   const event = options.scheduled
     ? "  schedule.tick:\n    recurrence: { start: '2099-01-01T00:00:00', rule: FREQ=DAILY, timezone: UTC }"
-    : `  manual.run:\n    filters: { from_users: [${JSON.stringify(options.actor ?? "*")}] }`;
+    : `  manual.run:\n    filters: { from_users: [${JSON.stringify(options.actor ?? "*")}]${options.filtered ? ", inputs: { mode: prod }" : ""} }`;
   const action = options.script
     ? "  script: printf ok"
     : "  agent: { provider: codex, mode: full-access }\n  prompt: Run it";
-  return `name: manual-task\non:\n${event}\ninputs:\n  count: { type: number${options.required ? ", required: true" : ""} }\nrun:\n  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }\n${action}\n`;
+  const mode = options.filtered ? "\n  mode: { type: string, default: dev }" : "";
+  return `name: manual-task\non:\n${event}\ninputs:\n  count: { type: number${options.required ? ", required: true" : ""} }${mode}\nrun:\n  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }\n${action}\n`;
 }
 
 describe("Run now", () => {
@@ -224,13 +226,19 @@ describe("Run now", () => {
   });
 
   it.each([
-    ["an allowed caller", {}, { eligible: true }],
-    ["a caller outside the allowlist", { actor: "someone-else" }, "actor_forbidden"],
-    ["a script workflow", { actor: "script-key", script: true }, "key_actor_required"],
-    ["a required input without a default", { required: true }, "invalid_input"],
+    ["an allowed caller", {}, { eligible: true }, undefined],
+    ["a caller outside the allowlist", { actor: "someone-else" }, "actor_forbidden", undefined],
+    ["a script workflow", { actor: "script-key", script: true }, "key_actor_required", undefined],
+    ["a required input without a default", { required: true }, "invalid_input", undefined],
+    [
+      "a default that fails the input filters",
+      { filtered: true },
+      "trigger_filters_rejected",
+      "dispatch_conflict",
+    ],
   ] as const)(
     "shows the same Run now outcome as dispatch for %s",
-    async (_label, options, expected) => {
+    async (_label, options, expected, dispatchCode) => {
       const trigger = await save(options);
       const shown = await runNow(trigger.id);
       const result = await run(trigger.id);
@@ -238,7 +246,13 @@ describe("Run now", () => {
         typeof expected === "string" ? { eligible: false, reason: expected } : expected,
       );
       if (typeof expected === "string") {
-        expect(result).toMatchObject({ status: "error", error: { code: expected } });
+        expect(result).toMatchObject({
+          status: "error",
+          error: { code: dispatchCode ?? expected },
+        });
+        expect(await hub.database.listTriggerRunsForProject(trigger.runtimeProjectId, 10)).toEqual(
+          [],
+        );
       } else {
         expect(result).toMatchObject({ status: "ok" });
       }

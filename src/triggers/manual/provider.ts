@@ -77,7 +77,8 @@ export type ManualRunUnavailableReason =
   | "trigger_not_found"
   | "actor_forbidden"
   | "key_actor_required"
-  | "invalid_input";
+  | "invalid_input"
+  | "trigger_filters_rejected";
 
 export type ManualRunEligibility =
   | { eligible: true }
@@ -117,9 +118,11 @@ export function manualRunEligibility(
   try {
     const trigger = resolveManualTrigger(triggers, name, identity);
     const empty = { trigger: name, actor: identity.actor, input: "" };
-    return parseManualInvocation(empty, trigger.inputs).status === "rejected"
-      ? { eligible: false, reason: "invalid_input" }
-      : { eligible: true };
+    const invocation = parseManualInvocation(empty, trigger.inputs);
+    if (invocation.status === "rejected") return { eligible: false, reason: "invalid_input" };
+    return manualInvocationPassesFilters(trigger, invocation)
+      ? { eligible: true }
+      : { eligible: false, reason: "trigger_filters_rejected" };
   } catch (error) {
     const reason = error instanceof ManualRunRejected ? unavailableReason(error.code) : undefined;
     if (reason === undefined) throw error;

@@ -23,10 +23,11 @@ function triggers(
     name?: string;
     users?: string[];
     inputs?: Record<string, unknown>;
+    filterInputs?: Record<string, string>;
     script?: boolean;
   } = {},
 ) {
-  const { name = "deploy", script, inputs } = options;
+  const { name = "deploy", script, inputs, filterInputs } = options;
   const users = options.users ?? (script ? ["member@example.test"] : ["*"]);
   return compileHubConfig({
     environments: [{ name: "runner", kind: "daemon", daemon: "runner", cwd: "/repo" }],
@@ -35,7 +36,10 @@ function triggers(
         name,
         on: "manual.run",
         max_runtime: "1h",
-        filters: { from_users: users },
+        filters: {
+          from_users: users,
+          ...(filterInputs === undefined ? {} : { inputs: filterInputs }),
+        },
         ...(inputs === undefined ? {} : { inputs }),
         steps: [script ? scriptStep : step],
       },
@@ -55,6 +59,8 @@ function eligibility(
 ): ManualRunEligibility {
   return manualRunEligibility(compiled, { trigger, identity });
 }
+
+const modeInput = { mode: { type: "string", default: "dev" } };
 
 describe("manual run eligibility", () => {
   it("accepts a caller on a wildcard or named allowlist", () => {
@@ -102,5 +108,32 @@ describe("manual run eligibility", () => {
     expect(eligibility(triggers({ inputs }), "deploy")).toStrictEqual(
       eligible ? { eligible: true } : { eligible: false, reason: "invalid_input" },
     );
+  });
+
+  it.each([
+    ["a default that fails the input filters", modeInput, { mode: "prod" }, false],
+    ["a default that passes the input filters", modeInput, { mode: "dev" }, true],
+    [
+      "an optional filtered input with no default",
+      { mode: { type: "string" } },
+      { mode: "dev" },
+      false,
+    ],
+  ])(
+    "applies the input filters to an empty invocation with %s",
+    (_label, inputs, filterInputs, eligible) => {
+      expect(eligibility(triggers({ inputs, filterInputs }), "deploy")).toStrictEqual(
+        eligible ? { eligible: true } : { eligible: false, reason: "trigger_filters_rejected" },
+      );
+    },
+  );
+
+  it("reports a required input before the input filters, as dispatch does", () => {
+    const inputs = { ...modeInput, count: { type: "number", required: true } };
+    const compiled = triggers({ inputs, filterInputs: { mode: "prod" } });
+    expect(eligibility(compiled, "deploy")).toStrictEqual({
+      eligible: false,
+      reason: "invalid_input",
+    });
   });
 });

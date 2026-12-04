@@ -23,7 +23,14 @@ const state = vi.hoisted(() => ({
     runNow: null as
       | null
       | { eligible: true }
-      | { eligible: false; reason: "actor_forbidden" | "invalid_input" | "trigger_not_found" },
+      | {
+          eligible: false;
+          reason:
+            | "actor_forbidden"
+            | "invalid_input"
+            | "trigger_filters_rejected"
+            | "trigger_not_found";
+        },
     draft: null as null | { daemon: string; cwd: string },
   },
 }));
@@ -85,7 +92,7 @@ describe("trigger read run action", () => {
     ],
     [
       { enabled: true, runsScript: true },
-      "Run now is unavailable for a trigger that runs a script. Start it from the API with a key bound to an allowed actor.",
+      "Run now is unavailable for a trigger that runs a script. Scripts run only for an API key bound to an allowed actor.",
     ],
     [
       { enabled: true, noCallers: true },
@@ -101,7 +108,11 @@ describe("trigger read run action", () => {
     ],
     [
       { enabled: true, runNow: { eligible: false, reason: "invalid_input" } },
-      "Run now sends no input, and this trigger has a required input without a default. Start it from the API with that input.",
+      "Run now sends no input, and this trigger has a required input without a default. Give the input a default to allow Run now.",
+    ],
+    [
+      { enabled: true, runNow: { eligible: false, reason: "trigger_filters_rejected" } },
+      "Run now sends no input, so this trigger would run with its default inputs, and those do not match its input filters.",
     ],
     [
       { enabled: true, runNow: { eligible: false, reason: "trigger_not_found" } },
