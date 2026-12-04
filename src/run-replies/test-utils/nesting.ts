@@ -178,7 +178,9 @@ export async function checkFenceTrickDocuments({
 
 // The same path and body on three calls, a warm render in time, and a safe reply. The time check
 // uses the faster of the two warm calls: a slow algorithm is slow on both, while a pause from
-// the machine hits one.
+// the machine hits one. The formatter's own 150 ms budget reads a fixed clock in both modes: with
+// the real clock, a pause that crossed it would send one call down the plain-text path and fail
+// the same-path check for a reason that has nothing to do with the algorithm.
 function checkOne(text: string, context: string, timing: boolean): void {
   const reasons = new Set<string>();
   const bodies = new Set<string>();
@@ -188,7 +190,7 @@ function checkOne(text: string, context: string, timing: boolean): void {
     const started = performance.now();
     bodies.add(
       formatRunReply({ text, truncated: false }, [], {
-        ...(timing ? {} : { now: () => 0 }),
+        now: () => 0,
         onFallback: (value) => {
           reason = value;
         },
