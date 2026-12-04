@@ -4500,6 +4500,7 @@ class HubUser {
     if (organizationSlug === undefined) throw new Error("organization slug is unavailable");
     const response = await this.page.goto(`${this.origin}/o/${organizationSlug}/settings/billing`);
     expect(response?.status()).toBe(404);
+    await expect(this.page).toHaveTitle("Page not found - Paseo Hub");
   }
 
   async openPlanDialog(): Promise<void> {

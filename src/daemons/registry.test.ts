@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, it, vi } from "vitest";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
-import type { DaemonRecord } from "../db/types.js";
+import type { DaemonRecord, Database } from "../db/types.js";
 import { classifyFailure } from "../failures/index.js";
 import { HubDaemonHelloSchema } from "../hub/protocol.js";
 import { createLogger } from "../logger.js";
@@ -56,7 +56,7 @@ describe("daemon socket deadlines", () => {
       createdAt: now,
     };
     const stream = new FailureLogStream();
-    const setDaemonPresence = vi.fn(async (): Promise<void> => undefined);
+    const setDaemonPresence = vi.fn<Database["setDaemonPresence"]>(async () => undefined);
     const setDaemonVersion = vi.fn(
       async (_id: string, _version: string | null): Promise<void> => undefined,
     );
@@ -150,7 +150,7 @@ describe("daemon socket deadlines", () => {
   });
 
   it("reports a disconnect once per socket generation and ignores a replaced socket", async () => {
-    const { registry, daemon, socket } = setup(true);
+    const { registry, daemon, socket, setDaemonPresence } = setup(true);
     const disconnected = vi.fn<(record: DaemonRecord) => void>();
     const unsubscribe = registry.onDisconnected(disconnected);
 
@@ -170,7 +170,203 @@ describe("daemon socket deadlines", () => {
     reconnected.emit("close", 1000, Buffer.alloc(0));
     await registry.stop();
     assert.deepEqual(disconnected.mock.calls, [[daemon], [daemon]]);
+    const firstId = z.uuid().parse(setDaemonPresence.mock.calls[0]?.[2]);
+    const secondId = z.uuid().parse(setDaemonPresence.mock.calls[2]?.[2]);
+    assert.notEqual(firstId, secondId);
+    assert.deepEqual(setDaemonPresence.mock.calls, [
+      [daemon.id, "connected", firstId],
+      [daemon.id, "offline", firstId],
+      [daemon.id, "connected", secondId],
+      [daemon.id, "offline", secondId],
+    ]);
     unsubscribe();
+  });
+
+  it("closes the presence a ready socket left behind when its unready replacement drops", async () => {
+    const { registry, daemon, socket, setDaemonPresence } = setup(true);
+    const ready = unopenedSocket();
+    vi.spyOn(ready, "close").mockImplementation(() => undefined);
+    registry.accept(daemon, ready, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
+    const readyId = z.uuid().parse(setDaemonPresence.mock.calls[0]?.[2]);
+
+    const unready = unopenedSocket();
+    registry.accept(daemon, unready);
+    ready.emit("close", 4001, Buffer.alloc(0));
+    unready.emit("close", 1006, Buffer.alloc(0));
+    await registry.stop();
+
+    assert.deepEqual(setDaemonPresence.mock.calls, [
+      [daemon.id, "connected", readyId],
+      [daemon.id, "offline", readyId],
+    ]);
+    socket.emit("close", 1000, Buffer.alloc(0));
+  });
+
+  it("writes a replacement's connected presence only after the replaced socket's write lands", async () => {
+    const { registry, daemon, setDaemonPresence } = setup(true);
+    const firstWrite = Promise.withResolvers<void>();
+    setDaemonPresence.mockReturnValueOnce(firstWrite.promise);
+    const first = unopenedSocket();
+    vi.spyOn(first, "close").mockImplementation(() => undefined);
+    registry.accept(daemon, first, "legacy");
+    const second = unopenedSocket();
+    vi.spyOn(second, "close").mockImplementation(() => undefined);
+    registry.accept(daemon, second, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(setDaemonPresence.mock.calls.length, 1);
+
+    firstWrite.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(
+      setDaemonPresence.mock.calls.map(([, presence]) => presence),
+      ["connected", "connected"],
+    );
+    second.emit("close", 1000, Buffer.alloc(0));
+    await registry.stop();
+  });
+
+  it("keeps presence writes in order when a socket closes before its replacement arrives", async () => {
+    const { registry, daemon, setDaemonPresence } = setup(true);
+    const firstWrite = Promise.withResolvers<void>();
+    setDaemonPresence.mockReturnValueOnce(firstWrite.promise);
+    const first = unopenedSocket();
+    registry.accept(daemon, first, "legacy");
+    first.emit("close", 1006, Buffer.alloc(0));
+    const second = unopenedSocket();
+    vi.spyOn(second, "close").mockImplementation(() => undefined);
+    registry.accept(daemon, second, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(setDaemonPresence.mock.calls.length, 1);
+
+    firstWrite.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    const firstId = z.uuid().parse(setDaemonPresence.mock.calls[0]?.[2]);
+    const secondId = z.uuid().parse(setDaemonPresence.mock.calls[2]?.[2]);
+    assert.deepEqual(setDaemonPresence.mock.calls, [
+      [daemon.id, "connected", firstId],
+      [daemon.id, "offline", firstId],
+      [daemon.id, "connected", secondId],
+    ]);
+    second.emit("close", 1000, Buffer.alloc(0));
+    await registry.stop();
+  });
+
+  it.each([false, true])(
+    "closes the stored id after a failed write acknowledgement (committed: %s)",
+    async (committed) => {
+      const { registry, daemon, setDaemonPresence } = setup(true);
+      const first = unopenedSocket();
+      vi.spyOn(first, "close").mockImplementation(() => undefined);
+      registry.accept(daemon, first, "legacy");
+      await new Promise((resolve) => setImmediate(resolve));
+      let rowOwner: string | undefined = z.uuid().parse(setDaemonPresence.mock.calls[0]?.[2]);
+      setDaemonPresence.mockImplementationOnce(async (_id, _presence, connectionId) => {
+        if (committed) rowOwner = connectionId;
+        throw new Error("acknowledgement lost");
+      });
+      const second = unopenedSocket();
+      registry.accept(daemon, second, "legacy");
+      await new Promise((resolve) => setImmediate(resolve));
+      setDaemonPresence.mockImplementationOnce(async (_id, presence, confirmed, uncertain) => {
+        assert.equal(presence, "offline");
+        if (rowOwner === confirmed || (rowOwner !== undefined && uncertain?.includes(rowOwner))) {
+          rowOwner = undefined;
+        }
+      });
+      second.emit("close", 1000, Buffer.alloc(0));
+      await registry.stop();
+
+      assert.equal(rowOwner, undefined);
+      assert.equal(setDaemonPresence.mock.calls.length, 3);
+    },
+  );
+
+  it("does not run connected handlers for a socket that closed before its write settled", async () => {
+    const { registry, daemon, setDaemonPresence } = setup(true);
+    const write = Promise.withResolvers<void>();
+    setDaemonPresence.mockReturnValueOnce(write.promise);
+    const handler = vi.fn();
+    registry.onConnected(handler);
+    const socket = unopenedSocket();
+    registry.accept(daemon, socket, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(setDaemonPresence.mock.calls.length, 1);
+    socket.emit("close", 1006, Buffer.alloc(0));
+    write.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    await registry.stop();
+
+    assert.equal(handler.mock.calls.length, 0);
+  });
+
+  it("waits for another pending close before surfacing a shutdown write failure", async () => {
+    const { registry, daemon, setDaemonPresence } = setup(true);
+    const first = unopenedSocket();
+    const second = unopenedSocket();
+    registry.accept(daemon, first, "legacy");
+    registry.accept({ ...daemon, id: "second-daemon" }, second, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
+    const pending = Promise.withResolvers<void>();
+    const failure = new Error("offline failed");
+    setDaemonPresence.mockRejectedValueOnce(failure).mockReturnValueOnce(pending.promise);
+    first.emit("close", 1006, Buffer.alloc(0));
+    second.emit("close", 1000, Buffer.alloc(0));
+    let finished = false;
+    const stopping = assert.rejects(registry.stop(), failure).finally(() => {
+      finished = true;
+    });
+    try {
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(finished, false);
+    } finally {
+      pending.resolve();
+      await stopping;
+    }
+  });
+
+  it("forgets a failed close once idle and allows a later successful reconnect", async () => {
+    const { registry, daemon, setDaemonPresence } = setup(true);
+    const first = unopenedSocket();
+    registry.accept(daemon, first, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
+    setDaemonPresence.mockRejectedValueOnce(new Error("offline failed"));
+    first.emit("close", 1006, Buffer.alloc(0));
+    await new Promise((resolve) => setImmediate(resolve));
+    const unready = unopenedSocket();
+    registry.accept(daemon, unready);
+    unready.emit("close", 1006, Buffer.alloc(0));
+    await registry.stop();
+    assert.deepEqual(setDaemonPresence.mock.calls.at(-1), [daemon.id, "offline", undefined]);
+    const second = unopenedSocket();
+    registry.accept(daemon, second, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
+    second.emit("close", 1000, Buffer.alloc(0));
+    await registry.stop();
+    assert.equal(setDaemonPresence.mock.calls.at(-1)?.[1], "offline");
+  });
+
+  it("carries the stored presence id through a chain of unready replacements", async () => {
+    const { registry, daemon, setDaemonPresence } = setup(true);
+    const ready = unopenedSocket();
+    vi.spyOn(ready, "close").mockImplementation(() => undefined);
+    registry.accept(daemon, ready, "legacy");
+    await new Promise((resolve) => setImmediate(resolve));
+    const readyId = z.uuid().parse(setDaemonPresence.mock.calls[0]?.[2]);
+
+    const first = unopenedSocket();
+    vi.spyOn(first, "close").mockImplementation(() => undefined);
+    registry.accept(daemon, first);
+    const second = unopenedSocket();
+    registry.accept(daemon, second);
+    first.emit("close", 4001, Buffer.alloc(0));
+    second.emit("close", 1006, Buffer.alloc(0));
+    await registry.stop();
+
+    assert.deepEqual(setDaemonPresence.mock.calls, [
+      [daemon.id, "connected", readyId],
+      [daemon.id, "offline", readyId],
+    ]);
   });
 
   it("exposes timeline history through the active agent adapter", async () => {
@@ -754,7 +950,7 @@ describe("daemon socket generations", () => {
     daemon.failOfflinePresence(new Error(canary));
     await daemon.disconnectCurrent();
     await vi.waitFor(() => assert.equal(stream.failures().length, 1));
-    await assert.rejects(daemon.stop(), { message: canary });
+    await daemon.stop();
 
     assertOneFailure(stream, {
       operation: "daemon.presence.offline",
