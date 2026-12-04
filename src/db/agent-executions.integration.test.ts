@@ -1830,6 +1830,12 @@ async function workflowQueryPlan(
   }
 }
 
+// The planner needs enough rows to prefer the two indexes over a sequential scan: with 500 daemons
+// it flips to a sequential scan near 1,000 rows. At 5,000 the best other plan costs 2.3 times the
+// BitmapOr plan. Every row also lands in trigger_runs and its indexes, so the seed has to stay well
+// under the pool's 3 second query deadline on a loaded runner.
+const WAKEUP_ROWS = 5_000;
+
 async function seedFutureWakeups(
   { database, execution }: Awaited<ReturnType<typeof executionFixture>>,
   peer: Awaited<ReturnType<typeof createPostgresQueryRuntime>>,
@@ -1847,7 +1853,7 @@ async function seedFutureWakeups(
          configured_trigger_name, status, prompt, deadline_at
        )
        select $1, $2, $3, $4, 'plan-' || i, 'running', '', $5::timestamptz + interval '1 day'
-       from generate_series(1, 20000) i
+       from generate_series(1, $6::int) i
        returning id, configured_trigger_name
      )
      insert into workflow_wakeups (trigger_run_id, available_at, waiting_for_daemon_id)
@@ -1861,6 +1867,7 @@ async function seedFutureWakeups(
       execution.configurationRevisionId,
       event.providerEventReceiptId,
       now,
+      WAKEUP_ROWS,
     ],
   );
   await peer.query("analyze workflow_wakeups");
