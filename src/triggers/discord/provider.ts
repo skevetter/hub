@@ -8,12 +8,12 @@ import type {
 } from "../../attachments/capabilities.js";
 import { reportFailure } from "../../failures/index.js";
 import { agentFailureNotice, missingBillingUrl } from "../failure-notice.js";
-import {
-  type ExternalTrigger,
-  type TriggerContextMaterialization,
-  type TriggerProvider,
-  type TriggerProviderMatch,
-  type TriggerProviderReactionState,
+import type {
+  ExternalTrigger,
+  TriggerContextMaterialization,
+  TriggerProvider,
+  TriggerProviderMatch,
+  TriggerProviderReactionState,
 } from "../index.js";
 import type { DiscordBotClient } from "./bot.js";
 import {

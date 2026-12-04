@@ -22,7 +22,7 @@ test("fields are 44 px on a phone and keep their desktop size above it", async (
   await triggers.open();
 
   await test.step("the list filters, search and page size", async () => {
-    await expectFieldHeights(page, 3);
+    await expectFieldHeights(page, 4);
   });
 
   await triggers.startNew();
@@ -49,15 +49,19 @@ test("fields are 44 px on a phone and keep their desktop size above it", async (
   });
 });
 
+const fieldNames = async (page: Page) => (await fieldSizes(page)).map(({ name }) => name);
+
 async function expectFieldHeights(page: Page, atLeast: number) {
   await page.setViewportSize({ width: 1280, height: 900 });
+  // A page's heading is on screen before its fields are, so measure once they are drawn.
+  await expect.poll(async () => (await fieldNames(page)).length).toBeGreaterThanOrEqual(atLeast);
   const desktop = await fieldSizes(page);
-  expect(desktop.length).toBeGreaterThanOrEqual(atLeast);
   for (const { name, height } of desktop) expect(height, name).toBeLessThanOrEqual(32);
   await page.setViewportSize({ width: 390, height: 844 });
-  const phone = await fieldSizes(page);
-  expect(phone.map(({ name }) => name)).toEqual(desktop.map(({ name }) => name));
-  for (const { name, height } of phone) expect(height, name).toBeGreaterThanOrEqual(44);
+  await expect.poll(() => fieldNames(page)).toEqual(desktop.map(({ name }) => name));
+  for (const { name, height } of await fieldSizes(page)) {
+    expect(height, name).toBeGreaterThanOrEqual(44);
+  }
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 

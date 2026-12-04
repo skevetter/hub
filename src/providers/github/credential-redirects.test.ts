@@ -18,13 +18,19 @@ afterEach(async () => {
   await Promise.all(servers.splice(0).map((server) => server.close()));
 });
 
-async function clientWithRoutes(routes: (redirect: LocalHandler) => Record<string, LocalHandler>) {
+async function clientWithRoutes(
+  routes: (redirect: LocalHandler) => Record<string, LocalHandler>,
+  status = 307,
+  accountType = "Organization",
+) {
   const trap = await startLocalServer(respondOk);
   const github = await startLocalServer(
-    respondByPath(routes(respondRedirect(`${trap.url}/stolen`, 307))),
+    respondByPath(routes(respondRedirect(`${trap.url}/stolen`, status))),
   );
   servers.push(trap, github);
-  const port = new GitHubProviderPort({ installation: githubInstallation(142) });
+  const installation = githubInstallation(142);
+  installation.account["type"] = accountType;
+  const port = new GitHubProviderPort({ installation });
   const client = createGitHubConnectionClient({
     ...port.options(),
     clientSecret: "client-secret-canary",
@@ -71,4 +77,30 @@ describe("GitHub connection client redirects", () => {
 
     assert.equal(trap.requests.length, 0);
   });
+
+  it.each([301, 302, 303, 307, 308])(
+    "does not follow a %s from the authenticated user call",
+    async (status) => {
+      const { client, github, trap } = await clientWithRoutes(
+        (redirect) => ({
+          "/login/oauth/access_token": exchanged,
+          "/user/installations": installationsPage,
+          "/user": redirect,
+        }),
+        status,
+        "User",
+      );
+
+      await assert.rejects(
+        client.verifyUserInstallation(input),
+        (error: unknown) =>
+          error instanceof Error &&
+          error.message.includes("fetch failed") &&
+          !error.message.includes("user-token-canary"),
+      );
+      assert.equal(github.requests.length, 3);
+      assert.equal(github.requests[2]?.headers.authorization, "Bearer user-token-canary");
+      assert.equal(trap.requests.length, 0);
+    },
+  );
 });
