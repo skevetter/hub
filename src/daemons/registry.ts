@@ -107,7 +107,6 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   private generation = 0;
   private stopping = false;
   private readonly revokedDaemons = new Set<string>();
-  private readonly revoking = new Map<string, DaemonCloseInfo | undefined>();
   private readonly usableEpochs = new Map<string, number>();
   private readonly offlineWatches = new OfflineWatches(DAEMON_OFFLINE_WARNING_MS);
 
@@ -202,8 +201,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       this.writeOffline(daemonId, active.connectionId, close),
     );
     void write.catch((error: unknown) => this.report(error, "daemon.presence.offline", daemonId));
-    if (this.revoking.has(daemonId)) this.revoking.set(daemonId, close);
-    else if (!active.quietShutdown && !this.revokedDaemons.has(daemonId)) {
+    if (!active.quietShutdown && !this.revokedDaemons.has(daemonId)) {
       this.offlineWatches.start(daemonId, () => this.warnOffline(daemonId, close));
     }
     for (const handler of this.disconnectedHandlers) {
@@ -290,29 +288,16 @@ export class ActiveDaemonRegistry implements DaemonConnections {
 
   async revoke(daemon: DaemonRecord, persistRevocation: () => Promise<boolean>): Promise<void> {
     const previous = this.active.get(daemon.id);
-    this.revoking.set(daemon.id, undefined);
     this.closeRevokedConnection(daemon.id);
-    try {
-      await persistRevocation();
-    } catch (error) {
-      // The daemon is still enrolled: a close seen meanwhile must warn as usual.
-      this.resumeWarning(daemon.id);
-      throw error;
-    } finally {
-      this.revoking.delete(daemon.id);
-    }
+    // A close seen while this runs keeps its warning if the revocation fails, because the
+    // daemon is still enrolled. Success clears it below.
+    await persistRevocation();
     this.revokedDaemons.add(daemon.id);
     // A reconnect that dropped while the revocation was being persisted may have armed a watch.
     this.offlineWatches.clear(daemon.id);
     // A reconnect could have been admitted while the revocation was being persisted.
     if (this.active.get(daemon.id) !== previous) this.closeRevokedConnection(daemon.id);
     await Promise.all(Array.from(this.revokedHandlers, async (handler) => handler(daemon)));
-  }
-
-  private resumeWarning(daemonId: string): void {
-    const close = this.revoking.get(daemonId);
-    if (close !== undefined)
-      this.offlineWatches.start(daemonId, () => this.warnOffline(daemonId, close));
   }
 
   private closeRevokedConnection(daemonId: string): void {

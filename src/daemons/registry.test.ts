@@ -410,6 +410,48 @@ describe("daemon socket deadlines", () => {
       await registry.stop();
     });
 
+    it("does not revive a close when a replacement connects before the revocation fails", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream } = setup(true);
+      const persisted = Promise.withResolvers<boolean>();
+      const revoking = registry.revoke(daemon, revocationPersisted(persisted.promise));
+      registry.accept(daemon, closableSocket(), "legacy");
+      await vi.advanceTimersByTimeAsync(0);
+      persisted.reject(new Error("revocation not saved"));
+      await assert.rejects(revoking, /revocation not saved/u);
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      assert.equal(offlineWarnings(stream).length, 0);
+      await registry.stop();
+    });
+
+    it("keeps shutdown quiet when a pending revocation fails afterwards", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream } = setup(true);
+      const persisted = Promise.withResolvers<boolean>();
+      const revoking = registry.revoke(daemon, revocationPersisted(persisted.promise));
+      await registry.stop();
+      persisted.reject(new Error("revocation not saved"));
+      await assert.rejects(revoking, /revocation not saved/u);
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      assert.equal(offlineWarnings(stream).length, 0);
+    });
+
+    it("warns once when two overlapping revocations both fail", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream } = setup(true);
+      const first = Promise.withResolvers<boolean>();
+      const second = Promise.withResolvers<boolean>();
+      const one = registry.revoke(daemon, revocationPersisted(first.promise));
+      const two = registry.revoke(daemon, revocationPersisted(second.promise));
+      first.reject(new Error("revocation not saved"));
+      second.reject(new Error("revocation not saved"));
+      await assert.rejects(one, /revocation not saved/u);
+      await assert.rejects(two, /revocation not saved/u);
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      assert.equal(offlineWarnings(stream).length, 1);
+      await registry.stop();
+    });
+
     it("does not warn when the revocation reports the daemon already revoked", async () => {
       vi.useFakeTimers();
       const { registry, daemon, stream } = setup(true);
