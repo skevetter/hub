@@ -104,6 +104,7 @@ jobs:
             ${{ runner.temp }}/built-only/built-only.json
             ${{ runner.temp }}/built-only/built-only.summary.json
             ${{ runner.temp }}/built-only/vitest.log
+            ${{ runner.temp }}/built-only/progress.log
             ${{ runner.temp }}/built-only/vitest.retry-*.log
           retention-days: 7
           if-no-files-found: warn
@@ -165,6 +166,7 @@ jobs:
             ${{ runner.temp }}/shard/shard-${{ matrix.index }}.json
             ${{ runner.temp }}/shard/shard-${{ matrix.index }}.summary.json
             ${{ runner.temp }}/shard/vitest.log
+            ${{ runner.temp }}/shard/progress.log
             ${{ runner.temp }}/shard/vitest.retry-*.log
           retention-days: 7
           if-no-files-found: warn
