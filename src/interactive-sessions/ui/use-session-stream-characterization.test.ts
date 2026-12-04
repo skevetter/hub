@@ -85,6 +85,7 @@ let stop: (() => void) | undefined;
 afterEach(() => {
   stop?.();
   stop = undefined;
+  vi.useRealTimers();
   FakeSource.opened.length = 0;
   vi.unstubAllGlobals();
 });
@@ -240,5 +241,37 @@ describe("first history read", () => {
     await vi.waitFor(() => expect(view().history).toBe("ready"));
     expect(hooks.readHistory).toHaveBeenCalledTimes(1);
     expect(view().reconnecting).toBe(true);
+  });
+
+  it("gives up on a stream that neither opens nor fails and resumes from the history cursor", async () => {
+    vi.useFakeTimers();
+    const { source, view } = await setup();
+    hooks.readHistory.mockResolvedValue(historyOf(["first"]));
+    await vi.advanceTimersByTimeAsync(7999);
+    expect(hooks.readHistory).not.toHaveBeenCalled();
+    expect(source.closed).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(source.closed).toBe(true);
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
+    expect(view().history).toBe("ready");
+    expect(view().reconnecting).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    const retry = FakeSource.opened[1];
+    expect(retry?.url).toContain("after=1%3A1%3Aepoch");
+    retry?.frame("gap", { reason: "behind" });
+    expect(view().missedUpdates).toBe(true);
+  });
+
+  it("does not time out a stream that opened in time", async () => {
+    vi.useFakeTimers();
+    const { source } = await setup();
+    await vi.advanceTimersByTimeAsync(7999);
+    source.dispatchEvent(new Event("open"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(source.closed).toBe(false);
+    expect(FakeSource.opened).toHaveLength(1);
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
   });
 });

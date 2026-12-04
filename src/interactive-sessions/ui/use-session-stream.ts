@@ -29,6 +29,9 @@ type HistoryStatus =
 type Source = EventSource;
 type StreamPosition = NonNullable<ReturnType<typeof parseSessionCursor>>;
 
+// A stream that neither opens nor fails must not hold the first history read back.
+const OPEN_DEADLINE_MS = 8000;
+
 interface LiveView {
   snapshot: SessionSnapshot | null;
   agent: AgentFeed;
@@ -60,6 +63,7 @@ class SessionStream {
   private readonly path: string;
   private source: Source | undefined;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  private openDeadline: ReturnType<typeof setTimeout> | undefined;
   private polling: ReturnType<typeof setInterval> | undefined;
   private lifecycle = 0;
   private active = false;
@@ -104,6 +108,7 @@ class SessionStream {
     this.source?.close();
     this.source = undefined;
     clearTimeout(this.reconnectTimer);
+    clearTimeout(this.openDeadline);
     this.stopPolling();
   }
 
@@ -133,8 +138,16 @@ class SessionStream {
     const initialGap = initial && snapshot.hubSeq > 0 && this.view.agent.cursor === null;
     const live = () => this.active && this.source === source;
 
+    clearTimeout(this.openDeadline);
+    if (!this.historyStarted) {
+      this.openDeadline = setTimeout(() => {
+        if (live()) this.failStream();
+      }, OPEN_DEADLINE_MS);
+    }
+
     source.addEventListener("open", () => {
       if (!live()) return;
+      clearTimeout(this.openDeadline);
       this.failures = 0;
       this.stopPolling();
       this.publish({ reconnecting: false });
@@ -163,13 +176,18 @@ class SessionStream {
         this.unavailable();
         return;
       }
-      this.disconnect();
-      this.failures += 1;
-      // A reconnect resumes from the history cursor, so reading it now cannot leave a gap.
-      this.loadFirstHistory();
-      if (this.failures >= 3) this.startPolling();
-      this.scheduleReconnect(Math.min(1000 * 2 ** (this.failures - 1), 30_000));
+      this.failStream();
     });
+  }
+
+  private failStream() {
+    clearTimeout(this.openDeadline);
+    this.disconnect();
+    this.failures += 1;
+    // A reconnect resumes from the history cursor, so reading it now cannot leave a gap.
+    this.loadFirstHistory();
+    if (this.failures >= 3) this.startPolling();
+    this.scheduleReconnect(Math.min(1000 * 2 ** (this.failures - 1), 30_000));
   }
 
   private listenUpdates(source: Source) {
@@ -267,6 +285,7 @@ class SessionStream {
   }
 
   private disconnect() {
+    clearTimeout(this.openDeadline);
     this.source?.close();
     this.source = undefined;
     this.publish({ reconnecting: true });
