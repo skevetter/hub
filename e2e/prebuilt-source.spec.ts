@@ -11,6 +11,6 @@ test("hands every worker a source tree that was packed before the run", () => {
 
   const packages = process.env["PASEO_E2E_PACKAGES"];
 
-  expect(packages, "global setup must publish the packed source to its workers").toBeTruthy();
-  expect(existsSync(`${packages!}/node_modules/.bin/paseo`)).toBe(true);
+  if (!packages) throw new Error("global setup must publish the packed source to its workers");
+  expect(existsSync(`${packages}/node_modules/.bin/paseo`)).toBe(true);
 });
