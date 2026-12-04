@@ -1,6 +1,7 @@
 import { DaemonAgents, DaemonFrameNotSentError } from "./agents/index.js";
 import { daemonVersionFrom } from "./version.js";
 import { startHeartbeat } from "./heartbeat.js";
+import { HANDSHAKE_CLOSE_CAUSE, startHandshakeDeadline } from "./handshake-deadline.js";
 import { bearer, matchesVerifier, rejectUpgrade } from "./upgrade-auth.js";
 import { OfflineWatches } from "./offline-watches.js";
 import { DaemonTerminals } from "./terminals/index.js";
@@ -70,8 +71,10 @@ interface ActiveSocket {
   acceptedAt: number;
   heartbeatExpired: boolean;
   localCloseReason: string | undefined;
+  closing: boolean;
   quietShutdown: boolean;
   stopHeartbeat: () => void;
+  stopHandshakeDeadline: () => void;
 }
 
 export type DaemonSessionProtocol = "legacy" | "session-v1";
@@ -135,8 +138,14 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     if (previous) closeFromHub(previous, 4001, "replaced");
     socket.on("message", (data) => this.receive(active, readText(data)));
     socket.on("close", (code: number) => this.closed(active, code));
-    if (sessionProtocol === "legacy") this.markReady(active, { version: null });
-    else sendHello(daemon, socket);
+    if (sessionProtocol === "legacy") {
+      this.markReady(active, { version: null });
+      return;
+    }
+    sendHello(daemon, socket);
+    active.stopHandshakeDeadline = startHandshakeDeadline(socket, () =>
+      closeFromHub(active, 4408, HANDSHAKE_CLOSE_CAUSE),
+    );
   }
 
   private reportSocketErrors(daemonId: string, socket: WebSocket): void {
@@ -178,8 +187,10 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       acceptedAt: performance.now(),
       heartbeatExpired: false,
       localCloseReason: undefined,
+      closing: false,
       quietShutdown: false,
       stopHeartbeat: () => undefined,
+      stopHandshakeDeadline: () => undefined,
     };
     active.stopHeartbeat = startHeartbeat(socket, () => {
       active.heartbeatExpired = true;
@@ -190,6 +201,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   private closed(active: ActiveSocket, code: number): void {
     const daemonId = active.daemon.id;
     active.stopHeartbeat();
+    active.stopHandshakeDeadline();
     const close = closeInfo(active, code);
     this.logClose(active, close);
     active.agents.close();
@@ -523,8 +535,10 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   }
 
   private markReady(active: ActiveSocket, info?: { version: string | null }): void {
-    if (active.ready) return;
+    // A frame that was already in flight when Hub started closing must not make the socket usable.
+    if (active.ready || active.closing) return;
     active.ready = true;
+    active.stopHandshakeDeadline();
     this.offlineWatches.clear(active.daemon.id);
     if (isDispatchable(active)) this.bumpUsableEpoch(active.daemon.id);
     const { id } = active.daemon;
@@ -780,6 +794,7 @@ function sendHello(daemon: DaemonRecord, socket: WebSocket): void {
 function closeFromHub(active: ActiveSocket, code: number, reason: string): void {
   // Shutdown stays quiet even when an earlier heartbeat or peer close owns the cause.
   if (reason === SHUTDOWN_CLOSE_CAUSE) active.quietShutdown = true;
+  active.closing = true;
   // A socket the peer is already closing was not closed by Hub.
   if (active.socket.readyState === WebSocket.OPEN) active.localCloseReason ??= reason;
   active.socket.close(code, reason);

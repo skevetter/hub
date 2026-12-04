@@ -51,12 +51,12 @@ describe("daemon socket deadlines", () => {
     vi.spyOn(socket, "terminate").mockImplementation(() => {
       state.current = WebSocket.CLOSED;
     });
-    vi.spyOn(socket, "close").mockImplementation(() => {
+    const close = vi.spyOn(socket, "close").mockImplementation(() => {
       if (state.current !== WebSocket.OPEN) return;
       state.current = WebSocket.CLOSING;
       if (options.closeEmits) socket.emit("close", 1001, Buffer.alloc(0));
     });
-    return { socket, state };
+    return { socket, state, close };
   }
 
   function setup(closeImmediately: boolean) {
@@ -261,6 +261,12 @@ describe("daemon socket deadlines", () => {
       return () => done;
     }
 
+    function connectedWriteCount(write: { mock: { calls: unknown[][] } }): number {
+      let count = 0;
+      for (const call of write.mock.calls) if (call[1] === "connected") count += 1;
+      return count;
+    }
+
     function offlineWarnings(stream: FailureLogStream) {
       return stream
         .records()
@@ -292,6 +298,82 @@ describe("daemon socket deadlines", () => {
       await vi.advanceTimersByTimeAsync(600_000);
       assert.equal(offlineWarnings(stream).length, 2);
       await registry.stop();
+    });
+
+    it("closes a session socket that never sends server info, then warns once", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream, recordDaemonClose } = setup(true);
+      const { socket, close } = openSocket({ closeEmits: false });
+      registry.accept(daemon, socket);
+      await vi.advanceTimersByTimeAsync(29_999);
+      assert.equal(close.mock.calls.length, 0);
+      await vi.advanceTimersByTimeAsync(1);
+      assert.deepEqual(close.mock.calls, [[4408, "handshake timeout"]]);
+
+      socket.emit("close", 1006, Buffer.alloc(0));
+      await vi.advanceTimersByTimeAsync(0);
+      assert.equal(registry.connection(daemon.id), undefined);
+      assert.deepEqual(recordDaemonClose.mock.calls.at(-1)?.[2], {
+        code: 1006,
+        reason: "handshake timeout",
+      });
+      await vi.advanceTimersByTimeAsync(600_000);
+      const [warning] = offlineWarnings(stream);
+      assert.equal(warning?.["closeReason"], "handshake timeout");
+      assert.equal(offlineWarnings(stream).length, 1);
+    });
+
+    it("ignores server info that arrives after the handshake close started", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream, setDaemonPresence } = setup(true);
+      const { socket } = openSocket({ closeEmits: false });
+      registry.accept(daemon, socket);
+      await vi.advanceTimersByTimeAsync(30_000);
+      const connectedWrites = connectedWriteCount(setDaemonPresence);
+      const info = {
+        type: "status",
+        payload: {
+          status: "server_info",
+          serverId: daemon.serverId,
+          permissions: daemon.permissions,
+        },
+      };
+      socket.emit("message", Buffer.from(JSON.stringify({ type: "session", message: info })));
+      await vi.advanceTimersByTimeAsync(0);
+      assert.deepEqual(registry.dispatchableDaemonIds(), []);
+      assert.equal(connectedWriteCount(setDaemonPresence), connectedWrites);
+      socket.emit("close", 1006, Buffer.alloc(0));
+      await vi.advanceTimersByTimeAsync(600_000);
+      assert.equal(offlineWarnings(stream).length, 1);
+    });
+
+    it("keeps a session socket that sends server info in time", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon } = setup(true);
+      const { socket, close } = openSocket({ closeEmits: false });
+      registry.accept(daemon, socket);
+      await vi.advanceTimersByTimeAsync(10_000);
+      const info = {
+        type: "status",
+        payload: {
+          status: "server_info",
+          serverId: daemon.serverId,
+          permissions: daemon.permissions,
+        },
+      };
+      socket.emit("message", Buffer.from(JSON.stringify({ type: "session", message: info })));
+      await vi.advanceTimersByTimeAsync(60_000);
+      assert.equal(close.mock.calls.length, 0);
+      assert.notEqual(registry.connection(daemon.id), undefined);
+    });
+
+    it("does not apply the handshake deadline to a legacy socket", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon } = setup(true);
+      const { socket, close } = openSocket({ closeEmits: false });
+      registry.accept(daemon, socket, "legacy");
+      await vi.advanceTimersByTimeAsync(60_000);
+      assert.equal(close.mock.calls.length, 0);
     });
 
     it("does not warn when the daemon connects within ten minutes", async () => {
