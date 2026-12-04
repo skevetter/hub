@@ -8,11 +8,10 @@ import { describe, it } from "vitest";
 import { z } from "zod";
 import type { OperationAuthenticator, OperationScope } from "../auth/operation-auth.js";
 import { DatabaseUnavailableError } from "../db/errors.js";
-import type { PublicOperations } from "../public-operations/index.js";
+import type { PublicOperations } from "../public-operations/types.js";
 import {
   ConfigurationResourcesSchema,
   SetupResourcesSchema,
-  createPublicApi,
   DispatchedManualRunSchema,
   ReceivedWebhookSchema,
   EnrollmentTokenSchema,
@@ -20,10 +19,11 @@ import {
   ProjectListSchema,
   TriggerListSchema,
   ProblemSchema,
-  publicOperationManifest,
-  publicOpenApiDocument,
   ValidatedConfigurationSchema,
-} from "./index.js";
+} from "./contracts.js";
+import { createPublicApi } from "./index.js";
+import { publicOpenApiDocument } from "./openapi.js";
+import { publicOperationManifest } from "./operation-manifest.js";
 
 const authorization = {
   kind: "apiKey" as const,
