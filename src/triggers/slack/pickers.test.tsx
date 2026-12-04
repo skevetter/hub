@@ -21,7 +21,9 @@ describe("Slack picker helpers", () => {
 
   it("appends IDs without changing existing lines or adding duplicates", () => {
     assert.equal(appendChannel("", "C1"), "C1");
-    assert.equal(appendChannel(" C1 \nC2", "C1"), " C1 \nC2");
+    assert.equal(appendChannel("C1\nC2", "C1"), "C1\nC2");
+    assert.equal(appendChannel(" C1 \nC2", "C1"), "C1\nC2");
+    assert.equal(appendChannel("C2\n\tC1  ", "C1"), "C2\nC1");
     assert.equal(appendChannel("C1\n", "C2"), "C1\nC2");
     assert.equal(appendChannel("C1", "C2"), "C1\nC2");
   });

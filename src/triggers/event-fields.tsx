@@ -17,12 +17,14 @@ export function EventFields({
   onChange,
   connections,
   organizationSlug,
+  discoverChoices,
 }: {
   value: TriggerFormValue;
   errors: TriggerFieldErrors;
   onChange: (value: TriggerFormValue) => void;
   connections: TriggerSnapshot["connections"];
   organizationSlug: string;
+  discoverChoices: boolean;
 }) {
   const sharedRecurrence = sharedYamlField(value, "recurrence");
   const connection = connections.find(
@@ -47,7 +49,7 @@ export function EventFields({
         </fieldset>
       ) : null}
       <QualifierFields value={value} errors={errors} onChange={onChange} />
-      {value.event === "slack.mention" ? (
+      {value.event === "slack.mention" && discoverChoices ? (
         <SlackPickers
           key={`${organizationSlug}:${connection?.id}:${pickersEnabled}`}
           organizationSlug={organizationSlug}

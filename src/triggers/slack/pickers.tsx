@@ -28,7 +28,12 @@ function useChoices(organizationSlug: string, connectionId: string | undefined) 
 }
 
 export function appendChannel(current: string, id: string) {
-  if (current.split("\n").some((item) => item.trim() === id)) return current;
+  const lines = current.split("\n");
+  const existing = lines.findIndex((item) => item.trim() === id);
+  if (existing !== -1) {
+    // Saved filters compare channel IDs exactly, so padding around an ID would never match.
+    return lines.map((item, index) => (index === existing ? id : item)).join("\n");
+  }
   return current.trim() === "" ? id : `${current}${current.endsWith("\n") ? "" : "\n"}${id}`;
 }
 
