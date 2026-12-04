@@ -22,6 +22,7 @@ import {
   triggerWebhookKeyRevealSchema,
 } from "./api-key-contract.js";
 import { createDatabase } from "../db/pg.js";
+import { withApiKeySerialization } from "../db/api-key-serialization.js";
 import type { Locks } from "../db/runtime/locks/index.js";
 import { OrganizationTriggerStore } from "../triggers/store.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
@@ -571,6 +572,94 @@ run:
       }
     });
 
+    const keyOperations: Array<[string, string, (id: string) => Record<string, unknown>]> = [
+      ["revoking a key", "/api/auth/paseo/revoke-api-key", (id) => ({ id })],
+      [
+        "revoking a trigger key",
+        revokeTriggerWebhookKeyPath,
+        (id) => ({ id, triggerName: "signed-trigger" }),
+      ],
+      [
+        "rotating a signing secret",
+        "/api/auth/paseo/rotate-api-key-signing-secret",
+        (id) => ({ id, expectedCurrentVersionId: randomUUID() }),
+      ],
+      [
+        "retiring a signing secret",
+        "/api/auth/paseo/retire-api-key-signing-secret",
+        (id) => ({ id, expectedPreviousVersionId: randomUUID() }),
+      ],
+    ];
+
+    it.each(keyOperations)(
+      "refuses a member before the key queue when %s",
+      async (_name, path, body) => {
+        await joinIdentityB("member");
+        const keyId = randomUUID();
+        const held = Promise.withResolvers<void>();
+        const holder = holdKeyQueue(keyId, held.promise);
+        try {
+          const refused = await Promise.race([
+            browserRequest(path, body(keyId), auth, "identity-b"),
+            new Promise<"queued">((resolve) => setTimeout(resolve, 2_000, "queued")),
+          ]);
+          if (refused === "queued") assert.fail("a member waited in the key queue");
+          assert.equal(refused.status, 403);
+        } finally {
+          held.resolve();
+          await holder;
+          await leaveIdentityB();
+        }
+      },
+      10_000,
+    );
+
+    /** Changes the member after the request read its role and before the role is locked. */
+    async function revokeWhileMemberChanges(statement: string): Promise<Response> {
+      await joinIdentityB("member");
+      let changed = false;
+      const changingLocks: Locks = {
+        withLock: (key, work) => locks.withLock(key, work),
+        tryTxLock: (transaction, key) => locks.tryTxLock(transaction, key),
+        async withTxLock(transaction, key) {
+          if (key === "paseo-organization-membership:identity-b" && !changed) {
+            changed = true;
+            await transaction.query(statement, [readOnly]);
+          }
+          return locks.withTxLock(transaction, key);
+        },
+      };
+      const racing = createTestAuth(signingSettings, changingLocks);
+      try {
+        const response = await browserRequest(
+          "/api/auth/paseo/revoke-api-key",
+          { id: randomUUID() },
+          racing,
+          "identity-b",
+        );
+        assert.equal(changed, true);
+        return response;
+      } finally {
+        await racing.close();
+        await leaveIdentityB();
+      }
+    }
+
+    it("waits for a promotion in flight before refusing a member", async () => {
+      const response = await revokeWhileMemberChanges(
+        `update member set role = 'admin' where id = $1`,
+      );
+      assert.deepEqual(
+        [response.status, await response.json()],
+        [404, { error: "api_key_unavailable" }],
+      );
+    });
+
+    it("refuses a member removed in flight like any other member", async () => {
+      const response = await revokeWhileMemberChanges(`delete from member where id = $1`);
+      assert.deepEqual([response.status, await response.json()], [403, { error: "forbidden" }]);
+    });
+
     async function refusalsFor(slug: string): Promise<unknown[]> {
       const list = await browserRequest("/api/auth/paseo/api-keys", undefined, auth, slug);
       const revoke = await browserRequest(
@@ -943,6 +1032,304 @@ run:
     assert.deepEqual(await lastUsed(), refreshed);
   });
 
+  describe("enrollment issuance racing a key operation", () => {
+    interface KeyOperation {
+      keyId: string;
+      path: string;
+      body: Record<string, unknown>;
+      issuedAfter: boolean;
+    }
+
+    async function enrollmentKey(): Promise<string> {
+      const keys = auth.apiKeys;
+      assert.ok(keys);
+      const created = await keys.create({
+        organizationId: "identity-a",
+        createdByUserId: "identity-owner-a",
+        name: `race-${randomUUID()}`,
+        scopes: ["daemons:enroll"],
+      });
+      return created.summary.id;
+    }
+
+    async function signedKey() {
+      const issued = await browserRequest(
+        "/api/auth/paseo/api-keys",
+        signedKeyInput("Race signer"),
+      );
+      assert.equal(issued.status, 201, await issued.clone().text());
+      return signedKeyResponseSchema.parse(await issued.json()).key;
+    }
+
+    const operations: Array<[string, () => Promise<KeyOperation>]> = [
+      [
+        "revoking one key",
+        async () => {
+          const keyId = await enrollmentKey();
+          return {
+            keyId,
+            path: "/api/auth/paseo/revoke-api-key",
+            body: { id: keyId },
+            issuedAfter: false,
+          };
+        },
+      ],
+      [
+        "revoking a trigger key",
+        async () => {
+          const keyId = (await issueTriggerKey()).summary.id;
+          return {
+            keyId,
+            path: revokeTriggerWebhookKeyPath,
+            body: { id: keyId, triggerName: "signed-trigger" },
+            issuedAfter: false,
+          };
+        },
+      ],
+      [
+        "rotating a signing secret",
+        async () => {
+          const key = await signedKey();
+          return {
+            keyId: key.id,
+            path: "/api/auth/paseo/rotate-api-key-signing-secret",
+            body: { id: key.id, expectedCurrentVersionId: key.authentication.currentVersionId },
+            issuedAfter: true,
+          };
+        },
+      ],
+      [
+        "retiring a previous signing secret",
+        async () => {
+          const key = await signedKey();
+          const rotated = await browserRequest("/api/auth/paseo/rotate-api-key-signing-secret", {
+            id: key.id,
+            expectedCurrentVersionId: key.authentication.currentVersionId,
+          });
+          assert.equal(rotated.status, 200);
+          return {
+            keyId: key.id,
+            path: "/api/auth/paseo/retire-api-key-signing-secret",
+            body: { id: key.id, expectedPreviousVersionId: key.authentication.currentVersionId },
+            issuedAfter: true,
+          };
+        },
+      ],
+    ];
+
+    it.each(operations)(
+      "finishes both while %s",
+      async (_name, prepare) => {
+        const operation = await prepare();
+        const reachedMembershipLock = Promise.withResolvers<void>();
+        const openMembershipLock = Promise.withResolvers<void>();
+        const pausedLocks: Locks = {
+          withLock: (key, work) => locks.withLock(key, work),
+          tryTxLock: (transaction, key) => locks.tryTxLock(transaction, key),
+          async withTxLock(transaction, key) {
+            if (key === "paseo-organization-membership:identity-a") {
+              reachedMembershipLock.resolve();
+              await openMembershipLock.promise;
+            }
+            return locks.withTxLock(transaction, key);
+          },
+        };
+        const racing = createTestAuth(signingSettings, pausedLocks);
+        try {
+          const request = browserRequest(operation.path, operation.body, racing);
+          await reachedMembershipLock.promise;
+          const issue = createDatabase(runtime, locks).issueEnrollmentToken({
+            id: randomUUID(),
+            verifier: `race-${randomUUID()}`,
+            organizationId: "identity-a",
+            issuedByApiKeyId: operation.keyId,
+            expiresAt: new Date(Date.now() + 60_000),
+            consumedAt: null,
+          });
+          openMembershipLock.resolve();
+          const settled = await Promise.race([
+            Promise.all([request, issue]),
+            new Promise<"deadlock">((resolve) => setTimeout(resolve, 5_000, "deadlock")),
+          ]);
+          if (settled === "deadlock")
+            assert.fail("the key operation and issuance wait on each other");
+          const [response, issued] = settled;
+          assert.equal(response.status, 200, await response.clone().text());
+          assert.equal(issued, operation.issuedAfter);
+        } finally {
+          openMembershipLock.resolve();
+          await racing.close();
+        }
+      },
+      15_000,
+    );
+  });
+
+  describe("revoking an enrollment token issuer", () => {
+    async function cliCredential(): Promise<{ id: string; userId: string }> {
+      const userId = `cli-user-${randomUUID()}`;
+      await runtime.query(
+        `insert into "user" (id, name, email, email_verified) values ($1, 'CLI user', $2, true)`,
+        [userId, `${userId}@example.test`],
+      );
+      await runtime.query(
+        `insert into member (id, organization_id, user_id, role) values ($1, 'identity-a', $2, 'admin')`,
+        [randomUUID(), userId],
+      );
+      const id = randomUUID();
+      await runtime.query(
+        `insert into organization_cli_credentials
+           (id, organization_id, prefix, verifier, created_by_user_id)
+         values ($1, 'identity-a', $2, $3, $4)`,
+        [id, `paseo_cli_${id.slice(0, 12)}`, verifier(id), userId],
+      );
+      return { id, userId };
+    }
+
+    type Issuer = { issuedByCliCredentialId: string } | { issuedByApiKeyId: string };
+
+    interface RevocationCase {
+      issuer: Issuer;
+      otherIssuer: Issuer;
+      revoke: () => Promise<unknown>;
+    }
+
+    async function enrollmentToken(issuer: Issuer): Promise<string> {
+      const id = randomUUID();
+      const issued = await createDatabase(runtime, locks).issueEnrollmentToken({
+        id,
+        verifier: `issued-token-${id}`,
+        organizationId: "identity-a",
+        ...issuer,
+        expiresAt: new Date(Date.now() + 3_600_000),
+        consumedAt: null,
+      });
+      assert.equal(issued, true);
+      return id;
+    }
+
+    /** A token that names the issuer but belongs to another organization. */
+    async function foreignOrganizationToken(issuer: Issuer): Promise<string> {
+      const id = randomUUID();
+      const column =
+        "issuedByCliCredentialId" in issuer
+          ? "issued_by_cli_credential_id"
+          : "issued_by_api_key_id";
+      await runtime.query(
+        `insert into daemon_enrollment_tokens (id, verifier, organization_id, ${column}, expires_at)
+         values ($1, $2, 'identity-b', $3, now() + interval '1 hour')`,
+        [id, `issued-token-${id}`, Object.values(issuer)[0]],
+      );
+      return id;
+    }
+
+    async function redeem(tokenId: string, now: Date): Promise<boolean> {
+      const enrolled = await createDatabase(runtime, locks).enrollDaemon({
+        daemonId: randomUUID(),
+        idempotencyKey: randomUUID(),
+        tokenVerifier: `issued-token-${tokenId}`,
+        serverId: randomUUID(),
+        daemonPublicKey: "test-public-key",
+        credentialVerifier: "test-credential-verifier",
+        permissions: ["hub.execute"],
+        now,
+      });
+      return enrolled !== undefined;
+    }
+
+    async function expired(tokenId: string): Promise<boolean> {
+      const result = await runtime.query<{ expired: boolean }>(
+        `select expires_at <= clock_timestamp() as expired from daemon_enrollment_tokens where id = $1`,
+        [tokenId],
+      );
+      return result.rows[0]?.expired === true;
+    }
+
+    function credentials() {
+      const found = auth.cliCredentials;
+      assert.ok(found);
+      return found;
+    }
+
+    async function enrollmentKeyId(): Promise<string> {
+      const keys = auth.apiKeys;
+      assert.ok(keys);
+      const created = await keys.create({
+        organizationId: "identity-a",
+        createdByUserId: "identity-owner-a",
+        name: `expiry-${randomUUID()}`,
+        scopes: ["daemons:enroll"],
+      });
+      return created.summary.id;
+    }
+
+    const revocations: Array<[string, () => Promise<RevocationCase>]> = [
+      [
+        "one credential",
+        async () => {
+          const [credential, other] = [await cliCredential(), await cliCredential()];
+          return {
+            issuer: { issuedByCliCredentialId: credential.id },
+            otherIssuer: { issuedByCliCredentialId: other.id },
+            revoke: () => credentials().revoke("identity-a", credential.id),
+          };
+        },
+      ],
+      [
+        "every credential of a demoted member",
+        async () => {
+          const [credential, other] = [await cliCredential(), await cliCredential()];
+          return {
+            issuer: { issuedByCliCredentialId: credential.id },
+            otherIssuer: { issuedByCliCredentialId: other.id },
+            revoke: () => credentials().revokeForMember("identity-a", credential.userId, runtime),
+          };
+        },
+      ],
+      [
+        "an API key",
+        async () => {
+          const [keyId, otherKeyId] = [await enrollmentKeyId(), await enrollmentKeyId()];
+          const keys = auth.apiKeys;
+          assert.ok(keys);
+          return {
+            issuer: { issuedByApiKeyId: keyId },
+            otherIssuer: { issuedByApiKeyId: otherKeyId },
+            revoke: () => keys.revoke("identity-a", keyId),
+          };
+        },
+      ],
+    ];
+
+    it.each(revocations)(
+      "makes unconsumed enrollment tokens unredeemable when revoking %s",
+      async (_name, prepare) => {
+        const { issuer, otherIssuer, revoke } = await prepare();
+        const pending = await enrollmentToken(issuer);
+        const consumed = await enrollmentToken(issuer);
+        const otherPending = await enrollmentToken(otherIssuer);
+        const foreign = await foreignOrganizationToken(issuer);
+        await runtime.query(
+          `update daemon_enrollment_tokens set consumed_at = now() where id = $1`,
+          [consumed],
+        );
+
+        const laggingClock = new Date(Date.now() - 60_000);
+
+        await revoke();
+
+        assert.equal(await expired(pending), true);
+        assert.equal(await expired(consumed), false);
+        assert.equal(await expired(otherPending), false);
+        assert.equal(await expired(foreign), false);
+        // A redemption timestamp from before the revocation, or from a lagging Hub clock, must
+        // not revive the token.
+        assert.equal(await redeem(otherPending, laggingClock), true);
+        assert.equal(await redeem(pending, laggingClock), false);
+      },
+    );
+  });
+
   function signedKeyInput(name: string) {
     return {
       name,
@@ -952,10 +1339,13 @@ run:
     };
   }
 
-  function createTestAuth(webhookSigning: WebhookSigningSettings): AuthServer {
+  function createTestAuth(
+    webhookSigning: WebhookSigningSettings,
+    authLocks: Locks = locks,
+  ): AuthServer {
     return createAuthServer({
       database: runtime,
-      locks,
+      locks: authLocks,
       entitlements: createUnlimitedEntitlementsService(),
       secret: "webhook-key-test-auth-secret-at-least-32-characters",
       baseURL: ORIGIN,
@@ -988,6 +1378,10 @@ run:
     );
   }
 });
+
+function holdKeyQueue(keyId: string, release: Promise<void>): Promise<void> {
+  return withApiKeySerialization(keyId, () => release);
+}
 
 async function expectKeyError(response: Response, status: number, error: string) {
   assert.equal(response.status, status, await response.clone().text());

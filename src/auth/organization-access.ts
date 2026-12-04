@@ -11,6 +11,7 @@ import { reportFailure } from "../failures/index.js";
 import type { ApiKeySummary, CreatedTriggerWebhookKey, OrganizationApiKeys } from "./api-keys.js";
 import { SigningRequestError } from "./webhook-secret-store.js";
 import { logger } from "../logger.js";
+import { withApiKeySerialization } from "../db/api-key-serialization.js";
 import type { OrganizationCliCredentials } from "./cli-credentials.js";
 import {
   apiKeyCreateSchema,
@@ -510,8 +511,11 @@ export class OrganizationAccess {
       triggerWebhookKeyRevokeSchema,
     );
     const access = await this.requireRouteAccess(session, organizationSlug);
-    const revoked = await this.withApiKeyManager(access, (client) =>
-      this.options.apiKeys.revokeTriggerWebhookKey(access.organization.id, input, client),
+    const revoked = await this.withApiKeyManager(
+      access,
+      (client) =>
+        this.options.apiKeys.revokeTriggerWebhookKey(access.organization.id, input, client),
+      input.id,
     );
     if (!revoked) throw new ProductRequestError(404, "api_key_unavailable");
     return Response.json({ revoked: true });
@@ -525,8 +529,10 @@ export class OrganizationAccess {
     );
     const access = await this.requireRouteAccess(session, organizationSlug);
     const organizationId = access.organization.id;
-    const rotated = await this.withApiKeyManager(access, (client) =>
-      this.options.apiKeys.signing.rotate(client, organizationId, input),
+    const rotated = await this.withApiKeyManager(
+      access,
+      (client) => this.options.apiKeys.signing.rotate(client, organizationId, input),
+      input.id,
     );
     logger.info({
       event: "webhook_signing.rotated",
@@ -548,8 +554,10 @@ export class OrganizationAccess {
     );
     const access = await this.requireRouteAccess(session, organizationSlug);
     const organizationId = access.organization.id;
-    await this.withApiKeyManager(access, (client) =>
-      this.options.apiKeys.signing.retire(client, organizationId, input),
+    await this.withApiKeyManager(
+      access,
+      (client) => this.options.apiKeys.signing.retire(client, organizationId, input),
+      input.id,
     );
     logger.info({
       event: "webhook_signing.previous_retired",
@@ -566,11 +574,15 @@ export class OrganizationAccess {
     const { organizationSlug, input } = await parseOrganizationBody(request, apiKeyIdBody);
     const access = await this.requireRouteAccess(session, organizationSlug);
     const organizationId = access.organization.id;
-    await this.withApiKeyManager(access, async (client) => {
-      if (!(await this.options.apiKeys.revoke(organizationId, input.id, client))) {
-        throw new ProductRequestError(404, "api_key_unavailable");
-      }
-    });
+    await this.withApiKeyManager(
+      access,
+      async (client) => {
+        if (!(await this.options.apiKeys.revoke(organizationId, input.id, client))) {
+          throw new ProductRequestError(404, "api_key_unavailable");
+        }
+      },
+      input.id,
+    );
     logger.info({
       event: "api_key.revoked",
       organizationId,
@@ -580,7 +592,36 @@ export class OrganizationAccess {
     return Response.json({ revoked: true });
   }
 
-  private withApiKeyManager<T>(
+  /** Pass `serializedKeyId` for an operation on one existing key: its queue is taken before the
+   * transaction opens, the same order enrollment issuance uses. */
+  private async withApiKeyManager<T>(
+    access: OrganizationAccessValue,
+    operation: (client: TransactionHandle) => Promise<T>,
+    serializedKeyId?: string,
+  ): Promise<T> {
+    const run = () => this.inManagerTransaction(access, operation);
+    if (serializedKeyId === undefined) return run();
+    // Keeps a member from holding a key's queue. The role is confirmed under the membership lock
+    // first, because a promotion in flight is not visible to the unlocked read behind `access`.
+    if (!access.capabilities.manageResources) await this.confirmNonManager(access);
+    return withApiKeySerialization(serializedKeyId, run);
+  }
+
+  private confirmNonManager(access: OrganizationAccessValue): Promise<void> {
+    return this.options.pool.transaction(async (client) => {
+      await lockOrganizationMembershipTransitions(
+        this.options.locks,
+        client,
+        access.organization.id,
+      );
+      const role = await findActorRole(client, access);
+      if (role === undefined || !capabilitiesFor(role).manageResources) {
+        throw new ProductRequestError(403, "forbidden");
+      }
+    });
+  }
+
+  private inManagerTransaction<T>(
     access: OrganizationAccessValue,
     operation: (client: TransactionHandle) => Promise<T>,
   ): Promise<T> {
@@ -1210,16 +1251,23 @@ async function targetMember(
   return result.rows[0];
 }
 
-async function currentActorRole(
+async function findActorRole(
   client: QueryHandle,
   access: OrganizationAccessValue,
-): Promise<OrganizationRole> {
+): Promise<OrganizationRole | undefined> {
   const result = await client.query<{ role: string }>(
     `select role from member
      where id = $1 and user_id = $2 and organization_id = $3`,
     [access.membership.id, access.account.id, access.organization.id],
   );
-  const role = parseOrganizationRole(result.rows[0]?.role ?? "");
+  return parseOrganizationRole(result.rows[0]?.role ?? "");
+}
+
+async function currentActorRole(
+  client: QueryHandle,
+  access: OrganizationAccessValue,
+): Promise<OrganizationRole> {
+  const role = await findActorRole(client, access);
   if (role === undefined) throw new ProductRequestError(403, "organization_required");
   return role;
 }

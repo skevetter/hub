@@ -347,6 +347,11 @@ export class OrganizationApiKeys {
     return result.rows.map(summary);
   }
 
+  /**
+   * A caller that passes `transactionClient` must already hold this key's queue
+   * (`withApiKeySerialization`) from before it opened that transaction. Queueing inside the
+   * transaction is the reverse of enrollment issuance and can wait on it forever.
+   */
   async revoke(
     organizationId: string,
     id: string,
@@ -518,7 +523,7 @@ async function revokeWithClient(
   await client.query("delete from organization_webhook_secrets where api_key_id = $1", [id]);
   await client.query(
     `update daemon_enrollment_tokens
-     set expires_at = least(expires_at, now())
+     set expires_at = to_timestamp(0)
      where issued_by_api_key_id = $1 and organization_id = $2 and consumed_at is null`,
     [id, organizationId],
   );

@@ -9,8 +9,9 @@ import {
   testDatabaseLocks,
   testDatabaseRuntime,
 } from "../db/test-utils/runtime.js";
-import type { Database } from "../db/types.js";
+import type { Database, EnrollDaemonInput } from "../db/types.js";
 import { createAuthServer, type AuthServer } from "./server.js";
+import type { OrganizationCliCredentials } from "./cli-credentials.js";
 import type { ApiKeyScope } from "./api-key-contract.js";
 import { composeEntitlements, type ComposedEntitlements } from "./entitlements.js";
 import { z } from "zod";
@@ -306,7 +307,7 @@ describe("organization API-key boundary", () => {
         ]);
         const issueOperation = database.issueEnrollmentToken({
           id: issuedTokenId,
-          verifier: `race-accepted-${randomUUID()}`,
+          verifier: `race-accepted-${issuedTokenId}`,
           organizationId: "organization-a",
           issuedByApiKeyId: issuedFirst.summary.id,
           expiresAt: new Date(Date.now() + 60_000),
@@ -318,20 +319,77 @@ describe("organization API-key boundary", () => {
       });
       assert.equal(await acceptedIssue, true);
       assert.equal(await revokeAfterIssue, true);
-      const token = await client.query<{ expired: boolean; expired_at_revocation: boolean }>(
-        `select token.expires_at <= clock_timestamp() as expired,
-                token.expires_at = keys.revoked_at as expired_at_revocation
-         from daemon_enrollment_tokens token
-         join organization_api_keys keys on keys.id = token.issued_by_api_key_id
-         where token.id = $1`,
+      const token = await client.query<{ expired: boolean }>(
+        `select expires_at <= clock_timestamp() as expired
+         from daemon_enrollment_tokens where id = $1`,
         [issuedTokenId],
       );
-      assert.deepEqual(token.rows, [{ expired: true, expired_at_revocation: true }]);
+      assert.deepEqual(token.rows, [{ expired: true }]);
+      assert.equal(
+        await database.enrollDaemon(enrollmentRedemption(`race-accepted-${issuedTokenId}`)),
+        undefined,
+      );
     } finally {
       await client.close();
       await database.close();
     }
   });
+
+  it.each(["one credential", "every credential of a member"] as const)(
+    "expires a token that issuance commits while revoking %s waits for the credential row",
+    async (scope) => {
+      const database = await createDatabase(databaseUrl);
+      const client = await createPostgresQueryRuntime(databaseUrl);
+      const runtime = testDatabaseRuntime(authDatabase);
+      const credentials = auth.cliCredentials;
+      assert.ok(credentials);
+
+      try {
+        const userId = `cli-race-${randomUUID()}`;
+        const credentialId = randomUUID();
+        const tokenId = randomUUID();
+        await client.query(
+          `insert into "user" (id, name, email, email_verified) values ($1, 'CLI race', $2, true)`,
+          [userId, `${userId}@example.test`],
+        );
+        await client.query(
+          `insert into member (id, organization_id, user_id, role) values ($1, 'organization-a', $2, 'admin')`,
+          [randomUUID(), userId],
+        );
+        await client.query(
+          `insert into organization_cli_credentials
+             (id, organization_id, prefix, verifier, created_by_user_id)
+           values ($1, 'organization-a', $2, $3, $4)`,
+          [credentialId, `paseo_cli_${credentialId.slice(0, 12)}`, randomUUID(), userId],
+        );
+
+        const { issued, revoked } = await holdRowWhileRacing({
+          client,
+          database,
+          runtime,
+          credentials,
+          scope,
+          ids: { credentialId, userId, tokenId },
+        });
+        assert.equal(await issued, true);
+        await revoked;
+        const token = await client.query<{ expired: boolean }>(
+          `select expires_at <= clock_timestamp() as expired
+           from daemon_enrollment_tokens where id = $1`,
+          [tokenId],
+        );
+        assert.deepEqual(token.rows, [{ expired: true }]);
+        assert.equal(
+          await database.enrollDaemon(enrollmentRedemption(`cli-race-${tokenId}`)),
+          undefined,
+        );
+      } finally {
+        await client.close();
+        await database.close();
+      }
+    },
+    30_000,
+  );
 
   it("denies API-key management at the HTTP boundary for organization members", async () => {
     const email = `member-${randomUUID()}@example.test`;
@@ -532,6 +590,73 @@ describe("organization API-key boundary", () => {
     });
   }
 });
+
+/** Waits until `count` statements are blocked on a lock while touching a CLI credential row. */
+async function waitForCredentialRowWaiters(
+  client: Awaited<ReturnType<typeof createPostgresQueryRuntime>>,
+  count: number,
+): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const result = await client.query<{ waiting: number }>(
+      `select count(*)::int as waiting from pg_stat_activity
+       where wait_event_type = 'Lock' and query ilike '%organization_cli_credentials%'`,
+    );
+    if ((result.rows[0]?.waiting ?? 0) >= count) return;
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`fewer than ${count} statements are waiting on the credential row`);
+}
+
+/** A redemption whose timestamp was taken a minute before the revocation. */
+function enrollmentRedemption(tokenVerifier: string): EnrollDaemonInput {
+  return {
+    daemonId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    tokenVerifier,
+    serverId: randomUUID(),
+    daemonPublicKey: "test-public-key",
+    credentialVerifier: "test-credential-verifier",
+    permissions: ["hub.execute"],
+    now: new Date(Date.now() - 60_000),
+  };
+}
+
+type RaceClient = Awaited<ReturnType<typeof createPostgresQueryRuntime>>;
+
+/** Issues an enrollment token and starts a revocation while a third transaction holds the
+ * credential row, so both statements wait on it and commit in queue order once it is released. */
+async function holdRowWhileRacing(race: {
+  client: RaceClient;
+  database: Database;
+  runtime: ReturnType<typeof testDatabaseRuntime>;
+  credentials: OrganizationCliCredentials;
+  scope: "one credential" | "every credential of a member";
+  ids: { credentialId: string; userId: string; tokenId: string };
+}): Promise<{ issued: Promise<boolean>; revoked: Promise<unknown> }> {
+  const { client, database, runtime, credentials, scope } = race;
+  const { credentialId, userId, tokenId } = race.ids;
+  return client.transaction(async (transaction) => {
+    await transaction.query(
+      `select id from organization_cli_credentials where id = $1 for update`,
+      [credentialId],
+    );
+    const issued = database.issueEnrollmentToken({
+      id: tokenId,
+      verifier: `cli-race-${tokenId}`,
+      organizationId: "organization-a",
+      issuedByCliCredentialId: credentialId,
+      expiresAt: new Date(Date.now() + 60_000),
+      consumedAt: null,
+    });
+    await waitForCredentialRowWaiters(client, 1);
+    const revoked =
+      scope === "one credential"
+        ? credentials.revoke("organization-a", credentialId)
+        : runtime.transaction((tx) => credentials.revokeForMember("organization-a", userId, tx));
+    await waitForCredentialRowWaiters(client, 2);
+    return { issued, revoked };
+  });
+}
 
 function request(secret: string): Request {
   return new Request("http://localhost:3000/api/machine", {

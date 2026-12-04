@@ -42,6 +42,7 @@ const EVENTS: Readonly<Record<string, string>> = {
   "linear.issue_entered_scope": "a Linear issue enters the configured scope",
   "linear.comment_created": "a comment is added to a Linear issue",
   "github.notification": "a GitHub notification arrives",
+  "configured.event": "the configured event arrives",
   "manual.run": "a manual or webhook request arrives",
   "schedule.tick": "a scheduled run is due",
   "slack.mention": "the app is mentioned in Slack",

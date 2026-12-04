@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it, vi } from "vitest";
+import type * as ReactQuery from "@tanstack/react-query";
 import type * as ReactStart from "@tanstack/react-start";
 import type * as Queries from "../queries/index.js";
 import { TriggerReadSteps, TriggerStepsSection } from "./read-steps.js";
@@ -9,11 +10,19 @@ import type { TriggerStepsView } from "./step-view.js";
 const query = vi.hoisted(() => ({
   result: { status: "pending" } as Record<string, unknown>,
   options: undefined as
-    | { queryKey: unknown[]; queryFn: (context: { signal: AbortSignal }) => unknown }
+    | {
+        queryKey: unknown[];
+        withholdAfterRefusal?: boolean;
+        queryFn: (context: { signal: AbortSignal }) => unknown;
+      }
     | undefined,
   load: vi.fn<(input: { data: unknown; signal: AbortSignal }) => unknown>(),
 }));
 
+vi.mock("@tanstack/react-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof ReactQuery>()),
+  useQueryClient: () => ({}),
+}));
 vi.mock("@tanstack/react-start", async (importOriginal) => ({
   ...(await importOriginal<typeof ReactStart>()),
   useServerFn: () => query.load,
@@ -76,7 +85,9 @@ describe("trigger steps section", () => {
 
   it("shows a retry in its own section when the steps read fails", () => {
     query.result = { status: "error", error: "Hub is down", refetch: () => {} };
-    const html = renderToStaticMarkup(<TriggerReadSteps organizationSlug="acme" triggerId="t1" />);
+    const html = renderToStaticMarkup(
+      <TriggerReadSteps organizationSlug="acme" triggerId="t1" canManage />,
+    );
     const positions = [
       html.indexOf(">Steps</h2>"),
       html.indexOf("Steps unavailable"),
@@ -87,14 +98,28 @@ describe("trigger steps section", () => {
     assert.ok(positions.every((at, index) => at > 0 && at > (positions[index - 1] ?? -1)));
   });
 
-  it("passes the query's abort signal to the read so a stale request is cancelled", () => {
+  it("asks for the full steps as a manager and withholds them after a refusal", () => {
     query.result = { status: "pending" };
-    renderToStaticMarkup(<TriggerReadSteps organizationSlug="acme" triggerId="t1" />);
-    assert.deepEqual(query.options?.queryKey, ["triggers", "acme", "steps", "t1"]);
+    renderToStaticMarkup(<TriggerReadSteps organizationSlug="acme" triggerId="t1" canManage />);
+    assert.deepEqual(query.options?.queryKey, ["triggers", "acme", "steps", "t1", "manager"]);
+    assert.equal(query.options?.withholdAfterRefusal, true);
+    void query.options?.queryFn({ signal: new AbortController().signal });
+    assert.deepEqual(query.load.mock.calls.at(-1)?.[0]?.data, {
+      organizationSlug: "acme",
+      triggerId: "t1",
+    });
+  });
+
+  it("passes the query's abort signal and asks for the redacted steps as a member", () => {
+    query.result = { status: "pending" };
+    renderToStaticMarkup(
+      <TriggerReadSteps organizationSlug="acme" triggerId="t1" canManage={false} />,
+    );
+    assert.deepEqual(query.options?.queryKey, ["triggers", "acme", "steps", "t1", "member"]);
     const signal = new AbortController().signal;
     void query.options?.queryFn({ signal });
     const [call] = query.load.mock.calls.at(-1) ?? [];
-    assert.deepEqual(call?.data, { organizationSlug: "acme", triggerId: "t1" });
+    assert.deepEqual(call?.data, { organizationSlug: "acme", triggerId: "t1", redacted: true });
     assert.strictEqual(call?.signal, signal);
   });
 });

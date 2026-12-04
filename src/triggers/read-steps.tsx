@@ -1,19 +1,36 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { useEffect } from "react";
 import { CodeBlock } from "../components/app/copy-field.js";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine } from "../components/app/loading.js";
 import { Section } from "../components/app/section.js";
 import { useSnapshotQuery } from "../queries/index.js";
+import { lostManagerAccess, resetManagerQueries, stepsQueryKey } from "./editor-query.js";
 import { triggerSteps } from "./functions.js";
 import type { TriggerReadScope } from "./read-runs.js";
 import type { TriggerStepsView, TriggerStepView } from "./step-view.js";
 
-export function TriggerReadSteps({ organizationSlug, triggerId }: TriggerReadScope) {
+export function TriggerReadSteps({
+  organizationSlug,
+  triggerId,
+  canManage,
+}: TriggerReadScope & { canManage: boolean }) {
   const load = useServerFn(triggerSteps);
   const snapshot = useSnapshotQuery({
-    queryKey: ["triggers", organizationSlug, "steps", triggerId],
-    queryFn: ({ signal }) => load({ data: { organizationSlug, triggerId }, signal }),
+    queryKey: stepsQueryKey(organizationSlug, triggerId, canManage),
+    withholdAfterRefusal: true,
+    queryFn: ({ signal }) =>
+      load({
+        data: { organizationSlug, triggerId, ...(canManage ? {} : { redacted: true }) },
+        signal,
+      }),
   });
+  const queryClient = useQueryClient();
+  const reset = snapshot.refused || lostManagerAccess(canManage, snapshot.data ?? null);
+  useEffect(() => {
+    if (reset) void resetManagerQueries(queryClient, organizationSlug);
+  }, [reset, queryClient, organizationSlug]);
   if (snapshot.status === "pending") {
     return (
       <Section title="Steps">

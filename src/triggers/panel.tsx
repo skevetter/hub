@@ -1,7 +1,6 @@
 /* oxlint-disable eslint-plugin-react-perf/jsx-no-new-function-as-prop, eslint-plugin-react-perf/jsx-no-new-object-as-prop, eslint-plugin-react-perf/jsx-no-new-array-as-prop, eslint-plugin-react-perf/jsx-no-jsx-as-prop -- focused trigger screens bind one document, and a row's link, timestamp, and action are that row's own slots */
 /* oxlint-disable typescript-eslint/no-unsafe-type-assertion -- generated routes cannot express server-resolved organization URLs */
 import { useSnapshotQuery } from "../queries/index.js";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeft, Braces, FileText, LockKeyhole, Plus } from "lucide-react";
@@ -32,7 +31,6 @@ import { SegmentedControl, type SegmentedOption } from "../components/app/segmen
 import { StateBlock } from "../components/app/state-block.js";
 import { enabledState } from "../components/app/state-label.js";
 import { statusLabel } from "../components/app/status-pill.js";
-import { toast } from "../components/app/toast-store.js";
 import { TwoLine } from "../components/app/two-line.js";
 import { usePageSizePreference } from "../components/app/use-page-size-preference.js";
 import { Button } from "../components/ui/button.js";
@@ -75,13 +73,13 @@ import {
 } from "./step-form-model.js";
 import { useDaemonProviderCatalog } from "./use-daemon-provider-catalog.js";
 import {
-  saveTrigger,
   triggerEditorSnapshot,
   triggerListPage,
   type TriggerSnapshot,
   type TriggerListPage,
 } from "./functions.js";
-import { savedToast } from "./saved-toast.js";
+import { editorQueryKey } from "./editor-query.js";
+import { useSaveTrigger } from "./save-trigger.js";
 import { EventFields } from "./event-fields.js";
 import { triggerSecondaryLine } from "./script-fields.js";
 import { NotificationStatusCard } from "./notification-status-card.js";
@@ -628,23 +626,12 @@ export function TriggerEditorPanel({ triggerId }: { triggerId: string }) {
   const tenant = useRouteTenant();
   const organizationSlug = tenant.organization.slug;
   const search = triggerEditorRoute.useSearch();
-  const load = useServerFn(triggerEditorSnapshot);
-  const snapshot = useSnapshotQuery({
-    queryKey: ["triggers", organizationSlug, "editor", triggerId],
-    queryFn: () => load({ data: { organizationSlug, triggerId } }),
-  });
+  const snapshot = useEditorSnapshot(organizationSlug, triggerId);
   const navigate = triggerEditorRoute.useNavigate();
   const listTarget = triggerPageTarget(organizationSlug, search, search.cursor);
-  const queryClient = useQueryClient();
-  const saveCommand = useServerFn(saveTrigger);
-  const save = useMutation({
-    mutationFn: saveCommand,
-    onSuccess: async (result, variables) => {
-      if (result.status !== "ok") return;
-      await queryClient.invalidateQueries({ queryKey: ["triggers", organizationSlug] });
-      await navigate(listTarget);
-      toast(savedToast(organizationSlug, variables.data.triggerId));
-    },
+  const save = useSaveTrigger(organizationSlug, {
+    onSaved: () => navigate(listTarget),
+    refuse: snapshot.refuse,
   });
   if (snapshot.status === "pending") return <TriggerEditorSkeleton />;
   if (snapshot.status === "error") {
@@ -681,6 +668,21 @@ export function TriggerEditorPanel({ triggerId }: { triggerId: string }) {
       }
     />
   );
+}
+
+/**
+ * The snapshot carries what only a manager may see, so each visit asks the server again and
+ * nothing outlives the editor. A refusal is final until the reader retries.
+ */
+function useEditorSnapshot(organizationSlug: string, triggerId: string) {
+  const load = useServerFn(triggerEditorSnapshot);
+  return useSnapshotQuery({
+    queryKey: editorQueryKey(organizationSlug, triggerId),
+    queryFn: ({ signal }) => load({ data: { organizationSlug, triggerId }, signal }),
+    gcTime: 0,
+    withholdAfterRefusal: true,
+    retry: (failureCount, message) => message === null && failureCount < 2,
+  });
 }
 
 function TriggerLoadError({ error, onRetry }: { error: string | null; onRetry: () => void }) {

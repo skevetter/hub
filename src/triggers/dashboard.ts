@@ -22,7 +22,7 @@ import {
   type TriggerFormValue,
 } from "./configuration/editor.js";
 import { describeTriggerYaml, literalPathReader } from "./configuration/describe.js";
-import { declaredTriggerEvent } from "./event-key.js";
+import { CONFIGURED_EVENT, declaredTriggerEvent, declaresReusedEvent } from "./event-key.js";
 import { OrganizationTriggerStore } from "./store.js";
 import { triggerRunFacts } from "./run-facts.js";
 import { memberTimelineData } from "../run-timeline/member-redaction.js";
@@ -185,6 +185,7 @@ export class TriggerDashboard {
     request: Request,
     organizationSlug: string,
     triggerId: string,
+    { redacted = false }: { redacted?: boolean } = {},
   ): Promise<TriggerStepsView | null> {
     const { tenant } = await resolveRouteTenant(this.auth, this.database, request, {
       organizationSlug,
@@ -198,9 +199,9 @@ export class TriggerDashboard {
       ? await store.find(triggerId)
       : undefined;
     if (trigger === undefined) return null;
-    return triggerStepsView((await store.activeRevision(trigger)).yaml, {
-      detail: capabilitiesFor(tenant.membership.role).manageResources,
-    });
+    const detail = capabilitiesFor(tenant.membership.role).manageResources && !redacted;
+    const view = triggerStepsView((await store.activeRevision(trigger)).yaml, { detail });
+    return detail || view.status !== "ready" ? view : { ...view, redacted: true };
   }
 
   async triggerPage(request: Request, organizationSlug: string, input: TriggerSearch) {
@@ -952,7 +953,7 @@ async function triggerView({
   canManage,
 }: TriggerViewInput) {
   const revision = await store.activeRevision(trigger);
-  const event = triggerEvent(revision.yaml, lastTriggered?.source);
+  const event = triggerEvent(revision.yaml, lastTriggered?.source, canManage);
   const legacy = trigger.format === "legacy_multistep";
   const draft = legacy ? null : editableDraft(revision.yaml);
   // The draft projects the event from the resolved document, so only a manager may rely on it.
@@ -995,6 +996,7 @@ function eventSummaryView(options: {
   canManage: boolean;
 }) {
   const { draft, event, yaml, canManage } = options;
+  if (event === CONFIGURED_EVENT) return { kind: "Configured event" };
   if (canManage) return describeTriggerEvent(draft, event);
   const summary = describeTriggerEvent(draft?.event === event ? draft : null, event);
   if (summary.detail === undefined) return summary;
@@ -1030,15 +1032,27 @@ function managerFields({
   return { blockers, yaml: revision.yaml, draft };
 }
 
-function triggerEvent(yaml: string, fallback: string | undefined): string {
-  return declaredTriggerEvent(yaml) ?? fallback ?? "manual.run";
+/** Only a member is told the event is configured; a manager can read the document itself. */
+function triggerEvent(yaml: string, fallback: string | undefined, canManage: boolean): string {
+  const declared = declaredTriggerEvent(yaml);
+  if (declared !== undefined) return declared;
+  return !canManage && declaresReusedEvent(yaml) ? CONFIGURED_EVENT : (fallback ?? "manual.run");
 }
 
 function triggerProvider(
   event: string,
   fallback: string | undefined,
-): "github" | "discord" | "slack" | "linear" | "manual" | "schedule" | "github_notification" {
+):
+  | "github"
+  | "discord"
+  | "slack"
+  | "linear"
+  | "manual"
+  | "schedule"
+  | "github_notification"
+  | "configured" {
   if (event === "github.notification") return "github_notification";
+  if (event === CONFIGURED_EVENT) return "configured";
   const provider = event.split(".")[0] ?? fallback;
   if (
     provider === "schedule" ||
