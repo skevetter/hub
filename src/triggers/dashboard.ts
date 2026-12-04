@@ -1,3 +1,4 @@
+import { SlackPickerService } from "./slack/picker-service.js";
 import type { AuthServer } from "../auth/server.js";
 import type { QueryResult } from "../db/runtime/index.js";
 import { capabilitiesFor } from "../auth/organization-policy.js";
@@ -74,6 +75,7 @@ export interface TriggerDashboardOptions {
 }
 
 export class TriggerDashboard {
+  private readonly slackPicker = new SlackPickerService();
   private readonly progressMessagesEnabled: boolean;
 
   constructor(
@@ -566,6 +568,20 @@ export class TriggerDashboard {
           return { trigger, legacyProjectId, legacyTriggerName };
         }),
     );
+  }
+
+  async slackPickerChoices(request: Request, organizationSlug: string, connectionId: string) {
+    const { tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+      organizationSlug,
+    });
+    if (!capabilitiesFor(tenant.membership.role).manageResources)
+      throw new ProjectCommandError("forbidden");
+    const connection = await this.database.findSlackConnectionByIdForOrganization(
+      tenant.organization.id,
+      connectionId,
+    );
+    if (connection === undefined) return null;
+    return this.slackPicker.choices(connection);
   }
 
   async save(

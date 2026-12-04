@@ -2073,6 +2073,10 @@ export interface Database
   findDiscordConnection(guildId: string): Promise<DiscordConnectionRecord | undefined>;
   findSlackConnection(teamId: string): Promise<SlackConnectionRecord | undefined>;
   findLinearConnection(linearOrganizationId: string): Promise<LinearConnectionRecord | undefined>;
+  findSlackConnectionByIdForOrganization(
+    organizationId: string,
+    connectionId: string,
+  ): Promise<SlackConnectionRecord | undefined>;
   findSlackConnectionForOrganization(
     organizationId: string,
     teamId: string,
