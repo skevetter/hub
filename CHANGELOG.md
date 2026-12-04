@@ -6,6 +6,8 @@
 
 - `GET /health/slack` reports the aggregate Slack Socket Mode delivery state and any reason code without exposing app or connection details.
 
+- Hub buffers verified GitHub App webhooks when PostgreSQL is starting, out of connections, or otherwise unavailable. It replays them only for the same App and counts other intake failures at most once per minute before quarantine. See [GitHub App webhook buffering](docs/webhooks.md#github-app-webhook-buffering).
+
 - Optional interactive session runtime lets Hub start and steer agents on enrolled Paseo daemons, queue messages, and reconnect to the existing agent after a restart. It is off by default. See [interactive sessions](docs/interactive-sessions.md) for settings and message retention.
 
 - Optional run timeline capture records redacted lifecycle and tool events, persisted step outcomes, and sealed run summaries. Durable queues, byte budgets, reconciliation and expiry tombstones preserve terminal state. Capture is off by default. Source progress messages are not yet provided. API keys can include the separate `runs:read` scope.

@@ -27,6 +27,7 @@ import type {
 import { parseProviderApplicationConfiguration } from "./store.js";
 import type { SlackDeliveryStatus } from "../../triggers/slack/source/index.js";
 import { GITHUB_TRIGGER_SOURCE_NAMES } from "../../triggers/github/classification.js";
+import { ProviderSourceNotAcceptingError } from "../../triggers/github/webhook-replay.js";
 import { runShutdownStage } from "../../shutdown-stage.js";
 
 interface Slot {
@@ -103,6 +104,7 @@ interface BuildRegistrationInput {
   callbackOrigin: string;
   configurationVersion: number;
   activation: RegistrationActivation | undefined;
+  assertReplayReady?: () => void;
 }
 
 type SharedRegistrationOptions = ReturnType<DynamicProviderRuntime["registrationOptions"]>;
@@ -170,6 +172,9 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
       callbackOrigin,
       configurationVersion,
       activation,
+      assertReplayReady: () => {
+        if (!active.acceptingEvents) throw new ProviderSourceNotAcceptingError();
+      },
     });
     const slot = this.slot(provider);
     const triggerResources = slot.triggerResources;
@@ -230,10 +235,11 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
     callbackOrigin,
     configurationVersion,
     activation,
+    assertReplayReady,
   }: BuildRegistrationInput): ProviderRegistration {
     const shared = this.registrationOptions(callbackOrigin, configurationVersion);
     if (provider === "github" && configuration.provider === "github") {
-      return this.githubRegistration(shared, configuration);
+      return this.githubRegistration(shared, configuration, assertReplayReady);
     }
     if (provider === "slack" && configuration.provider === "slack") {
       return createSlackRegistration({
@@ -262,10 +268,12 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
   private githubRegistration(
     shared: SharedRegistrationOptions,
     configuration: Extract<ProviderApplicationConfiguration, { provider: "github" }>,
+    assertReplayReady: (() => void) | undefined,
   ): ProviderRegistration {
     return createGitHubRegistration({
       ...shared,
       configuration,
+      ...(assertReplayReady === undefined ? {} : { assertWebhookReplayReady: assertReplayReady }),
       ...(this.options.runProgress === undefined ? {} : { runProgress: this.options.runProgress }),
     });
   }
@@ -722,7 +730,7 @@ async function startSources(active: ActiveRegistration, handler: TriggerHandler)
       await source.start((trigger) =>
         active.acceptingEvents
           ? handler(trigger)
-          : Promise.reject(new Error("provider source was retired")),
+          : Promise.reject(new ProviderSourceNotAcceptingError()),
       );
       started.push(source);
     }
