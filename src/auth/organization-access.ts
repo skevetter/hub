@@ -603,10 +603,22 @@ export class OrganizationAccess {
     if (serializedKeyId === undefined) return run();
     // Keeps a member from holding a key's queue. The role is confirmed under the membership lock
     // first, because a promotion in flight is not visible to the unlocked read behind `access`.
-    if (!access.capabilities.manageResources) {
-      await this.inManagerTransaction(access, async () => undefined);
-    }
+    if (!access.capabilities.manageResources) await this.confirmNonManager(access);
     return withApiKeySerialization(serializedKeyId, run);
+  }
+
+  private confirmNonManager(access: OrganizationAccessValue): Promise<void> {
+    return this.options.pool.transaction(async (client) => {
+      await lockOrganizationMembershipTransitions(
+        this.options.locks,
+        client,
+        access.organization.id,
+      );
+      const role = await findActorRole(client, access);
+      if (role === undefined || !capabilitiesFor(role).manageResources) {
+        throw new ProductRequestError(403, "forbidden");
+      }
+    });
   }
 
   private inManagerTransaction<T>(
@@ -1237,16 +1249,23 @@ async function targetMember(
   return result.rows[0];
 }
 
-async function currentActorRole(
+async function findActorRole(
   client: QueryHandle,
   access: OrganizationAccessValue,
-): Promise<OrganizationRole> {
+): Promise<OrganizationRole | undefined> {
   const result = await client.query<{ role: string }>(
     `select role from member
      where id = $1 and user_id = $2 and organization_id = $3`,
     [access.membership.id, access.account.id, access.organization.id],
   );
-  const role = parseOrganizationRole(result.rows[0]?.role ?? "");
+  return parseOrganizationRole(result.rows[0]?.role ?? "");
+}
+
+async function currentActorRole(
+  client: QueryHandle,
+  access: OrganizationAccessValue,
+): Promise<OrganizationRole> {
+  const role = await findActorRole(client, access);
   if (role === undefined) throw new ProductRequestError(403, "organization_required");
   return role;
 }

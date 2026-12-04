@@ -614,22 +614,22 @@ run:
       10_000,
     );
 
-    it("waits for a promotion in flight before refusing a member", async () => {
+    /** Changes the member after the request read its role and before the role is locked. */
+    async function revokeWhileMemberChanges(statement: string): Promise<Response> {
       await joinIdentityB("member");
-      let promoted = false;
-      const promotingLocks: Locks = {
+      let changed = false;
+      const changingLocks: Locks = {
         withLock: (key, work) => locks.withLock(key, work),
         tryTxLock: (transaction, key) => locks.tryTxLock(transaction, key),
         async withTxLock(transaction, key) {
-          if (key === "paseo-organization-membership:identity-b" && !promoted) {
-            // The promotion commits after the request read the member role and before it locks.
-            promoted = true;
-            await transaction.query(`update member set role = 'admin' where id = $1`, [readOnly]);
+          if (key === "paseo-organization-membership:identity-b" && !changed) {
+            changed = true;
+            await transaction.query(statement, [readOnly]);
           }
           return locks.withTxLock(transaction, key);
         },
       };
-      const racing = createTestAuth(signingSettings, promotingLocks);
+      const racing = createTestAuth(signingSettings, changingLocks);
       try {
         const response = await browserRequest(
           "/api/auth/paseo/revoke-api-key",
@@ -637,12 +637,27 @@ run:
           racing,
           "identity-b",
         );
-        assert.notEqual(response.status, 403);
-        assert.equal(promoted, true);
+        assert.equal(changed, true);
+        return response;
       } finally {
         await racing.close();
         await leaveIdentityB();
       }
+    }
+
+    it("waits for a promotion in flight before refusing a member", async () => {
+      const response = await revokeWhileMemberChanges(
+        `update member set role = 'admin' where id = $1`,
+      );
+      assert.deepEqual(
+        [response.status, await response.json()],
+        [404, { error: "api_key_unavailable" }],
+      );
+    });
+
+    it("refuses a member removed in flight like any other member", async () => {
+      const response = await revokeWhileMemberChanges(`delete from member where id = $1`);
+      assert.deepEqual([response.status, await response.json()], [403, { error: "forbidden" }]);
     });
 
     async function refusalsFor(slug: string): Promise<unknown[]> {
