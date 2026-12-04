@@ -94,9 +94,7 @@ test("keeps the organization rail through pending instance navigation", async ({
     await download.showPendingPage();
     await expect(settings).toBeVisible();
     await expect(settings).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("button", { name: "Organization", exact: true })).toContainText(
-      "Acme",
-    );
+    await expect(page.getByRole("button", { name: "Organization" })).toContainText("Acme");
     await expect(page.getByRole("heading", { name: "Team", level: 1 })).toBeHidden();
   } finally {
     await download.release();
@@ -185,9 +183,7 @@ async function expectOrganizationDestination(page: Page, name: string) {
       .getByRole("navigation", { name: "Organization", exact: true })
       .getByRole("link", { name, exact: true }),
   ).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("button", { name: "Organization", exact: true })).toContainText(
-    "Acme",
-  );
+  await expect(page.getByRole("button", { name: "Organization" })).toContainText("Acme");
 }
 
 async function expectOrganizationPage(page: Page, name: string) {

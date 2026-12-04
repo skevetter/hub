@@ -131,7 +131,8 @@ describe("organization activity routes", () => {
       assert.match(listing, /x{119}/u);
       assert.doesNotMatch(listing, /x{120}|private tail/u);
       assert.match(listing, /ordinary-manual/u);
-      assert.match(listing, /manual.run/u);
+      assert.match(listing, />Run now</u);
+      assert.doesNotMatch(listing, /manual\.run/u);
       assert.match(listing, /lucide-terminal/u);
       assert.ok(
         state.queryKeys.some(

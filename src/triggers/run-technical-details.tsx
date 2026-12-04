@@ -3,6 +3,7 @@ import { Disclosure } from "../components/app/disclosure.js";
 import { SummaryPanel } from "../components/app/summary-panel.js";
 import { ProviderGlyph } from "../connections/provider-glyph.js";
 import type { RunDetailSnapshot } from "./run-events.js";
+import { progressMessageIsSetting, progressMessageLabel } from "./run-progress-message.js";
 import { activityCounts, type TimelineRow } from "./run-timeline-view.js";
 
 function runActivityLabel(run: RunDetailSnapshot["run"], rows: readonly TimelineRow[]) {
@@ -13,14 +14,14 @@ function runActivityLabel(run: RunDetailSnapshot["run"], rows: readonly Timeline
 
 /** The identifiers and counts support work needs, kept out of the facts a reader scans. */
 export function RunTechnicalDetails({
-  run,
+  detail,
   rows,
 }: {
-  run: RunDetailSnapshot["run"];
+  detail: RunDetailSnapshot;
   rows: readonly TimelineRow[];
 }) {
   const [open, setOpen] = useState(false);
-  const rowList = useMemo(() => technicalRows(run, rows), [run, rows]);
+  const rowList = useMemo(() => technicalRows(detail, rows), [detail, rows]);
   return (
     <Disclosure
       id="run-technical-details"
@@ -33,7 +34,8 @@ export function RunTechnicalDetails({
   );
 }
 
-function technicalRows(run: RunDetailSnapshot["run"], rows: readonly TimelineRow[]) {
+function technicalRows(detail: RunDetailSnapshot, rows: readonly TimelineRow[]) {
+  const { run } = detail;
   return [
     {
       label: "Source",
@@ -46,6 +48,9 @@ function technicalRows(run: RunDetailSnapshot["run"], rows: readonly TimelineRow
         </span>
       ),
     },
+    ...(progressMessageIsSetting(detail)
+      ? [{ label: "Progress message", value: progressMessageLabel(detail) }]
+      : []),
     { label: "Run ID", value: <span className="font-mono">{run.id}</span> },
     { label: "Activity", value: runActivityLabel(run, rows) },
   ];

@@ -228,8 +228,9 @@ export function expressionPaths(expression: Expression): ExpressionPath[] {
       return expressionPaths(expression.value);
     case "binary":
       return [...expressionPaths(expression.left), ...expressionPaths(expression.right)];
+    default:
+      throw new Error("unreachable expression node");
   }
-  throw new Error("unreachable expression node");
 }
 
 export function evaluateExpression(expression: Expression, context: ExpressionContext): JsonValue {
@@ -250,8 +251,9 @@ export function evaluateExpression(expression: Expression, context: ExpressionCo
         ? sameJsonValue(left, right)
         : !sameJsonValue(left, right);
     }
+    default:
+      throw new Error("unreachable expression node");
   }
-  throw new Error("unreachable expression node");
 }
 
 function selectBinaryResult(

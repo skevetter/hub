@@ -339,6 +339,9 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
       get linearRunReplyWriter() {
         return slot.active?.registration.linearRunReplyWriter;
       },
+      get slackDelivery() {
+        return slot.active?.registration.slackDelivery;
+      },
       triggerProviders: [(resources) => this.setTriggerResources(provider, slot, resources)],
       sources: [source],
       outputs: [this.stableOutput(provider, slot)],

@@ -70,7 +70,7 @@ function BillingContent({
   const [dialogOpen, setDialogOpen] = useState(openPlans && action !== null);
   const openDialog = useCallback(() => setDialogOpen(true), []);
   const closeDialog = useCallback(() => setDialogOpen(false), []);
-  const summary = subscriptionSummary(subscription);
+  const summary = subscriptionSummary(subscription, canManage);
   const currentPlan = plans.find((plan) => plan.slug === subscription.planSlug);
 
   return (
