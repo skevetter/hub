@@ -103,6 +103,7 @@ async function performRequest(
     if (body === UNREADABLE) return { status: "unavailable", transient: true };
     if (!isRecord(body)) return { status: "unavailable" };
     if (body["ok"] === true) return { status: "ok", body };
+    if (body["ok"] !== false) return { status: "unavailable" };
     return logicalFailure(body["error"], response, options.now());
   } catch {
     return { status: "unavailable", transient: true };

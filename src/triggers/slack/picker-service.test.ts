@@ -114,6 +114,22 @@ describe("Slack picker", () => {
     },
   );
   it.each([
+    ["missing", undefined],
+    ["a string", "false"],
+    ["null", null],
+    ["a number", 0],
+  ])("does not read an error from a later page whose ok is %s", async (_label, ok) => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([channel], "next"))
+      .mockResolvedValueOnce(json({ ok, error: "internal_error" }));
+    expect(await new SlackPickerService({ fetch: fetcher }).choices(installation)).toMatchObject({
+      availability: "unavailable",
+      channels: [],
+      partial: false,
+    });
+  });
+  it.each([
     ["a numeric cursor", { next_cursor: 123 }],
     ["metadata that is not an object", "next"],
     ["metadata that is null", null],
