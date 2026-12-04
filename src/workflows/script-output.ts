@@ -17,6 +17,8 @@ export const ScriptStepResultSchema = z.object({
   exit_code: z.number().int().nullable(),
   output_tail: z.string(),
   truncated: z.boolean(),
+  /** Set when the reader may see the exit code but not what the script printed. */
+  output_hidden: z.boolean().optional(),
   /** Present only while a stop is unconfirmed. */
   cleanup: ScriptStepCleanupSchema.optional(),
 });

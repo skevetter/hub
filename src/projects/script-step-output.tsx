@@ -21,15 +21,8 @@ export function ScriptStepOutput({
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const showMore = useCallback(() => setExpanded(true), []);
-  if (result === undefined) {
-    if (readScriptStepHandle(output) === undefined) return null;
-    // Only a running step is still running. One the deadline ended has no result to show.
-    return (
-      <span className="text-muted-foreground">
-        {status === "running" ? "Running on the daemon" : "Stopped before it reported a result"}
-      </span>
-    );
-  }
+  if (result === undefined) return <UnfinishedScriptOutput status={status} output={output} />;
+  if (result.output_hidden === true) return <HiddenScriptOutput exitCode={result.exit_code} />;
   const outputTail = result.output_tail.slice(-64 * 1024);
   const truncated = result.truncated || outputTail.length < result.output_tail.length;
   return (
@@ -51,6 +44,27 @@ export function ScriptStepOutput({
           </button>
         ) : null}
       </Disclosure>
+    </div>
+  );
+}
+
+function UnfinishedScriptOutput({ status, output }: { status: string; output: unknown }) {
+  if (readScriptStepHandle(output) === undefined) return null;
+  // Only a running step is still running. One the deadline ended has no result to show.
+  return (
+    <span className="text-muted-foreground">
+      {status === "running" ? "Running on the daemon" : "Stopped before it reported a result"}
+    </span>
+  );
+}
+
+function HiddenScriptOutput({ exitCode }: { exitCode: number | null }) {
+  return (
+    <div className="grid gap-2">
+      <span>{exitCodeLabel(exitCode)}</span>
+      <span className="text-muted-foreground">
+        Script output is shown to organization owners and admins.
+      </span>
     </div>
   );
 }

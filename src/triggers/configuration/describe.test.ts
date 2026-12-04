@@ -109,6 +109,9 @@ test.each([
   const summary = describeTrigger(document);
   expect(summary).toContain(message);
   expect(summary).not.toContain("from alice");
+  const forMember = describeTrigger(document, () => true, false);
+  expect(forMember).toContain(message);
+  expect(forMember).not.toContain("alice");
 });
 
 test("keeps an anchor in a visible field opaque when the prompt references it", () => {

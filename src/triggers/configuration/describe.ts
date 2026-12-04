@@ -56,11 +56,15 @@ export function triggerEventClause(event: string): string {
 
 type Literal = (path: readonly (string | number)[]) => boolean;
 
-export function describeTrigger(document: TriggerDocument, literal: Literal = () => true): string {
+export function describeTrigger(
+  document: TriggerDocument,
+  literal: Literal = () => true,
+  namedCallers = true,
+): string {
   const eligible: string[] = [];
   const blocked: string[] = [];
   for (const [event, definition] of Object.entries(document.on)) {
-    const clause = describeEvent(event, definition, literal);
+    const clause = describeEvent(event, definition, { literal, namedCallers });
     (clause.blocked ? blocked : eligible).push(clause.text);
   }
   if (eligible.length === 0) return `${joinClauses(blocked)}.`;
@@ -70,17 +74,19 @@ export function describeTrigger(document: TriggerDocument, literal: Literal = ()
     : "the configured daemon";
   const action = describeSteps(steps, literal, shorthand);
   const excluded = blocked.length === 0 ? "" : `, while ${lowerFirst(joinClauses(blocked))}`;
-  const reply =
-    document.reply_message === true && literal(["reply_message"])
-      ? " Post the agent's final reply on the source Linear issue after a successful run."
-      : "";
-  return `${joinClauses(eligible)}, run ${action} on ${daemon}${excluded}.${reply}`;
+  return `${joinClauses(eligible)}, run ${action} on ${daemon}${excluded}.${replyClause(document, literal)}`;
+}
+
+function replyClause(document: TriggerDocument, literal: Literal): string {
+  return document.reply_message === true && literal(["reply_message"])
+    ? " Post the agent's final reply on the source Linear issue after a successful run."
+    : "";
 }
 
 function describeEvent(
   event: string,
   definition: TriggerDocument["on"][string],
-  literal: Literal,
+  { literal, namedCallers }: { literal: Literal; namedCallers: boolean },
 ): { blocked: boolean; text: string } {
   const path = ["on", event];
   if (!literal(path)) return { blocked: false, text: "When a configured event arrives" };
@@ -91,6 +97,7 @@ function describeEvent(
   const filters: Filters = Object.fromEntries(direct);
   const reason = blockedReason(event, definition.filters ?? {});
   if (reason !== undefined) return { blocked: true, text: reason };
+  if (!namedCallers) delete filters.from_users;
 
   const text =
     event === "schedule.tick" && definition.recurrence !== undefined
@@ -261,7 +268,8 @@ function describeListQualifier(
 
 /**
  * A sentence for the trigger. `namedCallers: false` leaves out who may start it, for a reader who
- * cannot manage the trigger and so must not learn its allowlist.
+ * cannot manage the trigger and so must not learn its allowlist. Whether the trigger can match at
+ * all is still decided from the full configuration.
  */
 export function describeTriggerYaml(
   yaml: string,
@@ -269,32 +277,35 @@ export function describeTriggerYaml(
 ): string | undefined {
   if (yaml.trim() === "") return undefined;
   try {
-    const document = parseDocument(yaml, { compat: ["timestamp"] });
-    if (document.errors.length > 0) return undefined;
-    const parsed = TriggerDocumentSchema.safeParse(document.toJS());
+    const read = readLiteralDocument(yaml);
+    if (read === undefined) return undefined;
+    const parsed = TriggerDocumentSchema.safeParse(read.document.toJS());
     if (!parsed.success) return undefined;
-    const targets = collectAliasTargets(document);
-    const described = namedCallers ? parsed.data : withoutNamedCallers(parsed.data);
-    return describeTrigger(described, (path) => isLiteralAt(document, path, targets));
+    return describeTrigger(parsed.data, read.literal, namedCallers);
   } catch {
     return undefined;
   }
 }
 
-/** An empty list stays: it says no one can start the trigger, which the page already shows. */
-function withoutNamedCallers(document: TriggerDocument): TriggerDocument {
-  const on: TriggerDocument["on"] = {};
-  for (const [event, definition] of Object.entries(document.on)) {
-    const { filters } = definition;
-    if (filters?.from_users === undefined || filters.from_users.length === 0) {
-      on[event] = definition;
-      continue;
-    }
-    const rest = { ...filters };
-    delete rest.from_users;
-    on[event] = { ...definition, filters: rest };
+/**
+ * Whether the value at a path of a stored document is written out where it stands, so it may be
+ * shown to a reader who cannot see the document. A value shared through a YAML anchor may also be
+ * an environment value, a prompt or a script, so it is not literal. Undefined when the document
+ * cannot be read.
+ */
+export function literalPathReader(yaml: string): Literal | undefined {
+  try {
+    return readLiteralDocument(yaml)?.literal;
+  } catch {
+    return undefined;
   }
-  return { ...document, on };
+}
+
+function readLiteralDocument(yaml: string): { document: Document; literal: Literal } | undefined {
+  const document = parseDocument(yaml, { compat: ["timestamp"] });
+  if (document.errors.length > 0) return undefined;
+  const targets = collectAliasTargets(document);
+  return { document, literal: (path) => isLiteralAt(document, path, targets) };
 }
 
 function collectAliasTargets(document: Document): Set<Node> {

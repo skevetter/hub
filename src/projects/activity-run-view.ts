@@ -16,6 +16,8 @@ import {
   decodeEntitlementDenialFailureReason,
   entitlementDenialSummary,
 } from "../entitlements/denial.js";
+import { memberFailureText, memberScriptOutput } from "../run-timeline/member-redaction.js";
+import { isScriptStepRun } from "../workflows/script-output.js";
 import { summarizeTrigger, type TriggerSummary } from "./activity-summary.js";
 
 export type JsonValue =
@@ -97,9 +99,14 @@ function executionsForActivity(database: Database, activity: ProjectActivityRunR
   );
 }
 
+/**
+ * `forMember` is for a reader who cannot manage triggers: script output and every failure text
+ * are replaced by values that carry no authored text, while an agent's output stays.
+ */
 export function activityRunDetailView(
   activity: ProjectActivityRunRecord,
   executions: (AgentExecutionRecord | undefined)[],
+  { forMember = false }: { forMember?: boolean } = {},
 ): ActivityRunDetail {
   const { run, receipt, steps } = activity;
   const expired = run.payloadExpiredAt != null;
@@ -118,16 +125,22 @@ export function activityRunDetailView(
       failureReason:
         run.outcome === "rejected"
           ? formatInvocationRejection(run.rejection)
-          : displayFailureReason(run.failureReason),
+          : runFailureReason(run.failureReason, forMember),
     },
-    steps: steps.map((step, index) => activityStepDetailView(step, executions[index], expired)),
+    steps: steps.map((step, index) =>
+      activityStepDetailView(step, executions[index], { expired, forMember }),
+    ),
   };
+}
+
+function runFailureReason(reason: string | null, forMember: boolean) {
+  return forMember ? memberFailureText(reason) : displayFailureReason(reason);
 }
 
 function activityStepDetailView(
   step: WorkflowStepRunRecord,
   execution: AgentExecutionRecord | undefined,
-  expired: boolean,
+  { expired, forMember }: { expired: boolean; forMember: boolean },
 ): ActivityRunDetail["steps"][number] {
   return {
     id: step.id,
@@ -136,10 +149,10 @@ function activityStepDetailView(
     status: step.status,
     startedAt: isoOrNull(step.startedAt),
     completedAt: isoOrNull(step.completedAt),
-    output: expired ? null : jsonValue(step.output),
+    output: expired ? null : stepOutput(step, forMember),
     payloadSummary: expired ? (step.payloadSummary ?? null) : null,
     outputExpired: expired && (step.payloadSummary?.hadOutput ?? step.startedAt !== null),
-    failureReason: stepFailureReason(step, expired),
+    failureReason: stepFailureReason(step, { expired, forMember }),
     isAgent: step.agentExecutionId !== null,
     completion: executionCompletion(execution, expired),
   };
@@ -181,9 +194,19 @@ function detailPrompt(prompt: string, source: string, receiptHidden: boolean): s
   return prompt;
 }
 
-function stepFailureReason(step: WorkflowStepRunRecord, expired: boolean) {
-  return expired
-    ? (step.payloadSummary?.failureCode ?? null)
+function stepOutput(step: WorkflowStepRunRecord, forMember: boolean): JsonValue {
+  return forMember && isScriptStepRun(step)
+    ? jsonValue(memberScriptOutput(step.output))
+    : jsonValue(step.output);
+}
+
+function stepFailureReason(
+  step: WorkflowStepRunRecord,
+  { expired, forMember }: { expired: boolean; forMember: boolean },
+) {
+  if (expired) return step.payloadSummary?.failureCode ?? null;
+  return forMember
+    ? memberFailureText(step.failureReason, step.status)
     : displayFailureReason(step.failureReason);
 }
 

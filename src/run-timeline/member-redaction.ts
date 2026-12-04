@@ -1,0 +1,44 @@
+import { readScriptStepResult } from "../workflows/script-output.js";
+import { failurePhrase } from "./failures.js";
+import type { TimelineData, TimelineKind } from "./store.js";
+
+/*
+ * What a member who cannot manage triggers sees of a run. Script output and failure text can
+ * repeat the authored script, prompt or environment, so they are replaced by values that carry no
+ * authored text. An agent's output and the event a run started from are the run's result and stay.
+ */
+
+const STEP_STATUSES = ["running", "succeeded", "failed", "timed_out"] as const;
+type StepStatus = (typeof STEP_STATUSES)[number];
+
+function stepStatus(value: unknown): StepStatus | undefined {
+  return STEP_STATUSES.find((status) => status === value);
+}
+
+/** One of a fixed set of sentences for the failure, never the stored text. */
+export function memberFailureText(reason: string | null, status?: unknown): string | null {
+  return reason === null ? null : failurePhrase(reason, stepStatus(status)).phrase;
+}
+
+/** The exit code of a finished script and nothing it printed. Null for anything else. */
+export function memberScriptOutput(output: unknown) {
+  const result = readScriptStepResult(output);
+  if (result === undefined) return null;
+  return { exit_code: result.exit_code, output_tail: "", truncated: false, output_hidden: true };
+}
+
+const AGENT_FAILED = failurePhrase("agent_execution_failed").phrase;
+
+/** A timeline event's data with every free-text failure replaced. */
+export function memberTimelineData(kind: TimelineKind, data: TimelineData): TimelineData {
+  if (
+    (kind === "step_finished" || kind === "run_finished") &&
+    typeof data["failure"] === "string"
+  ) {
+    return { ...data, failure: memberFailureText(data["failure"], data["status"]) };
+  }
+  if (kind === "turn_failed" && typeof data["error"] === "string") {
+    return { ...data, error: AGENT_FAILED };
+  }
+  return data;
+}

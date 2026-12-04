@@ -1,6 +1,7 @@
 import type { Logger } from "pino";
 import type { OperationAuthenticator } from "../auth/operation-auth.js";
 import { ProductRequestError } from "../auth/organization-access.js";
+import { capabilitiesFor } from "../auth/organization-policy.js";
 import type { AuthServer } from "../auth/server.js";
 import type { AcceptedTriggerRunRecord, Database } from "../db/types.js";
 import { registerResponseLifecycle } from "../http/response-lifecycle.js";
@@ -19,6 +20,8 @@ interface StreamAccess {
   organizationId: string;
   credentialId: string;
   kind: "apiKey" | "cliCredential" | "session";
+  /** A browser member who cannot manage triggers gets events without free-text failures. */
+  forMember: boolean;
   reauthorize(): Promise<boolean>;
 }
 
@@ -187,6 +190,7 @@ export class RunStream {
       store: database,
       reconciler,
       notifier: shared,
+      forMember: access.forMember,
       settings,
       request,
       context: prepared,
@@ -261,15 +265,19 @@ export class RunStream {
       const { account, tenant } = await resolveRouteTenant(auth, database, request, {
         organizationSlug,
       });
+      const forMember = !capabilitiesFor(tenant.membership.role).manageResources;
       return {
         kind: "session",
         credentialId: account.account.id,
         organizationId: tenant.organization.id,
+        forMember,
         reauthorize: async () => {
           const current = await resolveRouteTenant(auth, database, request, { organizationSlug });
+          // A demotion ends a stream that was opened with the full events.
           return (
             current.account.account.id === account.account.id &&
-            current.tenant.organization.id === tenant.organization.id
+            current.tenant.organization.id === tenant.organization.id &&
+            (forMember || capabilitiesFor(current.tenant.membership.role).manageResources)
           );
         },
       };
@@ -338,6 +346,7 @@ function credentialAccess(
   if (result.status === "forbidden") return "insufficient_scope";
   return {
     ...result.access,
+    forMember: false,
     reauthorize: () => credentials.reauthorize(result.access, "runs:read"),
   };
 }

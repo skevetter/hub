@@ -15,6 +15,7 @@ const SENTINEL = {
   prompt: "SENTINEL-PROMPT-TEXT",
   script: "SENTINEL-SCRIPT-TEXT",
   condition: "SENTINEL-CONDITION",
+  model: "SENTINEL-MODEL",
 };
 
 const AGENT_YAML = `name: sentinel-agent
@@ -40,6 +41,19 @@ steps:
   - id: check
     if: "\${{ paseo.prompt != '${SENTINEL.condition}' }}"
     script: echo ${SENTINEL.script}
+`;
+
+// The daemon, directory and model are also written into env, so a reader of the summary must not
+// learn them from the target or the agent label.
+const SHARED_YAML = `name: sentinel-shared
+on:
+  manual.run:
+    filters: { from_users: ["${SENTINEL.caller}-SHARED"] }
+run:
+  target: { daemon: &host ${TEST_DAEMON_SLUG}, cwd: &dir /workspace/${SENTINEL.model} }
+  agent: { provider: codex, mode: full-access, model: &model ${SENTINEL.model} }
+  env: { HOST: *host, DIR: *dir, MODEL: *model }
+  prompt: Go.
 `;
 
 function authFor(userId: string | null): AuthServer {
@@ -77,13 +91,18 @@ const request = () => new Request("https://hub.test");
 
 describe("trigger views by role", () => {
   const database = createMemoryDatabase({ memberships: MEMBERSHIPS });
-  const ids: { agent: string; steps: string } = { agent: "", steps: "" };
+  const ids: { agent: string; steps: string; shared: string } = {
+    agent: "",
+    steps: "",
+    shared: "",
+  };
 
   beforeAll(async () => {
     await enrollTestDaemon(database, "org-1");
     const store = new OrganizationTriggerStore(database, "org-1", acceptingAgentValidator());
     ids.agent = (await store.save({ yaml: AGENT_YAML, userId: "user-owner" })).id;
     ids.steps = (await store.save({ yaml: STEPS_YAML, userId: "user-owner" })).id;
+    ids.shared = (await store.save({ yaml: SHARED_YAML, userId: "user-owner" })).id;
   });
 
   const dashboardFor = (userId: string | null) =>
@@ -146,6 +165,31 @@ describe("trigger views by role", () => {
         { id: "check", kind: "script", condition: null, agent: null, text: null },
       ],
     });
+  });
+
+  it("labels a daemon, directory and model shared with env generically for a member", async () => {
+    const member = dashboardFor("user-member");
+    const [trigger] = (await member.readSnapshot(request(), "acme", ids.shared)).triggers;
+    expect(trigger?.target).toStrictEqual({
+      daemon: "Configured daemon",
+      cwd: "Configured directory",
+    });
+    expect(trigger?.action).toStrictEqual({ kind: "agent", agent: "codex" });
+    expect(JSON.stringify(trigger)).not.toContain(SENTINEL.model);
+    expect(await member.triggerSteps(request(), "acme", ids.shared)).toStrictEqual({
+      status: "ready",
+      daemon: "Configured daemon",
+      cwd: "Configured directory",
+      steps: [{ id: "run", kind: "agent", condition: null, agent: "codex", text: null }],
+    });
+
+    const manager = dashboardFor("user-owner");
+    const [full] = (await manager.readSnapshot(request(), "acme", ids.shared)).triggers;
+    expect(full?.target).toStrictEqual({
+      daemon: TEST_DAEMON_SLUG,
+      cwd: `/workspace/${SENTINEL.model}`,
+    });
+    expect(JSON.stringify(full?.action)).toContain(SENTINEL.model);
   });
 
   it("describes the trigger to a member without naming who may start it", async () => {

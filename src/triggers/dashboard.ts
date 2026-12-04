@@ -24,6 +24,7 @@ import {
 import { describeTriggerYaml } from "./configuration/describe.js";
 import { OrganizationTriggerStore } from "./store.js";
 import { triggerRunFacts } from "./run-facts.js";
+import { memberTimelineData } from "../run-timeline/member-redaction.js";
 import { triggerStepsView, type TriggerStepsView } from "./step-view.js";
 import { notificationStatusView, type NotificationStatusView } from "./notification-status.js";
 import {
@@ -303,7 +304,11 @@ export class TriggerDashboard {
     });
     const run = await this.database.findTriggerRunForOrganization(tenant.organization.id, runId);
     if (run === undefined) return null;
-    const detail = await this.runDetailForProject(tenant.organization.id, run.projectId, runId);
+    const forMember = !capabilitiesFor(tenant.membership.role).manageResources;
+    const detail = await this.runDetailForProject(
+      { organizationId: tenant.organization.id, projectId: run.projectId, runId },
+      forMember,
+    );
     if (detail === null) return null;
     const canAuthorizeStop =
       this.options.stopRun !== undefined &&
@@ -445,9 +450,12 @@ export class TriggerDashboard {
   }
 
   private async runDetailForProject(
-    organizationId: string,
-    projectId: string,
-    runId: string,
+    {
+      organizationId,
+      projectId,
+      runId,
+    }: { organizationId: string; projectId: string; runId: string },
+    forMember: boolean,
   ): Promise<RunDetailSnapshot | null> {
     const read = await readActivityExecutions(this.database, () =>
       this.database.findProjectActivityRun(projectId, runId),
@@ -455,7 +463,7 @@ export class TriggerDashboard {
     if (read === undefined || read.activity.run.organizationId !== organizationId) return null;
     const { activity, executions } = read;
     const [timeline, progress, reply] = await Promise.all([
-      this.timelinePage(organizationId, activity.run, 0),
+      this.timelinePage(organizationId, activity.run, { after: 0, forMember }),
       this.database.findRunProgressMessage(organizationId, runId),
       activity.receipt.provider === "linear"
         ? this.database.runReplies.find({ organizationId, runId })
@@ -465,9 +473,9 @@ export class TriggerDashboard {
       const current = await this.database.findTriggerRunForOrganization(organizationId, runId);
       if (current === undefined) return null;
       if (current.payloadExpiredAt != null)
-        return this.runDetailForProject(organizationId, projectId, runId);
+        return this.runDetailForProject({ organizationId, projectId, runId }, forMember);
     }
-    const detail = activityRunDetailView(activity, executions);
+    const detail = activityRunDetailView(activity, executions, { forMember });
     return {
       ...detail,
       steps: detail.steps.map((step) =>
@@ -493,13 +501,14 @@ export class TriggerDashboard {
     });
     const run = await this.database.findTriggerRunForOrganization(tenant.organization.id, runId);
     if (run === undefined) return null;
-    return this.timelinePage(tenant.organization.id, run, after);
+    const forMember = !capabilitiesFor(tenant.membership.role).manageResources;
+    return this.timelinePage(tenant.organization.id, run, { after, forMember });
   }
 
   private async timelinePage(
     organizationId: string,
     run: TriggerRunRecord,
-    after: number,
+    { after, forMember }: { after: number; forMember: boolean },
   ): Promise<RunEventPage> {
     const settings = this.options.runProgress ?? {
       runTimelineEnabled: false,
@@ -526,7 +535,11 @@ export class TriggerDashboard {
       const current = await this.database.findTriggerRunForOrganization(organizationId, run.id);
       expired = current?.payloadExpiredAt != null;
     }
-    return timelinePageView(run.status, settings, state, { events, expired, retentionDays });
+    return timelinePageView(run.status, settings, state, {
+      events: visibleEvents(events, forMember),
+      expired,
+      retentionDays,
+    });
   }
 
   private async triggerScopes(trigger: OrganizationTriggerRecord) {
@@ -758,6 +771,15 @@ function shouldReconcileTimeline(run: TriggerRunRecord, state: RunTimelineState 
   return run.outcome === "accepted" && run.status !== "running" && state?.sealedSeq == null;
 }
 
+function visibleEvents(
+  events: Awaited<ReturnType<Database["listRunTimelineEvents"]>>,
+  forMember: boolean,
+) {
+  return forMember
+    ? events.map((event) => ({ ...event, data: memberTimelineData(event.kind, event.data) }))
+    : events;
+}
+
 function timelinePageView(
   status: TriggerRunRecord["status"],
   settings: NonNullable<TriggerDashboardOptions["runProgress"]>,
@@ -879,10 +901,40 @@ type TriggerAction =
   | { kind: "agent"; agent: string }
   | { kind: "advanced" };
 
-function triggerAction(draft: TriggerFormValue | null, format: string): TriggerAction {
+/**
+ * A reader who cannot manage the trigger gets `readable`, the steps view without authored text,
+ * which labels anything shared through a YAML anchor generically. A manager's values come from the
+ * draft.
+ */
+interface ExecutionSource {
+  draft: TriggerFormValue | null;
+  readable: TriggerStepsView | undefined;
+}
+
+function triggerTarget({ draft, readable }: ExecutionSource) {
+  if (draft === null) return null;
+  if (readable === undefined) return { daemon: draft.daemon, cwd: draft.cwd };
+  return readable.status === "ready" ? { daemon: readable.daemon, cwd: readable.cwd } : null;
+}
+
+function firstStep({ draft, readable }: ExecutionSource) {
+  if (draft === null) return undefined;
+  if (readable === undefined) {
+    const first = draft.steps[0];
+    return first === undefined
+      ? undefined
+      : { script: first.action === "script", agent: first.agent };
+  }
+  const first = readable.status === "ready" ? readable.steps[0] : undefined;
+  return first === undefined
+    ? undefined
+    : { script: first.kind === "script", agent: first.agent ?? undefined };
+}
+
+function triggerAction(source: ExecutionSource, format: string): TriggerAction {
   if (format === "legacy_multistep") return { kind: "legacy" };
-  const first = draft?.steps[0];
-  if (first?.action === "script") return { kind: "script" };
+  const first = firstStep(source);
+  if (first?.script === true) return { kind: "script" };
   return first?.agent === undefined ? { kind: "advanced" } : { kind: "agent", agent: first.agent };
 }
 
@@ -903,6 +955,10 @@ async function triggerView({
   const legacy = trigger.format === "legacy_multistep";
   const draft = legacy ? null : editableDraft(revision.yaml);
   const formEvent = draft?.event ?? event;
+  const source: ExecutionSource = {
+    draft,
+    readable: canManage ? undefined : triggerStepsView(revision.yaml, { detail: false }),
+  };
   return {
     id: trigger.id,
     name: trigger.name,
@@ -916,8 +972,8 @@ async function triggerView({
     provider: triggerProvider(formEvent, lastTriggered?.provider),
     description: describeTriggerYaml(revision.yaml, { namedCallers: canManage }) ?? null,
     eventSummary: describeTriggerEvent(draft, formEvent),
-    target: draft === null ? null : { daemon: draft.daemon, cwd: draft.cwd },
-    action: triggerAction(draft, trigger.format),
+    target: triggerTarget(source),
+    action: triggerAction(source, trigger.format),
     ...managerFields({ revision, draft, legacy, canManage }),
   };
 }
