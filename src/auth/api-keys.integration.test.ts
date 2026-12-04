@@ -9,7 +9,7 @@ import {
   testDatabaseLocks,
   testDatabaseRuntime,
 } from "../db/test-utils/runtime.js";
-import type { Database } from "../db/types.js";
+import type { Database, EnrollDaemonInput } from "../db/types.js";
 import { createAuthServer, type AuthServer } from "./server.js";
 import type { OrganizationCliCredentials } from "./cli-credentials.js";
 import type { ApiKeyScope } from "./api-key-contract.js";
@@ -307,7 +307,7 @@ describe("organization API-key boundary", () => {
         ]);
         const issueOperation = database.issueEnrollmentToken({
           id: issuedTokenId,
-          verifier: `race-accepted-${randomUUID()}`,
+          verifier: `race-accepted-${issuedTokenId}`,
           organizationId: "organization-a",
           issuedByApiKeyId: issuedFirst.summary.id,
           expiresAt: new Date(Date.now() + 60_000),
@@ -319,15 +319,16 @@ describe("organization API-key boundary", () => {
       });
       assert.equal(await acceptedIssue, true);
       assert.equal(await revokeAfterIssue, true);
-      const token = await client.query<{ expired: boolean; expired_at_revocation: boolean }>(
-        `select token.expires_at <= clock_timestamp() as expired,
-                token.expires_at = keys.revoked_at as expired_at_revocation
-         from daemon_enrollment_tokens token
-         join organization_api_keys keys on keys.id = token.issued_by_api_key_id
-         where token.id = $1`,
+      const token = await client.query<{ expired: boolean }>(
+        `select expires_at <= clock_timestamp() as expired
+         from daemon_enrollment_tokens where id = $1`,
         [issuedTokenId],
       );
-      assert.deepEqual(token.rows, [{ expired: true, expired_at_revocation: true }]);
+      assert.deepEqual(token.rows, [{ expired: true }]);
+      assert.equal(
+        await database.enrollDaemon(enrollmentRedemption(`race-accepted-${issuedTokenId}`)),
+        undefined,
+      );
     } finally {
       await client.close();
       await database.close();
@@ -378,6 +379,10 @@ describe("organization API-key boundary", () => {
           [tokenId],
         );
         assert.deepEqual(token.rows, [{ expired: true }]);
+        assert.equal(
+          await database.enrollDaemon(enrollmentRedemption(`cli-race-${tokenId}`)),
+          undefined,
+        );
       } finally {
         await client.close();
         await database.close();
@@ -602,6 +607,20 @@ async function waitForCredentialRowWaiters(
   throw new Error(`fewer than ${count} statements are waiting on the credential row`);
 }
 
+/** A redemption whose timestamp was taken a minute before the revocation. */
+function enrollmentRedemption(tokenVerifier: string): EnrollDaemonInput {
+  return {
+    daemonId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    tokenVerifier,
+    serverId: randomUUID(),
+    daemonPublicKey: "test-public-key",
+    credentialVerifier: "test-credential-verifier",
+    permissions: ["hub.execute"],
+    now: new Date(Date.now() - 60_000),
+  };
+}
+
 type RaceClient = Awaited<ReturnType<typeof createPostgresQueryRuntime>>;
 
 /** Issues an enrollment token and starts a revocation while a third transaction holds the
@@ -623,7 +642,7 @@ async function holdRowWhileRacing(race: {
     );
     const issued = database.issueEnrollmentToken({
       id: tokenId,
-      verifier: `cli-race-${randomUUID()}`,
+      verifier: `cli-race-${tokenId}`,
       organizationId: "organization-a",
       issuedByCliCredentialId: credentialId,
       expiresAt: new Date(Date.now() + 60_000),

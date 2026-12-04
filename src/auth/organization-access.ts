@@ -594,13 +594,16 @@ export class OrganizationAccess {
 
   /** Pass `serializedKeyId` for an operation on one existing key: its queue is taken before the
    * transaction opens, the same order enrollment issuance uses. */
-  private withApiKeyManager<T>(
+  private async withApiKeyManager<T>(
     access: OrganizationAccessValue,
     operation: (client: TransactionHandle) => Promise<T>,
     serializedKeyId?: string,
   ): Promise<T> {
     const run = () => this.inManagerTransaction(access, operation);
-    return serializedKeyId === undefined ? run() : withApiKeySerialization(serializedKeyId, run);
+    if (serializedKeyId === undefined) return run();
+    // Keeps a member from holding a key's queue; the transaction still re-checks the role.
+    if (!access.capabilities.manageResources) throw new ProductRequestError(403, "forbidden");
+    return withApiKeySerialization(serializedKeyId, run);
   }
 
   private inManagerTransaction<T>(
