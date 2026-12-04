@@ -3,6 +3,7 @@ export const NOT_FOUND_TITLE = `Page not found - ${PRODUCT_TITLE}`;
 
 interface TitledMatch {
   status: string;
+  _notFound?: boolean | undefined;
   staticData: { breadcrumb?: string | undefined };
 }
 
@@ -13,7 +14,9 @@ interface TitledMatch {
  * rejected with not-found stays in the match list, so it must not lend the page its name.
  */
 export function pageTitle(matches: readonly TitledMatch[]): string {
-  if (matches.some(({ status }) => status === "notFound")) return NOT_FOUND_TITLE;
+  if (matches.some(({ status, _notFound }) => status === "notFound" || _notFound === true)) {
+    return NOT_FOUND_TITLE;
+  }
   const page = matches.findLast(
     ({ status, staticData }) => status !== "error" && staticData.breadcrumb !== undefined,
   );

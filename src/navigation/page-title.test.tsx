@@ -27,6 +27,15 @@ describe("pageTitle", () => {
     ).toBe(NOT_FOUND_TITLE);
   });
 
+  it("says the page was not found for a URL no route matches", () => {
+    expect(
+      pageTitle([
+        { status: "success", _notFound: true, staticData: {} },
+        { status: "success", staticData: { breadcrumb: "Settings" } },
+      ]),
+    ).toBe(NOT_FOUND_TITLE);
+  });
+
   it("does not name a page whose route failed to render", () => {
     expect(
       pageTitle([
@@ -41,6 +50,7 @@ describe("the title of a loaded route", () => {
   it.each([
     ["/o/acme/activity", "Activity - Paseo Hub"],
     ["/o/acme/triggers", "Triggers - Paseo Hub"],
+    ["/no/such/page", NOT_FOUND_TITLE],
   ])("%s reads %s", async (path, title) => {
     const { router } = await loadRoute(path);
     const root = router.state.matches[0];
