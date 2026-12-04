@@ -971,11 +971,19 @@ async function triggerView({
     event: formEvent,
     provider: triggerProvider(formEvent, lastTriggered?.provider),
     description: describeTriggerYaml(revision.yaml, { namedCallers: canManage }) ?? null,
-    eventSummary: describeTriggerEvent(draft, formEvent),
+    eventSummary: eventSummaryView(draft, formEvent, canManage),
     target: triggerTarget(source),
     action: triggerAction(source, trigger.format),
     ...managerFields({ revision, draft, legacy, canManage }),
   };
+}
+
+/** A member gets the event kind alone when the detail's value is shared with another field. */
+function eventSummaryView(draft: TriggerFormValue | null, event: string, canManage: boolean) {
+  const summary = describeTriggerEvent(draft, event);
+  if (canManage || summary.detail === undefined) return summary;
+  const field = draft?.event === "schedule.tick" ? "recurrence" : "connection";
+  return draft?.sharedFields?.includes(field) === true ? { kind: summary.kind } : summary;
 }
 
 function editableDraft(yaml: string): TriggerFormValue | null {

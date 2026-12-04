@@ -56,6 +56,18 @@ run:
   prompt: Go.
 `;
 
+// The schedule's rule is also an env value, so the event summary must not state it to a member.
+const SHARED_SCHEDULE_YAML = `name: sentinel-schedule
+on:
+  schedule.tick:
+    recurrence: { start: "2026-01-01T08:15:00", rule: &rule "FREQ=DAILY", timezone: UTC }
+run:
+  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
+  agent: { provider: codex, mode: full-access }
+  env: { RULE: *rule }
+  prompt: Go.
+`;
+
 function authFor(userId: string | null): AuthServer {
   return {
     handle: async () => new Response(),
@@ -91,10 +103,11 @@ const request = () => new Request("https://hub.test");
 
 describe("trigger views by role", () => {
   const database = createMemoryDatabase({ memberships: MEMBERSHIPS });
-  const ids: { agent: string; steps: string; shared: string } = {
+  const ids: { agent: string; steps: string; shared: string; schedule: string } = {
     agent: "",
     steps: "",
     shared: "",
+    schedule: "",
   };
 
   beforeAll(async () => {
@@ -103,6 +116,7 @@ describe("trigger views by role", () => {
     ids.agent = (await store.save({ yaml: AGENT_YAML, userId: "user-owner" })).id;
     ids.steps = (await store.save({ yaml: STEPS_YAML, userId: "user-owner" })).id;
     ids.shared = (await store.save({ yaml: SHARED_YAML, userId: "user-owner" })).id;
+    ids.schedule = (await store.save({ yaml: SHARED_SCHEDULE_YAML, userId: "user-owner" })).id;
   });
 
   const dashboardFor = (userId: string | null) =>
@@ -190,6 +204,17 @@ describe("trigger views by role", () => {
       cwd: `/workspace/${SENTINEL.model}`,
     });
     expect(JSON.stringify(full?.action)).toContain(SENTINEL.model);
+  });
+
+  it("gives a member the event kind alone when its schedule is shared with env", async () => {
+    const summary = async (user: string) =>
+      (await dashboardFor(user).readSnapshot(request(), "acme", ids.schedule)).triggers[0]
+        ?.eventSummary;
+    expect(await summary("user-member")).toStrictEqual({ kind: "Schedule" });
+    expect(await summary("user-owner")).toStrictEqual({
+      kind: "Schedule",
+      detail: "Every day at 08:15 (UTC)",
+    });
   });
 
   it("describes the trigger to a member without naming who may start it", async () => {

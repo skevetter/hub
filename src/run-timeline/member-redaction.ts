@@ -28,6 +28,7 @@ export function memberScriptOutput(output: unknown) {
 }
 
 const AGENT_FAILED = failurePhrase("agent_execution_failed").phrase;
+const TURN_CANCELED = "the turn was canceled";
 
 /** A timeline event's data with every free-text failure replaced. */
 export function memberTimelineData(kind: TimelineKind, data: TimelineData): TimelineData {
@@ -39,6 +40,9 @@ export function memberTimelineData(kind: TimelineKind, data: TimelineData): Time
   }
   if (kind === "turn_failed" && typeof data["error"] === "string") {
     return { ...data, error: AGENT_FAILED };
+  }
+  if (kind === "turn_canceled" && typeof data["reason"] === "string") {
+    return { ...data, reason: TURN_CANCELED };
   }
   return data;
 }

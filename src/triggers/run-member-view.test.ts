@@ -15,6 +15,7 @@ const SENTINEL = {
   stepEvent: "SENTINEL-STEP-EVENT-FAILURE",
   turnEvent: "SENTINEL-TURN-EVENT-ERROR",
   runEvent: "SENTINEL-RUN-EVENT-FAILURE",
+  canceled: "SENTINEL-TURN-CANCELED-REASON",
 };
 const AGENT_OUTPUT = "AGENT-RESULT-STAYS-VISIBLE";
 const EVENT_TEXT = "EVENT-TEXT-STAYS-VISIBLE";
@@ -120,6 +121,7 @@ async function appendEvents(database: Database, runId: string) {
   const events = [
     { kind: "step_finished", stepId: "build", data: failedStep(SENTINEL.stepEvent) },
     { kind: "turn_failed", stepId: "review", data: { error: SENTINEL.turnEvent } },
+    { kind: "turn_canceled", stepId: "review", data: { reason: SENTINEL.canceled } },
     { kind: "run_finished", stepId: "", data: failedRun(SENTINEL.runEvent) },
   ] as const;
   for (const event of events) {
@@ -188,7 +190,12 @@ describe("run output by role", () => {
     for (const text of [SENTINEL.scriptOutput, SENTINEL.scriptFailure, SENTINEL.runFailure]) {
       expect(detail).toContain(text);
     }
-    for (const text of [SENTINEL.stepEvent, SENTINEL.turnEvent, SENTINEL.runEvent]) {
+    for (const text of [
+      SENTINEL.stepEvent,
+      SENTINEL.turnEvent,
+      SENTINEL.runEvent,
+      SENTINEL.canceled,
+    ]) {
       expect(detail).toContain(text);
       expect(events).toContain(text);
     }
@@ -208,12 +215,18 @@ describe("run output by role", () => {
 
   it("keeps free text out of the timeline pages for a member", async () => {
     const { events, detail } = await views("member");
-    for (const text of [SENTINEL.stepEvent, SENTINEL.turnEvent, SENTINEL.runEvent]) {
+    for (const text of [
+      SENTINEL.stepEvent,
+      SENTINEL.turnEvent,
+      SENTINEL.runEvent,
+      SENTINEL.canceled,
+    ]) {
       expect(events, text).not.toContain(text);
       expect(detail, text).not.toContain(text);
     }
     expect(events).toContain('"exitCode":2');
     expect(events).toContain("the run failed");
+    expect(events).toContain("the turn was canceled");
   });
 
   it("leaves an agent's output and the event text visible to a member", async () => {
