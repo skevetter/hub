@@ -245,6 +245,10 @@ describe("daemon socket deadlines", () => {
       return true;
     }
 
+    async function failRevocation(): Promise<boolean> {
+      throw new Error("revocation not saved");
+    }
+
     function revocationPersisted(done: Promise<boolean>) {
       return () => done;
     }
@@ -360,14 +364,55 @@ describe("daemon socket deadlines", () => {
 
     it("does not warn after a revocation or a Hub shutdown", async () => {
       vi.useFakeTimers();
-      const { registry, daemon, stream } = setup(true);
-      await registry.revoke(daemon, persistRevocation);
+      const first = setup(true);
+      await first.registry.revoke(first.daemon, persistRevocation);
       await vi.advanceTimersByTimeAsync(20 * 60_000);
-      assert.equal(offlineWarnings(stream).length, 0);
+      assert.equal(offlineWarnings(first.stream).length, 0);
 
+      const { registry, daemon, stream } = setup(true);
       registry.accept(daemon, closableSocket(), "legacy");
       await vi.advanceTimersByTimeAsync(0);
       await registry.stop();
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      assert.equal(offlineWarnings(stream).length, 0);
+    });
+
+    it("still warns when revoking an offline daemon fails", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, socket, stream } = setup(true);
+      socket.emit("close", 1006, Buffer.alloc(0));
+      await vi.advanceTimersByTimeAsync(300_000);
+      await assert.rejects(registry.revoke(daemon, failRevocation), /revocation not saved/u);
+      await vi.advanceTimersByTimeAsync(300_000);
+      assert.equal(offlineWarnings(stream).length, 1);
+      await registry.stop();
+    });
+
+    it("refuses a socket admitted after the daemon was revoked", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream } = setup(true);
+      await registry.revoke(daemon, persistRevocation);
+      const late = openSocket({ closeEmits: false });
+      registry.accept(daemon, late.socket, "legacy");
+      assert.equal(registry.connection(daemon.id), undefined);
+      assert.equal(late.state.current, WebSocket.CLOSING);
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      assert.equal(offlineWarnings(stream).length, 0);
+    });
+
+    it("refuses a socket admitted after shutdown started", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream } = setup(true);
+      const draining = openSocket({ closeEmits: false });
+      registry.accept(daemon, draining.socket, "legacy");
+      await vi.advanceTimersByTimeAsync(0);
+      const stopping = registry.stop();
+      const late = openSocket({ closeEmits: false });
+      registry.accept(registry["active"].get(daemon.id)?.daemon ?? daemon, late.socket, "legacy");
+      assert.equal(late.state.current, WebSocket.CLOSING);
+      draining.socket.emit("close", 1001, Buffer.alloc(0));
+      await stopping;
+      assert.equal(registry.connection(daemon.id), undefined);
       await vi.advanceTimersByTimeAsync(20 * 60_000);
       assert.equal(offlineWarnings(stream).length, 0);
     });
