@@ -309,11 +309,17 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     closeFromHub(active, 4403, "revoked");
   }
 
+  // The HTTP layer destroys upgraded sockets before stop() runs, so shutdown is marked first.
+  beginShutdown(): void {
+    this.stopping = true;
+    this.offlineWatches.clearAll();
+    for (const active of this.active.values()) closeFromHub(active, 1001, SHUTDOWN_CLOSE_CAUSE);
+  }
+
   async stop(): Promise<void> {
     const writes = new Set(this.presenceWrites);
     this.presenceDrains.add(writes);
-    this.stopping = true;
-    this.offlineWatches.clearAll();
+    this.beginShutdown();
     try {
       const sockets = await Promise.allSettled(
         [...this.active.values()].map((active) => this.closeForShutdown(active)),
@@ -367,7 +373,8 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     }, 1000);
     active.socket.once("close", finish);
     try {
-      closeFromHub(active, 1001, SHUTDOWN_CLOSE_CAUSE);
+      // beginShutdown() already closed the sockets it saw.
+      if (!active.quietShutdown) closeFromHub(active, 1001, SHUTDOWN_CLOSE_CAUSE);
     } catch (error) {
       fail(error);
     }

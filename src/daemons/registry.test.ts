@@ -356,6 +356,23 @@ describe("daemon socket deadlines", () => {
       });
     });
 
+    it("records a shutdown when sockets are destroyed before stop() runs", async () => {
+      vi.useFakeTimers();
+      const { registry, daemon, stream, recordDaemonClose } = setup(true);
+      const { socket } = openSocket({ closeEmits: false });
+      registry.accept(daemon, socket, "legacy");
+      await vi.advanceTimersByTimeAsync(0);
+      registry.beginShutdown();
+      socket.emit("close", 1006, Buffer.alloc(0));
+      await registry.stop();
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      assert.deepEqual(recordDaemonClose.mock.calls.at(-1)?.[2], {
+        code: 1006,
+        reason: "server shutdown",
+      });
+      assert.equal(offlineWarnings(stream).length, 0);
+    });
+
     it("does not blame Hub for a close the peer already started", async () => {
       vi.useFakeTimers();
       const { registry, daemon, stream, recordDaemonClose } = setup(true);
