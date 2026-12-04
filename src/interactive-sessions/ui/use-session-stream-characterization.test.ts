@@ -161,3 +161,84 @@ describe("session stream view and event order", () => {
     expect(source.closed).toBe(true);
   });
 });
+
+function agentFrame(source: FakeSource, seq: number, text: string) {
+  const item = { kind: "assistant", seq, text, truncated: false, at: "2026-11-20T00:00:00Z" };
+  source.frame("agent", item, `1:${seq}:epoch`);
+}
+
+function historyOf(texts: readonly string[]) {
+  const entries = texts.map((text, index) => ({
+    kind: "assistant" as const,
+    seq: index + 1,
+    seqStart: index + 1,
+    seqEnd: index + 1,
+    text,
+    truncated: false,
+    at: "2026-11-20T00:00:00Z",
+  }));
+  return {
+    status: "ok",
+    data: {
+      epoch: "epoch",
+      startCursor: entries.length === 0 ? null : { epoch: "epoch", seq: 1 },
+      endCursor: entries.length === 0 ? null : { epoch: "epoch", seq: entries.length },
+      hasOlder: false,
+      entries,
+    },
+  };
+}
+
+describe("first history read", () => {
+  it("waits for the stream to open, so an item emitted before it is read from history", async () => {
+    // The Hub only keeps agent items for a session while the stream is subscribed.
+    const timeline: string[] = [];
+    const { source, view } = await setup();
+    hooks.readHistory.mockImplementation(async () => historyOf(timeline));
+    timeline.push("emitted before the stream opened");
+    expect(hooks.readHistory).not.toHaveBeenCalled();
+    expect(view().history).toBe("loading");
+
+    source.dispatchEvent(new Event("open"));
+    await vi.waitFor(() => expect(view().history).toBe("ready"));
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
+    expect(view().agent.rows.map(({ item }) => item.kind === "assistant" && item.text)).toEqual([
+      "emitted before the stream opened",
+    ]);
+
+    timeline.push("emitted after the stream opened");
+    agentFrame(source, 2, "emitted after the stream opened");
+    expect(view().agent.rows).toHaveLength(2);
+  });
+
+  it("shows a live item once when the history read already includes it", async () => {
+    const { source, view } = await setup();
+    const pending = Promise.withResolvers<unknown>();
+    hooks.readHistory.mockReturnValueOnce(pending.promise);
+    source.dispatchEvent(new Event("open"));
+    agentFrame(source, 2, "second");
+    pending.resolve(historyOf(["first", "second"]));
+    await vi.waitFor(() => expect(view().history).toBe("ready"));
+    expect(view().agent.rows.map(({ item }) => item.kind === "assistant" && item.text)).toEqual([
+      "first",
+      "second",
+    ]);
+  });
+
+  it("reads history once however many times the stream opens", async () => {
+    const { source, view } = await setup();
+    source.dispatchEvent(new Event("open"));
+    source.dispatchEvent(new Event("open"));
+    await vi.waitFor(() => expect(view().history).toBe("ready"));
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it("still loads history when the first stream fails before it opens", async () => {
+    const { source, view } = await setup();
+    expect(hooks.readHistory).not.toHaveBeenCalled();
+    source.dispatchEvent(new Event("error"));
+    await vi.waitFor(() => expect(view().history).toBe("ready"));
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
+    expect(view().reconnecting).toBe(true);
+  });
+});

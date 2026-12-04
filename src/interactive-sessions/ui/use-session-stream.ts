@@ -65,6 +65,7 @@ class SessionStream {
   private active = false;
   private failures = 0;
   private historyRequest = 0;
+  private historyStarted = false;
   private presenceVersion = 0;
 
   constructor(organizationSlug: string, initial: SessionSnapshot) {
@@ -92,8 +93,8 @@ class SessionStream {
   readonly start = () => {
     this.active = true;
     this.lifecycle += 1;
+    this.historyStarted = false;
     this.open(true);
-    void this.history();
     return () => this.stop();
   };
 
@@ -137,6 +138,9 @@ class SessionStream {
       this.failures = 0;
       this.stopPolling();
       this.publish({ reconnecting: false });
+      // The Hub keeps agent items for this session only once the stream is subscribed, so a
+      // history read started earlier can miss an item that is also not on the stream.
+      this.loadFirstHistory();
       if (!initial) void this.refresh();
     });
 
@@ -161,6 +165,8 @@ class SessionStream {
       }
       this.disconnect();
       this.failures += 1;
+      // A reconnect resumes from the history cursor, so reading it now cannot leave a gap.
+      this.loadFirstHistory();
       if (this.failures >= 3) this.startPolling();
       this.scheduleReconnect(Math.min(1000 * 2 ** (this.failures - 1), 30_000));
     });
@@ -406,7 +412,12 @@ class SessionStream {
     void this.history(before);
   };
 
+  private loadFirstHistory() {
+    if (!this.historyStarted) void this.history();
+  }
+
   private async history(before: AgentCursor | null = null) {
+    this.historyStarted = true;
     const request = ++this.historyRequest;
     const lifecycle = this.lifecycle;
     const epoch = this.view.agent.epoch;

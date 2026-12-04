@@ -155,12 +155,8 @@ test("Sessions screens fit a phone and can be captured with fake data", async ({
 });
 
 async function start(page: Page, message: string) {
-  // The Hub keeps agent items for a session only while a viewer is subscribed, so a reply
-  // emitted before the page's event stream opens is never shown.
-  const watching = page.waitForResponse(/\/interactive-sessions\/[^/]+\/events\?/u);
   await page.getByRole("textbox", { name: "First message" }).fill(message);
   await page.getByRole("button", { name: "Start session", exact: true }).click();
   await expect(page).toHaveURL(/\/sessions\/[a-f0-9-]{36}$/u);
-  await watching;
   await expect(page.getByText("Delivered", { exact: true }).first()).toBeVisible();
 }
