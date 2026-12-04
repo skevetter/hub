@@ -186,7 +186,7 @@ test("on HTTPS GitHub event triggers are set up beside repository access", async
 
     // Adding it turns event triggers on, and still claims nothing about deliveries.
     await github.action("Replace credentials").click();
-    await github.fill({ ...WORKING_CREDENTIALS.GitHub, ...GITHUB_EVENT_CREDENTIALS });
+    await github.fillFields({ ...WORKING_CREDENTIALS.GitHub, ...GITHUB_EVENT_CREDENTIALS });
     await github.save();
     await github.expectStatus("Connected");
     await github.expectSummary({ Events: "Waiting for the first event" });
@@ -211,7 +211,7 @@ test("a rejected GitHub key names the key, and a wrong App ID names the mismatch
     const github = surface.github;
     await github.expand();
 
-    await github.fill({ ...WORKING_CREDENTIALS.GitHub, "Private key": "wrong-key" });
+    await github.fillFields({ ...WORKING_CREDENTIALS.GitHub, "Private key": "wrong-key" });
     await github.save();
     await github.expectFocusedError(
       "GitHub rejected the Private key for this App. Nothing was saved. Generate a new private key on the App's settings page, paste the whole .pem file, then verify again.",
@@ -236,14 +236,14 @@ test("a rejected GitHub key names the key, and a wrong App ID names the mismatch
     }
 
     // A key that authenticates a different App is a different problem with a different fix.
-    await github.fill({ ...WORKING_CREDENTIALS.GitHub, "App ID": "77" });
+    await github.fillFields({ ...WORKING_CREDENTIALS.GitHub, "App ID": "77" });
     await github.save();
     await github.expectFocusedError(
       "These credentials belong to a different GitHub App than the App ID you entered. Nothing was saved. Copy the App ID from the same App's settings page, then verify again.",
     );
     await github.expectStatus("Not set up");
 
-    await github.fill(WORKING_CREDENTIALS.GitHub);
+    await github.fillFields(WORKING_CREDENTIALS.GitHub);
     await github.save();
     await github.expectStatus("Verified");
   } finally {
@@ -312,7 +312,7 @@ test("Discord walks its portal in order and proves both secrets before saying Ve
     await surface.shoot(SHOTS, "apps-09-discord-expanded.desktop");
 
     // The Client Secret is verified too, so "Verified" means the connection flow can run.
-    await discord.fill({ ...WORKING_CREDENTIALS.Discord, "Client Secret": "not-the-secret" });
+    await discord.fillFields({ ...WORKING_CREDENTIALS.Discord, "Client Secret": "not-the-secret" });
     await discord.save();
     await discord.expectFocusedError(
       "Discord rejected the Client Secret. Nothing was saved. Open OAuth2, reset the Client Secret, copy it, then verify again.",
@@ -320,13 +320,13 @@ test("Discord walks its portal in order and proves both secrets before saying Ve
     await discord.expectStatus("Not set up");
 
     // A token from another application is not the same as a token Discord refused.
-    await discord.fill({ ...WORKING_CREDENTIALS.Discord, "Application ID": "901" });
+    await discord.fillFields({ ...WORKING_CREDENTIALS.Discord, "Application ID": "901" });
     await discord.save();
     await discord.expectFocusedError(
       "That bot token belongs to a different Discord application than the Application ID you entered. Nothing was saved. Copy both values from the same application, then verify again.",
     );
 
-    await discord.fill(WORKING_CREDENTIALS.Discord);
+    await discord.fillFields(WORKING_CREDENTIALS.Discord);
     await discord.save();
     await discord.expectFocusedResult("Discord accepted this application.");
     await discord.expectStatus("Verified");
@@ -377,7 +377,7 @@ test("Discord transport, rate limit, and intent failures each name their own fix
     try {
       const discord = session.surface.discord;
       await discord.expand();
-      await discord.fill({
+      await discord.fillFields({
         "Application ID": "900",
         "Client Secret": fakeClientSecret,
         "Bot token": fakeBotToken,
@@ -416,7 +416,7 @@ test("Discord disallowed intents explains the exact portal setting and logs one 
   try {
     const discord = session.surface.discord;
     await discord.expand();
-    await discord.fill({
+    await discord.fillFields({
       "Application ID": "900",
       "Client Secret": fakeClientSecret,
       "Bot token": fakeBotToken,
@@ -519,7 +519,7 @@ test("Slack Socket Mode rejects a bad app token without saving or leaking it", a
   try {
     const slack = session.surface.slack;
     await slack.expand();
-    await slack.fill({
+    await slack.fillFields({
       "App-level token": "xapp-private-bad-token",
       "Bot token": "xoxb-browser-fixture",
     });
@@ -545,7 +545,7 @@ test("Slack webhooks use the exact built zero-env PGlite HTTPS proxy journey", a
     expect(application.logs()).toContain("database runtime ready: embedded");
     await surface.slack.expand();
     await surface.slack.chooseSlackTransport("Webhooks");
-    await surface.slack.fill(SLACK_WEBHOOK_CREDENTIALS);
+    await surface.slack.fillFields(SLACK_WEBHOOK_CREDENTIALS);
     await surface.slack.save();
     await expect(page.getByRole("heading", { name: "Install Paseo in Acme" })).toBeVisible();
     await page.getByRole("link", { name: "Accept installation" }).click();
@@ -793,7 +793,7 @@ test("an exit that never reaches Hub says so, keeps the work, and retries in pla
     const { surface, page } = session;
     const github = surface.github;
     await github.expand();
-    await github.fill({ "App ID": "42", "App slug": "paseo" });
+    await github.fillFields({ "App ID": "42", "App slug": "paseo" });
 
     // The browser drops the request. Hub never sees it, so nobody but this page can report it.
     let dropped = false;
