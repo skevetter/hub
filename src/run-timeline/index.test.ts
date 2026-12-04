@@ -30,6 +30,12 @@ const ORGANIZATION = "capture-organization";
 const PAGE = { afterSeq: 0, limit: 5110 };
 const captures = new Set<RunTimeline>();
 
+function itemAt<T>(list: readonly T[], index: number): T {
+  const item = list[index];
+  if (item === undefined) throw new Error(`expected an item at index ${index}`);
+  return item;
+}
+
 function urlPrivacyGroups() {
   const groups: {
     name: string;
@@ -41,7 +47,7 @@ function urlPrivacyGroups() {
     for (let field = 0; field < 4; field++)
       samples.push(
         userinfoWhitespaceCase(
-          USERINFO_SCHEMES[(index + field) % USERINFO_SCHEMES.length]!,
+          itemAt(USERINFO_SCHEMES, (index + field) % USERINFO_SCHEMES.length),
           variant,
         ),
       );
@@ -75,8 +81,8 @@ function assertStoredUrlFields(
     ["turn_canceled", "reason"],
     ["step_finished", "failure"],
     ["run_finished", "failure"],
-  ]) {
-    const value = rows.find((row) => row.kind === kind)?.data[field!];
+  ] as const) {
+    const value = rows.find((row) => row.kind === kind)?.data[field];
     if (useful === null) {
       assert.ok(value === "[redacted]", `whole-field marker for ${name} ${kind}`);
     } else {
@@ -230,7 +236,7 @@ afterEach(async () => {
 describe("RunTimeline capture", () => {
   it("opens only at begin and ignores snapshots, unknown items, and unrelated executions", async () => {
     const { database, run, executions } = await fixture();
-    const executionId = executions[0]!.id;
+    const executionId = itemAt(executions, 0).id;
     const { timeline } = capture(database);
     observe(timeline, executionId, tool("completed", "before-prompt"));
     await timeline.flush();
@@ -281,7 +287,7 @@ describe("RunTimeline capture", () => {
     "projects the real $provider tool flow in arrival order without payload fields",
     async ({ provider, items }) => {
       const { database, run, executions, scope } = await fixture();
-      const executionId = executions[0]!.id;
+      const executionId = itemAt(executions, 0).id;
       const { timeline } = capture(database);
       timeline.recordRunStart(scope);
       timeline.recordStepStart(scope, "work");
@@ -350,7 +356,7 @@ describe("RunTimeline capture", () => {
 
   it("captures permission waits, resolution, failure and cancellation without completing persisted workflow state", async () => {
     const { database, run, executions } = await fixture();
-    const executionId = executions[0]!.id;
+    const executionId = itemAt(executions, 0).id;
     const { timeline } = capture(database);
     timeline.begin(executionId);
     observe(timeline, executionId, {
@@ -417,7 +423,7 @@ describe("RunTimeline capture", () => {
         });
         const groups = urlPrivacyGroups();
         for (const { name, useful, samples } of groups) {
-          const run = await createRun(["work"], samples[0]!.value);
+          const run = await createRun(["work"], itemAt(samples, 0).value);
           const [execution] = await link(run);
           assert.ok(execution);
           const scope = { organizationId: ORGANIZATION, triggerRunId: run.id };
@@ -426,12 +432,12 @@ describe("RunTimeline capture", () => {
           observe(timeline, execution.id, {
             type: "turn_failed",
             provider: "claude",
-            error: samples[1]!.value,
+            error: itemAt(samples, 1).value,
           });
           observe(timeline, execution.id, {
             type: "turn_canceled",
             provider: "claude",
-            reason: samples[2]!.value,
+            reason: itemAt(samples, 2).value,
           });
           await timeline.flush();
           await database.completeWorkflowAgentExecution({
@@ -439,7 +445,7 @@ describe("RunTimeline capture", () => {
             executionStatus: "failed",
             stepStatus: "failed",
             result: {},
-            failureReason: samples[3]!.value,
+            failureReason: itemAt(samples, 3).value,
           });
           await reconciler.reconcile(ORGANIZATION, run.id);
           const rows = await database.listRunTimelineEvents(ORGANIZATION, run.id, PAGE);
@@ -463,7 +469,7 @@ describe("RunTimeline capture", () => {
 
   it("deduplicates starts and finals separately, accepts completed-first, and deliberately cannot deduplicate no-id finals", async () => {
     const { database, run, executions } = await fixture();
-    const executionId = executions[0]!.id;
+    const executionId = itemAt(executions, 0).id;
     const { timeline } = capture(database);
     timeline.begin(executionId);
     for (let index = 0; index < 3; index++) observe(timeline, executionId, tool("running", "pair"));
@@ -493,7 +499,7 @@ describe("RunTimeline capture", () => {
   it("durably deduplicates a sensitive call id across two events without storing it raw or collapsing distinct ids", async () => {
     const stepId = "password_step";
     const { database, run, executions } = await fixture([stepId]);
-    const executionId = executions[0]!.id;
+    const executionId = itemAt(executions, 0).id;
     const callIds = ["password_first", "password_second"];
     const first = capture(database).timeline;
     first.begin(executionId);
@@ -515,7 +521,7 @@ describe("RunTimeline capture", () => {
       ]),
     );
     for (const callId of callIds) assert.equal(JSON.stringify(rows).includes(callId), false);
-    assert.notEqual(rows[0]!.data["callId"], rows[1]!.data["callId"]);
+    assert.notEqual(itemAt(rows, 0).data["callId"], itemAt(rows, 1).data["callId"]);
   });
 
   it("keeps a reused call id distinct in two steps, including UTF-8 step ids shortened by the shared hash helper", async () => {
@@ -544,7 +550,7 @@ describe("RunTimeline capture", () => {
 
   it("resumes on the same database without duplicating older calls or agent start after more than 200 later rows", async () => {
     const { database, run, executions } = await fixture();
-    const executionId = executions[0]!.id;
+    const executionId = itemAt(executions, 0).id;
     const first = capture(database).timeline;
     first.begin(executionId);
     const started: DaemonAgentStreamEvent = {
@@ -600,7 +606,7 @@ describe("RunTimeline capture", () => {
 
   it("resolves ownership once per execution, caches unrelated ownership, and resolves again only after release", async () => {
     const { database, run, executions } = await fixture();
-    const executionId = executions[0]!.id;
+    const executionId = itemAt(executions, 0).id;
     const resolve = vi.spyOn(database, "resolveRunForExecution");
     const { timeline } = capture(database);
     timeline.begin(executionId);
@@ -627,7 +633,7 @@ describe("RunTimeline capture", () => {
 
   it("bounds projected pending events at 200 before ownership resolves and durably accounts for the rest", async () => {
     const { database, run, executions } = await fixture();
-    const executionId = executions[0]!.id;
+    const executionId = itemAt(executions, 0).id;
     const release = Promise.withResolvers<void>();
     const resolve = database.resolveRunForExecution.bind(database);
     vi.spyOn(database, "resolveRunForExecution").mockImplementation(async (id) => {
@@ -668,7 +674,10 @@ describe("RunTimeline capture", () => {
     const { timeline } = capture(database);
     for (const execution of executions) timeline.begin(execution.id, scope);
     for (let index = 0; index < 300; index++)
-      observe(timeline, executions[index % 2]!.id, { type: "turn_started", provider: "claude" });
+      observe(timeline, itemAt(executions, index % 2).id, {
+        type: "turn_started",
+        provider: "claude",
+      });
     try {
       assert.equal(timeline.depth(), 200);
       release.resolve();
@@ -685,8 +694,8 @@ describe("RunTimeline capture", () => {
     const { database, run, executions, scope, createRun } = await fixture();
     const other = await createRun(["other"]);
     const { timeline } = capture(database);
-    timeline.begin(executions[0]!.id, { ...scope, triggerRunId: other.id });
-    observe(timeline, executions[0]!.id, tool("completed", "wrong-hint"));
+    timeline.begin(itemAt(executions, 0).id, { ...scope, triggerRunId: other.id });
+    observe(timeline, itemAt(executions, 0).id, tool("completed", "wrong-hint"));
     await timeline.flush();
     assert.deepEqual(await database.listRunTimelineEvents(ORGANIZATION, run.id, PAGE), []);
     assert.deepEqual(await database.listRunTimelineEvents(ORGANIZATION, other.id, PAGE), []);
@@ -695,7 +704,7 @@ describe("RunTimeline capture", () => {
 
   it("never throws append failures into the tap and lets a retransmitted call and future events recover", async () => {
     const { database, run, executions } = await fixture();
-    const executionId = executions[0]!.id;
+    const executionId = itemAt(executions, 0).id;
     const append = database.appendRunTimelineEvent.bind(database);
     const failure = new Error("Backend unavailable");
     const writes = vi.spyOn(database, "appendRunTimelineEvent").mockRejectedValue(failure);
@@ -720,7 +729,7 @@ describe("RunTimeline capture", () => {
 
   it("drains on stop, releases execution maps, refuses new capture and leaves no deadline timers", async () => {
     const { database, run, executions, scope } = await fixture();
-    const executionId = executions[0]!.id;
+    const executionId = itemAt(executions, 0).id;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const { timeline } = capture(database);
     timeline.begin(executionId, scope);
@@ -757,8 +766,8 @@ describe("RunTimeline capture", () => {
     });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const { timeline } = capture(database);
-    timeline.begin(executions[0]!.id);
-    observe(timeline, executions[0]!.id, tool("completed", "late"));
+    timeline.begin(itemAt(executions, 0).id);
+    observe(timeline, itemAt(executions, 0).id, tool("completed", "late"));
     try {
       const completed = vi.fn();
       const flushing = timeline.flush().then(completed);
