@@ -1,4 +1,5 @@
 import { SlackPickerService } from "./slack/picker-service.js";
+import type { SlackPickerChoices } from "./slack/picker-types.js";
 import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
 import type { AuthServer } from "../auth/server.js";
@@ -7,6 +8,7 @@ import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 import type { GitHubNotificationStore } from "./github-notifications/index.js";
 import { readRunProgressSettings } from "../run-progress/settings.js";
+import { ProjectCommandError } from "../projects/command-error.js";
 import { TriggerDashboard } from "./dashboard.js";
 import { OrganizationTriggerStore } from "./store.js";
 
@@ -20,6 +22,7 @@ describe("Slack picker access", () => {
       const dashboard = new TriggerDashboard(database, accountAuth(), acceptingAgentValidator());
       await assert.rejects(
         dashboard.slackPickerChoices(new Request("https://hub.test"), "acme", "connection"),
+        (error) => error instanceof ProjectCommandError && error.code === "forbidden",
       );
       assert.equal(lookup.mock.calls.length, 0);
       assert.equal(cache.mock.calls.length, 0);
@@ -29,7 +32,55 @@ describe("Slack picker access", () => {
       fetcher.mockRestore();
     }
   });
+
+  it("gives an owner choices only for a connection in their own organization", async () => {
+    const database = createMemoryDatabase({
+      memberships: [MEMBERSHIP],
+      slackConnections: [
+        slackConnection("own-connection", "org-1", "T-OWN"),
+        slackConnection("foreign-connection", "org-2", "T-FOREIGN"),
+      ],
+    });
+    const sentinel: SlackPickerChoices = {
+      workspace: { id: "T-OWN", name: "T-OWN" },
+      channels: [],
+      availability: "available",
+      publicChannels: true,
+      privateChannels: false,
+      partial: false,
+    };
+    const choices = vi.spyOn(SlackPickerService.prototype, "choices").mockResolvedValue(sentinel);
+    try {
+      const dashboard = new TriggerDashboard(database, accountAuth(), acceptingAgentValidator());
+      const request = new Request("https://hub.test");
+      assert.equal(await dashboard.slackPickerChoices(request, "acme", "own-connection"), sentinel);
+      assert.deepEqual(
+        choices.mock.calls.map(([connection]) => connection.id),
+        ["own-connection"],
+      );
+      for (const connectionId of ["foreign-connection", "missing-connection"]) {
+        assert.equal(await dashboard.slackPickerChoices(request, "acme", connectionId), null);
+      }
+      assert.equal(choices.mock.calls.length, 1);
+    } finally {
+      choices.mockRestore();
+    }
+  });
 });
+
+function slackConnection(id: string, organizationId: string, teamId: string) {
+  return {
+    id,
+    organizationId,
+    slug: id,
+    teamId,
+    teamName: teamId,
+    botUserId: "bot",
+    botAccessToken: "test-token",
+    scopes: ["channels:read"],
+    providerApplicationId: null,
+  };
+}
 
 describe("trigger dashboard read model", () => {
   it("reads run summaries only for the visible filtered trigger page", async () => {
