@@ -85,6 +85,7 @@ let stop: (() => void) | undefined;
 afterEach(() => {
   stop?.();
   stop = undefined;
+  vi.useRealTimers();
   FakeSource.opened.length = 0;
   vi.unstubAllGlobals();
 });
@@ -127,6 +128,7 @@ describe("session stream view and event order", () => {
   it("keeps startup replay quiet, projects gaps and ignores stale state frames", async () => {
     const { source, view } = await setup();
     expect(source.url).toContain("?organization=org&after=1");
+    source.dispatchEvent(new Event("open"));
     source.frame("gap", { reason: "behind" });
     expect(view().missedUpdates).toBe(false);
     source.frame("gap", { reason: "daemon_disconnected" });
@@ -159,5 +161,160 @@ describe("session stream view and event order", () => {
     expect(await refresh()).toBe(false);
     expect(view().snapshot).toBeNull();
     expect(source.closed).toBe(true);
+  });
+});
+
+function agentFrame(source: FakeSource, seq: number, text: string) {
+  const item = { kind: "assistant", seq, text, truncated: false, at: "2026-11-20T00:00:00Z" };
+  source.frame("agent", item, `1:${seq}:epoch`);
+}
+
+function historyOf(texts: readonly string[]) {
+  const entries = texts.map((text, index) => ({
+    kind: "assistant" as const,
+    seq: index + 1,
+    seqStart: index + 1,
+    seqEnd: index + 1,
+    text,
+    truncated: false,
+    at: "2026-11-20T00:00:00Z",
+  }));
+  return {
+    status: "ok",
+    data: {
+      epoch: "epoch",
+      startCursor: entries.length === 0 ? null : { epoch: "epoch", seq: 1 },
+      endCursor: entries.length === 0 ? null : { epoch: "epoch", seq: entries.length },
+      hasOlder: false,
+      entries,
+    },
+  };
+}
+
+describe("first history read", () => {
+  it("waits for the stream to open, so an item emitted before it is read from history", async () => {
+    // The Hub only keeps agent items for a session while the stream is subscribed.
+    const timeline: string[] = [];
+    const { source, view } = await setup();
+    hooks.readHistory.mockImplementation(async () => historyOf(timeline));
+    timeline.push("emitted before the stream opened");
+    expect(hooks.readHistory).not.toHaveBeenCalled();
+    expect(view().history).toBe("loading");
+
+    source.dispatchEvent(new Event("open"));
+    await vi.waitFor(() => expect(view().history).toBe("ready"));
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
+    expect(view().agent.rows.map(({ item }) => item.kind === "assistant" && item.text)).toEqual([
+      "emitted before the stream opened",
+    ]);
+
+    timeline.push("emitted after the stream opened");
+    agentFrame(source, 2, "emitted after the stream opened");
+    expect(view().agent.rows).toHaveLength(2);
+  });
+
+  it("shows a live item once when the history read already includes it", async () => {
+    const { source, view } = await setup();
+    const pending = Promise.withResolvers<unknown>();
+    hooks.readHistory.mockReturnValueOnce(pending.promise);
+    source.dispatchEvent(new Event("open"));
+    agentFrame(source, 2, "second");
+    expect(view().agent.rows).toHaveLength(1);
+    pending.resolve(historyOf(["first", "second"]));
+    await vi.waitFor(() => expect(view().history).toBe("ready"));
+    expect(view().agent.rows.map(({ item }) => item.kind === "assistant" && item.text)).toEqual([
+      "first",
+      "second",
+    ]);
+  });
+
+  it("keeps a snapshot refresh from reading history before the stream opens", async () => {
+    const timeline: string[] = [];
+    const { source, view, refresh } = await setup();
+    hooks.readHistory.mockImplementation(async () => historyOf(timeline));
+    hooks.readSession.mockResolvedValueOnce({
+      status: "ok",
+      data: { ...initial, hubSeq: 2, session: { ...initial.session, state: "idle" } },
+    });
+    expect(await refresh()).toBe(true);
+    expect(view().snapshot?.session.state).toBe("idle");
+    timeline.push("emitted before the stream opened");
+    expect(hooks.readHistory).not.toHaveBeenCalled();
+
+    source.dispatchEvent(new Event("open"));
+    await vi.waitFor(() => expect(view().history).toBe("ready"));
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
+    expect(view().agent.rows).toHaveLength(1);
+  });
+
+  it("reads history once when a new agent replaces the first before the stream opens", async () => {
+    vi.useFakeTimers();
+    const { view, refresh } = await setup();
+    hooks.readSession.mockResolvedValueOnce({
+      status: "ok",
+      data: { ...initial, hubSeq: 2, session: { ...initial.session, generation: 2 } },
+    });
+    expect(await refresh()).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const retry = FakeSource.opened[1];
+    expect(retry?.url).toContain("after=2");
+    expect(hooks.readHistory).not.toHaveBeenCalled();
+
+    retry?.dispatchEvent(new Event("open"));
+    retry?.frame("gap", { reason: "behind" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view().history).toBe("ready");
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
+    expect(view().missedUpdates).toBe(false);
+    expect(view().boundaries.map(({ label }) => label)).toEqual(["New agent started."]);
+  });
+
+  it("reads history once however many times the stream opens", async () => {
+    const { source, view } = await setup();
+    source.dispatchEvent(new Event("open"));
+    source.dispatchEvent(new Event("open"));
+    await vi.waitFor(() => expect(view().history).toBe("ready"));
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it("still loads history when the first stream fails before it opens", async () => {
+    const { source, view } = await setup();
+    expect(hooks.readHistory).not.toHaveBeenCalled();
+    source.dispatchEvent(new Event("error"));
+    await vi.waitFor(() => expect(view().history).toBe("ready"));
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
+    expect(view().reconnecting).toBe(true);
+  });
+
+  it("gives up on a stream that neither opens nor fails and resumes from the history cursor", async () => {
+    vi.useFakeTimers();
+    const { source, view } = await setup();
+    hooks.readHistory.mockResolvedValue(historyOf(["first"]));
+    await vi.advanceTimersByTimeAsync(7999);
+    expect(hooks.readHistory).not.toHaveBeenCalled();
+    expect(source.closed).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(source.closed).toBe(true);
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
+    expect(view().history).toBe("ready");
+    expect(view().reconnecting).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    const retry = FakeSource.opened[1];
+    expect(retry?.url).toContain("after=1%3A1%3Aepoch");
+    retry?.frame("gap", { reason: "behind" });
+    expect(view().missedUpdates).toBe(true);
+  });
+
+  it("does not time out a stream that opened in time", async () => {
+    vi.useFakeTimers();
+    const { source } = await setup();
+    await vi.advanceTimersByTimeAsync(7999);
+    source.dispatchEvent(new Event("open"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(source.closed).toBe(false);
+    expect(FakeSource.opened).toHaveLength(1);
+    expect(hooks.readHistory).toHaveBeenCalledTimes(1);
   });
 });

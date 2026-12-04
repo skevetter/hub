@@ -29,6 +29,9 @@ type HistoryStatus =
 type Source = EventSource;
 type StreamPosition = NonNullable<ReturnType<typeof parseSessionCursor>>;
 
+// A stream that neither opens nor fails must not hold the first history read back.
+const OPEN_DEADLINE_MS = 8000;
+
 interface LiveView {
   snapshot: SessionSnapshot | null;
   agent: AgentFeed;
@@ -60,11 +63,15 @@ class SessionStream {
   private readonly path: string;
   private source: Source | undefined;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  private openDeadline: ReturnType<typeof setTimeout> | undefined;
   private polling: ReturnType<typeof setInterval> | undefined;
   private lifecycle = 0;
   private active = false;
   private failures = 0;
   private historyRequest = 0;
+  // History reads wait until the stream has opened, failed or timed out: the Hub keeps agent
+  // items only while the stream is subscribed, so an earlier read can leave an unseen gap.
+  private historyReleased = false;
   private presenceVersion = 0;
 
   constructor(organizationSlug: string, initial: SessionSnapshot) {
@@ -92,8 +99,8 @@ class SessionStream {
   readonly start = () => {
     this.active = true;
     this.lifecycle += 1;
+    this.historyReleased = false;
     this.open(true);
-    void this.history();
     return () => this.stop();
   };
 
@@ -103,6 +110,7 @@ class SessionStream {
     this.source?.close();
     this.source = undefined;
     clearTimeout(this.reconnectTimer);
+    clearTimeout(this.openDeadline);
     this.stopPolling();
   }
 
@@ -129,14 +137,26 @@ class SessionStream {
     });
     const source = new EventSource(`${this.path}?${query.toString()}`);
     this.source = source;
-    const initialGap = initial && snapshot.hubSeq > 0 && this.view.agent.cursor === null;
+    // Until history has been read, the server's "behind" replay for a cursor-less stream is
+    // expected and the read that follows this open covers it.
+    const initialGap =
+      !this.historyReleased && snapshot.hubSeq > 0 && this.view.agent.cursor === null;
     const live = () => this.active && this.source === source;
+
+    clearTimeout(this.openDeadline);
+    if (!this.historyReleased) {
+      this.openDeadline = setTimeout(() => {
+        if (live()) this.failStream();
+      }, OPEN_DEADLINE_MS);
+    }
 
     source.addEventListener("open", () => {
       if (!live()) return;
+      clearTimeout(this.openDeadline);
       this.failures = 0;
       this.stopPolling();
       this.publish({ reconnecting: false });
+      this.loadFirstHistory();
       if (!initial) void this.refresh();
     });
 
@@ -159,11 +179,18 @@ class SessionStream {
         this.unavailable();
         return;
       }
-      this.disconnect();
-      this.failures += 1;
-      if (this.failures >= 3) this.startPolling();
-      this.scheduleReconnect(Math.min(1000 * 2 ** (this.failures - 1), 30_000));
+      this.failStream();
     });
+  }
+
+  private failStream() {
+    clearTimeout(this.openDeadline);
+    this.disconnect();
+    this.failures += 1;
+    // A reconnect resumes from the history cursor, so reading it now cannot leave a gap.
+    this.loadFirstHistory();
+    if (this.failures >= 3) this.startPolling();
+    this.scheduleReconnect(Math.min(1000 * 2 ** (this.failures - 1), 30_000));
   }
 
   private listenUpdates(source: Source) {
@@ -261,6 +288,7 @@ class SessionStream {
   }
 
   private disconnect() {
+    clearTimeout(this.openDeadline);
     this.source?.close();
     this.source = undefined;
     this.publish({ reconnecting: true });
@@ -406,7 +434,14 @@ class SessionStream {
     void this.history(before);
   };
 
+  private loadFirstHistory() {
+    if (this.historyReleased) return;
+    this.historyReleased = true;
+    void this.history();
+  }
+
   private async history(before: AgentCursor | null = null) {
+    if (!this.historyReleased) return;
     const request = ++this.historyRequest;
     const lifecycle = this.lifecycle;
     const epoch = this.view.agent.epoch;
