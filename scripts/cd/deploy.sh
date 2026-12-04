@@ -210,6 +210,13 @@ precheck() {
   return "$code"
 }
 
+backup_release() {
+  local code=0 started=$SECONDS
+  logged backup "$DEPLOY_VERSION" >/dev/null || code=$?
+  phase_elapsed backup "$started"
+  return "$code"
+}
+
 deploy() {
   local status running TIMEFORMAT='deploy-phase quiet elapsed_s=%0R'
   validate_release
@@ -218,7 +225,7 @@ deploy() {
   if [[ -n "$running" ]]; then check_running "$running"; fi
   precheck
   time logged quiet 600 >/dev/null
-  logged backup "$DEPLOY_VERSION" >/dev/null
+  backup_release
   install_release
 }
 

@@ -30,7 +30,9 @@ case "$command" in
     else
       echo "{\\"ok\\":true,\\"commit\\":$RUNNING,\\"private\\":\\"$VPS2_SSH_HOST\\",\\"version\\":\\"1.0.0\\\\n$VPS2_SSH_HOST\\"}"
     fi ;;
-  backup*) echo '{"ok":true,"entries":5,"bytes":99,"file":"/private/database.dump"}' ;;
+  backup*)
+    if [[ "$REFUSE_BACKUP" == yes ]]; then echo '{"ok":false,"reason":"refused"}'; exit 2; fi
+    echo '{"ok":true,"entries":5,"bytes":99,"file":"/private/database.dump"}' ;;
   quiet*)
     if [[ "$REFUSE_QUIET" == yes ]]; then echo '{"ok":false,"reason":"refused"}'; exit 2; fi
     echo '{"ok":true}' ;;
@@ -189,7 +191,15 @@ test("deploys from a null running commit and records only after smoke", () => {
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.calls, [...deployCalls, "record"]);
   assert.equal(result.output, "install_attempted=true\ndeployed=true\n");
-  assert.deepEqual(phases(result), ["quiet", "install", "smoke"]);
+  assert.deepEqual(phases(result), ["quiet", "backup", "install", "smoke"]);
+});
+
+test("reports backup time and stops before install when backup is refused", () => {
+  const result = execute("deploy", { REFUSE_BACKUP: "yes" });
+  assert.equal(result.status, 2, result.stderr);
+  assert.deepEqual(result.calls, deployCalls.slice(0, 4));
+  assert.equal(result.output, "");
+  assert.deepEqual(phases(result), ["quiet", "backup"]);
 });
 
 test("reports quiet time and stops before backup when quiet is refused", () => {
@@ -254,7 +264,7 @@ test("clears the attempted flag without pausing when install is refused", () => 
   assert.equal(result.status, 2, result.stderr);
   assert.equal(result.output, "install_attempted=true\ninstall_attempted=false\n");
   assert.deepEqual(result.calls, deployCalls.slice(0, 5));
-  assert.deepEqual(phases(result), ["quiet", "install"]);
+  assert.deepEqual(phases(result), ["quiet", "backup", "install"]);
 });
 
 for (const [SLOW_CALL, SLOW_SIGNAL, code] of [
@@ -286,11 +296,18 @@ test("rolls back, waits, smokes and pauses after a failed smoke", () => {
   assert.equal(result.status, 1);
   assert.deepEqual(result.calls, [...deployCalls, "rollback", "wait", "smoke", "pause"]);
   assert.match(result.output, /outcome=rolled-back\n/u);
-  assert.deepEqual(phases(result), ["quiet", "install", "smoke", "smoke", "rollback"]);
+  assert.deepEqual(phases(result), ["quiet", "backup", "install", "smoke", "smoke", "rollback"]);
   const failed = execute("deploy", { SMOKE_FAIL: "yes", ROLLBACK_SMOKE_FAIL: "yes" });
   assert.equal(failed.status, 1);
   assert.match(failed.output, /outcome=rollback-failed\n/u);
-  assert.deepEqual(phases(failed), ["quiet", "install", "smoke", "smoke", "rollback"]);
+  assert.deepEqual(phases(failed), [
+    "quiet",
+    "backup",
+    "install",
+    "smoke",
+    "smoke",
+    "rollback",
+  ]);
 });
 
 const bootstrap = "0.11.0-notifications.38";
