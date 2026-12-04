@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { describe, expect, it, vi } from "vitest";
 import type { SlackConnectionRecord } from "../../db/types.js";
 import { SlackPickerService } from "./picker-service.js";
@@ -48,13 +49,9 @@ function tokenOutcomes(
     },
   ];
 }
-function internalKeys(service: SlackPickerService): string {
-  return ["cache", "pending"]
-    .map((name) => {
-      const value: unknown = Reflect.get(service, name);
-      return value instanceof Map ? JSON.stringify([...value.keys()]) : "";
-    })
-    .join();
+function mapKeys(service: SlackPickerService, name: "cache" | "pending"): string {
+  const value: unknown = Reflect.get(service, name);
+  return value instanceof Map ? JSON.stringify([...value.keys()]) : "";
 }
 function expectTokenOnlyInHeader(fetcher: ReturnType<typeof vi.fn<typeof fetch>>, token: string) {
   for (const [input, init] of fetcher.mock.calls) {
@@ -454,13 +451,21 @@ describe("Slack picker", () => {
       for (const [index, outcome] of tokenOutcomes(token).entries()) {
         const fetcher = vi.fn<typeof fetch>().mockImplementation(outcome);
         const service = new SlackPickerService({ fetch: fetcher });
-        const result = await service.choices(granted);
+        const running = service.choices(granted);
+        expect(mapKeys(service, "pending")).toMatch(/^\["[0-9a-f]{64}"\]$/);
+        const result = await running;
         expect(JSON.stringify(result)).not.toContain(token);
-        expect(internalKeys(service)).not.toContain(token);
-        if (index === 0) expect(internalKeys(service)).not.toBe("");
+        expect(mapKeys(service, "pending")).not.toContain(token);
+        expect(mapKeys(service, "cache")).not.toContain(token);
+        if (index === 0) expect(mapKeys(service, "cache")).toMatch(/^\["[0-9a-f]{64}"\]$/);
         expectTokenOnlyInHeader(fetcher, token);
       }
-      expect(JSON.stringify(logs.flatMap((log) => log.mock.calls))).not.toContain(token);
+      expect(
+        inspect(
+          logs.flatMap((log) => log.mock.calls),
+          { depth: 10 },
+        ),
+      ).not.toContain(token);
     } finally {
       for (const log of logs) log.mockRestore();
     }
