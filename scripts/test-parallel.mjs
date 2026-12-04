@@ -22,6 +22,7 @@ import {
   splitBuiltOnly,
 } from "./test-shard.mjs";
 import { timingEntries } from "./generate-test-timings.mjs";
+import { progressPath, resetProgress } from "./test-progress.mjs";
 import { runWorkerGroup, takeFullSuiteLock, watchTestSignals } from "./test-worker-group.mjs";
 
 const failedListVersion = 1;
@@ -238,6 +239,7 @@ export function shardEnvironment(directory, parent = process.env) {
     XDG_DATA_HOME: join(directory, "data"),
     PASEO_HUB_DATA_DIR: join(directory, "embedded"),
     HUB_VITEST_CACHE_DIR: join(directory, "vite"),
+    HUB_TEST_PROGRESS_FILE: progressPath(parent, directory),
     // Testcontainers coordinates Ryuk reuse through TMPDIR, which each shard owns.
     TESTCONTAINERS_RYUK_TEST_LABEL: "true",
   };
@@ -300,8 +302,6 @@ export async function executeFiles({
   const run = await invoke(
     [
       "run",
-      "--reporter=json",
-      "--reporter=default",
       `--outputFile=${reportPath}`,
       ...timeoutFlags,
       ...files.map((file) => join(root, file)),
@@ -629,6 +629,7 @@ async function selectedJob(mode, { root, cacheRoot, files }) {
 async function runSelected(mode, { root, cacheRoot, files, execute }) {
   const job = await selectedJob(mode, { root, cacheRoot, files });
   console.log(`${job.title}: ${job.files.length} of ${files.length} files.`);
+  resetProgress(process.env.TEST_SHARD_REPORT_DIR);
   return runShardJob({
     ...job,
     root,
