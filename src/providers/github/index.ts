@@ -36,6 +36,8 @@ import {
 } from "../../triggers/github/provider.js";
 import { organizationBillingUrl } from "../../triggers/failure-notice.js";
 import { createWebhookSource } from "../../triggers/github/webhook.js";
+import { WebhookSpool } from "../../triggers/github/webhook-spool.js";
+import { readWebhookSpoolSettings } from "../../runtime-configuration/webhook-spool.js";
 import {
   createGitHubConnectionClient,
   type GitHubConnectionClient,
@@ -78,6 +80,8 @@ export interface CreateGitHubRegistrationOptions {
   configurationProvider?: GitHubConfigurationProvider;
   configurationVersion?: number;
   runProgress?: RunProgressSettings;
+  webhookSpool?: WebhookSpool;
+  assertWebhookReplayReady?: () => void;
 }
 
 interface GitHubConnectionOptions {
@@ -104,8 +108,10 @@ export function createGitHubRegistration(
   if (configuration === null || publicBaseUrl === undefined) {
     return emptyGitHubRegistration(options);
   }
+  const spool = options.webhookSpool ?? defaultWebhookSpool();
+  void spool.announce();
   if (options.database === null) {
-    return databaseUnavailableGitHubRegistration(configuration);
+    return databaseUnavailableGitHubRegistration(configuration, spool);
   }
   const database = options.database;
   const registration = { options, configuration, publicBaseUrl, database };
@@ -125,7 +131,7 @@ export function createGitHubRegistration(
     repositories: githubConfiguration,
   });
   const webhook = createGitHubWebhook(
-    { database, options, configuration, githubConfiguration },
+    { database, options, configuration, githubConfiguration, spool },
     (delivery) => lifecycle.accept(delivery),
     (projectId) => {
       if (configurationForProject === undefined) {
@@ -154,6 +160,12 @@ export function createGitHubRegistration(
       });
     },
   });
+}
+
+let defaultSpool: WebhookSpool | undefined;
+
+function defaultWebhookSpool(): WebhookSpool {
+  return (defaultSpool ??= new WebhookSpool(readWebhookSpoolSettings()));
 }
 
 function assembleGitHubRegistration(
@@ -263,12 +275,19 @@ function createGitHubWebhook(
     options: CreateGitHubRegistrationOptions;
     configuration: GitHubRegistrationConfiguration;
     githubConfiguration: GitHubConfigurationProvider;
+    spool: WebhookSpool;
   },
   acceptLifecycle: Parameters<typeof createWebhookSource>[1]["applyLifecycle"],
   configurationForProject: (projectId: string) => ProjectConfigurationStore,
 ) {
-  const { database, options, configuration, githubConfiguration } = registration;
+  const { database, options, configuration, githubConfiguration, spool } = registration;
   return createWebhookSource(configuration.webhookSecret, {
+    spool,
+    providerApplicationId: configuration.appId,
+    replay: true,
+    ...(options.assertWebhookReplayReady === undefined
+      ? {}
+      : { assertReplayReady: options.assertWebhookReplayReady }),
     accept: (input) =>
       database.acceptGitHubEvent({
         ...input,
@@ -503,9 +522,12 @@ function emptyGitHubRegistration(
 
 function databaseUnavailableGitHubRegistration(
   configuration: GitHubRegistrationConfiguration,
+  spool: WebhookSpool,
 ): ProviderRegistration {
   const unavailable = () => Promise.reject(new DatabaseUnavailableError());
   const webhook = createWebhookSource(configuration.webhookSecret, {
+    spool,
+    providerApplicationId: configuration.appId,
     accept: unavailable,
     applyLifecycle: unavailable,
   });

@@ -41,4 +41,10 @@ describe("the help popover's copy", () => {
 
     assert.match(markup, /target="_blank"[^>]*rel="noreferrer"/u);
   });
+
+  it("tells a screen reader that the Discord link opens a new tab", () => {
+    const markup = renderToStaticMarkup(<HelpChannels />);
+
+    assert.match(markup, /Paseo Discord<span class="sr-only"> \(opens in a new tab\)<\/span>/u);
+  });
 });

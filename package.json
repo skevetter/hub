@@ -74,8 +74,8 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@scalar/api-reference-react": "^0.9.37",
     "@tanstack/react-query": "^5.108.4",
-    "@tanstack/react-router": "1.170.42",
-    "@tanstack/react-start": "1.168.61",
+    "@tanstack/react-router": "1.170.46",
+    "@tanstack/react-start": "1.170.0",
     "ajv": "^8.20.0",
     "better-auth": "1.6.35",
     "class-variance-authority": "0.7.1",
@@ -121,7 +121,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/ws": "^8.18.2",
-    "@vitejs/plugin-react": "5.2.0",
+    "@vitejs/plugin-react": "6.3.1",
     "drizzle-kit": "0.31.11",
     "eslint-plugin-sonarjs": "4.2.2",
     "lefthook": "^2.2.4",
@@ -132,8 +132,8 @@
     "tsx": "^4.19.3",
     "typescript": "npm:@typescript/typescript6@~6.0.2",
     "typescript-native": "npm:typescript@^7.0.2",
-    "vite": "7.3.8",
-    "vitest": "^3.2.4"
+    "vite": "8.4.1",
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "@types/chai": "5.0.1"

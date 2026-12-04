@@ -1,4 +1,7 @@
-import { SLACK_REQUIRED_BOT_SCOPES } from "../providers/slack/client.js";
+import {
+  SLACK_DISCOVERY_BOT_SCOPES,
+  SLACK_REQUIRED_BOT_SCOPES,
+} from "../providers/slack/client.js";
 import type { Provider, ProviderApplicationIdentity, ProviderApplicationStatus } from "./index.js";
 
 /**
@@ -707,12 +710,15 @@ export function guideUrl(origin: string, path: string): string {
 }
 
 /**
- * The manifest Slack reads. Scopes come from the same constant the running Slack integration
- * checks installations against, so a manifest the operator pastes can never ask for less than
- * Hub needs.
+ * The manifest Slack reads. Scopes come from the same constants the running Slack integration
+ * uses, so a manifest the operator pastes can never ask for less than Hub needs. The discovery
+ * scopes are declared optional: an install without them still works.
  */
 export function slackManifest(origin: string, transport: "socket" | "webhook" = "socket"): string {
-  const scopes = SLACK_REQUIRED_BOT_SCOPES.map((scope) => `      - ${scope}`).join("\n");
+  const scopeLines = (list: readonly string[]) =>
+    list.map((scope) => `      - ${scope}`).join("\n");
+  const scopes = scopeLines([...SLACK_REQUIRED_BOT_SCOPES, ...SLACK_DISCOVERY_BOT_SCOPES]);
+  const optionalScopes = scopeLines(SLACK_DISCOVERY_BOT_SCOPES);
   const webhook =
     transport === "webhook"
       ? `  redirect_urls:\n    - ${origin}/api/integrations/slack/callback\n`
@@ -729,6 +735,8 @@ oauth_config:
 ${webhook}  scopes:
     bot:
 ${scopes}
+    bot_optional:
+${optionalScopes}
 settings:
   event_subscriptions:
 ${requestUrl}    bot_events:

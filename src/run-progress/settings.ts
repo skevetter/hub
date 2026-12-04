@@ -21,7 +21,8 @@ export interface RunProgressSettings {
 type Environment = Readonly<Record<string, string | undefined>>;
 
 export function readRunProgressSettings(environment: Environment): RunProgressSettings {
-  const githubToken = environment["PASEO_HUB_PROGRESS_GITHUB_TOKEN"]?.trim() || undefined;
+  const token = environment["PASEO_HUB_PROGRESS_GITHUB_TOKEN"]?.trim();
+  const githubToken = token === "" ? undefined : token;
   const settings: RunProgressSettings = {
     runTimelineEnabled: readBoolean(environment, "PASEO_HUB_RUN_TIMELINE"),
     runStreamEnabled: readBoolean(environment, "PASEO_HUB_RUN_STREAM"),
