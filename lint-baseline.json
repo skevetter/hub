@@ -194,9 +194,6 @@
     "src/config/bundle.test.ts": {
       "typescript(no-non-null-assertion)": 2
     },
-    "src/config/compiler.test.ts": {
-      "typescript(no-non-null-assertion)": 57
-    },
     "src/config/compiler.ts": {
       "eslint(max-lines)": 1
     },
