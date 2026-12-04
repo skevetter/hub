@@ -1,6 +1,8 @@
 import { expect } from "@playwright/test";
 import { test } from "./app.js";
 
+const TOAST_MS = 9000;
+
 const owner = {
   name: "Alice",
   email: "alice-profile@example.com",
@@ -44,6 +46,44 @@ test("a member changes their own name from the Profile tab", async ({ hub, page 
   await page.reload();
   await settings.getByRole("link", { name: "Profile" }).click();
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Alice Liddell");
+});
+
+test("holds a toast that a pointer enters from an element still on the page", async ({
+  hub,
+  page,
+}) => {
+  await hub.signUpAs("owner", owner);
+  await hub.createOrganization("owner", "Acme");
+  await page
+    .getByRole("navigation", { name: "Organization", exact: true })
+    .getByRole("link", { name: "Settings" })
+    .click();
+  await page
+    .getByRole("navigation", { name: "Organization settings" })
+    .getByRole("link", { name: "Profile" })
+    .click();
+  const name = page.getByLabel("Name", { exact: true });
+  await expect(name).toHaveValue("Alice");
+  await name.fill("Alice Liddell");
+  await page.clock.install();
+  await name.press("Enter");
+
+  const toast = page.getByRole("log", { name: "Notifications" }).locator('[data-slot="toast"]');
+  await expect(toast).toContainText("Name saved");
+  // A toast that opens under a resting pointer gets a mouseover from the element beneath it and
+  // no matching mouseout, which React does not turn into an enter.
+  await toast.evaluate((node) => {
+    node.dispatchEvent(
+      new MouseEvent("mouseover", { bubbles: true, relatedTarget: document.body }),
+    );
+  });
+  await page.clock.fastForward(TOAST_MS);
+  await expect(toast).toBeVisible();
+  await toast.evaluate((node) => {
+    node.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));
+  });
+  await page.clock.fastForward(TOAST_MS);
+  await expect(toast).toHaveCount(0);
 });
 
 test("a member changes their own password from the Profile tab", async ({ hub, page }) => {

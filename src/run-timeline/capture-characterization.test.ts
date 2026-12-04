@@ -41,7 +41,7 @@ test("keeps ordinary, drop, and control ordering and preserves shutdown errors",
   const trace: (string | number)[] = [];
   const queue = new RunTimelineQueue(
     {
-      recordRunTimelineDrops: async (_org, _id, count) => {
+      recordRunTimelineDrops: async ({ count }) => {
         trace.push(count);
         return { seq: 1, inserted: false, noticeSeq: 2 };
       },

@@ -150,7 +150,7 @@ const baseManifest = {
   devDependencies: { vitest: "^4.0.0" },
   scripts: {
     build: "npm run build:node && npm run build:start",
-    "build:node": "tsgo -p tsconfig.json",
+    "build:node": "node node_modules/typescript-native/bin/tsc -p tsconfig.build.json",
     "build:start": "vite build",
     prepack: "npm run build",
     start: "node dist/index.js",

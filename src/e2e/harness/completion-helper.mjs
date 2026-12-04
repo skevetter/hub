@@ -14,29 +14,34 @@ for (;;) {
   if (await exists(gate)) {
     const files = await readdir(jobs).catch(() => []);
     for (const file of files.filter((name) => name.endsWith(".json"))) {
-      const path = join(jobs, file);
-      const server = parseJob(await readFile(path, "utf8"));
-      process.stdout.write(`completion job observed ${file}\n`);
-      const response = await fetch(server.url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-          ...Object.fromEntries(server.headers.map((header) => [header.name, header.value])),
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 4,
-          method: "tools/call",
-          params: { name: "finish_execution", arguments: {} },
-        }),
-      });
-      process.stdout.write(`MCP finish ${file} status=${response.status}\n`);
-      if (!response.ok) throw new Error(`Hub completion failed: ${response.status}`);
-      await rm(path, { force: true });
+      await completeJob(file);
     }
   }
   await new Promise((resolve) => setTimeout(resolve, 25));
+}
+
+/** @param {string} file */
+async function completeJob(file) {
+  const path = join(jobs, file);
+  const server = parseJob(await readFile(path, "utf8"));
+  process.stdout.write(`completion job observed ${file}\n`);
+  const response = await fetch(server.url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      ...Object.fromEntries(server.headers.map((header) => [header.name, header.value])),
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "finish_execution", arguments: {} },
+    }),
+  });
+  process.stdout.write(`MCP finish ${file} status=${response.status}\n`);
+  if (!response.ok) throw new Error(`Hub completion failed: ${response.status}`);
+  await rm(path, { force: true });
 }
 
 /** @param {string} path */
