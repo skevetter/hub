@@ -116,12 +116,18 @@ testWithLifecycle(
       });
     });
 
-    await clickOrganizationLink(page, "Daemons");
-    await expect(reloadNotice(page)).toBeVisible();
-    // The call itself still worked, so the reader sees the page they asked for.
-    await expect(
-      page.getByRole("heading", { name: "Daemons", exact: true, level: 1 }),
-    ).toBeVisible();
+    try {
+      await clickOrganizationLink(page, "Daemons");
+      await expect(reloadNotice(page)).toBeVisible();
+      // The call itself still worked, so the reader sees the page they asked for.
+      await expect(
+        page.getByRole("heading", { name: "Daemons", exact: true, level: 1 }),
+      ).toBeVisible();
+    } finally {
+      // The page keeps polling after the assertions. The hub fixture stops the application before
+      // the page closes, so a poll that reached this handler then would fail with ECONNREFUSED.
+      await page.unrouteAll({ behavior: "wait" });
+    }
   },
 );
 

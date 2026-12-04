@@ -502,7 +502,7 @@ async function serverReady(server: ChildProcess, origin: string, output: string[
 
 async function healthReady(origin: string): Promise<boolean> {
   if (!origin.startsWith("https://")) return (await fetch(`${origin}/health`)).status === 200;
-  return await new Promise<boolean>((resolve, reject) => {
+  return new Promise<boolean>((resolve, reject) => {
     const request = httpsGet(`${origin}/health`, { rejectUnauthorized: false }, (response) => {
       response.resume();
       resolve(response.statusCode === 200);
