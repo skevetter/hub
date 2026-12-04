@@ -15,7 +15,6 @@
       "typescript(no-unsafe-type-assertion)": 1
     },
     "e2e/helpers/apps.ts": {
-      "eslint(no-unused-vars)": 1,
       "typescript(no-non-null-assertion)": 8
     },
     "e2e/helpers/hub.ts": {
@@ -43,8 +42,7 @@
       "typescript(no-deprecated)": 1
     },
     "e2e/sessions.spec.ts": {
-      "eslint(no-shadow)": 1,
-      "eslint(no-unused-vars)": 1
+      "eslint(no-shadow)": 1
     },
     "e2e/stale-tab.spec.ts": {
       "typescript(no-unsafe-return)": 2
