@@ -82,10 +82,10 @@ const DAEMON_REQUEST_DEADLINE_MS = 20_000;
 const DAEMON_PING_INTERVAL_MS = 30_000;
 const DAEMON_PONG_TIMEOUT_MS = 90_000;
 const DAEMON_OFFLINE_WARNING_MS = 10 * 60_000;
-const HEARTBEAT_CLOSE_REASON = "heartbeat timeout";
+const HEARTBEAT_CLOSE_CAUSE = "heartbeat timeout";
 // A close frame's reason is peer-supplied, so reasons come from what Hub did, never from the frame.
-const PEER_CLOSE_REASON = "peer";
-const SILENT_CLOSE_REASONS: ReadonlySet<string> = new Set(["revoked", "server shutdown"]);
+const PEER_CLOSE_CAUSE = "peer";
+const SILENT_CLOSE_CAUSES: ReadonlySet<string> = new Set(["revoked", "server shutdown"]);
 
 type DaemonConnectedHandler = (daemon: DaemonRecord) => void | Promise<void>;
 type DaemonDisconnectedHandler = (daemon: DaemonRecord) => void;
@@ -188,7 +188,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       this.writeOffline(daemonId, active.connectionId, close),
     );
     void write.catch((error: unknown) => this.report(error, "daemon.presence.offline", daemonId));
-    if (!SILENT_CLOSE_REASONS.has(close.reason)) {
+    if (!SILENT_CLOSE_CAUSES.has(close.reason)) {
       this.offlineWatches.start(daemonId, () => this.warnOffline(daemonId, close));
     }
     for (const handler of this.disconnectedHandlers) {
@@ -783,8 +783,8 @@ function closeFromHub(active: ActiveSocket, code: number, reason: string): void 
 
 function closeInfo(active: ActiveSocket, code: number): DaemonCloseInfo {
   const reason = active.heartbeatExpired
-    ? HEARTBEAT_CLOSE_REASON
-    : (active.localCloseReason ?? PEER_CLOSE_REASON);
+    ? HEARTBEAT_CLOSE_CAUSE
+    : (active.localCloseReason ?? PEER_CLOSE_CAUSE);
   return { code, reason };
 }
 
