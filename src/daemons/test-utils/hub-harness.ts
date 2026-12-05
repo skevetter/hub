@@ -26,11 +26,13 @@ import { createDatabase, testDatabaseRuntime } from "../../db/test-utils/runtime
 import { clonedPostgresDatabase } from "../../db/test-utils/isolated-postgres.js";
 import type { ApiKeyScope } from "../../auth/api-key-contract.js";
 import type { OperationAuthenticator } from "../../auth/operation-auth.js";
+import type { AgentSessionRecord } from "../../agent-sessions/index.js";
 import type {
   AgentExecutionRecord,
   Database,
   DaemonRecord,
   TriggerRunRecord,
+  WorkflowStepRunRecord,
 } from "../../db/types.js";
 import { dispatchLaunchMachineIntent } from "../../daemons/index.js";
 import {
@@ -49,6 +51,7 @@ import type { DaemonClock } from "../registry.js";
 import { ENROLLMENT_LIFETIME_MS } from "../registration.js";
 import { createUnlimitedEntitlementsService } from "../../entitlements/test-utils.js";
 import type { TriggerProvider } from "../../triggers/index.js";
+import type { StopRunResult } from "../../triggers/run-stop.js";
 import { ProjectConfigurationStore } from "../../configuration/store.js";
 import { createSlackAttachmentResolver } from "../../triggers/slack/attachments.js";
 import type { SlackBotClient, SlackThreadReadResult } from "../../triggers/slack/client.js";
@@ -63,6 +66,7 @@ import type { HubBundleFile } from "../../config/bundle.js";
 import { RunStream } from "../../run-stream/index.js";
 import { readRunProgressSettings } from "../../run-progress/settings.js";
 import { testPostgresContainer } from "../../test-utils/postgres-container.js";
+import type { ScriptLimits } from "../../workflows/script-limits.js";
 
 // Connection setup to a shared container stalls for seconds when parallel suites saturate the
 // machine; production keeps its own acquire limit.
@@ -179,9 +183,57 @@ const ExecutionSessionRequestSchema = z.object({
       requestId: z.string(),
       workspaceId: z.string(),
     }),
+    z.object({
+      type: z.literal("create_terminal_request"),
+      requestId: z.string(),
+      cwd: z.string(),
+      name: z.string(),
+      command: z.string().optional(),
+      args: z.array(z.string()).optional(),
+    }),
+    z.object({
+      type: z.literal("list_terminals_request"),
+      requestId: z.string(),
+      cwd: z.string().optional(),
+      workspaceId: z.string().optional(),
+    }),
+    z.object({
+      type: z.literal("capture_terminal_request"),
+      requestId: z.string(),
+      terminalId: z.string(),
+      start: z.number(),
+    }),
+    z.object({
+      type: z.literal("kill_terminal_request"),
+      requestId: z.string(),
+      terminalId: z.string(),
+    }),
   ]),
 });
 type FakeAgentRequest = z.infer<typeof ExecutionSessionRequestSchema>["message"];
+type TerminalRequest = Extract<
+  FakeAgentRequest,
+  {
+    type:
+      | "create_terminal_request"
+      | "list_terminals_request"
+      | "capture_terminal_request"
+      | "kill_terminal_request";
+  }
+>;
+
+function isTerminalRequest(request: FakeAgentRequest): request is TerminalRequest {
+  return (
+    request.type === "create_terminal_request" ||
+    request.type === "list_terminals_request" ||
+    request.type === "capture_terminal_request" ||
+    request.type === "kill_terminal_request"
+  );
+}
+
+export interface HubHarnessStartOptions {
+  scriptLimits?: ScriptLimits;
+}
 
 export class HubHarness {
   private postgres: StartedPostgreSqlContainer | undefined;
@@ -248,6 +300,7 @@ export class HubHarness {
   private readonly terminalExecutionIds: string[] = [];
   private publicBaseUrlEnabled = true;
   private disconnectGraceMs: number | undefined;
+  private scriptLimits: ScriptLimits | undefined;
   private completionTokenSecretEnabled = true;
   private readonly authorityMints: Array<{
     projectId: string;
@@ -261,8 +314,12 @@ export class HubHarness {
   private authorityMintPermanentlyUnresolved = false;
   private executionAuthority!: ExecutionAuthority;
 
-  static async start(postgres?: StartedPostgreSqlContainer): Promise<HubHarness> {
+  static async start(
+    postgres?: StartedPostgreSqlContainer,
+    options: HubHarnessStartOptions = {},
+  ): Promise<HubHarness> {
     const harness = new HubHarness();
+    harness.scriptLimits = options.scriptLimits;
     try {
       await harness.startResources(postgres);
       return harness;
@@ -1113,6 +1170,113 @@ export class HubHarness {
   createdAgentRequestCount(): number {
     return this.requireDaemon().createdAgentRequestCount();
   }
+  createRequestIdempotencyKeys(): readonly string[] {
+    return this.requireDaemon().createRequestIdempotencyKeys();
+  }
+  promptSendRequests(): readonly { agentId: string; messageId: string; text: string }[] {
+    return this.requireDaemon().promptSendRequests();
+  }
+  dropNextCreateAcknowledgements(count: number): void {
+    this.requireDaemon().dropNextCreateAcknowledgements(count);
+  }
+  dropNextPromptAcknowledgements(count: number): void {
+    this.requireDaemon().dropNextPromptAcknowledgements(count);
+  }
+  async waitForPromptSendRequests(count: number): Promise<void> {
+    await waitFor(async () => this.requireDaemon().promptSendRequests().length >= count);
+  }
+  createdTerminals(): readonly { id: string; name: string; killed: boolean }[] {
+    return this.requireDaemon().createdTerminals();
+  }
+  killedTerminalIds(): readonly string[] {
+    return this.requireDaemon().killedTerminalIds();
+  }
+  completeTerminal(terminalId: string, exitCode = 0): void {
+    this.requireDaemon().completeTerminal(terminalId, exitCode);
+  }
+  async waitForCreatedTerminals(count: number): Promise<void> {
+    await waitFor(async () => this.requireDaemon().createdTerminals().length >= count);
+  }
+  async waitForKilledTerminals(count: number): Promise<void> {
+    await waitFor(async () => this.requireDaemon().killedTerminalIds().length >= count);
+  }
+  async advanceClockBy(milliseconds: number): Promise<void> {
+    await this.clock.advanceBy(milliseconds);
+  }
+  scriptConfigurationYaml(triggerName = "deploy"): string {
+    return [
+      "environments:",
+      "  - name: constrained",
+      "    kind: daemon",
+      `    daemon: ${this.requireDaemon().slug}`,
+      "    cwd: /workspace/constrained",
+      "triggers:",
+      `  - name: ${triggerName}`,
+      "    on: manual.run",
+      "    max_runtime: 2h",
+      "    filters:",
+      "      from_users: [alice]",
+      "    steps:",
+      "      - id: script-step",
+      "        environment: constrained",
+      "        max_runtime: 10m",
+      '        script: "echo synthetic-script"',
+    ].join("\n");
+  }
+  async stopRun(runId: string): Promise<StopRunResult> {
+    return this.requireHub().stopRun(
+      {
+        userId: HUB_USER_ID,
+        organizationId: HUB_ORGANIZATION_ID,
+        role: "owner",
+      },
+      runId,
+    );
+  }
+  async dispatchManualRunAsOwner(input: { trigger: string; deliveryKey: string }) {
+    return this.requireHub().dispatchManualRun({
+      projectId: HUB_PROJECT_ID,
+      identity: {
+        actor: "alice",
+        organizationId: HUB_ORGANIZATION_ID,
+        startedByUserId: HUB_USER_ID,
+        authenticatedBy: {
+          kind: "api-key",
+          credentialId: HUB_API_KEY_ID,
+          boundActor: "alice",
+        },
+      },
+      input: {
+        trigger: input.trigger,
+        deliveryKey: input.deliveryKey,
+        input: {},
+      },
+    });
+  }
+  async agentSession(sessionId: string): Promise<AgentSessionRecord> {
+    const session = await this.requireDatabase().findAgentSession(sessionId);
+    if (!session) throw new Error(`Agent session does not exist: ${sessionId}`);
+    return session;
+  }
+  async triggerRun(runId: string): Promise<TriggerRunRecord> {
+    const run = await this.requireDatabase().findTriggerRunById(runId);
+    if (!run) throw new Error(`Trigger run does not exist: ${runId}`);
+    return run;
+  }
+  async workflowStepForRun(runId: string): Promise<WorkflowStepRunRecord> {
+    const step = await this.requireDatabase().findWorkflowStepRunByTriggerRun(runId);
+    if (!step) throw new Error(`Workflow step run does not exist for trigger run: ${runId}`);
+    return step;
+  }
+  async triggerRunIdForExecution(executionId: string): Promise<string> {
+    const execution = await this.execution(executionId);
+    if (execution.workflowStepRunId === null) {
+      throw new Error(`Execution has no workflow step run: ${executionId}`);
+    }
+    const step = await this.requireDatabase().findWorkflowStepRunById(execution.workflowStepRunId);
+    if (!step) throw new Error(`Workflow step run does not exist: ${execution.workflowStepRunId}`);
+    return step.triggerRunId;
+  }
   async runtimeResources(expected?: { executionSubscriptions: number }) {
     if (expected !== undefined) {
       try {
@@ -1919,6 +2083,7 @@ export class HubHarness {
       executionDeadlineClock: this.clock,
       executionAuthority: this.executionAuthority,
       dispatchTimeoutMs: 30_000,
+      ...(this.scriptLimits === undefined ? {} : { scriptLimits: this.scriptLimits }),
     });
   }
 
@@ -2340,6 +2505,24 @@ export class TestDaemon {
     | undefined;
   private readonly agents = new Map<string, Record<string, unknown>>();
   private createRequests = 0;
+  private readonly createIdempotencyKeys: string[] = [];
+  private readonly promptRequests: Array<{ agentId: string; messageId: string; text: string }> = [];
+  private droppedCreateAcksRemaining = 0;
+  private droppedPromptAcksRemaining = 0;
+  private readonly terminals = new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      cwd: string;
+      markerId: string | undefined;
+      lines: string[];
+      killed: boolean;
+    }
+  >();
+  private readonly terminalOrder: string[] = [];
+  private readonly killedTerminals: string[] = [];
+  private nextTerminalNumber = 0;
   private includeBackground = false;
   private readonly controls: HubExecutionControlAction[] = [];
   private readonly pendingControlActions = new Map<
@@ -2507,11 +2690,47 @@ export class TestDaemon {
     for (const [agentId, entries] of this.timeline) replacement.timeline.set(agentId, entries);
     replacement.controls.push(...this.controls);
     replacement.createRequests = this.createRequests;
+    replacement.createIdempotencyKeys.push(...this.createIdempotencyKeys);
+    replacement.promptRequests.push(...this.promptRequests);
+    replacement.droppedCreateAcksRemaining = this.droppedCreateAcksRemaining;
+    replacement.droppedPromptAcksRemaining = this.droppedPromptAcksRemaining;
+    for (const [terminalId, terminal] of this.terminals)
+      replacement.terminals.set(terminalId, terminal);
+    replacement.terminalOrder.push(...this.terminalOrder);
+    replacement.killedTerminals.push(...this.killedTerminals);
+    replacement.nextTerminalNumber = this.nextTerminalNumber;
     replacement.omitSnapshotOnReconnect = this.omitSnapshotOnReconnect;
     replacement.holdControlAck = this.holdControlAck;
     replacement.materializeSpawn = this.materializeSpawn;
     replacement.permissions = [...this.permissions];
     return replacement;
+  }
+  createRequestIdempotencyKeys(): readonly string[] {
+    return this.createIdempotencyKeys;
+  }
+  promptSendRequests(): readonly { agentId: string; messageId: string; text: string }[] {
+    return this.promptRequests;
+  }
+  dropNextCreateAcknowledgements(count: number): void {
+    this.droppedCreateAcksRemaining = count;
+  }
+  dropNextPromptAcknowledgements(count: number): void {
+    this.droppedPromptAcksRemaining = count;
+  }
+  createdTerminals(): readonly { id: string; name: string; killed: boolean }[] {
+    return this.terminalOrder
+      .map((id) => this.terminals.get(id))
+      .filter((terminal): terminal is NonNullable<typeof terminal> => terminal !== undefined)
+      .map(({ id, name, killed }) => ({ id, name, killed }));
+  }
+  killedTerminalIds(): readonly string[] {
+    return this.killedTerminals;
+  }
+  completeTerminal(terminalId: string, exitCode = 0): void {
+    const terminal = this.terminals.get(terminalId);
+    if (!terminal) throw new Error(`Unknown synthetic terminal: ${terminalId}`);
+    if (!terminal.markerId) throw new Error(`Synthetic terminal has no exit marker: ${terminalId}`);
+    terminal.lines.push(`__HUB_EXIT_${terminal.markerId}__:${String(exitCode)}:`);
   }
   omitAgentSnapshotOnReconnect(): void {
     this.omitSnapshotOnReconnect = true;
@@ -2831,13 +3050,18 @@ export class TestDaemon {
       });
       return;
     }
+    if (isTerminalRequest(request)) {
+      this.handleTerminalRequest(request);
+      return;
+    }
     this.handleAgentRequest(request);
   }
 
   private handleAgentRequest(
     request: Exclude<
       FakeAgentRequest,
-      { type: "get_providers_snapshot_request" | "hub.execution.agent.validate.request" }
+      | TerminalRequest
+      | { type: "get_providers_snapshot_request" | "hub.execution.agent.validate.request" }
     >,
   ): void {
     switch (request.type) {
@@ -2863,6 +3087,25 @@ export class TestDaemon {
         return;
       case "create_agent_request":
         this.createAgent(request);
+        return;
+      default:
+        break;
+    }
+  }
+
+  private handleTerminalRequest(request: TerminalRequest): void {
+    switch (request.type) {
+      case "create_terminal_request":
+        this.createTerminal(request);
+        return;
+      case "list_terminals_request":
+        this.listTerminals(request);
+        return;
+      case "capture_terminal_request":
+        this.captureTerminal(request);
+        return;
+      case "kill_terminal_request":
+        this.killTerminal(request);
         return;
       default:
         break;
@@ -2896,8 +3139,17 @@ export class TestDaemon {
   ) {
     const agent = this.agents.get(request.agentId);
     if (!agent) throw new Error("Unknown agent");
+    this.promptRequests.push({
+      agentId: request.agentId,
+      messageId: request.messageId,
+      text: request.text,
+    });
     agent["prompt"] = request.text;
     if (agent["mcpServers"] === undefined) agent["status"] = "running";
+    if (this.droppedPromptAcksRemaining > 0) {
+      this.droppedPromptAcksRemaining -= 1;
+      return;
+    }
     this.send({
       type: "send_agent_message_response",
       payload: { requestId: request.requestId, accepted: true },
@@ -2913,6 +3165,7 @@ export class TestDaemon {
       : hubMcp && URL.parse(hubMcp.url)?.pathname.split("/")[2];
     if (!executionId) return;
     this.createRequests += 1;
+    this.createIdempotencyKeys.push(request.idempotencyKey);
     const pending = { requestId: request.requestId, executionId };
     const agentId = `agent-${executionId}`;
     if (this.materializeSpawn && !this.agents.has(agentId)) {
@@ -2927,8 +3180,86 @@ export class TestDaemon {
       });
     }
     this.resolveSpawn();
+    this.completeCreateRequest(pending);
+  }
+
+  private completeCreateRequest(pending: { requestId: string; executionId: string }): void {
+    if (this.droppedCreateAcksRemaining > 0) {
+      this.droppedCreateAcksRemaining -= 1;
+      return;
+    }
     if (this.holdAck) this.pendingCreate = pending;
     else this.acknowledge(pending);
+  }
+
+  private createTerminal(
+    request: Extract<FakeAgentRequest, { type: "create_terminal_request" }>,
+  ): void {
+    this.nextTerminalNumber += 1;
+    const id = `terminal-${String(this.nextTerminalNumber)}`;
+    const scriptBody = request.args?.join("\n") ?? "";
+    const markerMatch = /__HUB_EXIT_([^_]+)__:/u.exec(scriptBody);
+    this.terminals.set(id, {
+      id,
+      name: request.name,
+      cwd: request.cwd,
+      markerId: markerMatch?.[1],
+      lines: [],
+      killed: false,
+    });
+    this.terminalOrder.push(id);
+    this.send({
+      type: "create_terminal_response",
+      payload: {
+        requestId: request.requestId,
+        terminal: { id, name: request.name, cwd: request.cwd },
+        error: null,
+      },
+    });
+  }
+
+  private listTerminals(
+    request: Extract<FakeAgentRequest, { type: "list_terminals_request" }>,
+  ): void {
+    const terminals = [...this.terminals.values()]
+      .filter(
+        (terminal) =>
+          !terminal.killed && (request.cwd === undefined || terminal.cwd === request.cwd),
+      )
+      .map(({ id, name, cwd }) => ({ id, name, cwd }));
+    this.send({
+      type: "list_terminals_response",
+      payload: { requestId: request.requestId, terminals },
+    });
+  }
+
+  private captureTerminal(
+    request: Extract<FakeAgentRequest, { type: "capture_terminal_request" }>,
+  ): void {
+    const terminal = this.terminals.get(request.terminalId);
+    const allLines = terminal?.lines ?? [];
+    const start = request.start < 0 ? Math.max(0, allLines.length + request.start) : request.start;
+    this.send({
+      type: "capture_terminal_response",
+      payload: {
+        requestId: request.requestId,
+        lines: allLines.slice(start),
+        totalLines: allLines.length,
+      },
+    });
+  }
+
+  private killTerminal(
+    request: Extract<FakeAgentRequest, { type: "kill_terminal_request" }>,
+  ): void {
+    const terminal = this.terminals.get(request.terminalId);
+    const wasRunning = terminal !== undefined && !terminal.killed;
+    if (terminal) terminal.killed = true;
+    this.killedTerminals.push(request.terminalId);
+    this.send({
+      type: "kill_terminal_response",
+      payload: { requestId: request.requestId, success: wasRunning },
+    });
   }
 
   private subscribe(request: {
