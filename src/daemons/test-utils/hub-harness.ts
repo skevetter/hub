@@ -1200,6 +1200,16 @@ export class HubHarness {
   async waitForKilledTerminals(count: number): Promise<void> {
     await waitFor(async () => this.requireDaemon().killedTerminalIds().length >= count);
   }
+  async sendPromptOnLiveDaemonSocket(
+    daemonId: string,
+    agentId: string,
+    messageId: string,
+    text: string,
+  ): Promise<void> {
+    const connection = this.requireHub().connectionForDaemon(daemonId);
+    if (!connection) throw new Error(`Daemon ${daemonId} is not connected`);
+    await connection.agents.send(agentId, messageId, text);
+  }
   async advanceClockBy(milliseconds: number): Promise<void> {
     await this.clock.advanceBy(milliseconds);
   }

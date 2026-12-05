@@ -1,10 +1,114 @@
 import assert from "node:assert/strict";
-import { setTimeout as delay } from "node:timers/promises";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it, vi } from "vitest";
+import { logger } from "../logger.js";
 import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { isCanceledExecution } from "../triggers/run-stop.js";
+import { DaemonResponseLostError } from "./protocol.js";
 import { HubHarness } from "./test-utils/hub-harness.js";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function durableResponseLostExecutionId(record: unknown, message: unknown): string | undefined {
+  if (message !== "daemon.dispatch.durable failed" || !isRecord(record)) return undefined;
+  if (record["operation"] !== "daemon.dispatch.durable" || record["component"] !== "daemons") {
+    return undefined;
+  }
+  if (!(record["err"] instanceof DaemonResponseLostError)) return undefined;
+  const diagnostic = record["diagnostic"];
+  if (!isRecord(diagnostic) || typeof diagnostic["executionId"] !== "string") return undefined;
+  return diagnostic["executionId"];
+}
+
+function dispatchRepeatExecutionId(record: unknown, message: unknown): string | undefined {
+  if (message !== "agent dispatch lost a daemon response and will be repeated") return undefined;
+  if (!isRecord(record) || typeof record["executionId"] !== "string") return undefined;
+  return record["executionId"];
+}
+
+interface DispatchDecisionObserver {
+  durableResponseLostCount(executionId: string): number;
+  repeatCount(executionId: string): number;
+}
+
+function createDispatchDecisionObserver(): DispatchDecisionObserver {
+  const errorSpy = vi.spyOn(logger, "error");
+  const warnSpy = vi.spyOn(logger, "warn");
+  return {
+    durableResponseLostCount(executionId: string): number {
+      return errorSpy.mock.calls.filter(
+        ([record, message]) => durableResponseLostExecutionId(record, message) === executionId,
+      ).length;
+    },
+    repeatCount(executionId: string): number {
+      return warnSpy.mock.calls.filter(
+        ([record, message]) => dispatchRepeatExecutionId(record, message) === executionId,
+      ).length;
+    },
+  };
+}
+
+function promptSendsForExecution(hub: HubHarness, executionId: string) {
+  return hub.promptSendRequests().filter((request) => request.messageId === executionId);
+}
+
+async function assertPostSendAckLossDidNotRepeat(
+  hub: HubHarness,
+  observer: DispatchDecisionObserver,
+  executionId: string,
+): Promise<void> {
+  const responseLostCount = observer.durableResponseLostCount(executionId);
+  assert.equal(
+    responseLostCount,
+    1,
+    `durableDispatchResponseLost: expected 1 DaemonResponseLostError settlement for ${executionId}, observed ${responseLostCount}`,
+  );
+  const repeatCount = observer.repeatCount(executionId);
+  assert.equal(
+    repeatCount,
+    0,
+    `dispatchRepeats: expected 0 repeat warnings for ${executionId}, observed ${repeatCount}`,
+  );
+  const promptSends = promptSendsForExecution(hub, executionId);
+  assert.equal(
+    promptSends.length,
+    1,
+    `promptSendRequests: expected 1 prompt send for ${executionId}, observed ${promptSends.length}`,
+  );
+  const execution = await hub.execution(executionId);
+  assert.equal(execution.status, "spawning");
+}
+
+async function waitForPostSendResponseLostWithoutRepeat(
+  hub: HubHarness,
+  observer: DispatchDecisionObserver,
+  executionId: string,
+): Promise<void> {
+  await vi.waitFor(
+    () => {
+      const promptCount = promptSendsForExecution(hub, executionId).length;
+      if (promptCount > 1) {
+        throw new Error(
+          `promptSendRequests: unexpected repeated post-send prompt (${promptCount}) for ${executionId}`,
+        );
+      }
+      const repeatCount = observer.repeatCount(executionId);
+      if (repeatCount > 0) {
+        throw new Error(
+          `dispatchRepeats: unexpected retry scheduled (${repeatCount}) after post-send ack loss for ${executionId}`,
+        );
+      }
+      assert.ok(
+        observer.durableResponseLostCount(executionId) >= 1,
+        `waiting for durable dispatch DaemonResponseLostError settlement for ${executionId}`,
+      );
+    },
+    { timeout: 5_000, interval: 10 },
+  );
+  await assertPostSendAckLossDidNotRepeat(hub, observer, executionId);
+}
 
 /**
  * Isolated real-socket and real-PostgreSQL verification for issue #403 using Hub's disposable
@@ -16,7 +120,9 @@ import { HubHarness } from "./test-utils/hub-harness.js";
  *   and produces exactly one terminal result.
  * - Pre-send lost acknowledgement (`create_agent_request` response dropped on open socket) retries
  *   idempotently vs ambiguous post-send lost acknowledgement (`send_agent_message_request` response
- *   dropped on open socket) never repeats the prompt whether the run completes or is stopped.
+ *   dropped on open socket) never repeats the prompt whether the run completes or is stopped,
+ *   verified deterministically via the durable dispatch `DaemonResponseLostError` settlement and
+ *   retry-decision observer (no fixed sleeps) plus a negative control.
  * - Stop on a controlled run produces one terminal result and admits a successor on the same daemon
  *   (both agent runs and concurrency-capped `scriptLimits.maxPerDaemon = 1` script runs).
  *
@@ -27,6 +133,7 @@ import { HubHarness } from "./test-utils/hub-harness.js";
 describe("isolated test daemon reconnect, ack-loss boundaries, and Stop", () => {
   let postgres: StartedPostgreSqlContainer;
   let hub: HubHarness;
+  let observer: DispatchDecisionObserver;
 
   beforeAll(async () => {
     postgres = await testPostgresContainer({ asyncCommit: true }).start();
@@ -37,11 +144,13 @@ describe("isolated test daemon reconnect, ack-loss boundaries, and Stop", () => 
   }, 120_000);
 
   beforeEach(async () => {
+    observer = createDispatchDecisionObserver();
     hub = await HubHarness.start(postgres);
   }, 120_000);
 
   afterEach(async () => {
     await hub?.stop();
+    vi.restoreAllMocks();
   }, 120_000);
 
   it("keeps the same run, agent, and workspace across reconnect after prompt receipt and produces one terminal result", async () => {
@@ -144,6 +253,8 @@ describe("isolated test daemon reconnect, ack-loss boundaries, and Stop", () => 
     const running = await hub.execution(execution.id);
     assert.ok(running.daemonAgentId);
     const idempotencyKeys = hub.createRequestIdempotencyKeys();
+    assert.equal(observer.repeatCount(execution.id), 1);
+    assert.equal(observer.durableResponseLostCount(execution.id), 0);
     assert.equal(hub.createdAgentRequestCount(), 2);
     assert.equal(idempotencyKeys.length, 2);
     assert.equal(idempotencyKeys[0], idempotencyKeys[1]);
@@ -176,15 +287,10 @@ describe("isolated test daemon reconnect, ack-loss boundaries, and Stop", () => 
 
     const { execution } = await hub.handoff({ startupTimeoutMs: 150 });
     await hub.waitForPromptSendRequests(1);
-    // Allow startupTimeoutMs (150ms) and retry backoff (~250ms) to elapse on the open socket so any
-    // erroneous post-send retry would fire before completion.
-    await delay(500);
+    await waitForPostSendResponseLostWithoutRepeat(hub, observer, execution.id);
 
-    const ambiguous = await hub.execution(execution.id);
-    assert.equal(ambiguous.status, "spawning");
     assert.equal(hub.createdAgentRequestCount(), 1);
     assert.equal(hub.createdAgentCount(), 1);
-    assert.equal(hub.promptSendRequests().length, 1);
 
     const firstCompletion = await hub.completeExecution(execution.id);
     await hub.drainWorkflowOutbox();
@@ -193,6 +299,7 @@ describe("isolated test daemon reconnect, ack-loss boundaries, and Stop", () => 
     assert.equal(firstCompletion, 200);
     assert.equal(duplicateCompletion, 409);
     assert.equal(hub.promptSendRequests().length, 1);
+    assert.equal(observer.repeatCount(execution.id), 0);
     assert.deepEqual(await hub.workflowExecutionState(execution.id), {
       executionStatus: "succeeded",
       stepStatus: "succeeded",
@@ -211,10 +318,7 @@ describe("isolated test daemon reconnect, ack-loss boundaries, and Stop", () => 
     const { execution } = await hub.handoff({ startupTimeoutMs: 150 });
     const triggerRunId = await hub.triggerRunIdForExecution(execution.id);
     await hub.waitForPromptSendRequests(1);
-    await delay(500);
-
-    assert.equal((await hub.execution(execution.id)).status, "spawning");
-    assert.equal(hub.promptSendRequests().length, 1);
+    await waitForPostSendResponseLostWithoutRepeat(hub, observer, execution.id);
 
     const stopped = await hub.stopRun(triggerRunId);
     assert.deepEqual(stopped, {
@@ -227,6 +331,7 @@ describe("isolated test daemon reconnect, ack-loss boundaries, and Stop", () => 
     const lateCompletion = await hub.completeExecution(execution.id);
     assert.equal(lateCompletion, 409);
     assert.equal(hub.promptSendRequests().length, 1);
+    assert.equal(observer.repeatCount(execution.id), 0);
     assert.equal(hub.createdAgentRequestCount(), 1);
     assert.equal(isCanceledExecution(await hub.execution(execution.id)), true);
     assert.deepEqual(await hub.workflowExecutionState(execution.id), {
@@ -238,6 +343,44 @@ describe("isolated test daemon reconnect, ack-loss boundaries, and Stop", () => 
       runFailure: null,
     });
     assert.equal(hub.terminalHookCount(), 1);
+  });
+
+  it("negative control: fails the post-send no-repeat check before timeout settles or when a duplicate prompt is sent on the live socket", async () => {
+    const daemonId = await hub.connectDaemon();
+    hub.dropNextPromptAcknowledgements(1);
+
+    const { execution } = await hub.handoff({ startupTimeoutMs: 150 });
+    await hub.waitForPromptSendRequests(1);
+    await waitForPostSendResponseLostWithoutRepeat(hub, observer, execution.id);
+
+    const firstPrompt = hub
+      .promptSendRequests()
+      .find((request) => request.messageId === execution.id);
+    assert.ok(firstPrompt);
+    await hub.sendPromptOnLiveDaemonSocket(
+      daemonId,
+      firstPrompt.agentId,
+      execution.id,
+      "deliberate duplicate post-send prompt",
+    );
+
+    assert.equal(promptSendsForExecution(hub, execution.id).length, 2);
+    await assert.rejects(
+      () => assertPostSendAckLossDidNotRepeat(hub, observer, execution.id),
+      /promptSendRequests/,
+    );
+
+    // Also prove the assertion rejects before the prompt timeout/retry decision has settled,
+    // so a delayed runner cannot pass prematurely before the decision runs.
+    hub.dropNextPromptAcknowledgements(1);
+    const pending = await hub.handoff({ startupTimeoutMs: 10_000 });
+    await vi.waitFor(() => {
+      assert.equal(promptSendsForExecution(hub, pending.execution.id).length, 1);
+    });
+    await assert.rejects(
+      () => assertPostSendAckLossDidNotRepeat(hub, observer, pending.execution.id),
+      /durableDispatchResponseLost/,
+    );
   });
 
   it("stops a controlled agent run over WebSocket with one terminal result and admits a successor on the same daemon", async () => {
