@@ -250,8 +250,7 @@ async function prepareApplication(options: BuiltApplicationOptions) {
 }
 
 function spawnApplicationServer(environment: NodeJS.ProcessEnv): ChildProcess {
-  // Node 24 wasm code GC crash under PGlite: https://github.com/nodejs/node/issues/66366
-  return spawn(process.execPath, ["--no-wasm-code-gc", "dist/e2e/harness/browser-child.js"], {
+  return spawn(process.execPath, ["dist/e2e/harness/browser-child.js"], {
     cwd: process.cwd(),
     env: environment,
     stdio: ["pipe", "pipe", "pipe", "ipc"],
