@@ -280,4 +280,26 @@ describeHubE2E("Paseo Hub cross-repository contract", () => {
       executionResult: { status: "failed", reason: "agent_interrupted" },
     });
   }, 120_000);
+  it("keeps one execution and one terminal result through routine loopback reconnect", async () => {
+    const enrollment = await hub.connect();
+    await hub.daemonIsConnected();
+    await hub.installProductionConfiguration();
+    const run = await hub.beginCredentialRun();
+    const identityBefore = await hub.reconnectIdentity(run.executionId);
+    const evidence = await hub.routineReconnect(run.executionId);
+    const identityAfter = await hub.reconnectIdentity(run.executionId);
+    for (const identity of [identityBefore, identityAfter]) {
+      for (const value of Object.values(identity)) assert.ok(value.length > 0);
+      assert.equal(identity.enrollmentDaemonId, enrollment.daemonId);
+      assert.equal(identity.sessionDaemonId, identity.enrollmentDaemonId);
+      assert.equal(identity.sessionAgentId, run.agentId);
+    }
+    assert.deepEqual(identityAfter, identityBefore);
+    assert.equal(evidence.executions, 1);
+    assert.equal(evidence.providerExecutions, 1);
+    assert.equal(evidence.terminalResults, 1);
+    assert.ok(evidence.connectionsAfter > evidence.connectionsBefore);
+    assert.equal(evidence.completed.status, "succeeded");
+    assert.equal(evidence.completed.agentId, run.agentId);
+  }, 120_000);
 });

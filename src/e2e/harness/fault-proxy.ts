@@ -167,6 +167,10 @@ export class HubFaultProxy {
     return this.connectionGeneration > 1;
   }
 
+  closeLoopbackConnection(): void {
+    this.daemonSocket?.close(1000, "routine reconnect");
+  }
+
   connectionCount(): number {
     return this.connectionGeneration;
   }
