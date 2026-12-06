@@ -43,6 +43,7 @@ services:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
     profiles: [tunnel]
+    network_mode: host
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
