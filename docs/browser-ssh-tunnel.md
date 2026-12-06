@@ -14,6 +14,10 @@ The optional `cloudflared` service in `compose.yml` connects the host to Cloudfl
 3. The service uses `network_mode: host` so the Cloudflare route `ssh://localhost:4423` reaches the host sshd. On the Compose network, `localhost` would be the container itself.
 4. The public hostname, the Access application and its policy live in the Cloudflare dashboard, not in this repository.
 
+## Sign in
+
+Authentication is the host sshd's: after the Access check, the browser asks for the SSH user and that user's private key. The key stays in the browser and is never sent to Cloudflare. The sshd behind the route drops idle pre-auth connections after about a minute, so paste the key promptly after the prompt appears.
+
 ## Run it
 
 The service is in the `tunnel` profile, so a plain `docker compose up -d` does not start it.
