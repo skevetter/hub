@@ -56,6 +56,10 @@ select(valid) | {ok} + (
   elif $verb == "wait" then {state: (.state|filtered("^(running|done|failed)$")),
     code: (.code|failure_code)}
   elif $verb == "smoke" then {checks: ((.checks // {})|checks), counts: ((.counts // {})|counts)}
+  elif $verb == "tunnel-up" or $verb == "tunnel-status" then {
+    state: (.state|filtered("^(running|restarting|exited|absent)$")),
+    connected: (.connected|boolean)
+  }
   elif $verb == "rollback" then {started: (.started|boolean), to: (.to|version)}
   else {} end
 )

@@ -5,8 +5,11 @@ cd_installed_version="$cd_version"'|0\.11\.0-notifications\.(0|[1-9][0-9]*)'
 
 cd_ssh() {
   local seconds=120 connect_seconds=20 timeout_option=--kill-after=1
+  local -a stdin_option=(-n)
   case "$1" in
-    status|precheck\ *) seconds=15 ;;
+    status|tunnel-status|precheck\ *) seconds=15 ;;
+    tunnel-up) seconds=90; stdin_option=() ;;
+    tunnel-down) seconds=30 ;;
     pause\ *) seconds=8; connect_seconds=5; timeout_option=--signal=KILL ;;
     install\ *|rollback|record\ *) seconds=30 ;;
     backup\ *) seconds=330 ;;
@@ -16,7 +19,7 @@ cd_ssh() {
     wait\ *) seconds=150 ;;
   esac
   timeout --foreground "$timeout_option" "$seconds" \
-    ssh -q -n -T -F /dev/null -p "$VPS2_SSH_PORT" -i "$RUNNER_TEMP/hub-deploy-key" \
+    ssh -q ${stdin_option[@]+"${stdin_option[@]}"} -T -F /dev/null -p "$VPS2_SSH_PORT" -i "$RUNNER_TEMP/hub-deploy-key" \
     -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
     -o "ConnectTimeout=$connect_seconds" -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
     -o ClearAllForwardings=yes -o GlobalKnownHostsFile=/dev/null \
@@ -28,7 +31,7 @@ cd_valid() {
   local command="$*"
   [[ $# -gt 0 && ${#command} -le 256 ]] || return 1
   case "$1" in
-    status|rollback|unpause) [[ $# == 1 ]] ;;
+    status|rollback|unpause|tunnel-up|tunnel-down|tunnel-status) [[ $# == 1 ]] ;;
     backup) [[ $# == 2 && "$2" =~ ^$cd_version$ ]] ;;
     smoke) [[ $# == 2 && "$2" =~ ^($cd_installed_version)$ ]] ;;
     precheck|record) [[ $# == 3 && "$2" =~ ^$cd_version$ && "$3" =~ ^[0-9a-f]{40}$ ]] ;;
