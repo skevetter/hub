@@ -21,7 +21,14 @@ if [[ "$command" == "$SLOW_CALL" ]]; then
   sleep 4
   printf '%s\\n' slow-reply >> "$RUNNER_TEMP/calls"
 fi
+printf '%s\\n' "$*" >> "$RUNNER_TEMP/argv"
 case "$command" in
+  tunnel-up)
+    cat > "$RUNNER_TEMP/stdin"
+    echo '{"ok":true,"state":"running","connected":false}' ;;
+  tunnel-status)
+    echo "{\\"ok\\":true,\\"state\\":\\"running\\",\\"connected\\":\\"\${TUNNEL_CONNECTED:-true}\\"}" | sed 's/"false"/false/;s/"true"/true/' ;;
+  tunnel-down) echo '{"ok":true}' ;;
   status)
     if grep -qx rollback "$RUNNER_TEMP/calls"; then
       jq -cn --arg version "\${STATUS_VERSION:-\${ROLLBACK_TO:-1.0.0}}" \\
@@ -165,8 +172,16 @@ function execute(action, options = {}) {
         ? Number(readFileSync(join(temp, "pause-time"), "utf8")) -
           Number(readFileSync(join(temp, "signal-time"), "utf8"))
         : undefined;
+    const token = options.CLOUDFLARE_TUNNEL_TOKEN;
+    if (token) {
+      assert.doesNotMatch(
+        result.stdout + result.stderr + readFileSync(join(temp, "argv"), "utf8"),
+        new RegExp(token, "u"),
+      );
+    }
     return {
       ...result,
+      stdin: existsSync(join(temp, "stdin")) ? readFileSync(join(temp, "stdin"), "utf8") : null,
       calls,
       pauseDelay,
       output: readFileSync(outputPath, "utf8"),
@@ -512,4 +527,31 @@ test("rejects malformed refusal replies and accepts the protocol reasons", () =>
 test("keeps the smoke call open for the host's 180 second daemon window", () => {
   const wrapper = readFileSync(fileURLToPath(new URL("./ssh.sh", import.meta.url)), "utf8");
   assert.match(wrapper, /smoke\\ \*\) seconds=240 ;;/u);
+});
+
+test("tunnel-up sends the token on stdin only and waits for a connected connector", () => {
+  const token = "tok-secret-value";
+  const result = execute("tunnel-up", { CLOUDFLARE_TUNNEL_TOKEN: token, TUNNEL_POLL_SECONDS: "0" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdin, token);
+  assert.deepEqual(result.calls, ["tunnel-up", "tunnel-status"]);
+});
+
+test("tunnel-up fails without a token or when the connector never connects", () => {
+  const empty = execute("tunnel-up", { CLOUDFLARE_TUNNEL_TOKEN: "" });
+  assert.notEqual(empty.status, 0);
+  assert.deepEqual(empty.calls, []);
+  const down = execute("tunnel-up", {
+    CLOUDFLARE_TUNNEL_TOKEN: "tok-secret-value",
+    TUNNEL_CONNECTED: "false",
+    TUNNEL_POLL_SECONDS: "0",
+  });
+  assert.notEqual(down.status, 0);
+  assert.equal(down.calls.filter((name) => name === "tunnel-status").length, 10);
+});
+
+test("tunnel-down stops the connector", () => {
+  const result = execute("tunnel-down");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.calls, ["tunnel-down"]);
 });

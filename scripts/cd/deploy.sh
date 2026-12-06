@@ -248,6 +248,21 @@ selftest() {
   return "$failed"
 }
 
+# The token travels on stdin only, so it stays out of argv, ssh logs and the step summary.
+# Stdin is not read in a background job, so these calls do not use wait_bg.
+tunnel_up() {
+  local attempt status
+  [[ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]] || { echo "CLOUDFLARE_TUNNEL_TOKEN is empty" >&2; return 1; }
+  printf '%s' "$CLOUDFLARE_TUNNEL_TOKEN" | logged tunnel-up >/dev/null
+  for ((attempt=1; attempt<=10; attempt++)); do
+    status=$(logged tunnel-status) || return 1
+    if jq -e '.state == "running" and .connected == true' <<< "$status" >/dev/null; then return 0; fi
+    sleep "${TUNNEL_POLL_SECONDS:-3}"
+  done
+  echo "Tunnel connector did not report connected" >&2
+  return 1
+}
+
 case "${1:-deploy}" in
   deploy) deploy ;;
   status|unpause) logged "$1" >/dev/null ;;
@@ -255,5 +270,7 @@ case "${1:-deploy}" in
   pause-failed) pause_failed ;;
   rollback) manual_rollback ;;
   selftest) selftest ;;
+  tunnel-up) tunnel_up ;;
+  tunnel-down) logged tunnel-down >/dev/null ;;
   *) exit 2 ;;
 esac
