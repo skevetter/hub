@@ -302,4 +302,35 @@ describeHubE2E("Paseo Hub cross-repository contract", () => {
     assert.equal(evidence.completed.status, "succeeded");
     assert.equal(evidence.completed.agentId, run.agentId);
   }, 120_000);
+
+  it("stops an active source agent once and completes a later job on the same daemon", async () => {
+    await hub.connect();
+    await hub.daemonIsConnected();
+    await hub.installProductionConfiguration("Deploy daemon-restart for phase-five-operator");
+    const first = await hub.beginActiveRun("deploy");
+    const identity = await hub.sessionEvidence(first.executionId);
+    const stopped = await hub.stopExecutionRun(first.executionId);
+    assert.deepEqual(stopped.disposition, {
+      runId: stopped.runId,
+      status: "canceled",
+      cleanupState: "confirmed",
+    });
+    assert.deepEqual(await hub.stopExecutionRun(first.executionId), stopped);
+    const canceled = await hub.terminalExecutionEvidence(first.executionId);
+    assert.equal(canceled.results.length, 1);
+    assert.equal(canceled.results[0]?.status, "failed");
+    assert.deepEqual(canceled.results[0]?.result, { status: "canceled" });
+    assert.equal(canceled.providerExecutions, 1);
+    await hub.installProductionConfiguration("Deploy successor for phase-five-operator");
+    const successor = await hub.runManual("stop-successor", "successor");
+    await hub.allowRecoveredCompletion();
+    const completed = await hub.completedRun(successor.executionId);
+    assert.equal(completed.status, "succeeded");
+    assert.equal(completed.daemonId, identity.daemonId);
+    assert.equal(completed.agentId, successor.agentId);
+    assert.deepEqual(await hub.terminalExecutionEvidence(first.executionId), canceled);
+    const later = await hub.terminalExecutionEvidence(successor.executionId);
+    assert.equal(later.results.length, 1);
+    assert.equal(later.providerExecutions, 1);
+  }, 120_000);
 });
