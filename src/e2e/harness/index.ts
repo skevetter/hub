@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isScriptStep, parseCompiledHubConfig } from "../../config/compiler.js";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
@@ -9,7 +10,11 @@ import type { DatabaseRuntime } from "../../db/runtime/index.js";
 import { createPostgresQueryRuntime } from "../../db/test-utils/runtime.js";
 import { z } from "zod";
 import { isHubFinishExecutionToolName } from "../../hub/protocol.js";
-import { DispatchedManualRunSchema, ProblemSchema } from "../../public-api/contracts.js";
+import {
+  DispatchedManualRunSchema,
+  ProblemSchema,
+  StoppedRunSchema,
+} from "../../public-api/contracts.js";
 import { runCommand } from "./command.js";
 import { HubFaultProxy } from "./fault-proxy.js";
 import { SourcePaseo } from "./source-paseo.js";
@@ -1090,9 +1095,57 @@ export class HubE2E {
     };
   }
 
+  async stopExecutionRun(executionId: string) {
+    const run = await this.requirePool().query<{ id: string }>(
+      `select r.id from trigger_runs r join workflow_step_runs s on s.trigger_run_id = r.id
+       where s.agent_execution_id = $1`,
+      [executionId],
+    );
+    const runId = run.rows[0]?.id;
+    if (!runId) throw new Error("Missing Stop target");
+    const credentialId = crypto.randomUUID();
+    const prefix = `paseo_cli_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    const token = `${prefix}_${crypto.randomUUID()}`;
+    await this.requirePool().query(
+      `insert into organization_cli_credentials
+       (id, organization_id, prefix, verifier, created_by_user_id)
+       values ($1, 'hub-e2e', $2, $3, 'hub-e2e')`,
+      [credentialId, prefix, createHash("sha256").update(token).digest("base64url")],
+    );
+    try {
+      const response = await fetch(`${this.requireProxy().origin}/api/v1/runs/${runId}/stop`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+      });
+      assertStatus(response, 200, "owner Stop");
+      return { runId, disposition: StoppedRunSchema.parse(await response.json()) };
+    } finally {
+      await this.requirePool().query("delete from organization_cli_credentials where id = $1", [
+        credentialId,
+      ]);
+    }
+  }
+
+  async terminalExecutionEvidence(executionId: string) {
+    const result = await this.requirePool().query<{ status: string; result: unknown }>(
+      "select status, result from agent_executions where id = $1 and result is not null",
+      [executionId],
+    );
+    return {
+      results: result.rows,
+      providerExecutions: (await readJsonLines(this.acpRecordFile)).filter(
+        (record) => record["executionId"] === executionId,
+      ).length,
+    };
+  }
+
   async beginCredentialRun() {
+    return this.beginActiveRun("credential-restart");
+  }
+
+  async beginActiveRun(trigger: string) {
     await rm(this.completionGate, { force: true });
-    const run = await this.runManual("credential-restart", "recovery", "credential-restart");
+    const run = await this.runManual("credential-restart", "recovery", trigger);
     await this.observe(
       async () =>
         (await readJsonLines(this.acpRecordFile)).some(
