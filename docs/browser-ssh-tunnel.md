@@ -11,7 +11,7 @@ The optional `cloudflared` service in `compose.yml` connects the host to Cloudfl
 
 1. The tunnel is outbound-only. `cloudflared` opens connections from the host to Cloudflare.
 2. It publishes no ports and adds no inbound firewall rule.
-3. The service uses `network_mode: host` so the Cloudflare route `ssh://localhost:4422` reaches the host sshd. On the Compose network, `localhost` would be the container itself.
+3. The service uses `network_mode: host` so the Cloudflare route `ssh://localhost:4423` reaches the host sshd. On the Compose network, `localhost` would be the container itself.
 4. The public hostname, the Access application and its policy live in the Cloudflare dashboard, not in this repository.
 
 ## Run it
