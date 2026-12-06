@@ -1060,11 +1060,14 @@ export class HubE2E {
   }
 
   async routineReconnect(executionId: string) {
-    const proxy = this.requireProxy();
-    const before = proxy.connectionCount();
-    proxy.closeLoopbackConnection();
+    const original = this.requireProxy();
+    const before = original.connectionCount();
+    const port = Number(new URL(original.origin).port);
+    await original.stop();
+    const proxy = await HubFaultProxy.start(this.hubOrigin, port);
+    this.proxy = proxy;
     await this.observe(
-      async () => proxy.connectionCount() > before && proxy.hubConnectionIsOpen(),
+      async () => proxy.connectionCount() > 0 && proxy.hubConnectionIsOpen(),
       "replacement loopback connection",
     );
     await this.daemonIsConnected();
@@ -1082,7 +1085,7 @@ export class HubE2E {
         (record) => record["executionId"] === executionId,
       ).length,
       connectionsBefore: before,
-      connectionsAfter: proxy.connectionCount(),
+      connectionsAfter: before + proxy.connectionCount(),
       completed,
     };
   }
