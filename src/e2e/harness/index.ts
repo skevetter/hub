@@ -1038,6 +1038,58 @@ export class HubE2E {
     await this.requireSource().disconnect();
   }
 
+  async reconnectIdentity(executionId: string) {
+    const status = await this.requireSource().status();
+    const result = await this.requirePool().query<{
+      sessionId: string;
+      data: { agentId: string; workspaceId: string; daemonId: string };
+    }>(
+      `select s.id as "sessionId", s.data from agent_sessions s
+       join agent_executions e on e.agent_session_id = s.id where e.id = $1`,
+      [executionId],
+    );
+    const row = result.rows[0];
+    if (!row) throw new Error("Missing persisted reconnect session");
+    return {
+      enrollmentDaemonId: requiredString(status, "daemonId"),
+      sessionId: requiredString(row, "sessionId"),
+      sessionDaemonId: requiredString(row.data, "daemonId"),
+      sessionAgentId: requiredString(row.data, "agentId"),
+      workspaceId: requiredString(row.data, "workspaceId"),
+    };
+  }
+
+  async routineReconnect(executionId: string) {
+    const original = this.requireProxy();
+    const before = original.connectionCount();
+    const port = Number(new URL(original.origin).port);
+    await original.stop();
+    const proxy = await HubFaultProxy.start(this.hubOrigin, port);
+    this.proxy = proxy;
+    await this.observe(
+      async () => proxy.connectionCount() > 0 && proxy.hubConnectionIsOpen(),
+      "replacement loopback connection",
+    );
+    await this.daemonIsConnected();
+    await this.allowRecoveredCompletion();
+    const completed = await this.completedRun(executionId);
+    const counts = await this.requirePool().query<{
+      executions: number;
+      terminalResults: number;
+    }>(`select count(*)::int as executions,
+        count(*) filter (where status = 'succeeded' and result is not null)::int as "terminalResults"
+        from agent_executions`);
+    return {
+      ...counts.rows[0],
+      providerExecutions: (await readJsonLines(this.acpRecordFile)).filter(
+        (record) => record["executionId"] === executionId,
+      ).length,
+      connectionsBefore: before,
+      connectionsAfter: before + proxy.connectionCount(),
+      completed,
+    };
+  }
+
   async beginCredentialRun() {
     await rm(this.completionGate, { force: true });
     const run = await this.runManual("credential-restart", "recovery", "credential-restart");
