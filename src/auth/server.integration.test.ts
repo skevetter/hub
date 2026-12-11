@@ -20,6 +20,7 @@ import {
 } from "./organization-contract.js";
 import { createAuthServer, type AuthServer } from "./server.js";
 import { composeEntitlements, type ComposedEntitlements } from "./entitlements.js";
+import { OrganizationApiKeys } from "./api-keys.js";
 import { OrganizationCliCredentials, cliCredentialParts } from "./cli-credentials.js";
 import { createGitHubRegistration } from "../providers/github/index.js";
 import type { ProviderConnectionRegistration } from "../providers/registration.js";
@@ -165,6 +166,64 @@ describe("account and organization boundary", () => {
     await hub.assertCliCredential(credential, "authorized");
     assert.equal(await team.owner.changeRole(team.admin.memberId, "admin"), 200);
     await hub.assertCliCredential(credential, "authorized");
+  });
+
+  for (const transition of ["remove", "demote"] as const) {
+    it(`revokes the API keys and enrollment tokens an admin minted when they lose manager access (${transition})`, async () => {
+      const hub = await startAccounts(postgres);
+      const team = await hub.createThreePersonTeam();
+      const organizationId = (await team.owner.requireActiveState()).organization.id;
+      const adminKey = await hub.apiKey(team.admin.email, organizationId);
+      const ownerKey = await hub.apiKey(team.owner.email, organizationId);
+      const token = await hub.enrollmentToken(organizationId, adminKey.id);
+      await hub.assertApiKey(adminKey.secret, "authorized");
+      await hub.assertApiKey(ownerKey.secret, "authorized");
+
+      if (transition === "remove") {
+        assert.equal(await team.owner.removeMember(team.admin.memberId), 200);
+      } else {
+        assert.equal(await team.owner.changeRole(team.admin.memberId, "member"), 200);
+      }
+
+      await hub.assertApiKey(adminKey.secret, "unauthorized");
+      await hub.assertApiKey(ownerKey.secret, "authorized");
+      assert.equal(await hub.enrollmentTokenLive(token), false);
+      assert.deepEqual(await hub.apiKeyReasons(organizationId), {
+        [adminKey.id]: "creator_lost_manager_access",
+        [ownerKey.id]: null,
+      });
+
+      if (transition === "remove") {
+        await hub.addMembership(team.admin.email, organizationId, "admin");
+      } else {
+        assert.equal(await team.owner.changeRole(team.admin.memberId, "admin"), 200);
+      }
+      await hub.assertApiKey(adminKey.secret, "unauthorized");
+    });
+  }
+
+  it("keeps the API keys of a member whose role still manages resources", async () => {
+    const hub = await startAccounts(postgres);
+    const team = await hub.createThreePersonTeam();
+    const organizationId = (await team.owner.requireActiveState()).organization.id;
+    const adminKey = await hub.apiKey(team.admin.email, organizationId);
+    assert.equal(await team.owner.changeRole(team.admin.memberId, "owner"), 200);
+    await hub.assertApiKey(adminKey.secret, "authorized");
+    assert.equal(await team.owner.changeRole(team.admin.memberId, "admin"), 200);
+    await hub.assertApiKey(adminKey.secret, "authorized");
+    assert.deepEqual(await hub.apiKeyReasons(organizationId), { [adminKey.id]: null });
+  });
+
+  it("revokes only the keys of the organization the member left", async () => {
+    const hub = await startAccounts(postgres);
+    const team = await hub.createThreePersonTeam();
+    const first = (await team.owner.requireActiveState()).organization.id;
+    const second = await team.admin.createOrganization("Second");
+    const firstKey = await hub.apiKey(team.admin.email, first);
+    const secondKey = await hub.apiKey(team.admin.email, second);
+    assert.equal(await team.owner.removeMember(team.admin.memberId), 200);
+    await hub.assertApiKey(firstKey.secret, "unauthorized");
+    await hub.assertApiKey(secondKey.secret, "authorized");
   });
 
   for (const role of ["member", "admin"] as const) {
@@ -703,6 +762,63 @@ class PaseoAccounts {
       );
       assert.equal(result.status, status, scope);
     }
+  }
+
+  async apiKey(email: string, organizationId: string): Promise<{ id: string; secret: string }> {
+    const [user] = await this.query<{ id: string }>(`select id from "user" where email = $1`, [
+      email,
+    ]);
+    if (user === undefined) throw new Error("unknown user");
+    const created = await this.apiKeys().create({
+      organizationId,
+      createdByUserId: user.id,
+      name: `Key of ${email}`,
+      scopes: API_KEY_SCOPES,
+    });
+    return { id: created.summary.id, secret: created.secret };
+  }
+
+  async assertApiKey(secret: string, status: "authorized" | "unauthorized"): Promise<void> {
+    for (const scope of API_KEY_SCOPES) {
+      const result = await this.apiKeys().authorize(
+        new Request("http://localhost:3000/api/v1/projects", {
+          headers: { authorization: `Bearer ${secret}` },
+        }),
+        scope,
+      );
+      assert.equal(result.status, status, scope);
+    }
+  }
+
+  async apiKeyReasons(organizationId: string): Promise<Record<string, string | null>> {
+    const keys = await this.apiKeys().list(organizationId);
+    return Object.fromEntries(keys.map((key) => [key.id, key.revokedReason]));
+  }
+
+  async enrollmentToken(organizationId: string, apiKeyId: string): Promise<string> {
+    const id = randomUUID();
+    await this.query(
+      `insert into daemon_enrollment_tokens (id, verifier, organization_id, issued_by_api_key_id, expires_at)
+       values ($1, $2, $3, $4, now() + interval '1 hour')`,
+      [id, `verifier-${id}`, organizationId, apiKeyId],
+    );
+    return id;
+  }
+
+  async enrollmentTokenLive(id: string): Promise<boolean> {
+    const rows = await this.query<{ live: boolean }>(
+      `select expires_at > now() and consumed_at is null as live
+       from daemon_enrollment_tokens where id = $1`,
+      [id],
+    );
+    return rows[0]?.live ?? false;
+  }
+
+  private apiKeys(): OrganizationApiKeys {
+    return new OrganizationApiKeys(
+      testDatabaseRuntime(this.database),
+      testDatabaseLocks(this.database),
+    );
   }
 
   async setMembershipRole(email: string, organizationId: string, role: string): Promise<void> {

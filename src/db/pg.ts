@@ -2219,6 +2219,9 @@ class PgDatabase implements Database {
     ) {
       return toDaemon(existing.rows[0]);
     }
+    if (await this.enrollmentIssuerRevoked(client, input.tokenVerifier)) {
+      return client.rollback(undefined);
+    }
     const token = await client.query<{
       id: string;
       organization_id: string | null;
@@ -2260,6 +2263,27 @@ class PgDatabase implements Database {
       retry: true,
     });
     return toDaemon(requireReturnedRow(retried, "inserted daemon"));
+  }
+
+  /**
+   * The redeeming request reads its clock before it opens this transaction, so an expiry that a
+   * revocation committed since then can still look unexpired. Taking the revocation's lock and
+   * reading the issuing key decides it from what has committed.
+   */
+  private async enrollmentIssuerRevoked(client: TransactionHandle, verifier: string) {
+    const token = await client.query<{ issued_by_api_key_id: string | null }>(
+      `select issued_by_api_key_id from daemon_enrollment_tokens
+       where verifier = $1 and organization_id is not null and consumed_at is null`,
+      [verifier],
+    );
+    const keyId = token.rows[0]?.issued_by_api_key_id;
+    if (keyId === undefined || keyId === null) return false;
+    await this.locks.withTxLock(client, keyId);
+    const live = await client.query(
+      `select 1 from organization_api_keys where id = $1 and revoked_at is null`,
+      [keyId],
+    );
+    return live.rowCount !== 1;
   }
 
   private async insertEnrolledDaemon(
