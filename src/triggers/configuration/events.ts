@@ -66,6 +66,7 @@ export type QualifierKey =
   | "branches"
   | "workflows"
   | "max_consecutive_failures"
+  | "number"
   | "review_states"
   | "project"
   | "states"
@@ -82,7 +83,7 @@ export type QualifierValues = Partial<Record<QualifierKey, string>>;
 
 export interface QualifierDefinition {
   key: QualifierKey;
-  kind: "text" | "list" | "inputs" | "count";
+  kind: "text" | "list" | "inputs" | "count" | "number";
   label: string;
   description: string;
   required: boolean;
@@ -141,6 +142,13 @@ function event(
 }
 
 const REPO = text("repo", "Repository", "Use owner/name. Leave blank for any repository.");
+const ITEM_NUMBER: QualifierDefinition = {
+  key: "number",
+  kind: "number",
+  label: "Pull request or issue number",
+  description: "Limit to this one. Leave blank for all.",
+  required: false,
+};
 const ADDED_LABEL = text("label", "Added label", "Match the label added by this event.");
 const GITHUB_LABELS = list(
   "labels",
@@ -173,6 +181,7 @@ function github(label: string, subject: string, addedLabel?: "required" | "optio
     label,
     [
       REPO,
+      ITEM_NUMBER,
       ...(addedLabel === undefined
         ? []
         : [{ ...ADDED_LABEL, required: addedLabel === "required" }]),
@@ -275,6 +284,7 @@ const EVENTS = {
     "GitHub Actions workflow finished",
     [
       REPO,
+      ITEM_NUMBER,
       {
         ...list(
           "conclusions",
@@ -342,4 +352,22 @@ export function parseEditorEvent(value: string): EditorEvent {
 
 export function eventDefinition(eventId: EditorEvent): EventDefinition {
   return EVENTS[eventId];
+}
+
+const CHECKOUT_REPO: QualifierDefinition = {
+  key: "repo",
+  kind: "text",
+  label: "Repository",
+  description: "Use owner/name of the repository checked out there.",
+  required: true,
+};
+
+/** The event's filters. A form tied to one checkout also asks which repository that is. */
+export function formQualifiers(
+  eventId: EditorEvent,
+  repositoryRequired = false,
+): readonly QualifierDefinition[] {
+  const { qualifiers } = eventDefinition(eventId);
+  if (!repositoryRequired) return qualifiers;
+  return qualifiers.map((qualifier) => (qualifier.key === "repo" ? CHECKOUT_REPO : qualifier));
 }

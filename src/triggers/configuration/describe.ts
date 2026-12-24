@@ -235,6 +235,7 @@ function describeQualifier(
 ): string | undefined {
   if (value === undefined || value === "") return undefined;
   const name = label.toLowerCase();
+  if (key === "number") return `for number ${JSON.stringify(value)}`;
   if (key === "max_consecutive_failures") {
     return `up to ${JSON.stringify(value)} failures in a row per branch`;
   }
