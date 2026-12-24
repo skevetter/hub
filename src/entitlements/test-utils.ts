@@ -1,4 +1,4 @@
-import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
+import { sharedTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import type { OrganizationEntitlementsRecord } from "../db/types.js";
 import { hashTemplate, UNLIMITED_TEMPLATE } from "./catalog.js";
 import { EntitlementsService } from "./service.js";
@@ -7,12 +7,12 @@ import { EntitlementsService } from "./service.js";
  * An `EntitlementsService` for tests that don't exercise entitlements themselves —
  * dispatch, workflow, and daemon lifecycle tests seed organizations directly with SQL and
  * never call `provisionOrganization`, so a real service would throw reading an org that
- * was never stamped. This auto-stamps the unlimited template on first read, backed by an
- * isolated in-memory database, so every organization behaves as unlimited without every
+ * was never stamped. This auto-stamps the unlimited template on first read, backed by a
+ * database of its own, so every organization behaves as unlimited without every
  * caller needing to know about entitlements.
  */
 export async function createUnlimitedEntitlementsService(): Promise<EntitlementsService> {
-  const database = await createTestDatabase();
+  const database = await sharedTestDatabase();
   const autoStamping = new Proxy(database, {
     get(target, property, receiver): unknown {
       if (property !== "getOrganizationEntitlements")
@@ -20,7 +20,7 @@ export async function createUnlimitedEntitlementsService(): Promise<Entitlements
       return async (organizationId: string): Promise<OrganizationEntitlementsRecord> => {
         const existing = await target.getOrganizationEntitlements(organizationId);
         if (existing !== undefined) return existing;
-        // This database is separate from the caller's, so the organization is new to it.
+        // This database is separate from the caller's, so the organization may be new to it.
         await testDatabaseRuntime(target).query(
           `insert into organization (id, name, slug) values ($1, $1, $1) on conflict do nothing`,
           [organizationId],

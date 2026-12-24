@@ -35,6 +35,7 @@ export interface TestDatabaseOptions {
   unsupportedLinearReceiptsPerHour?: number;
 }
 
+const MAX_IDLE = 3;
 const databaseRuntimes = new WeakMap<Database, DatabaseRuntimeBundle>();
 
 /**
@@ -59,6 +60,19 @@ export async function createTestDatabase(options: TestDatabaseOptions = {}): Pro
   return database;
 }
 
+/**
+ * One database per worker, never emptied, for support services that any number of tests can share.
+ * Nothing a test asserts on may live here.
+ */
+export function sharedTestDatabase(): Promise<Database> {
+  return (pool.shared ??= openInstance().then(({ client }) => {
+    const bundle = embeddedClientRuntime(client);
+    const database = createDatabase(bundle.runtime, bundle.locks);
+    databaseRuntimes.set(database, bundle);
+    return database;
+  }));
+}
+
 export function testDatabaseRuntime(database: Database) {
   return bundleFor(database).runtime;
 }
@@ -75,6 +89,11 @@ function bundleFor(database: Database): DatabaseRuntimeBundle {
 
 function releaseWhenDone(instance: Instance): void {
   const release = async () => {
+    // A few instances cover a test that opens more than one; each extra costs about 200 MB.
+    if (pool.idle.length >= MAX_IDLE) {
+      await instance.client.close();
+      return;
+    }
     await empty(instance.client);
     pool.idle.push(instance);
   };
