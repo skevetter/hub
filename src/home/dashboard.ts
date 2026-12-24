@@ -399,7 +399,8 @@ function githubAcceptsExample(
 ): boolean {
   const healthy = connections.filter(({ status }) => status !== "suspended");
   const type =
-    trigger.on === "github.pull_request_review_comment"
+    trigger.on === "github.pull_request_review_comment" ||
+    trigger.on === "github.pull_request_review_comment_created"
       ? "pull_request_review_comment"
       : "issue_comment";
   return (

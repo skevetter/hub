@@ -18,6 +18,8 @@ export const GITHUB_SEMANTIC_TRIGGER_EVENT_NAMES = [
   "github.issue_label_added",
   "github.pull_request_label_added",
   "github.workflow_run_completed",
+  "github.pull_request_review_submitted",
+  "github.pull_request_review_comment_created",
 ] as const;
 
 export type GitHubSemanticEvent = (typeof GITHUB_SEMANTIC_TRIGGER_EVENT_NAMES)[number];
@@ -146,6 +148,8 @@ function classifyReview(event: NormalizedGitHubEvent): GitHubClassifiedEvent {
   const payload = PullRequestReviewPayloadSchema.parse(event.payload);
   return {
     ...emptyClassification(),
+    semanticEvent: reviewSemanticEvent(payload.action),
+    pullRequest: pullRequestStatus(payload.pull_request),
     actor: payload.sender?.login ?? payload.review?.user?.login ?? "",
     text: payload.review?.body ?? "",
     labels: labelsFor(payload.pull_request?.labels),
@@ -157,6 +161,8 @@ function classifyReviewComment(event: NormalizedGitHubEvent): GitHubClassifiedEv
   const payload = PullRequestReviewCommentPayloadSchema.parse(event.payload);
   return {
     ...emptyClassification(),
+    semanticEvent: reviewCommentSemanticEvent(payload.action),
+    pullRequest: pullRequestStatus(payload.pull_request),
     actor: payload.sender?.login ?? payload.comment?.user?.login ?? "",
     text: payload.comment?.body ?? "",
     labels: labelsFor(payload.pull_request?.labels),
@@ -188,6 +194,14 @@ function pullRequestSemanticEvent(action: string | undefined): GitHubSemanticEve
   if (action === "synchronize") return "github.pull_request_synchronized";
   if (action === "labeled") return "github.pull_request_label_added";
   return undefined;
+}
+
+function reviewSemanticEvent(action: string | undefined): GitHubSemanticEvent | undefined {
+  return action === "submitted" ? "github.pull_request_review_submitted" : undefined;
+}
+
+function reviewCommentSemanticEvent(action: string | undefined): GitHubSemanticEvent | undefined {
+  return action === "created" ? "github.pull_request_review_comment_created" : undefined;
 }
 
 function commentSemanticEvent(

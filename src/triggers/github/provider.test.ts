@@ -520,6 +520,39 @@ describe("GitHub Phase 1 trigger provider", () => {
     }
   });
 
+  it("starts a run for a diff comment and puts its location in context", async () => {
+    const base = githubConfiguration();
+    const [trigger] = base.triggers;
+    assert.ok(trigger);
+    const { project, revision, store } = await activeConfiguration({
+      ...base,
+      triggers: [
+        {
+          ...trigger,
+          on: "github.pull_request_review_comment_created",
+          filters: { repo: "boudra/faro", contains: "one", from_users: ["*"] },
+        },
+      ],
+    });
+    const provider = createProvider(store, new TestReactions());
+    const delivery: NormalizedGitHubEvent = {
+      ...createEvent(),
+      type: "pull_request_review_comment",
+      payload: {
+        action: "created",
+        sender: { login: "reviewer" },
+        pull_request: { number: 7, user: { login: "boudra" }, head: { sha: "abc123" } },
+        comment: { id: 9, body: "Off by one", path: "src/a.ts", line: 12, diff_hunk: "@@" },
+      },
+    };
+    const match = (await provider.match(external(project.id, revision.id, delivery)))[0];
+    if (!isAcceptedTriggerProviderMatch(match)) throw new Error("expected accepted match");
+    assert.equal(match.invocation.prompt, "Off by one");
+    assert.equal(match.triggerContext.event.github.review_comment?.path, "src/a.ts");
+    assert.equal(match.triggerContext.event.github.review_comment?.line, 12);
+    assert.equal(match.triggerContext.event.github.item?.number, 7);
+  });
+
   it("exposes safe issue and pull-request item context without the raw webhook", async () => {
     const { project, revision, store } = await activeConfiguration();
     const provider = createProvider(store, new TestReactions());
