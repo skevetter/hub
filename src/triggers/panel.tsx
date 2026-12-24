@@ -72,6 +72,7 @@ import {
   type TriggerFieldProps,
 } from "./step-form-model.js";
 import { useDaemonProviderCatalog } from "./use-daemon-provider-catalog.js";
+import { useEditorModeSwitch, type EditorMode, type EditorProjection } from "./editor-mode.js";
 import {
   triggerEditorSnapshot,
   triggerListPage,
@@ -107,7 +108,6 @@ type BrowserTrigger = TriggerSnapshot["triggers"][number];
 interface SaveFailure {
   readonly message: string;
 }
-type EditorMode = "form" | "yaml";
 
 /** Every form value the operator types into a control, i.e. everything but the event and the switch. */
 type TriggerTextField = Exclude<
@@ -839,9 +839,9 @@ function TriggerEditorModeSwitch({
   editor: TriggerEditorState;
   legacy: boolean;
 }) {
-  // Nor is the YAML view a dead segment. A form that cannot serialise yet is a form with fields
-  // to fix, and pressing YAML marks them instead of doing nothing at all. Only the legacy
-  // document has a mode that is genuinely unreachable, and its own alert says why.
+  // Nor is the YAML view a dead segment. A new form that is still blank opens as a draft, and a
+  // saved one that cannot serialise has its fields marked. Only the legacy document has a mode
+  // that is genuinely unreachable, and its own alert says why.
   const modeOptions: readonly SegmentedOption[] = [
     { value: "form", label: "Form", icon: FileText, disabled: legacy || !editor.canEditAsForm },
     { value: "yaml", label: "YAML", icon: Braces },
@@ -1015,8 +1015,8 @@ function useTriggerEditorState({
   saveFailure: SaveFailure | undefined;
   onSave: (yaml: string) => void;
 }) {
-  const { mode, setMode, yaml, setYaml, form, setForm, initialProjection } =
-    useEditorRepresentations(trigger, snapshot, legacy);
+  const representations = useEditorRepresentations(trigger, snapshot, legacy);
+  const { mode, yaml, setYaml, form, setForm, initialProjection } = representations;
   const { submitted, save } = useSubmittedForm(form, onSave);
   const saved = useSavedFieldErrors(saveFailure, form, submitted);
   // What the mode the reader is *not* in would receive. In form mode that is the YAML the form
@@ -1039,8 +1039,7 @@ function useTriggerEditorState({
     [form],
   );
   const refuse = () => setRefused(true);
-  const switchMode = (next: EditorMode) =>
-    switchEditorMode(next, { mode, other, setForm, setYaml, setMode, refuse });
+  const { drafting, switchMode } = useEditorModeSwitch(representations, other, refuse);
   const reservedId = Object.keys(reservedStepIdErrors(form.steps)).length > 0;
   const submit = editorSubmit({ mode, other, yaml, onSave: save, refuse, reservedId });
   return {
@@ -1054,9 +1053,9 @@ function useTriggerEditorState({
     documentError: editorDocumentError({ other, refused, errors, blocked }),
     // Legacy workflows are explained by their own alert; repeating the schema error underneath it
     // would say the same thing twice in less useful words.
-    blocked: legacy ? undefined : blocked,
-    canEditAsForm: mode === "form" || other.status === "editable",
-    yamlOnly: initialProjection.status === "yaml_only",
+    blocked: legacy || drafting ? undefined : blocked,
+    canEditAsForm: mode === "form" || drafting || other.status === "editable",
+    yamlOnly: trigger !== null && initialProjection.status === "yaml_only",
     setYaml,
     setForm,
     switchMode,
@@ -1142,8 +1141,6 @@ function editorSubmit({
   };
 }
 
-type EditorProjection = ReturnType<typeof mergeTriggerForm> | ReturnType<typeof projectTriggerForm>;
-
 function describeEditor({
   form,
   legacy,
@@ -1174,35 +1171,6 @@ export function describeUnprojectedEditor(form: TriggerFormValue, yaml: string) 
       ? "a script"
       : firstStep(form).agent || "the selected agent";
   return `When ${triggerEventClause(form.event)}, run ${action} on ${target}.`;
-}
-
-function switchEditorMode(
-  next: EditorMode,
-  {
-    mode,
-    other,
-    setForm,
-    setYaml,
-    setMode,
-    refuse,
-  }: {
-    mode: EditorMode;
-    other: EditorProjection;
-    setForm: (form: TriggerFormValue) => void;
-    setYaml: (yaml: string) => void;
-    setMode: (mode: EditorMode) => void;
-    refuse: () => void;
-  },
-): void {
-  if (next === mode) return;
-  if (other.status === "ok" || other.status === "invalid_document") setYaml(other.yaml);
-  else if (other.status === "editable") setForm(other.value);
-  else {
-    refuse();
-    return;
-  }
-  setMode(next);
-  window.scrollTo({ top: 0 });
 }
 
 function editorDocumentError({

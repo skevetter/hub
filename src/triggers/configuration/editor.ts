@@ -458,8 +458,8 @@ export function mergeTriggerForm(yaml: string, value: TriggerFormValue): Trigger
   }
 }
 
-export function createTriggerYaml(value: TriggerFormValue): string {
-  validateFormValue(value);
+export function createTriggerYaml(value: TriggerFormValue, { unfinished = false } = {}): string {
+  if (!unfinished) validateFormValue(value);
   const trigger = {
     name: value.name,
     enabled: value.enabled,
