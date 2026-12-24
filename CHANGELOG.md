@@ -4,6 +4,9 @@
 
 ### Added
 
+- Home lists the latest runs with their state, trigger, source and agent, links each one to its page, and refreshes every 10 seconds.
+- Connections shows a connection that needs authorization in the attention colour, and a run with its timeline off no longer shows an empty timeline table under the notice.
+
 - The Daemons page shows how an offline daemon last disconnected, using the close code and a short reason Hub itself sent, or "no heartbeat" after a missed heartbeat. Hub logs one warning when a daemon stays offline for more than 10 minutes. The warning timer is lost when Hub restarts, so a daemon already offline at startup is not warned about until it drops again.
 
 - `GET /health/slack` reports the aggregate Slack Socket Mode delivery state and any reason code without exposing app or connection details.

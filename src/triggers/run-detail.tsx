@@ -45,7 +45,6 @@ const TIMELINE_COLUMNS = [
   { header: "Detail", fill: true },
 ];
 const EMPTY_TIMELINE = { title: "No timeline events yet" };
-const NO_TOOL_EVENTS = { title: "No tool events recorded" };
 const NO_EVENTS: RunEventPage["events"] = [];
 
 export function RunDetailPanel({ runId }: { runId: string }) {
@@ -298,13 +297,14 @@ function renderRunTimeline(
             : null}
         </NoticeAlert>
       )}
-      {timeline.expired ? null : (
+      {/* Under a notice, an empty table would only say a second time that there is nothing. */}
+      {timeline.expired || (notice !== null && rows.length === 0) ? null : (
         <FollowBottom version={events.at(-1)?.seq ?? 0}>
           <DataTable
             label="Run timeline"
             columns={TIMELINE_COLUMNS}
             isEmpty={rows.length === 0}
-            empty={notice === null ? EMPTY_TIMELINE : NO_TOOL_EVENTS}
+            empty={EMPTY_TIMELINE}
           >
             {rows.map((row) => (
               <DataRow key={row.key}>

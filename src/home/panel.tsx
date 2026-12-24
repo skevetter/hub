@@ -49,6 +49,8 @@ import {
 } from "./things-to-try.js";
 
 const HOME_HEADING_ID = "home-heading";
+/** Runs change on their own, so an open Home keeps up with them. */
+const LIVE_REFRESH_MS = 10_000;
 
 export function HomePanel() {
   const tenant = useRouteTenant();
@@ -58,6 +60,7 @@ export function HomePanel() {
   const snapshot = useSnapshotQuery({
     queryKey: ["home", tenant.organization.id, tenant.account.id],
     queryFn: () => load({ data: scope }),
+    refetchInterval: LIVE_REFRESH_MS,
   });
   const profilesEnabled =
     account.features?.interactiveSessions === true &&
