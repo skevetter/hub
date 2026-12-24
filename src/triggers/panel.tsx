@@ -80,6 +80,7 @@ import {
 } from "./functions.js";
 import { editorQueryKey } from "./editor-query.js";
 import { useSaveTrigger } from "./save-trigger.js";
+import { TemplateGallery } from "./template-gallery.js";
 import { EventFields } from "./event-fields.js";
 import { triggerSecondaryLine } from "./script-fields.js";
 import { NotificationStatusCard } from "./notification-status-card.js";
@@ -737,6 +738,7 @@ function TriggerEditor({
       <div className="grid gap-6">
         <TriggerEditorAlerts legacy={legacy} editor={editor} saveError={saveFailure?.message} />
         <div className="sm:hidden">{modeSwitch}</div>
+        <NewTriggerTemplates trigger={trigger} editor={editor} snapshot={snapshot} />
         <form id="trigger-editor-form" noValidate className="grid gap-6" onSubmit={editor.submit}>
           <TriggerEditorFields
             editor={editor}
@@ -763,6 +765,26 @@ function TriggerEditor({
         </form>
       </div>
     </>
+  );
+}
+
+/** Templates are a way to start, so only an unsaved trigger in the form offers them. */
+function NewTriggerTemplates({
+  trigger,
+  editor,
+  snapshot,
+}: {
+  trigger: BrowserTrigger | null;
+  editor: TriggerEditorState;
+  snapshot: TriggerSnapshot;
+}) {
+  if (trigger !== null || editor.mode !== "form") return null;
+  return (
+    <TemplateGallery
+      form={editor.form}
+      connections={snapshot.connections}
+      onChange={editor.setForm}
+    />
   );
 }
 

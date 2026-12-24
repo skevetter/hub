@@ -85,7 +85,10 @@ export interface DaemonConnection {
   getProviderSnapshot(options: { cwd?: string }): Promise<HubProviderSnapshot>;
   refreshProviderSnapshot(options: { cwd?: string; providers?: string[] }): Promise<void>;
   /** The daemon's own answer about whether it can run this agent as configured. */
-  validateAgentConfiguration(agent: CompiledAgent): Promise<AgentValidationVerdict>;
+  validateAgentConfiguration(
+    agent: CompiledAgent,
+    options?: { cwd?: string },
+  ): Promise<AgentValidationVerdict>;
 }
 
 export interface DaemonConnections {

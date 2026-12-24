@@ -579,8 +579,8 @@ function createAgentValidator(
 ): DaemonAgentConfigurationValidator | null {
   if (daemons === null) return null;
   return {
-    validateAgentConfiguration: (daemonId, agent) =>
-      connectionForDaemon(daemonId)?.validateAgentConfiguration(agent) ??
+    validateAgentConfiguration: (daemonId, agent, options) =>
+      connectionForDaemon(daemonId)?.validateAgentConfiguration(agent, options) ??
       Promise.reject(new Error("daemon_not_connected")),
   };
 }

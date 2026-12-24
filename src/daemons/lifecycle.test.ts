@@ -492,6 +492,8 @@ describe("durable Hub action acknowledgement state", () => {
       onWorkflowRunTerminal: (terminalRun) => lifecycle.notifyWorkflowRunTerminal(terminalRun),
     }).engine;
     await engine.processAvailable();
+    // The cycle only starts terminal delivery; stopping the engine waits for it.
+    await engine.stop();
 
     const delivered = await database.findTriggerRunById(run.id);
     assert.equal(failureHooks, 1);
