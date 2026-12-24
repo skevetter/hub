@@ -8,6 +8,7 @@
 
 ### Added
 
+- The Connections page counts connections and the ones that need attention, and lists each provider as a ruled row led by its state instead of a boxed card.
 - The Daemons page starts with how many machines are connected and how many need a check, and lists each daemon as a ruled row led by its state instead of a boxed card.
 - A Slack-triggered agent's context says where the mention was posted and lists the files sent with it, under `slack.trigger_message`.
 - Slack shows the eyes reaction as soon as a run is accepted.
