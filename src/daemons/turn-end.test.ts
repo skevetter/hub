@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { seedRun } from "../db/test-utils/seed-run.js";
 import type { AgentExecutionRecord } from "../db/types.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import { mayCompleteOnTurnEnd } from "./lifecycle.js";
@@ -138,12 +139,13 @@ describe("runtime guard for a launch intent that skipped compile-time validation
     intent: Partial<LaunchMachineIntent>,
     record: Partial<AgentExecutionRecord> = {},
   ) {
-    const database = createMemoryDatabase({ organizationIds: ["org-guard"] });
+    const database = await createTestDatabase({ organizationIds: ["org-guard"] });
+    const seeded = await seedRun(database, "org-guard");
     const base: LaunchMachineIntent = {
       kind: "launch_machine",
       organizationId: "org-guard",
-      projectId: "project-guard",
-      triggerRunId: "run-guard",
+      projectId: seeded.projectId,
+      triggerRunId: seeded.runId,
       triggerName: "guard",
       environmentName: "runner",
       environment: {
@@ -160,16 +162,16 @@ describe("runtime guard for a launch intent that skipped compile-time validation
       completeOnTurnEnd: true,
       triggerContext: {},
       outputContext: {},
-      configurationRevisionId: "revision-guard",
+      configurationRevisionId: seeded.revisionId,
     };
     const execution = await database.insertAgentExecution({
       id: "00000000-0000-4000-8000-0000000000a1",
       organizationId: "org-guard",
-      projectId: "project-guard",
+      projectId: seeded.projectId,
       machineId: null,
       triggerContext: {},
       outputContext: {},
-      configurationRevisionId: "revision-guard",
+      configurationRevisionId: seeded.revisionId,
       launchIntent: { ...base, ...intent },
     });
     return { ...execution, ...record };
@@ -261,7 +263,7 @@ describe("turn end output cut", () => {
 
 describe("daemon lifecycle with the in-memory database", () => {
   registerTurnEndScenarios(async () => ({
-    database: createMemoryDatabase({ organizationIds: ["org-turn-end"] }),
+    database: await createTestDatabase({ organizationIds: ["org-turn-end"] }),
     organizationId: "org-turn-end",
   }));
 });
@@ -339,10 +341,10 @@ describe("turn-end completion ownership", () => {
   });
 });
 
-function ownershipFixture(continuationKey?: string) {
+async function ownershipFixture(continuationKey?: string) {
   const organizationId = "org-turn-owner";
   return turnEndFixture({
-    database: createMemoryDatabase({ organizationIds: [organizationId] }),
+    database: await createTestDatabase({ organizationIds: [organizationId] }),
     organizationId,
     completeOnTurnEnd: true,
     ...(continuationKey === undefined ? {} : { continuationKey }),
