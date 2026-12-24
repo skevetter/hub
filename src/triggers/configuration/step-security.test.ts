@@ -20,7 +20,8 @@ function filterLines(event: EditorEvent, audience: string | undefined): string[]
 function onBlock(event: EditorEvent, audience: string | undefined): string {
   const { provider } = eventDefinition(event);
   const connection = provider === "manual" ? "" : `    connection: acme-${provider}\n`;
-  const lines = filterLines(event, audience).map((line) => `      ${line}\n`);
+  const required = event === "github.workflow_run_completed" ? ["conclusions: [failure]"] : [];
+  const lines = [...required, ...filterLines(event, audience)].map((line) => `      ${line}\n`);
   const filters = lines.length === 0 ? "" : `    filters:\n${lines.join("")}`;
   return `  ${event}:\n${connection}${filters}`;
 }
