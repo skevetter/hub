@@ -2,6 +2,7 @@ import type { AllowedOutput } from "../execution-capabilities/outputs.js";
 import type { TriggerAgentConfig } from "../triggers/index.js";
 import type { WorktreeTarget } from "../config/index.js";
 import type { JsonValue } from "../config/compiler.js";
+import type { AuthoredMcpServers } from "../config/mcp-servers.js";
 import type { CompiledGitHubAuthority } from "../config/github-authority.js";
 
 export const DEFAULT_STARTUP_TIMEOUT_MS = 120_000;
@@ -28,6 +29,8 @@ export interface LaunchMachineIntent {
   environment: DaemonEnvironmentTarget;
   env?: Readonly<Record<string, string>>;
   github?: CompiledGitHubAuthority;
+  /** As authored: connection references stay unresolved, so no secret is stored with the run. */
+  mcpServers?: AuthoredMcpServers;
   /** Authored workspace title, already rendered; absent means Hub's default workspace title. */
   title?: string;
   prompt: string;
@@ -61,6 +64,7 @@ export function buildLaunchMachineIntent(input: {
   environment: DaemonEnvironmentTarget;
   env?: Readonly<Record<string, string>>;
   github?: CompiledGitHubAuthority;
+  mcpServers?: AuthoredMcpServers;
   title?: string;
   prompt: string;
   agent: TriggerAgentConfig;
@@ -87,6 +91,7 @@ export function buildLaunchMachineIntent(input: {
     environment: input.environment,
     ...(input.env === undefined ? {} : { env: input.env }),
     ...(input.github === undefined ? {} : { github: input.github }),
+    ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
     ...(input.title === undefined ? {} : { title: input.title }),
     prompt: input.prompt,
     agent: input.agent,

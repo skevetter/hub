@@ -31,6 +31,7 @@ import {
   DEFAULT_STARTUP_TIMEOUT_MS,
   type LaunchMachineIntent,
 } from "../dispatcher/launch-machine-intent.js";
+import { mcpSecretTemplates, mcpServerConfigs } from "../config/mcp-servers.js";
 import { logger as defaultLogger } from "../logger.js";
 import { isTransientDatabaseError } from "../db/errors.js";
 import {
@@ -62,6 +63,7 @@ import {
   type DaemonConnection,
   type DaemonCreateAgentOptions,
   type DaemonEvent,
+  type McpServerConfig,
 } from "./protocol.js";
 import type { JsonValue } from "../config/compiler.js";
 import { compileJsonSchema, formatJsonSchemaErrors } from "../workflows/json-schema.js";
@@ -714,6 +716,29 @@ export class DaemonDispatchLifecycle {
       hubExecutionEnv,
       this.executionCapabilities,
       materialized.env,
+      await this.materializeMcpServers(materialized.intent, hubExecutionEnv.executionId),
+    );
+  }
+
+  private async materializeMcpServers(
+    intent: LaunchMachineIntent,
+    executionId: string,
+  ): Promise<Record<string, McpServerConfig>> {
+    const authored = intent.mcpServers ?? {};
+    const secrets = mcpSecretTemplates(authored);
+    if (secrets.length === 0) return mcpServerConfigs(authored, new Map());
+    if (this.options.executionAuthority === undefined) {
+      throw new Error("MCP server connections are unavailable");
+    }
+    const values = await this.options.executionAuthority.resolveSecrets({
+      executionId,
+      projectId: intent.projectId,
+      triggerContext: intent.triggerContext,
+      secrets,
+    });
+    return mcpServerConfigs(
+      authored,
+      new Map(secrets.map((secret, index) => [secret.path, values[index] ?? ""])),
     );
   }
 
@@ -2665,6 +2690,7 @@ const DISPATCH_PREPARATION_FAILURE_CODES = new Set([
   "github_authority_unavailable",
   "github_integration_unavailable",
   "github_trigger_unavailable",
+  "mcp_connection_host_refused",
   "slack_trigger_unavailable",
 ]);
 
@@ -2681,6 +2707,7 @@ async function buildCreateAgentOptions(
   },
   capabilities: OutputExecutorRegistry,
   materializedEnv: Readonly<Record<string, string>>,
+  mcpServers: Readonly<Record<string, McpServerConfig>>,
 ): Promise<DaemonCreateAgentOptions> {
   return {
     provider: intent.agent.provider,
@@ -2698,6 +2725,7 @@ async function buildCreateAgentOptions(
     cwd: intent.environment.cwd,
     env: { ...materializedEnv },
     mcpServers: {
+      ...mcpServers,
       hub: buildExecutionCapabilityMcpServer(hubExecutionEnv),
     },
     ...(sendsToolPolicy(intent.agent.provider)
@@ -2707,6 +2735,7 @@ async function buildCreateAgentOptions(
             outputContext: intent.outputContext,
             ...(intent.outputSchema === undefined ? {} : { outputSchema: intent.outputSchema }),
             capabilities,
+            ...(intent.mcpServers === undefined ? {} : { mcpServers: intent.mcpServers }),
           }),
         }
       : {}),

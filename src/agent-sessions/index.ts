@@ -8,6 +8,7 @@ import {
   type LaunchMachineIntent,
 } from "../dispatcher/launch-machine-intent.js";
 import type { DaemonCreateAgentOptions } from "../daemons/protocol.js";
+import { HUB_MCP_SERVER } from "../config/mcp-servers.js";
 import type { AgentConnection, AgentEvent } from "../daemons/agents/index.js";
 import {
   executionToolDefinitions,
@@ -79,7 +80,9 @@ export class AgentSessions {
     // External credential minting must not hold a database connection open during shutdown.
     const storedSession = await findSession();
     const options =
-      !storedSession || (await this.shouldRotateFinishedSession(storedSession))
+      !storedSession ||
+      lacksAuthoredServers(storedSession, input.intent) ||
+      (await this.shouldRotateFinishedSession(storedSession))
         ? await input.createOptions()
         : undefined;
     const scope = { policy, startupTimeoutMs, projectId, continuationKey, findSession };
@@ -124,7 +127,9 @@ export class AgentSessions {
           "Continuation settings differ from the existing agent; use a different key or choose a new agent",
         );
       }
-      return { id, session };
+      // Another dispatch saved the session without creating its agent: prepare options again.
+      if (!options && lacksAuthoredServers(session, input.intent)) return undefined;
+      return { id, session, authored: authoredServers(options) };
     }
     if (!options) return undefined;
     const token = deriveAgentExecutionCompletionToken(this.secret, `session:${id}`);
@@ -142,28 +147,28 @@ export class AgentSessions {
       creationOptions: this.sessionCreationOptions(options, policy, { id, token }),
     };
     await this.database.saveAgentSession(session);
-    return { id, session };
+    return { id, session, authored: authoredServers(options) };
   }
 
+  /**
+   * What is stored to create the session's agent. A trigger's MCP servers are left out: their
+   * headers and variables carry secrets, so they are resolved again at each launch.
+   */
   private sessionCreationOptions(
     options: DaemonCreateAgentOptions,
     policy: DispatchScope["policy"],
     { id, token }: { id: string; token: string },
   ): DaemonCreateAgentOptions {
-    return {
-      ...options,
-      ...(policy === undefined
-        ? {}
+    const hub =
+      policy === undefined
+        ? options.mcpServers?.[HUB_MCP_SERVER]
         : {
-            mcpServers: {
-              hub: {
-                type: "http",
-                url: new URL(`/agent-sessions/${id}/mcp`, this.publicBaseUrl).toString(),
-                headers: { Authorization: `Bearer ${token}` },
-              },
-            },
-          }),
-    };
+            type: "http" as const,
+            url: new URL(`/agent-sessions/${id}/mcp`, this.publicBaseUrl).toString(),
+            headers: { Authorization: `Bearer ${token}` },
+          };
+    const { mcpServers: _launch, ...stored } = options;
+    return { ...stored, ...(hub === undefined ? {} : { mcpServers: { [HUB_MCP_SERVER]: hub } }) };
   }
 
   private async dispatchLocked(
@@ -190,7 +195,11 @@ export class AgentSessions {
     await this.database.attachExecutionToSession(input.executionId, id);
     let action = recordedAction(current);
     if (session.agentId === null) {
-      const agent = await input.connection.create(id, bootstrapOptions(session), startupTimeoutMs);
+      const agent = await input.connection.create(
+        id,
+        bootstrapOptions(session, selection.authored),
+        startupTimeoutMs,
+      );
       // Recorded before the agent is saved: a repeat then either finds no agent and creates it
       // again under the same key, or finds both facts, never an agent with no creator action.
       await this.database.attachExecutionToSession(input.executionId, id, "created");
@@ -418,9 +427,25 @@ export class AgentSessions {
   }
 }
 
-function bootstrapOptions(session: AgentSessionRecord): DaemonCreateAgentOptions {
+function bootstrapOptions(
+  session: AgentSessionRecord,
+  authored: DaemonCreateAgentOptions["mcpServers"],
+): DaemonCreateAgentOptions {
   if (session.optionsReducedAt != null) throw new Error("Reduced session is missing its agent");
-  return session.creationOptions;
+  const options = session.creationOptions;
+  if (authored === undefined) return options;
+  return { ...options, mcpServers: { ...authored, ...options.mcpServers } };
+}
+
+function lacksAuthoredServers(session: AgentSessionRecord, intent: LaunchMachineIntent): boolean {
+  return session.agentId === null && Object.keys(intent.mcpServers ?? {}).length > 0;
+}
+
+function authoredServers(
+  options: DaemonCreateAgentOptions | undefined,
+): DaemonCreateAgentOptions["mcpServers"] {
+  const { [HUB_MCP_SERVER]: _hub, ...authored } = options?.mcpServers ?? {};
+  return Object.keys(authored).length === 0 ? undefined : authored;
 }
 
 function deriveSessionId(projectId: string, key: string): string {
