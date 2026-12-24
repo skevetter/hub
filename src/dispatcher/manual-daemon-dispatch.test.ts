@@ -1,3 +1,4 @@
+import type { Database } from "../db/types.js";
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import {
@@ -5,7 +6,7 @@ import {
   compiledConfigurationHash,
   type CompiledHubConfig,
 } from "../config/compiler.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { ManualTriggerInput } from "../triggers/manual/schema.js";
 import type { TriggerProvider } from "../triggers/index.js";
 import { createManualTriggerSource, dispatchManualTrigger } from "../triggers/manual/source.js";
@@ -16,7 +17,7 @@ const PROJECT_ID = "00000000-0000-4000-8000-000000000001";
 
 describe("manual trigger durable workflow boundary", () => {
   it("records a manual delivery as dropped when no provider matches", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const { project, revision } = await createManualProject(database);
     const source = createManualTriggerSource(database);
     const { handler } = createDispatcherWithEngine({
@@ -40,7 +41,7 @@ describe("manual trigger durable workflow boundary", () => {
   });
 
   it("persists one manual run and lets the workflow worker own the step dispatch", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const project = await database.createProject({
       organizationId: "org_1",
       name: "Manual",
@@ -97,7 +98,7 @@ describe("manual trigger durable workflow boundary", () => {
   });
 });
 
-async function createManualProject(database: ReturnType<typeof createMemoryDatabase>) {
+async function createManualProject(database: Database) {
   const project = await database.createProject({
     organizationId: "org_1",
     name: "Manual",

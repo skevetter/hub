@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { AcceptedTriggerRunRecord, WorkflowStepRunRecord } from "../db/types.js";
 import type { FinalReplyAnswer } from "./format.js";
 import { LinearRunReplyWriter } from "./linear.js";
@@ -52,9 +52,9 @@ function step(agentExecutionId: string | null): WorkflowStepRunRecord {
   };
 }
 
-function fixture(mode: "available" | "missing", steps: WorkflowStepRunRecord[]) {
+async function fixture(mode: "available" | "missing", steps: WorkflowStepRunRecord[]) {
   const trace: unknown[] = [];
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase();
   database.findTriggerRunForOrganization = async () => run;
   database.listWorkflowStepRunsForTriggerRun = async () => {
     trace.push("steps");
@@ -95,7 +95,7 @@ function fixture(mode: "available" | "missing", steps: WorkflowStepRunRecord[]) 
 const answer: FinalReplyAnswer = { text: "answer", truncated: false };
 
 it("posts only the last agent answer and recovers after the write", async () => {
-  const { reporter, trace } = fixture("available", [
+  const { reporter, trace } = await fixture("available", [
     step("first"),
     step(null),
     step("last"),
@@ -113,7 +113,7 @@ it("posts only the last agent answer and recovers after the write", async () => 
 
 it("does not resolve a writer for a missing final answer", async () => {
   for (const steps of [[step("first"), step("last")], [step(null)], []]) {
-    const { reporter, trace } = fixture("available", steps);
+    const { reporter, trace } = await fixture("available", steps);
     reporter.capture(scope, "first", answer);
     await reporter.processAvailable();
     expect(trace).toEqual(["steps", "recover"]);
@@ -128,7 +128,7 @@ it("keeps empty answer precedence while looking up the writer before finalizing"
     ["available", null, "empty_answer"],
   ] as const;
   for (const [mode, captured, failure] of scenarios) {
-    const { reporter, trace } = fixture(mode, [step("last")]);
+    const { reporter, trace } = await fixture(mode, [step("last")]);
     reporter.capture(scope, "last", captured);
     await reporter.processAvailable();
     expect(trace).toEqual(["steps", "writer", { ...scope, from: "pending", failure }, "recover"]);

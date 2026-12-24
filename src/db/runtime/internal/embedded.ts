@@ -44,6 +44,12 @@ export async function createEmbeddedRuntime(dataDirectory: string): Promise<Data
   }
 }
 
+/** A runtime over an already-open PGlite instance that owns no data directory. */
+export function embeddedClientRuntime(client: PGlite): DatabaseRuntimeBundle {
+  const locks = embeddedLocks();
+  return { runtime: new EmbeddedRuntime(client, locks), locks };
+}
+
 class EmbeddedRuntime implements DatabaseRuntime {
   private readonly database;
   private readonly transactionContext = new AsyncLocalStorage<TransactionHandle>();
@@ -51,7 +57,7 @@ class EmbeddedRuntime implements DatabaseRuntime {
   constructor(
     private readonly client: PGlite,
     private readonly locks: EmbeddedLockLifecycle,
-    private readonly dataDirectoryLock: DataDirectoryLock,
+    private readonly dataDirectoryLock?: DataDirectoryLock,
   ) {
     this.database = drizzle(client, { schema });
   }
@@ -149,7 +155,7 @@ class EmbeddedRuntime implements DatabaseRuntime {
     try {
       await this.client.close();
     } finally {
-      await this.dataDirectoryLock.release();
+      await this.dataDirectoryLock?.release();
     }
   }
 }

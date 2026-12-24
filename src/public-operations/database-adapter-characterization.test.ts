@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, it } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { OrganizationTriggerRecord } from "../db/types.js";
 import { createDatabasePublicOperationRepository } from "./database-adapter.js";
 
@@ -18,7 +18,7 @@ const trigger = {
 } satisfies OrganizationTriggerRecord;
 
 it("resolves enabled webhooks and prefers organization triggers over fallback projects", async () => {
-  const database = createMemoryDatabase({ organizationIds: ["org"] });
+  const database = await createTestDatabase({ organizationIds: ["org"] });
   const project = await database.createProject({
     organizationId: "org",
     slug: "default",
@@ -52,7 +52,7 @@ it("resolves enabled webhooks and prefers organization triggers over fallback pr
 });
 
 it("stores the hashed enrollment verifier with the correct ordered issuer fields", async () => {
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase();
   const writes: Parameters<typeof database.issueEnrollmentToken>[0][] = [];
   database.issueEnrollmentToken = async (input) => {
     writes.push(input);

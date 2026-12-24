@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import {
   createTimelinePostgresHarness,
   type TimelinePostgresHarness,
@@ -72,7 +72,7 @@ async function createWorld(engine: Engine): Promise<World> {
     installationId,
   };
   if (engine === "memory") {
-    const database = createMemoryDatabase({
+    const database = await createTestDatabase({
       organizationIds: [org, other],
       slackConnections: slack,
       githubConnections: [github],

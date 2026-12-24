@@ -9,7 +9,7 @@ import {
 } from "../configuration/store.js";
 import type { HubBundleFile } from "../config/bundle.js";
 import { hashPromptPartialContent } from "../config/prompt-partials.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { enrollTestDaemon } from "../test-utils/project-configuration.js";
 import { createDatabasePublicOperationRepository } from "./database-adapter.js";
 import { createPublicOperations } from "./index.js";
@@ -319,7 +319,7 @@ describe("public configuration bundle installation", () => {
 });
 
 async function deploymentHarness() {
-  const database = createMemoryDatabase({ organizationIds: [authorization.organizationId] });
+  const database = await createTestDatabase({ organizationIds: [authorization.organizationId] });
   await enrollTestDaemon(database, authorization.organizationId);
   const operations = createPublicOperations(createDatabasePublicOperationRepository(database), {
     configurationForProject: (projectId) => new ProjectConfigurationStore(database, projectId),
@@ -358,7 +358,7 @@ function namedFiles(name: string): HubBundleFile[] {
 }
 
 async function installHarness(validator?: DaemonAgentConfigurationValidator) {
-  const database = createMemoryDatabase({ organizationIds: [authorization.organizationId] });
+  const database = await createTestDatabase({ organizationIds: [authorization.organizationId] });
   await enrollTestDaemon(database, authorization.organizationId);
   const project = await database.createProject({
     organizationId: authorization.organizationId,

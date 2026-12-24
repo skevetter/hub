@@ -4,7 +4,7 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterAll, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { DatabaseUnavailableError } from "./errors.js";
-import { createMemoryDatabase } from "./memory.js";
+import { createTestDatabase } from "./test-utils/embedded.js";
 import { createDatabase } from "./pg.js";
 import { postgresDatabaseRuntime, type DatabaseRuntime } from "./runtime/index.js";
 import type { Database } from "./types.js";
@@ -18,7 +18,7 @@ describe.each(["memory", "PostgreSQL"])("%s daemon presence", (backend) => {
 
   beforeAll(async () => {
     if (backend === "memory") {
-      database = createMemoryDatabase({ organizationIds: [organizationId] });
+      database = await createTestDatabase({ organizationIds: [organizationId] });
       return;
     }
     postgres = await testPostgresContainer().start();

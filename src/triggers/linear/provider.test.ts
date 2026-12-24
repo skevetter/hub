@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import type { LinearApiClient, LinearIssueCommentHistory } from "../../providers/linear/client.js";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import { createActiveProjectConfiguration } from "../../test-utils/project-configuration.js";
 import { isAcceptedTriggerProviderMatch, type ExternalTrigger } from "../index.js";
 import type { NormalizedLinearCommentEvent } from "./events.js";
@@ -346,8 +346,8 @@ class RecordingHistoryClient implements Pick<LinearApiClient, "readIssueComments
   }
 }
 
-function activeConfiguration(configuration = linearCommentConfiguration()) {
-  return createActiveProjectConfiguration(createMemoryDatabase(), configuration, {
+async function activeConfiguration(configuration = linearCommentConfiguration()) {
+  return createActiveProjectConfiguration(await createTestDatabase(), configuration, {
     organizationId: "hub-org",
   });
 }

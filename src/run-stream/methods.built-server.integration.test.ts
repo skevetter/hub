@@ -48,7 +48,7 @@ for (const enabled of [true, false]) {
     beforeAll(async () => {
       compiled = await loadCompiledStreamRuntime();
       harness = await createStreamHarness("embedded");
-      application = await compiled.build.startApplication(() =>
+      application = await compiled.build.startApplication(async () =>
         compiled.createApplicationRuntime({
           database: harness.database,
           auth: harness.auth,

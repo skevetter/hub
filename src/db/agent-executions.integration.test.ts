@@ -262,7 +262,7 @@ describe("agent execution PostgreSQL repository", () => {
       contentHash: compiledConfigurationHash(configuration),
     });
     const dispatches: string[] = [];
-    const createEngine = () =>
+    const createEngine = async () =>
       postgresDeadlineEngine({
         database: fixture.database,
         configuration,
@@ -272,7 +272,7 @@ describe("agent execution PostgreSQL repository", () => {
       });
     try {
       const trigger = await insertWorkflowTrigger(fixture.database, revision.id, "phase-five-idle");
-      const first = createEngine();
+      const first = await createEngine();
       await first.handler(toDurableEvent(trigger.event));
       await first.engine.processAvailable();
       const run = (
@@ -305,7 +305,7 @@ describe("agent execution PostgreSQL repository", () => {
         executionId: execution.id,
       });
       now = new Date("2026-08-05T12:00:04.000Z");
-      const beforeExpiryRestart = createEngine();
+      const beforeExpiryRestart = await createEngine();
       await beforeExpiryRestart.engine.processAvailable();
       assert.deepEqual(
         await deadlineSnapshot(fixture.database, {
@@ -317,7 +317,7 @@ describe("agent execution PostgreSQL repository", () => {
       );
 
       now = new Date("2026-08-05T12:00:08.000Z");
-      const restarted = createEngine();
+      const restarted = await createEngine();
       await restarted.engine.processAvailable();
       const completedRun = (await fixture.database.findTriggerRunById(run.id))!;
       const completedStep = (await fixture.database.findWorkflowStepRunById(step.id))!;
@@ -348,7 +348,7 @@ describe("agent execution PostgreSQL repository", () => {
       normalizedConfiguration: configuration,
       contentHash: compiledConfigurationHash(configuration),
     });
-    const workflow = postgresDeadlineEngine({
+    const workflow = await postgresDeadlineEngine({
       database: fixture.database,
       configuration,
       configurationRevisionId: revision.id,
@@ -418,7 +418,7 @@ describe("agent execution PostgreSQL repository", () => {
       normalizedConfiguration: configuration,
       contentHash: compiledConfigurationHash(configuration),
     });
-    const workflow = postgresDeadlineEngine({
+    const workflow = await postgresDeadlineEngine({
       database: fixture.database,
       configuration,
       configurationRevisionId: revision.id,
@@ -518,7 +518,7 @@ describe("agent execution PostgreSQL repository", () => {
       contentHash: compiledConfigurationHash(configuration),
     });
     const dispatches: string[] = [];
-    const createEngine = () =>
+    const createEngine = async () =>
       postgresDeadlineEngine({
         database: fixture.database,
         configuration,
@@ -532,7 +532,7 @@ describe("agent execution PostgreSQL repository", () => {
         revision.id,
         "phase-five-between-steps",
       );
-      const firstEngine = createEngine();
+      const firstEngine = await createEngine();
       await firstEngine.handler(toDurableEvent(betweenTrigger.event));
       await firstEngine.engine.processAvailable();
       const betweenRun = (
@@ -554,7 +554,7 @@ describe("agent execution PostgreSQL repository", () => {
         status: "succeeded",
       });
       now = new Date("2026-08-05T12:00:10.000Z");
-      const betweenRestart = createEngine();
+      const betweenRestart = await createEngine();
       await betweenRestart.engine.processAvailable();
       const betweenStepRuns = await fixture.database.listWorkflowStepRunsForTriggerRun(
         betweenRun.id,
@@ -565,7 +565,7 @@ describe("agent execution PostgreSQL repository", () => {
 
       now = new Date("2026-08-05T12:00:00.000Z");
       const live = await insertWorkflowTrigger(fixture.database, revision.id, "phase-five-live");
-      const liveEngine = createEngine();
+      const liveEngine = await createEngine();
       await liveEngine.handler(toDurableEvent(live.event));
       await liveEngine.engine.processAvailable();
       const liveRun = (
@@ -578,7 +578,7 @@ describe("agent execution PostgreSQL repository", () => {
         liveStep.id,
       ))!;
       now = new Date("2026-08-05T12:00:10.000Z");
-      const liveRestart = createEngine();
+      const liveRestart = await createEngine();
       await liveRestart.engine.processAvailable();
       assert.equal((await fixture.database.findTriggerRunById(liveRun.id))?.status, "timed_out");
       assert.equal(
@@ -608,7 +608,7 @@ describe("agent execution PostgreSQL repository", () => {
     });
     try {
       const dispatches: string[] = [];
-      const engine = postgresDeadlineEngine({
+      const engine = await postgresDeadlineEngine({
         database: fixture.database,
         configuration,
         configurationRevisionId: revision.id,
@@ -698,7 +698,7 @@ describe("agent execution PostgreSQL repository", () => {
       const fixture = await executionFixture(postgres);
       const dispatches: string[] = [];
       const match = restartMatch(fixture.execution.configurationRevisionId);
-      const createEngine = () =>
+      const createEngine = async () =>
         createDurableWorkflowHandler({
           database: fixture.database,
           entitlements: createUnlimitedEntitlementsService(),
@@ -723,7 +723,7 @@ describe("agent execution PostgreSQL repository", () => {
         });
       let firstStepId: string | undefined;
       try {
-        const firstEngine = createEngine();
+        const firstEngine = await createEngine();
         const trigger = await insertWorkflowTrigger(
           fixture.database,
           fixture.execution.configurationRevisionId,
@@ -751,7 +751,7 @@ describe("agent execution PostgreSQL repository", () => {
           result: { status: terminalStatus },
         });
 
-        const restarted = createEngine();
+        const restarted = await createEngine();
         await restarted.engine.processAvailable();
         await restarted.engine.processAvailable();
 
@@ -777,7 +777,7 @@ describe("agent execution PostgreSQL repository", () => {
     const fixture = await executionFixture(postgres);
     let now = new Date("2026-08-05T12:00:00.000Z");
     let successfulHandoffs = 0;
-    const createEngine = (crashBeforeHandoff: boolean) =>
+    const createEngine = async (crashBeforeHandoff: boolean) =>
       createDurableWorkflowHandler({
         database: fixture.database,
         entitlements: createUnlimitedEntitlementsService(),
@@ -800,7 +800,7 @@ describe("agent execution PostgreSQL repository", () => {
         },
       });
     try {
-      const first = createEngine(true);
+      const first = await createEngine(true);
       const trigger = await insertWorkflowTrigger(
         fixture.database,
         fixture.execution.configurationRevisionId,
@@ -823,7 +823,7 @@ describe("agent execution PostgreSQL repository", () => {
       assert.equal(successfulHandoffs, 0);
 
       now = new Date("2026-08-05T12:00:01.001Z");
-      const restarted = createEngine(false);
+      const restarted = await createEngine(false);
       await restarted.engine.processAvailable();
 
       const recoveredExecution = await fixture.database.findAgentExecutionByWorkflowStepRunId(
@@ -933,7 +933,7 @@ describe("agent execution PostgreSQL repository", () => {
       ).run;
       await fixture.database.succeedTriggerRun(run.id);
 
-      const createEngine = () => {
+      const createEngine = async () => {
         const engine = createDurableWorkflowHandler({
           database: fixture.database,
           entitlements: createUnlimitedEntitlementsService(),
@@ -952,7 +952,7 @@ describe("agent execution PostgreSQL repository", () => {
         return engine;
       };
 
-      const firstEngine = createEngine();
+      const firstEngine = await createEngine();
       await firstEngine.processAvailable();
       await firstEngine.stop();
       assert.deepEqual(delivered, [run.id]);
@@ -964,13 +964,13 @@ describe("agent execution PostgreSQL repository", () => {
       assert.ok(failedDelivery.terminalNotificationNextAttemptAt > now);
 
       now = new Date("2026-08-05T12:00:01.001Z");
-      const earlyEngine = createEngine();
+      const earlyEngine = await createEngine();
       await earlyEngine.processAvailable();
       await earlyEngine.stop();
       assert.deepEqual(delivered, [run.id]);
 
       now = new Date("2026-08-05T12:00:15.001Z");
-      const retryEngine = createEngine();
+      const retryEngine = await createEngine();
       await retryEngine.processAvailable();
       await retryEngine.stop();
 
@@ -1599,7 +1599,7 @@ async function launchWorkflowForCompletion(
     normalizedConfiguration: configuration,
     contentHash: compiledConfigurationHash(configuration),
   });
-  const workflow = postgresDeadlineEngine({
+  const workflow = await postgresDeadlineEngine({
     database,
     configuration,
     configurationRevisionId: revision.id,
@@ -1670,7 +1670,7 @@ async function waitForBlockedCompletion(peer: QueryHandle, blocker: number): Pro
   );
 }
 
-function postgresDeadlineEngine(options: {
+async function postgresDeadlineEngine(options: {
   database: Database;
   configuration: CompiledHubConfig;
   configurationRevisionId: string;

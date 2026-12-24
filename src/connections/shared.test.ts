@@ -3,7 +3,7 @@ import { Writable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import { ProductRequestError } from "../auth/organization-access.js";
 import type { AuthServer } from "../auth/server.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { ConnectionAttemptRecord, StartConnectionAttemptInput } from "../db/types.js";
 import { createLogger } from "../logger.js";
 import {
@@ -15,7 +15,7 @@ import {
   stateHash,
 } from "./shared.js";
 
-function orbitConnection(returnRoute: string) {
+async function orbitConnection(returnRoute: string) {
   const request = new Request(
     `https://hub.test/start?${new URLSearchParams({ organizationSlug: "orbit", returnRoute })}`,
   );
@@ -32,7 +32,7 @@ function orbitConnection(returnRoute: string) {
     rejectCookieMutation: vi.fn(),
     close: vi.fn(),
   };
-  const database = createMemoryDatabase({
+  const database = await createTestDatabase({
     memberships: [
       {
         userId: "alice",
@@ -81,7 +81,7 @@ function storedAttempt(input: StartConnectionAttemptInput): ConnectionAttemptRec
 
 describe("connection return routes", () => {
   it("carries the verified Orbit Apps route from start authority through the callback", async () => {
-    const { auth, request, database } = orbitConnection("/apps");
+    const { auth, request, database } = await orbitConnection("/apps");
     const access = await manageConnectionAccess(auth, database, request);
     const stateVerifier = stateHash("fixture-state");
     await database.startConnectionAttempt({
@@ -126,7 +126,7 @@ describe("connection return routes", () => {
     ["/o/acme/settings/instance/apps", "/o/orbit/connections"],
     ["https://example.com", "/o/orbit/connections"],
   ])("maps the %s return token to %s", async (token, expected) => {
-    const { auth, request, database } = orbitConnection(token);
+    const { auth, request, database } = await orbitConnection(token);
     expect((await manageConnectionAccess(auth, database, request)).returnRoute).toBe(expected);
   });
 });

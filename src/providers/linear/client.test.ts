@@ -6,7 +6,7 @@ import type {
   LinearConnectionTokenUpdate,
   UpdateLinearConnectionTokensInput,
 } from "../../db/types.js";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import {
   createLinearApiClient,
   createLinearConnectionClient,
@@ -396,7 +396,7 @@ describe("Linear connection client", () => {
   });
 
   it("serializes rotating-token refreshes across Linear API clients", async () => {
-    const locks = createMemoryDatabase();
+    const locks = await createTestDatabase();
     const lockKeys: string[] = [];
     const connection: LinearConnectionRecord = {
       id: "connection-1",

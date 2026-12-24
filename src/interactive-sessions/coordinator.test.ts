@@ -5,7 +5,7 @@ import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { DaemonAgentError } from "../daemons/agents/index.js";
 import { DaemonResponseLostError } from "../daemons/protocol.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { createPostgresTestRuntime } from "../db/test-utils/runtime.js";
 import type { Database } from "../db/types.js";
 import { createTimelineScrubber } from "../run-timeline/scrub.js";
@@ -35,7 +35,7 @@ async function fixture(postgres?: Awaited<ReturnType<typeof createPostgresTestRu
   const participant = { organizationId, ...users[1]! };
   const database =
     postgres?.database ??
-    createMemoryDatabase({
+    (await createTestDatabase({
       memberships: users.map((user) => ({
         ...user,
         organizationId,
@@ -43,7 +43,7 @@ async function fixture(postgres?: Awaited<ReturnType<typeof createPostgresTestRu
         organizationName: organizationId,
         membershipId: user.userId + "-membership",
       })),
-    });
+    }));
   if (postgres) {
     await postgres.runtime.query("insert into organization (id, name, slug) values ($1, $1, $1)", [
       organizationId,

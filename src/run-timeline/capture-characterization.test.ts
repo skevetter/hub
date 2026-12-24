@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { test } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { AcceptedTriggerRunRecord, Database, WorkflowStepRunRecord } from "../db/types.js";
 import { RunTimelineBus } from "./bus.js";
 import { RunTimeline } from "./index.js";
@@ -83,12 +83,12 @@ test("keeps ordinary, drop, and control ordering and preserves shutdown errors",
   );
 });
 
-function captureDatabase(rows: AppendRunTimelineEventInput[]): Database {
+async function captureDatabase(rows: AppendRunTimelineEventInput[]): Promise<Database> {
   const scripts = [
     { stepId: "later", status: "pending", startedAt: null, agentExecutionId: null },
     { stepId: "work", status: "running", startedAt: NOW, agentExecutionId: null },
   ] satisfies Partial<WorkflowStepRunRecord>[];
-  return Object.assign(createMemoryDatabase(), {
+  return Object.assign(await createTestDatabase(), {
     findTriggerRunForOrganization: async () => RUN,
     resolveRunForExecution: async () => ({ ...SCOPE, stepId: "work" }),
     readRunTimelineState: async () => ({ origin: "captured", sealedSeq: null }),
@@ -102,7 +102,7 @@ function captureDatabase(rows: AppendRunTimelineEventInput[]): Database {
 
 test("captures script starts and ignores snapshot agent events", async () => {
   const rows: AppendRunTimelineEventInput[] = [];
-  const timeline = new RunTimeline(captureDatabase(rows), captureOptions());
+  const timeline = new RunTimeline(await captureDatabase(rows), captureOptions());
   timeline.recordStepStart(SCOPE, "missing");
   timeline.recordStepStart(SCOPE, "work");
   timeline.begin("execution", SCOPE);
@@ -130,7 +130,7 @@ test("captures script starts and ignores snapshot agent events", async () => {
 
 test("reconciles a running timeline without finishing unstarted steps", async () => {
   const rows: AppendRunTimelineEventInput[] = [];
-  const reconciler = new RunTimelineReconciler(captureDatabase(rows), {
+  const reconciler = new RunTimelineReconciler(await captureDatabase(rows), {
     ...captureOptions(),
     queue: { run: (_scope, work) => work() },
   });
@@ -146,7 +146,7 @@ test("reconciles a running timeline without finishing unstarted steps", async ()
 
 test("observes recovery after persistence and leaves other methods bound", async () => {
   const trace: string[] = [];
-  const original = Object.assign(createMemoryDatabase(), {
+  const original = Object.assign(await createTestDatabase(), {
     findTriggerRunById: async () => RUN,
     recoverWorkflowDeadlines: () => persisted.promise,
     identifiesReceiver() {

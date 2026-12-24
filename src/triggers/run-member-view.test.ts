@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { AuthServer } from "../auth/server.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { Database } from "../db/types.js";
 import { readRunProgressSettings } from "../run-progress/settings.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
@@ -152,8 +152,8 @@ const failedRun = (failure: string) => ({
   failure,
 });
 
-describe("run output by role", () => {
-  const database = createMemoryDatabase({ memberships });
+describe("run output by role", async () => {
+  const database = await createTestDatabase({ memberships });
   let runId = "";
 
   beforeAll(async () => {

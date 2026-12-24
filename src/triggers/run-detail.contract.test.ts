@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, afterAll, describe, it } from "vitest";
 import type { AuthServer } from "../auth/server.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { createDatabase } from "../db/pg.js";
 import { embeddedDatabaseRuntime } from "../db/runtime/index.js";
 import type { Database } from "../db/types.js";
@@ -51,7 +51,7 @@ for (const backend of ["memory", "embedded"] as const)
     let projectId: string;
     beforeAll(async () => {
       if (backend === "memory") {
-        database = createMemoryDatabase({ memberships });
+        database = await createTestDatabase({ memberships });
         close = async () => undefined;
       } else {
         const root = await mkdtemp(join(tmpdir(), "hub-run-detail-"));

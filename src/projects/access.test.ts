@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import type { AuthServer } from "../auth/server.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { resolveRouteTenant, TenantRouteNotFoundError } from "./access.js";
 
 describe("URL tenant resolution", () => {
   it("resolves organization and org-local project slugs independently of the landing hint", async () => {
-    const database = createMemoryDatabase({
+    const database = await createTestDatabase({
       memberships: [
         {
           userId: "user-1",
@@ -52,7 +52,7 @@ describe("URL tenant resolution", () => {
   });
 
   it("conceals inaccessible and nonexistent URL scopes identically", async () => {
-    const database = createMemoryDatabase({ memberships: [] });
+    const database = await createTestDatabase({ memberships: [] });
     const attempts = [
       resolveRouteTenant(accountAuth(null), database, new Request("https://hub.test"), {
         organizationSlug: "private",

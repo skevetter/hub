@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthServer } from "../auth/server.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { ProjectDashboard } from "../projects/dashboard.js";
 
 const now = new Date("2026-11-21T12:00:00Z");
@@ -20,8 +20,8 @@ const auth: AuthServer = {
   close: () => Promise.resolve(),
 };
 
-function database() {
-  return createMemoryDatabase({
+async function database() {
+  return createTestDatabase({
     memberships: [
       {
         userId: "user-1",
@@ -39,7 +39,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("organization connection snapshot", () => {
   it("reads the seven-day view with a ten-minute margin for each provider in the resolved organization", async () => {
-    const db = database();
+    const db = await database();
     vi.spyOn(Date, "now").mockReturnValue(now.getTime());
     const read = vi.spyOn(db, "readDroppedEventPresence");
 
@@ -54,7 +54,7 @@ describe("organization connection snapshot", () => {
   });
 
   it("preserves each provider's presence or uncertainty in the snapshot", async () => {
-    const db = database();
+    const db = await database();
     vi.spyOn(db, "readDroppedEventPresence").mockImplementation(
       async (_organizationId, provider) => {
         switch (provider) {
@@ -83,7 +83,7 @@ describe("organization connection snapshot", () => {
   });
 
   it("describes stored grants and omits unfamiliar scopes and credentials", async () => {
-    const db = database();
+    const db = await database();
     vi.spyOn(db, "organizationConnectionUsage").mockResolvedValue({
       github: [],
       discord: [],
