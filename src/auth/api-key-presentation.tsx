@@ -81,8 +81,8 @@ export const SCOPE_OPTIONS = [
   },
   {
     value: "runs:read",
-    label: "Read run timelines",
-    description: "Read run timelines in the organization when run streaming is enabled.",
+    label: "Read runs",
+    description: "List runs and read their steps, outputs and timelines.",
   },
   {
     value: "events:send",

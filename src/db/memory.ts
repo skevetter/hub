@@ -5408,9 +5408,10 @@ class MemoryDatabase implements Database {
 
   async listOrganizationActivityPage(
     organizationId: string,
-    scopes: readonly ActivityRunScope[],
+    scopes: readonly ActivityRunScope[] | "all",
     request: ActivityRunPageRequest,
   ): Promise<ActivityRunPageRecord> {
+    if (scopes === "all") throw new Error("organization-wide run pages need a real database");
     const { createdSince, provider, status } = request;
     const statuses = status === undefined ? undefined : runStatusesFor(status);
     const records = [...this.triggerRuns.values()]

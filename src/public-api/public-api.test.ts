@@ -380,13 +380,18 @@ describe("public API interface", () => {
   });
 });
 
+const DOCUMENTED_READS = new Set([
+  "/api/v1/projects",
+  "/api/v1/triggers",
+  "/api/v1/configuration-resources",
+  "/api/v1/setup-resources",
+  "/api/v1/runs",
+  "/api/v1/runs/{id}",
+]);
+
 function documentedOperation(path: string) {
-  return path === "/api/v1/projects" ||
-    path === "/api/v1/triggers" ||
-    path === "/api/v1/configuration-resources" ||
-    path === "/api/v1/setup-resources"
-    ? publicOpenApiDocument.paths?.[path]?.get
-    : publicOpenApiDocument.paths?.[path]?.post;
+  const item = publicOpenApiDocument.paths?.[path];
+  return DOCUMENTED_READS.has(path) ? item?.get : item?.post;
 }
 
 describe("generated public OpenAPI", () => {
@@ -410,6 +415,8 @@ describe("generated public OpenAPI", () => {
       "/api/v1/hooks/{trigger}/signers/{keyId}",
       "/api/v1/manual-runs",
       "/api/v1/projects",
+      "/api/v1/runs",
+      "/api/v1/runs/{id}",
       "/api/v1/runs/{id}/events",
       "/api/v1/runs/{id}/stop",
       "/api/v1/setup-resources",
@@ -457,6 +464,8 @@ describe("generated public OpenAPI", () => {
           "503",
         ],
       ],
+      "/api/v1/runs": ["runs:read", ["200", "400", "401", "403", "500", "503"]],
+      "/api/v1/runs/{id}": ["runs:read", ["200", "400", "401", "403", "404", "500", "503"]],
       "/api/v1/daemons/enrollment-tokens": ["daemons:enroll", ["201", "401", "403", "500", "503"]],
     } as const;
     for (const [path, [scope, statuses]] of Object.entries(expectations)) {

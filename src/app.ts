@@ -65,6 +65,7 @@ import { CliAuthorizations } from "./cli-authorizations/index.js";
 import type { BrowserOrganizationAccess } from "./auth/browser-organization-access.js";
 import { createPublicApi, type PublicApi, type PublicApiComposition } from "./public-api/index.js";
 import { createPublicOperations } from "./public-operations/index.js";
+import { createRunReads } from "./public-operations/runs.js";
 import type { PublicOperationCapabilities } from "./public-operations/types.js";
 import type { DispatchResolvedManualRun } from "./public-operations/manual-dispatch.js";
 import { createDatabasePublicOperationRepository } from "./public-operations/database-adapter.js";
@@ -635,6 +636,7 @@ function createAppPublicOperations(
     {
       verifiedActorEmailRequired: options.verifiedActorEmailRequired === true,
       stopRun,
+      runReads: createRunReads(database),
       triggerForOrganization: (organizationId) =>
         createOrganizationTriggerOperations(
           new OrganizationTriggerStore(database, organizationId, daemonAgentValidator),

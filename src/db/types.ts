@@ -970,6 +970,9 @@ export interface ActivityRunPageRequest {
   status?: RunStatusFilter;
   provider?: ListProvider;
   createdSince?: Date;
+  createdBefore?: Date;
+  /** Keeps only runs of triggers with one of these names. An empty list matches nothing. */
+  triggerNames?: readonly string[];
   /** `before` reads older than the key, `after` reads newer. No position reads the newest page. */
   position?: { direction: "before" | "after"; key: ActivityRunKey };
 }
@@ -1522,7 +1525,7 @@ export interface Database
   ): Promise<ProjectActivityRunListRecord[]>;
   listOrganizationActivityPage(
     organizationId: string,
-    scopes: readonly ActivityRunScope[],
+    scopes: readonly ActivityRunScope[] | "all",
     request: ActivityRunPageRequest,
   ): Promise<ActivityRunPageRecord>;
   findProjectActivityRun(
