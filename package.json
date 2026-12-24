@@ -68,7 +68,7 @@
     "@electric-sql/pglite": "^0.5.4",
     "@fontsource-variable/archivo": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
-    "@getpaseo/protocol": "^0.9.1",
+    "@getpaseo/protocol": "^0.22.4",
     "@js-temporal/polyfill": "^0.5.1",
     "@lezer/highlight": "^1.2.5",
     "@modelcontextprotocol/sdk": "^1.32.2",

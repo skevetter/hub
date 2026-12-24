@@ -31,7 +31,7 @@ Paseo Hub is the self-hosted automation layer for [Paseo](https://paseo.sh). Con
 
 ## Quick start
 
-You need Node.js 26 and [Paseo installed and running](https://paseo.sh/docs).
+You need Node.js 26 and [Paseo installed and running](https://paseo.sh/docs). Hub is tested with Paseo daemons 0.9.1 through 0.22.4.
 
 ```sh
 npx @getpaseo/hub
