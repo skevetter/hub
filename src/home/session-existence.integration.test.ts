@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { it, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { createPostgresTestRuntime } from "../db/test-utils/runtime.js";
 import type { Database } from "../db/types.js";
 import type { SessionPrincipal } from "../interactive-sessions/types.js";
@@ -246,7 +246,7 @@ async function withStores(
   try {
     const { runtime, database: pg } = await createPostgresTestRuntime(container.getConnectionUri());
     try {
-      const memory = createMemoryDatabase({ memberships });
+      const memory = await createTestDatabase({ memberships });
       for (const id of organizations) {
         await runtime.query("insert into organization (id, name, slug) values ($1,$1,$1)", [id]);
       }

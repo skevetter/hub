@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, it, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { RunTimelineBus } from "./bus.js";
 import { RunTimelineQueue } from "./queue.js";
 
@@ -9,7 +9,7 @@ const ORGANIZATION = "queue-organization";
 const PAGE = { afterSeq: 0, limit: 5110 };
 
 async function fixture() {
-  const database = createMemoryDatabase({ organizationIds: [ORGANIZATION] });
+  const database = await createTestDatabase({ organizationIds: [ORGANIZATION] });
   const project = await database.createProject({
     organizationId: ORGANIZATION,
     name: "Queue",

@@ -7,7 +7,7 @@ import {
 } from "./auth/api-key-contract.js";
 import type { AuthServer } from "./auth/server.js";
 import type { OrganizationAccessValue } from "./auth/organization-access.js";
-import { createMemoryDatabase } from "./db/memory.js";
+import { createTestDatabase } from "./db/test-utils/embedded.js";
 import type { Database } from "./db/types.js";
 import { EntitlementsService } from "./entitlements/service.js";
 import type { ProviderRegistration, TriggerProviderResources } from "./providers/registration.js";
@@ -204,7 +204,7 @@ describe("application runtime provider composition", () => {
     second.sources = [trackedSource("second", events)];
     second.requests = [{ name: "events", handle: () => Promise.resolve(new Response()) }];
 
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     await assert.rejects(
       () =>
         createApplicationRuntime({
@@ -281,7 +281,7 @@ describe("application runtime provider composition", () => {
   it("shares provider integrations with every trigger provider for the same organization", async () => {
     const calls: Array<{ projectId: string; slug: string; value: string }> = [];
     let providerResources: TriggerProviderResources | undefined;
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     database.findProjectById = async () => ({
       id: "project-1",
       organizationId: "org-1",
@@ -436,7 +436,7 @@ function trackedSource(name: string, events: string[]) {
 }
 
 async function runtimeDatabase(role: "owner" | "member") {
-  const database = createMemoryDatabase({
+  const database = await createTestDatabase({
     memberships: [
       {
         userId: "user",

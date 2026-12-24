@@ -3,7 +3,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, it, vi } from "vitest";
 import { z } from "zod";
 import { createGitHubAuth } from "../auth/github.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { GitHubConnectionRecord, GitHubRepositoryRecord } from "../db/types.js";
 import { logger } from "../logger.js";
 import { CredentialBackoff } from "./backoff.js";
@@ -79,9 +79,8 @@ async function fixture(path: "app" | "token" = "token") {
       return () => clearTimeout(timer);
     },
   };
-  const database = createMemoryDatabase({
+  const database = await createTestDatabase({
     organizationIds: [organizationId, unmappedOrganizationId],
-    now: () => new Date(time.value),
   });
   let slug = "mapped";
   database.findOrganizationSlugById = async (requestedOrganizationId) => {

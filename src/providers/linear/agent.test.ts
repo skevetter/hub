@@ -28,14 +28,14 @@ function activityResult(appUserId = "app-user-a", success = true, id = activityI
 }
 const success = activityResult();
 
-function client(fixture: ReturnType<typeof linearAgentFixture>, connection = fixture.a) {
+function client(fixture: Awaited<ReturnType<typeof linearAgentFixture>>, connection = fixture.a) {
   return createLinearAgentClient({
     ...fixture.options,
     binding: linearAgentBinding(connection),
   });
 }
 
-function pilotClient(fixture: ReturnType<typeof linearAgentFixture>) {
+function pilotClient(fixture: Awaited<ReturnType<typeof linearAgentFixture>>) {
   return createLinearAgentClient({
     ...fixture.options,
     binding: linearAgentBinding(fixture.a),
@@ -44,7 +44,7 @@ function pilotClient(fixture: ReturnType<typeof linearAgentFixture>) {
 }
 
 it("the native app sends each typed activity shape and respects ephemeral flags", async () => {
-  const fixture = linearAgentFixture((operation) => {
+  const fixture = await linearAgentFixture((operation) => {
     assert.equal(operation, "PaseoAgentActivityCreate");
     return success;
   });
@@ -93,7 +93,7 @@ it("GraphQL errors or success false never acknowledge delivery", async () => {
     { data: { agentActivityCreate: { success: true, agentActivity: null } } },
   ];
   for (const payload of payloads) {
-    const fixture = linearAgentFixture(() => payload);
+    const fixture = await linearAgentFixture(() => payload);
     await assert.rejects(client(fixture).createActivity(activity), (error: unknown) => {
       assert.ok(error instanceof LinearAgentError);
       assert.doesNotMatch(String(error), /private/u);
@@ -108,7 +108,7 @@ it("GraphQL errors or success false never acknowledge delivery", async () => {
 it("pilot ACK failures keep only known provider labels even after credential rotation", async () => {
   const body = "Paseo Hub received your request.";
   const refreshToken = 'fake-"refresh';
-  const fixture = linearAgentFixture((_operation, { variables }) => {
+  const fixture = await linearAgentFixture((_operation, { variables }) => {
     assert.deepEqual(variables, {
       input: {
         agentSessionId: sessionId,
@@ -161,7 +161,7 @@ it("pilot ACK failures keep only known provider labels even after credential rot
 });
 
 it("pilot logs do not expose private provider messages, types or codes", async () => {
-  const fixture = linearAgentFixture(() => ({
+  const fixture = await linearAgentFixture(() => ({
     errors: [
       {
         message: "private message canary",
@@ -185,7 +185,7 @@ it("pilot logs do not expose private provider messages, types or codes", async (
 });
 
 it("traces the provider type when an activity readback fails closed", async () => {
-  const fixture = linearAgentFixture(() => ({
+  const fixture = await linearAgentFixture(() => ({
     errors: [{ message: "Read unavailable", extensions: { type: "internal error" } }],
   }));
   const records: string[] = [];
@@ -206,7 +206,7 @@ it("keeps exact SDK error types and maps the old authentication label to other",
     ["authentication", "other", "GRAPHQL_PARSE_FAILED"],
   ] as const;
   for (const [type, expectedType, code] of cases) {
-    const fixture = linearAgentFixture(() => ({
+    const fixture = await linearAgentFixture(() => ({
       errors: [{ message: "Synthetic failure", extensions: { type, code } }],
     }));
     await assert.rejects(pilotClient(fixture).createActivity(activity), {
@@ -216,7 +216,7 @@ it("keeps exact SDK error types and maps the old authentication label to other",
 });
 
 it("pilot requests without a body classify the selected error type and known codes", async () => {
-  const fixture = linearAgentFixture(() => ({
+  const fixture = await linearAgentFixture(() => ({
     errors: [
       { message: "Other failure", extensions: { type: "A", code: "other" } },
       {
@@ -252,7 +252,7 @@ it("pilot requests without a body classify the selected error type and known cod
 });
 
 it("a wrong workspace app actor or missing pilot scope sends no operation", async () => {
-  const fixture = linearAgentFixture(() => activityResult("app-user-b"));
+  const fixture = await linearAgentFixture(() => activityResult("app-user-b"));
   for (const binding of [
     { ...linearAgentBinding(fixture.a), linearOrganizationId: fixture.b.linearOrganizationId },
     { ...linearAgentBinding(fixture.a), appUserId: fixture.b.appUserId },
@@ -317,7 +317,7 @@ it("activity readback is bounded to the exact native session", async () => {
     [session, [row], { ...completePage, hasPreviousPage: true }, false],
     [session, [], completePage, false],
   ] as const) {
-    const fixture = linearAgentFixture((operation, call) => {
+    const fixture = await linearAgentFixture((operation, call) => {
       assert.equal(operation, "PaseoAgentActivityReadback");
       assert.match(call.query, /\$activityId: ID!/u);
       assert.match(call.query, /first: 1, filter: \{ id: \{ eq: \$activityId \} \}/u);
@@ -327,7 +327,7 @@ it("activity readback is bounded to the exact native session", async () => {
     assert.equal(await client(fixture).isActivityConfirmed(intent), confirmed);
     assert.equal(fixture.calls.length, 2);
   }
-  const failed = linearAgentFixture(() => ({ errors: [{ message: "unavailable" }] }));
+  const failed = await linearAgentFixture(() => ({ errors: [{ message: "unavailable" }] }));
   assert.equal(await client(failed).isActivityConfirmed(intent), false);
   assert.equal(failed.calls.length, 2);
 });
@@ -351,7 +351,7 @@ it("pilot history reads only a verified prompt and a bounded preceding page thro
     signal: null,
     content: { __typename: "AgentActivityPromptContent", type: "prompt", body: "Owner prompt" },
   };
-  const fixture = linearAgentFixture((operation) => ({
+  const fixture = await linearAgentFixture((operation) => ({
     data: {
       agentSession: {
         id: sessionId,
@@ -399,7 +399,7 @@ it("pilot history reads only a verified prompt and a bounded preceding page thro
 
 it("pilot UUIDv4 round-trips through create and exact readback", async () => {
   let resultId = pilotActivityId;
-  const fixture = linearAgentFixture((operation, call) => {
+  const fixture = await linearAgentFixture((operation, call) => {
     if (operation === "PaseoAgentActivityCreate") {
       assert.deepEqual(call.variables, {
         input: { agentSessionId: sessionId, id: pilotActivityId, content: thought },
@@ -450,7 +450,7 @@ it("pilot UUIDv4 round-trips through create and exact readback", async () => {
 });
 
 it("pilot UUIDv5 is refused by the default client before authority lookup or transport", async () => {
-  const fixture = linearAgentFixture();
+  const fixture = await linearAgentFixture();
   const defaultClient = client(fixture);
   await assert.rejects(
     defaultClient.createActivity({ ...pilotActivity, activityId: nonV4ActivityId }),
@@ -474,7 +474,7 @@ it("pilot busy response requires the continue signal in mutation and exact readb
   const readback = { ...pilotReadback, kind: "response", signal: "continue" } as const;
   let returnedSignal: "continue" | "stop" | null = "continue";
   const appUser = { id: "app-user-a" };
-  const fixture = linearAgentFixture((operation, call) => {
+  const fixture = await linearAgentFixture((operation, call) => {
     assert.match(call.query, /\bsignal\b/u);
     const row = {
       id: pilotActivityId,
@@ -534,7 +534,7 @@ it("pilot busy response requires the continue signal in mutation and exact readb
 
 it("addition of the authenticated Hub URL does not overwrite existing URLs", async () => {
   const links = [{ label: "Existing", url: "https://example.test/existing" }];
-  const fixture = linearAgentFixture((operation, call) => {
+  const fixture = await linearAgentFixture((operation, call) => {
     assert.equal(operation, "PaseoAgentSessionAddHubUrl");
     assert.deepEqual(call.variables, {
       sessionId,
@@ -568,7 +568,7 @@ it("addition of the authenticated Hub URL does not overwrite existing URLs", asy
 });
 
 it("app handle lookup verifies the viewer actor and workspace before returning a bounded name", async () => {
-  const fixture = linearAgentFixture();
+  const fixture = await linearAgentFixture();
   const viewer = appViewer(fixture.a);
   assert.deepEqual(await client(fixture).readAppViewer(), {
     appUserId: viewer.id,
@@ -592,7 +592,7 @@ it("app handle lookup verifies the viewer actor and workspace before returning a
 });
 
 it("uses the shared refresh lease and retains the exact connection and pilot scopes", async () => {
-  const fixture = linearAgentFixture(() => success);
+  const fixture = await linearAgentFixture(() => success);
   fixture.connections.set(fixture.a.linearOrganizationId, {
     ...fixture.a,
     accessTokenExpiresAt: new Date(0),
@@ -611,7 +611,7 @@ it("uses the shared refresh lease and retains the exact connection and pilot sco
     fixture.b.accessToken,
   );
 
-  const downgraded = linearAgentFixture();
+  const downgraded = await linearAgentFixture();
   downgraded.setRefreshScopes(downgraded.a.scopes.filter((scope) => scope !== "write"));
   downgraded.connections.set(downgraded.a.linearOrganizationId, {
     ...downgraded.a,
@@ -630,7 +630,7 @@ it.each([
 ] as const)(
   "rejects a stored %s before provider transport (expired: %s)",
   async (field, expired) => {
-    const fixture = linearAgentFixture(() => success);
+    const fixture = await linearAgentFixture(() => success);
     const connection = { ...fixture.a, accessTokenExpiresAt: expired ? new Date(0) : null };
     fixture.connections.set(connection.linearOrganizationId, connection);
     const token = connection[field];
@@ -656,7 +656,7 @@ it.each([
 );
 
 it("rejects a newly learned credential after refresh and before GraphQL", async () => {
-  const fixture = linearAgentFixture(() => success);
+  const fixture = await linearAgentFixture(() => success);
   fixture.connections.set(fixture.a.linearOrganizationId, {
     ...fixture.a,
     accessTokenExpiresAt: new Date(0),
@@ -698,7 +698,7 @@ it("reads bounded pages of active human members of the exact authorized team and
       pageInfo: { ...completePage, hasNextPage: true, endCursor: "next-page-a" },
     },
   };
-  const fixture = linearAgentFixture((operation, call) => {
+  const fixture = await linearAgentFixture((operation, call) => {
     assert.equal(operation, "PaseoAgentTeamUsers");
     assert.match(call.query, /members\(first: 50, after: \$after, includeDisabled: false\)/u);
     assert.doesNotMatch(call.query, /email/u);
@@ -736,7 +736,7 @@ it("updates only the state after proving current delegation and the first starte
     [{ ...issue, state: { ...state, type: "completed" } }, completePage, undefined],
     [issue, { ...completePage, hasNextPage: true }, undefined],
   ] as const) {
-    const fixture = linearAgentFixture((operation, call) => {
+    const fixture = await linearAgentFixture((operation, call) => {
       if (operation === "PaseoAgentIssueStartContext") {
         assert.deepEqual(call.variables, { teamId: "team-a", issueId: "issue-a" });
         return { data: { issue: currentIssue, team: { ...team, states: { nodes, pageInfo } } } };
@@ -764,7 +764,7 @@ it("updates only the state after proving current delegation and the first starte
 });
 
 it("rechecks policy after viewer verification before sending a mutation", async () => {
-  const fixture = linearAgentFixture(() => success);
+  const fixture = await linearAgentFixture(() => success);
   const api = createLinearAgentClient({
     ...fixture.options,
     binding: linearAgentBinding(fixture.a),
@@ -779,7 +779,7 @@ it("an exact activity ID with conflicting session or author evidence stays uncon
     { id: activityId, agentSession: { id: "other-session" }, user: { id: "app-user-a" } },
     { id: activityId, agentSession: { id: sessionId }, user: { id: "app-user-b" } },
   ]) {
-    const fixture = linearAgentFixture(() => ({
+    const fixture = await linearAgentFixture(() => ({
       data: { agentActivityCreate: { success: true, agentActivity: result } },
     }));
     await assert.rejects(client(fixture).createActivity(activity), {
@@ -790,7 +790,7 @@ it("an exact activity ID with conflicting session or author evidence stays uncon
 });
 
 it("checks policy outside the refresh transaction so a single database connection can refresh", async () => {
-  const fixture = linearAgentFixture(() => success);
+  const fixture = await linearAgentFixture(() => success);
   fixture.connections.set(fixture.a.linearOrganizationId, {
     ...fixture.a,
     accessTokenExpiresAt: new Date(0),
@@ -818,7 +818,7 @@ it("checks policy outside the refresh transaction so a single database connectio
 });
 
 it("refuses a pilot refresh when the lease omits its transaction query handle", async () => {
-  const fixture = linearAgentFixture();
+  const fixture = await linearAgentFixture();
   fixture.connections.set(fixture.a.linearOrganizationId, {
     ...fixture.a,
     accessTokenExpiresAt: new Date(0),
@@ -869,8 +869,8 @@ function admissionError(
 }
 
 function* generatedAdmissionCases(
-  connection: ReturnType<typeof linearAgentFixture>["a"],
-  other: ReturnType<typeof linearAgentFixture>["b"],
+  connection: Awaited<ReturnType<typeof linearAgentFixture>>["a"],
+  other: Awaited<ReturnType<typeof linearAgentFixture>>["b"],
 ) {
   const exact = linearAgentBinding(connection);
   const bindings = [
@@ -904,7 +904,7 @@ async function checkGeneratedAdmission({
   caseCount,
 }: {
   api: ReturnType<typeof createLinearAgentClient>;
-  fixture: ReturnType<typeof linearAgentFixture>;
+  fixture: Awaited<ReturnType<typeof linearAgentFixture>>;
   shape: (typeof generatedActivityShapes)[number] | (typeof rejectedActivityShapes)[number];
   index: number;
   code: string | undefined;
@@ -933,7 +933,7 @@ it("rejects generated unauthorized or malformed activity inputs before transport
   let caseCount = 0;
   let rejectedCount = 0;
   for (const workspace of ["a", "b"] as const) {
-    const fixture = linearAgentFixture((operation, call) => {
+    const fixture = await linearAgentFixture((operation, call) => {
       assert.equal(operation, "PaseoAgentActivityCreate");
       assert.equal(call.bearer, `Bearer ${fixture[workspace].accessToken}`);
       const input = call.variables["input"];
@@ -1054,7 +1054,7 @@ it("confirms only exact generated readbacks and never repeats an ambiguous appen
     const generatedId = generatedActivityId(1_728 + ++caseCount);
     const label = `generated reconciliation case ${caseCount} (${scenario})`;
     const kind = shape.content.type;
-    const fixture = linearAgentFixture((operation) => {
+    const fixture = await linearAgentFixture((operation) => {
       if (operation === "PaseoAgentActivityCreate") {
         throw new Error("Synthetic lost append response");
       }
@@ -1100,7 +1100,7 @@ it("bounds local work for the 20,000-byte activity boundary", async () => {
   const atLimit = { ...activity, content: { type: "response", body } } as const;
   const oversized = { ...atLimit, content: { ...atLimit.content, body: body + "x" } };
 
-  const accepted = linearAgentFixture((operation, call) => {
+  const accepted = await linearAgentFixture((operation, call) => {
     assert.equal(operation, "PaseoAgentActivityCreate");
     const expected = {
       input: { agentSessionId: sessionId, id: activityId, content: atLimit.content },
@@ -1123,7 +1123,7 @@ it("bounds local work for the 20,000-byte activity boundary", async () => {
   assert.equal(accepted.calls.filter(({ query }) => query.startsWith("mutation")).length, 1);
   assert.equal(accepted.refreshTokens.length, 0);
 
-  const refused = linearAgentFixture();
+  const refused = await linearAgentFixture();
   const refusedClient = client(refused);
   const oversizeStart = performance.now();
   await assert.rejects(refusedClient.createActivity(oversized), { code: "invalid_input" });

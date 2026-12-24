@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHubApplication } from "../app.js";
 import type { AuthServer } from "../auth/server.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { logger } from "../logger.js";
 import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
@@ -68,8 +68,8 @@ function accountAuth(userId: string, accountEmail: string): AuthServer {
   };
 }
 
-function harness() {
-  const database = createMemoryDatabase({
+async function harness() {
+  const database = await createTestDatabase({
     memberships: [
       {
         userId: memberId,
@@ -84,7 +84,7 @@ function harness() {
   const application = createHubApplication({
     database,
     publicApi: { status: "unavailable" },
-    entitlements: createUnlimitedEntitlementsService(),
+    entitlements: await createUnlimitedEntitlementsService(),
   });
   return { database, application };
 }
@@ -107,11 +107,11 @@ function triggerYaml(options: {
 }
 
 describe("Run now", () => {
-  let hub: ReturnType<typeof harness>;
+  let hub: Awaited<ReturnType<typeof harness>>;
   let dashboard: TriggerDashboard;
 
   beforeEach(async () => {
-    hub = harness();
+    hub = await harness();
     useAccount(memberId, email);
     setResponseStatus.mockClear();
     await hub.application.hub.start();

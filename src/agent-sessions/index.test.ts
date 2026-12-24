@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, vi } from "vitest";
 import { AgentSessions } from "./index.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { AgentExecutionRecord } from "../db/types.js";
 import { OutputExecutorRegistry, replyOutputTool } from "../execution-capabilities/outputs.js";
 import { FinishCallRegistry } from "../execution-capabilities/finish-calls.js";
@@ -21,10 +21,9 @@ async function fixture(
   finishCalls?: FinishCallRegistry,
   onInsertAgentExecution?: (execution: AgentExecutionRecord) => void,
 ) {
-  const database = createMemoryDatabase({
-    now: () => new Date(now()),
-    ...(onInsertAgentExecution === undefined ? {} : { onInsertAgentExecution }),
-  });
+  const database = await createTestDatabase(
+    onInsertAgentExecution === undefined ? {} : { onInsertAgentExecution },
+  );
   const connection = new TestAgents();
   const outputs = new OutputExecutorRegistry();
   const replies: { executionId: string; context: unknown }[] = [];

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import { turnEndFixture, type TurnEndFixtureOptions } from "./turn-end-fixture.js";
 
-function open(options: Partial<TurnEndFixtureOptions> = {}) {
+async function open(options: Partial<TurnEndFixtureOptions> = {}) {
   const organizationId = "org-fixture";
   return turnEndFixture({
-    database: createMemoryDatabase({ organizationIds: [organizationId] }),
+    database: await createTestDatabase({ organizationIds: [organizationId] }),
     organizationId,
     ...options,
   });

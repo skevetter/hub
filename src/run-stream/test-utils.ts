@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { createDatabase } from "../db/pg.js";
 import {
   embeddedDatabaseRuntime,
@@ -71,7 +71,7 @@ export async function createStreamHarness(
   const memberships = streamMemberships();
   let storage: StreamStorage;
   if (backend === "memory") {
-    storage = memoryStreamStorage(memberships);
+    storage = await memoryStreamStorage(memberships);
   } else {
     const bundle =
       backend === "embedded"
@@ -143,8 +143,13 @@ function streamMemberships() {
   ];
 }
 
-function memoryStreamStorage(memberships: ReturnType<typeof streamMemberships>): StreamStorage {
-  const database = createMemoryDatabase({ organizationIds: [ORGANIZATION, FOREIGN], memberships });
+async function memoryStreamStorage(
+  memberships: ReturnType<typeof streamMemberships>,
+): Promise<StreamStorage> {
+  const database = await createTestDatabase({
+    organizationIds: [ORGANIZATION, FOREIGN],
+    memberships,
+  });
   const credentials: OperationAuthenticator = {
     authorize: async (request, scope) => {
       assert.equal(scope, "runs:read");

@@ -7,7 +7,6 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { EXPIRED_CURSOR_DIAGNOSTIC } from "../run-payload-retention/auxiliary-receipt-proof.js";
-import { createMemoryDatabase } from "./memory.js";
 import { createDatabase } from "./pg.js";
 import {
   embeddedDatabaseRuntime,
@@ -424,18 +423,6 @@ describe("auxiliary receipt expiry", () => {
       await rm(root, { force: true, recursive: true });
     }
   }, 120_000);
-
-  it("settles and redacts the pair and diagnostics atomically in memory", async () => {
-    const database = createMemoryDatabase({
-      organizationIds: [organizationId],
-      githubConnections: [binding(41), binding(42)],
-      githubSyncOwner: owner,
-    });
-    await verifyPair(database);
-    await verifyDiagnostic(database);
-    await database.githubNotifications.recordSuccess(NOW);
-    assert.deepEqual(await database.scanGitHubCursorDiagnostics(null, CUTOFF, 10), []);
-  });
 });
 
 it.each(["success", "failure"] as const)(

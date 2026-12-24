@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, vi } from "vitest";
 import { compiledConfigurationHash, type CompiledHubConfig } from "../config/compiler.js";
-import { createMemoryDatabase } from "./memory.js";
+import { createTestDatabase } from "./test-utils/embedded.js";
 import { createDatabase } from "./pg.js";
 import { embeddedDatabaseRuntime } from "./runtime/index.js";
 import { scriptTerminalName } from "../workflows/script-output.js";
@@ -21,7 +21,7 @@ describe.each(["memory", "postgres"] as const)("project configuration on %s", (d
   it("rejects revisions for unknown and archived projects", async () => {
     const harness = driver === "postgres" ? await createTimelinePostgresHarness() : undefined;
     try {
-      const database = harness?.database ?? createMemoryDatabase();
+      const database = harness?.database ?? (await createTestDatabase());
       await harness?.runtime.query(
         `insert into "user" (id, name, email) values ('test-user', 'Test', 'test@example.test')`,
       );
@@ -86,7 +86,7 @@ interface Harness {
 }
 
 async function memoryHarness(): Promise<Harness> {
-  const database = createMemoryDatabase({ organizationIds: ["org-1"] });
+  const database = await createTestDatabase({ organizationIds: ["org-1"] });
   const project = await database.createProject({
     organizationId: "org-1",
     name: "Scripts",

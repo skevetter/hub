@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, it, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { turnEndFixture } from "../daemons/test-utils/turn-end-fixture.js";
 import { TURN_END_SETTLE_MS } from "../daemons/turn-end.js";
 import { LinearRunReplyWriter } from "./linear.js";
@@ -16,7 +16,7 @@ describe("run reply reporting", () => {
   it.each(["reply", "empty", "canceled"] as const)(
     "settles a %s run through the daemon and writer",
     async (kind) => {
-      const database = createMemoryDatabase();
+      const database = await createTestDatabase();
       const organizationId = "org";
       const fake = fakeLinearReplies(organizationId, database);
       const writer = new LinearRunReplyWriter({
@@ -65,7 +65,7 @@ describe("run reply reporting", () => {
   );
 
   it("posts the answer of the last agent step that ran when a later step was skipped", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const organizationId = "org";
     const fake = fakeLinearReplies(organizationId, database);
     const writer = new LinearRunReplyWriter({
@@ -107,7 +107,7 @@ describe("run reply reporting", () => {
   });
 
   it("does not post a candidate step's answer when the run did not succeed", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const organizationId = "org";
     const fake = fakeLinearReplies(organizationId, database);
     const writer = new LinearRunReplyWriter({
@@ -148,8 +148,8 @@ describe("run reply reporting", () => {
   describe("polling", () => {
     afterEach(() => vi.useRealTimers());
 
-    function countingReporter() {
-      const database = createMemoryDatabase();
+    async function countingReporter() {
+      const database = await createTestDatabase();
       let queries = 0;
       const recoverable = database.runReplies.recoverable.bind(database.runReplies);
       database.runReplies.recoverable = (before) => {
@@ -165,8 +165,8 @@ describe("run reply reporting", () => {
       return { reporter, queries: () => queries };
     }
 
-    function cyclingReporter() {
-      const database = createMemoryDatabase();
+    async function cyclingReporter() {
+      const database = await createTestDatabase();
       const cycleTimes: number[] = [];
       const finds: string[] = [];
       const recoverable = database.runReplies.recoverable.bind(database.runReplies);
@@ -185,7 +185,7 @@ describe("run reply reporting", () => {
 
     it("makes at most 2 queries per minute when idle", async () => {
       vi.useFakeTimers();
-      const { reporter, queries } = countingReporter();
+      const { reporter, queries } = await countingReporter();
       reporter.start();
       await vi.advanceTimersByTimeAsync(60_000);
       await reporter.stop();
@@ -194,7 +194,7 @@ describe("run reply reporting", () => {
 
     it("polls every 2 seconds while a captured answer waits and returns to idle after", async () => {
       vi.useFakeTimers();
-      const { reporter, queries } = countingReporter();
+      const { reporter, queries } = await countingReporter();
       reporter.start();
       reporter.capture({ organizationId: "org", runId: "missing-run" }, "execution", null);
       await vi.advanceTimersByTimeAsync(2_000);
@@ -209,7 +209,7 @@ describe("run reply reporting", () => {
       "runs a cycle within 2 seconds of every capture made every %i ms",
       async (gap) => {
         vi.useFakeTimers();
-        const { reporter, cycleTimes } = cyclingReporter();
+        const { reporter, cycleTimes } = await cyclingReporter();
         reporter.start();
         const captures: number[] = [];
         for (let elapsed = 0; elapsed < 60_000; elapsed += gap) {
@@ -231,7 +231,7 @@ describe("run reply reporting", () => {
 
     it("looks at two captures made back to back within 2 seconds", async () => {
       vi.useFakeTimers();
-      const { reporter, finds } = cyclingReporter();
+      const { reporter, finds } = await cyclingReporter();
       reporter.start();
       await vi.advanceTimersByTimeAsync(5_000);
       reporter.capture({ organizationId: "org", runId: "a" }, "e", null);
@@ -243,7 +243,7 @@ describe("run reply reporting", () => {
 
     it("settles a run in which no agent step ran with no_agent_step", async () => {
       vi.useFakeTimers();
-      const database = createMemoryDatabase();
+      const database = await createTestDatabase();
       const { run } = await database.createAcceptedTriggerRun({
         organizationId: "org",
         projectId: "project",
@@ -269,7 +269,7 @@ describe("run reply reporting", () => {
 
     it("settles a pending row left by a restart after an agent step ran", async () => {
       vi.useFakeTimers();
-      const database = createMemoryDatabase();
+      const database = await createTestDatabase();
       const fixture = await turnEndFixture({
         database,
         organizationId: "org",

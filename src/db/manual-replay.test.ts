@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { ManualRunRejected } from "../triggers/manual/provider.js";
-import { createMemoryDatabase } from "./memory.js";
+import { createTestDatabase } from "./test-utils/embedded.js";
 import { createDatabase } from "./pg.js";
 import { embeddedDatabaseRuntime } from "./runtime/index.js";
 import type { Database, PersistManualEventInput } from "./types.js";
@@ -20,7 +20,7 @@ interface Harness {
 }
 
 async function memoryHarness(): Promise<Harness> {
-  const database = createMemoryDatabase({ organizationIds: [ORGANIZATION_A, ORGANIZATION_B] });
+  const database = await createTestDatabase({ organizationIds: [ORGANIZATION_A, ORGANIZATION_B] });
   return {
     database,
     deactivateProject: async (projectId) => {

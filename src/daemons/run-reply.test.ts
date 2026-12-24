@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
 import { deriveAgentExecutionCompletionToken } from "../agent-executions/completion-token.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { turnEndFixture } from "./test-utils/turn-end-fixture.js";
 import { TURN_END_COMPLETION, TURN_END_SETTLE_MS } from "./turn-end.js";
 
 describe("run reply capture on the daemon stream", () => {
   it("offers only the final message of the settled turn and keeps it out of run outputs", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const onRunReplyAnswer = vi.fn();
     const fixture = await turnEndFixture({
       database,
@@ -52,7 +52,7 @@ describe("run reply capture on the daemon stream", () => {
     async ({ text, candidate }) => {
       const onRunReplyAnswer = vi.fn();
       const fixture = await turnEndFixture({
-        database: createMemoryDatabase(),
+        database: await createTestDatabase(),
         organizationId: "reply-org",
         workflow: true,
         replyCaptureCandidate: candidate,
@@ -88,7 +88,7 @@ describe("run reply capture on the daemon stream", () => {
   );
 
   it("captures a candidate step's answer and still records its turn-end output", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const onRunReplyAnswer = vi.fn();
     const fixture = await turnEndFixture({
       database,
@@ -123,7 +123,7 @@ describe("run reply capture on the daemon stream", () => {
   it("ignores a repeated turn start while waiting for the explicit finish tail", async () => {
     const onRunReplyAnswer = vi.fn();
     const fixture = await turnEndFixture({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       organizationId: "reply-org",
       workflow: true,
       onRunReplyAnswer,

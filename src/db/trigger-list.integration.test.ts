@@ -8,7 +8,7 @@ import { PAGE_SIZES } from "../components/app/page-size.js";
 import { compileTriggerDocument } from "../triggers/configuration/index.js";
 import { eventDefinition } from "../triggers/configuration/events.js";
 import { LIST_PROVIDERS, type ListProvider } from "../triggers/list-providers.js";
-import { createMemoryDatabase } from "./memory.js";
+import { createTestDatabase } from "./test-utils/embedded.js";
 import { createDatabase } from "./pg.js";
 import { embeddedDatabaseRuntime, type DatabaseRuntime } from "./runtime/index.js";
 import { createPostgresTestRuntime } from "./test-utils/runtime.js";
@@ -69,7 +69,7 @@ describe.each(["postgres", "pglite", "memory"] as const)("trigger list pages on 
       await runtime.migrate();
       database = createDatabase(runtime, bundle.locks);
     } else {
-      database = createMemoryDatabase();
+      database = await createTestDatabase();
     }
     await runtime?.query(
       "insert into organization (id, name, slug) values ($1, 'Fixture', 'fixture'), ($2, 'Other', 'other')",

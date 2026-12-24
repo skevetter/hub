@@ -233,7 +233,7 @@ describe("pilot activities", () => {
   it("passes one UUIDv4 to L1 for append and exact readback under current installation authority", async () => {
     const expected = "e27e05f1-2df9-48d9-bcd1-f62989048b85";
     const sessionId = created.nativeSessionId;
-    const provider = linearAgentFixture((operation, call) => {
+    const provider = await linearAgentFixture((operation, call) => {
       if (operation === "PaseoAgentActivityCreate") {
         expect(call.variables).toMatchObject({
           input: { agentSessionId: sessionId, id: expected },
@@ -300,7 +300,7 @@ describe("pilot activities", () => {
   });
 
   it("L1 revocation after the viewer lookup prevents the mutation and readback", async () => {
-    const provider = linearAgentFixture();
+    const provider = await linearAgentFixture();
     const accepted = { ...created, binding: linearAgentBinding(provider.a) };
     const writer = createLinearPilotActivities({
       now: () => now,

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import { createGitHubLifecycle } from "./lifecycle.js";
 
 type Evidence = "absent" | "active" | "suspended" | "read-failed" | "list-failed" | "lost-claim";
 
-function runSync(installationId: number, mode: Evidence, repositoryCount: number) {
+async function runSync(installationId: number, mode: Evidence, repositoryCount: number) {
   const owner = { providerApplicationId: "42", configurationVersion: 3 };
   const claim = {
     status: "claimed" as const,
@@ -20,7 +20,7 @@ function runSync(installationId: number, mode: Evidence, repositoryCount: number
     payload: {},
     receivedAt: new Date(0),
   };
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase();
   const calls: unknown[] = [];
   let pending = false;
   database.claimGitHubLifecycleReceipt = (input) => {
@@ -49,8 +49,16 @@ function runSync(installationId: number, mode: Evidence, repositoryCount: number
   return { owner, claim, receipt, database, calls };
 }
 
-function installationFixture(installationId: number, mode: Evidence, repositoryCount: number) {
-  const { owner, claim, receipt, database, calls } = runSync(installationId, mode, repositoryCount);
+async function installationFixture(
+  installationId: number,
+  mode: Evidence,
+  repositoryCount: number,
+) {
+  const { owner, claim, receipt, database, calls } = await runSync(
+    installationId,
+    mode,
+    repositoryCount,
+  );
   const identity = {
     installationId,
     accountId: "1",
@@ -87,7 +95,7 @@ function installationFixture(installationId: number, mode: Evidence, repositoryC
   return { owner, claim, receipt, calls, identity, repositories, lifecycle };
 }
 
-function expectedSync(fixture: ReturnType<typeof installationFixture>, mode: Evidence) {
+function expectedSync(fixture: Awaited<ReturnType<typeof installationFixture>>, mode: Evidence) {
   const { receipt, owner, claim, identity, repositories } = fixture;
   const id = claim.installationId;
   const expected: unknown[] = [
@@ -121,7 +129,7 @@ function expectedSync(fixture: ReturnType<typeof installationFixture>, mode: Evi
 
 function testInstallation(id: number, mode: Evidence, count: number) {
   it(`handles ${mode} installation ${id} with ${count} repositories`, async () => {
-    const fixture = installationFixture(id, mode, count);
+    const fixture = await installationFixture(id, mode, count);
     await fixture.lifecycle.accept(fixture.receipt);
     await fixture.lifecycle.stop();
     expect(fixture.calls).toEqual(expectedSync(fixture, mode));
@@ -143,7 +151,7 @@ describe("GitHub lifecycle evidence", () => {
   }
 
   it("wakes at start and does not start a second drain while already started", async () => {
-    const { lifecycle, calls, owner } = installationFixture(42, "active", 1);
+    const { lifecycle, calls, owner } = await installationFixture(42, "active", 1);
     lifecycle.start();
     lifecycle.start();
     await lifecycle.stop();

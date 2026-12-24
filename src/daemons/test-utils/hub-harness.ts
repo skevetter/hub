@@ -1,3 +1,4 @@
+import type { EntitlementsService } from "../../entitlements/service.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -239,7 +240,7 @@ export class HubHarness {
   private postgres: StartedPostgreSqlContainer | undefined;
   private isolatedDatabase: Awaited<ReturnType<typeof clonedPostgresDatabase>> | undefined;
   private database: Database | undefined;
-  private readonly entitlements = createUnlimitedEntitlementsService();
+  private entitlements!: EntitlementsService;
   private server: Server | undefined;
   private shutdownServer: (() => Promise<boolean>) | undefined;
   private hub: HubRuntime | undefined;
@@ -319,6 +320,7 @@ export class HubHarness {
     options: HubHarnessStartOptions = {},
   ): Promise<HubHarness> {
     const harness = new HubHarness();
+    harness.entitlements = await createUnlimitedEntitlementsService();
     harness.scriptLimits = options.scriptLimits;
     try {
       await harness.startResources(postgres);
@@ -331,6 +333,7 @@ export class HubHarness {
 
   static async startupFailureRollsBack(): Promise<boolean> {
     const harness = new HubHarness();
+    harness.entitlements = await createUnlimitedEntitlementsService();
     const interrupted = new Error("startup interrupted");
     try {
       harness.postgres = await testPostgresContainer({ asyncCommit: true }).start();

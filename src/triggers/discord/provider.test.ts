@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { DiscordAPIError, HTTPError } from "discord.js";
 import { retryAdvice } from "../../failures/index.js";
 import { describe, it, vi } from "vitest";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import { createAttachmentCapabilityRegistry } from "../../attachments/capabilities.js";
 import { createActiveProjectConfiguration } from "../../test-utils/project-configuration.js";
 import { MemoryDiscordBotClient } from "./memory-bot.js";
@@ -219,7 +219,7 @@ describe("Discord Phase 1 trigger provider", () => {
   });
 
   it("routes a durable Discord receipt to the configured connection", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const connection = {
       id: "22222222-2222-4222-8222-222222222222",
       organizationId: "org_1",
@@ -252,7 +252,7 @@ describe("Discord Phase 1 trigger provider", () => {
   });
 
   it("preserves Discord attachments, references, and thread context as durable evidence", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       discordConfiguration(),
@@ -805,7 +805,7 @@ describe("Discord Phase 1 trigger provider", () => {
 });
 
 async function activeConfiguration(rawConfiguration: unknown = discordConfiguration()) {
-  return createActiveProjectConfiguration(createMemoryDatabase(), rawConfiguration);
+  return createActiveProjectConfiguration(await createTestDatabase(), rawConfiguration);
 }
 
 class FailingDiscordBotClient extends MemoryDiscordBotClient {

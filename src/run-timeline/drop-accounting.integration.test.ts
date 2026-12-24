@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import {
   createTimelinePostgresHarness,
   TIMELINE_ORGANIZATION,
@@ -22,7 +22,7 @@ interface Harness {
 }
 
 async function memoryHarness(): Promise<Harness> {
-  const database = createMemoryDatabase({
+  const database = await createTestDatabase({
     organizationIds: [ORGANIZATION, "foreign-organization"],
   });
   const project = await database.createProject({

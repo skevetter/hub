@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it, vi } from "vitest";
 import type { AuthServer } from "../auth/server.js";
 import { parseCompiledHubConfig } from "../config/compiler.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { LINEAR_REQUIRED_SCOPES } from "../providers/linear/client.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
@@ -46,7 +46,7 @@ it.each(
     const organizationId = "org-1";
     const userId = "user-1";
     const connectionId = "github-1";
-    const db = createMemoryDatabase({
+    const db = await createTestDatabase({
       memberships: [
         {
           userId,

@@ -1,4 +1,4 @@
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import type { OrganizationEntitlementsRecord } from "../db/types.js";
 import { hashTemplate, UNLIMITED_TEMPLATE } from "./catalog.js";
 import { EntitlementsService } from "./service.js";
@@ -11,8 +11,8 @@ import { EntitlementsService } from "./service.js";
  * isolated in-memory database, so every organization behaves as unlimited without every
  * caller needing to know about entitlements.
  */
-export function createUnlimitedEntitlementsService(): EntitlementsService {
-  const database = createMemoryDatabase();
+export async function createUnlimitedEntitlementsService(): Promise<EntitlementsService> {
+  const database = await createTestDatabase();
   const autoStamping = new Proxy(database, {
     get(target, property, receiver): unknown {
       if (property !== "getOrganizationEntitlements")
@@ -20,6 +20,11 @@ export function createUnlimitedEntitlementsService(): EntitlementsService {
       return async (organizationId: string): Promise<OrganizationEntitlementsRecord> => {
         const existing = await target.getOrganizationEntitlements(organizationId);
         if (existing !== undefined) return existing;
+        // This database is separate from the caller's, so the organization is new to it.
+        await testDatabaseRuntime(target).query(
+          `insert into organization (id, name, slug) values ($1, $1, $1) on conflict do nothing`,
+          [organizationId],
+        );
         return target.stampOrganizationEntitlements({
           organizationId,
           granted: UNLIMITED_TEMPLATE,

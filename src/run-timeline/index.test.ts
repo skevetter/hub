@@ -7,7 +7,7 @@ import { afterEach, describe, it, vi } from "vitest";
 import type { DaemonAgentStreamEvent } from "../daemons/protocol.js";
 import { HubExecutionAgentStreamEventSchema } from "../hub/protocol.js";
 import { CAPTURED_TOOL_CALLS } from "../daemons/test-utils/tool-call-fixtures.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { createDatabase } from "../db/pg.js";
 import { embeddedDatabaseRuntime } from "../db/runtime/index.js";
 import type { AcceptedTriggerRunRecord, Database } from "../db/types.js";
@@ -109,10 +109,8 @@ function assertNoStoredFragments(
   }
 }
 
-async function fixture(
-  stepIds = ["work"],
-  database: Database = createMemoryDatabase({ organizationIds: [ORGANIZATION] }),
-) {
+async function fixture(stepIds = ["work"], existing?: Database) {
+  const database = existing ?? (await createTestDatabase({ organizationIds: [ORGANIZATION] }));
   const project = await database.createProject({
     organizationId: ORGANIZATION,
     name: "Capture",
@@ -400,7 +398,7 @@ describe("RunTimeline capture", () => {
     {
       name: "memory",
       open: async () => ({
-        database: createMemoryDatabase({ organizationIds: [ORGANIZATION] }),
+        database: await createTestDatabase({ organizationIds: [ORGANIZATION] }),
         close: async () => undefined,
       }),
     },

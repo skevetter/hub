@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { QueryClient } from "@tanstack/react-query";
 import { describe, it, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { decodeActivityCursor } from "./activity-cursor.js";
 import { migrateLegacyProjectTriggers } from "./migration.js";
 import { runReadClock } from "./run-read.js";
@@ -81,7 +81,7 @@ it("seeds one clock per client using only cached run reads with safe sequences",
 });
 
 it("propagates the exact missing-bundle error and releases the project lock", async () => {
-  const database = createMemoryDatabase({ organizationIds: ["org"] });
+  const database = await createTestDatabase({ organizationIds: ["org"] });
   const project = await database.createProject({
     organizationId: "org",
     name: "Broken",

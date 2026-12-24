@@ -18,7 +18,7 @@ import type { TriggerProvider } from "../triggers/index.js";
 import { createDurableWorkflowHandler } from "../workflows/engine.js";
 import { createTimelinePostgresHarness } from "../db/test-utils/run-timeline-postgres.js";
 import { createPostgresTestRuntime } from "../db/test-utils/runtime.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { createDatabase } from "../db/pg.js";
 import { embeddedDatabaseRuntime } from "../db/runtime/index.js";
 import type { AcceptedTriggerRunRecord, Database } from "../db/types.js";
@@ -210,9 +210,9 @@ async function createRun(database: Database, clock: FakeClock) {
   ).run;
 }
 
-function fixture(database?: Database, drain?: () => Promise<void>) {
+async function fixture(database?: Database, drain?: () => Promise<void>) {
   const clock = new FakeClock(drain);
-  database ??= createMemoryDatabase({ organizationIds: [ORGANIZATION], now: clock.date });
+  database ??= await createTestDatabase({ organizationIds: [ORGANIZATION] });
   const store = database;
   const bus = new RunTimelineBus();
   const provider = new FakeProvider(clock);
@@ -351,10 +351,10 @@ function holdProgressRelease(store: Database, runId: string) {
   };
 }
 
-type SeededProgress = Awaited<ReturnType<ReturnType<typeof fixture>["seed"]>>;
+type SeededProgress = Awaited<ReturnType<Awaited<ReturnType<typeof fixture>>["seed"]>>;
 
 async function writeWithHeldCredentialSlot(
-  f: ReturnType<typeof fixture>,
+  f: Awaited<ReturnType<typeof fixture>>,
   seeded: SeededProgress,
   provider: ProgressProvider,
 ) {
@@ -392,7 +392,7 @@ interface AuthorizationSlotCase {
 
 describe("run progress reporter", () => {
   it("posts one stopped update without a failure or a routine duplicate edit", async () => {
-    const f = fixture();
+    const f = await fixture();
     const seeded = await f.seed();
     f.start();
     await f.clock.advanceTo(0);
@@ -409,7 +409,7 @@ describe("run progress reporter", () => {
   });
 
   it("coalesces 50 events, skips an identical body, caps regular edits and bypasses pacing for final", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed();
     f.start(1);
     await f.clock.advanceTo(0);
@@ -440,7 +440,7 @@ describe("run progress reporter", () => {
   });
 
   it("skips an identical body below the edit cap", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed();
     f.start();
     await f.clock.advanceTo(0);
@@ -454,7 +454,7 @@ describe("run progress reporter", () => {
   });
 
   it("creates once with final content when a run ends before it starts", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed({ started: false });
     await run.finish();
     f.start();
@@ -468,7 +468,7 @@ describe("run progress reporter", () => {
   });
 
   it("creates once across two reporters and serializes a running edit before their final edit", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed();
     f.start();
     f.start();
@@ -496,7 +496,7 @@ describe("run progress reporter", () => {
   });
 
   it("waits two seconds after the last regular timeout and sends an extra final edit", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed();
     f.start();
     await f.clock.advanceTo(0);
@@ -523,7 +523,7 @@ describe("run progress reporter", () => {
   });
 
   it("resolves an expired creating lease without restart and stops retrying an uncertain create", async () => {
-    const f = fixture();
+    const f = await fixture();
     f.start();
     const expired = await f.seed({ state: "creating" });
     const uncertain = await f.seed();
@@ -541,7 +541,7 @@ describe("run progress reporter", () => {
   });
 
   it("retries only a create explicitly rejected before creation", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed();
     f.provider.onWrite = (_request, land) =>
       f.provider.requests.length === 1
@@ -570,7 +570,7 @@ describe("run progress reporter", () => {
     ["reauthorization required", "unavailable", "reauthorize"],
     ["deleted message", "gone", "gone"],
   ] as const)("stops after %s without recreating", async (reason, state, code) => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed();
     if (reason === "absent destination") f.provider.destination = () => undefined;
     if (
@@ -596,7 +596,7 @@ describe("run progress reporter", () => {
   });
 
   it("persists the reauthorization diagnosis from a final edit", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed({ state: "active" });
     f.provider.onWrite = () => ({ status: "unavailable", code: "reauthorize" });
     await run.finish();
@@ -609,7 +609,7 @@ describe("run progress reporter", () => {
   });
 
   it("keeps shutdown synchronous with an in-flight provider and stops all later sends", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed();
     let signal: AbortSignal | undefined;
     f.provider.onWrite = (_request, _land, abort) => {
@@ -627,7 +627,7 @@ describe("run progress reporter", () => {
   });
 });
 
-function pausedSend(f: ReturnType<typeof fixture>) {
+function pausedSend(f: Awaited<ReturnType<typeof fixture>>) {
   const resume = Promise.withResolvers<void>();
   const send = f.provider.onWrite;
   f.provider.onWrite = async (request, land, signal) => {
@@ -646,7 +646,7 @@ describe("progress repair across writers", () => {
   it.each(["memory", "embedded Postgres"] as const)(
     "preserves the exact newer-generation interleaving in %s",
     async (backend) => {
-      const f = fixture(backend === "memory" ? undefined : await embedded());
+      const f = await fixture(backend === "memory" ? undefined : await embedded());
       const run = await f.seed({ state: "active" });
       const old = await run.acquire("old");
       assert.ok(old);
@@ -706,7 +706,7 @@ describe("progress repair across writers", () => {
   );
 
   it("uses a failed compare-and-set to repair a stale landing within 55 seconds", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed({ state: "active" });
     const originalUpdate = f.store.updateRunProgressMessage.bind(f.store);
     const oldCommit = Promise.withResolvers<void>();
@@ -755,7 +755,7 @@ describe("progress repair across writers", () => {
   });
 
   it("repairs an expired edit lease within 115 seconds from the landing", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed({ state: "active" });
     assert.ok(await run.acquire("crashed"));
     f.provider.visible.set("comment", "stale");
@@ -786,7 +786,7 @@ describe("progress repair across writers", () => {
   it.each(["settle", "rate limited", "after settle"] as const)(
     "exercises the 63-second stall trace with %s",
     async (mode) => {
-      const f = fixture();
+      const f = await fixture();
       const { run, staleLands } = await finishDuringStall(f);
 
       if (mode === "after settle") {
@@ -839,7 +839,7 @@ describe("progress repair across writers", () => {
   );
 
   it("does not send after a replacement writer took ownership between authorization and recheck", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed({ state: "active" });
     const rereading = Promise.withResolvers<void>();
     const resume = Promise.withResolvers<void>();
@@ -875,7 +875,7 @@ describe("progress repair across writers", () => {
   });
 });
 
-async function finishDuringStall(f: ReturnType<typeof fixture>) {
+async function finishDuringStall(f: Awaited<ReturnType<typeof fixture>>) {
   const run = await f.seed({ state: "active" });
   assert.ok(await run.acquire("crashed"));
   const staleLands = pausedSend(f);
@@ -891,7 +891,7 @@ async function finishDuringStall(f: ReturnType<typeof fixture>) {
 }
 
 async function expectStallTraceRepair(
-  f: ReturnType<typeof fixture>,
+  f: Awaited<ReturnType<typeof fixture>>,
   {
     rateLimited,
     operationStarts,
@@ -923,7 +923,7 @@ describe("reporter lifecycle integration", () => {
   it.each(["throws", "rejects", "hangs", "500"] as const)(
     "keeps the engine result, a single terminal notification and reactions when the provider %s",
     async (failure) => {
-      const f = fixture();
+      const f = await fixture();
       const { project, revision } = await createActiveProjectConfiguration(
         f.store,
         {
@@ -1004,7 +1004,7 @@ describe("reporter lifecycle integration", () => {
         database: f.store,
         providers: [triggerProvider],
         now: f.clock.date,
-        entitlements: createUnlimitedEntitlementsService(),
+        entitlements: await createUnlimitedEntitlementsService(),
         onProgressRequested: (run) => reporter.request(run),
         onWorkflowRunAccepted: (run) => lifecycle.notifyWorkflowRunAccepted(run),
         onWorkflowRunTerminal: (run) => {
@@ -1058,7 +1058,7 @@ describe("reporter lifecycle integration", () => {
   );
 
   it("backs off both runs using one credential and lets another credential proceed", async () => {
-    const f = fixture();
+    const f = await fixture();
     const first = await f.seed();
     const second = await f.seed({ started: false });
     const third = await f.seed({ started: false });
@@ -1094,7 +1094,7 @@ describe("reporter lifecycle integration", () => {
   });
 
   it("marks all acting rows on a rejected credential once and leaves other credentials usable", async () => {
-    const f = fixture();
+    const f = await fixture();
     const first = await f.seed();
     const second = await f.seed({ started: false });
     const third = await f.seed({ started: false });
@@ -1121,7 +1121,7 @@ describe("reporter lifecycle integration", () => {
   });
 
   it("holds the credential slot until the stop write settles", async () => {
-    const f = fixture();
+    const f = await fixture();
     const first = await f.seed();
     const second = await f.seed();
     const backoff = new CredentialBackoff(() => 0.5);
@@ -1169,7 +1169,7 @@ describe("reporter lifecycle integration", () => {
       failure: "body_contains_secret",
     },
   ])("holds the credential slot during $name", async ({ authorize, secrets, failure }) => {
-    const f = fixture();
+    const f = await fixture();
     const seeded = await f.seed();
     f.provider.authorize = authorize;
     f.provider.secrets = async () => secrets ?? [];
@@ -1210,7 +1210,7 @@ describe("reporter lifecycle integration", () => {
     state: string;
     failure: string | null;
   }[])("holds the credential slot during $name", async ({ adopted, state, failure }) => {
-    const f = fixture();
+    const f = await fixture();
     const seeded = await f.seed({
       state: "creating",
       reference: githubReference,
@@ -1230,7 +1230,7 @@ describe("reporter lifecycle integration", () => {
   });
 
   it("restarts a durable final retry chain when the run finished while Hub was down", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed({ state: "active" });
     await run.finish();
     f.provider.onWrite = (_request, land) =>
@@ -1268,7 +1268,7 @@ describe("progress scheduling", () => {
       [ORGANIZATION],
     );
     const { track, drain } = trackDatabaseWork();
-    const f = fixture(track(first.database), drain);
+    const f = await fixture(track(first.database), drain);
     const run = await f.seed();
     const otherBus = new RunTimelineBus();
     f.start();
@@ -1300,7 +1300,7 @@ describe("progress scheduling", () => {
   }, 120_000);
 
   it("receives timeline events when every per-run stream subscription is in use", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed();
     const constrainedBus = new RunTimelineBus({ maxSubscriptions: 1 });
     const release = constrainedBus.subscribe("stream", () => {});
@@ -1317,7 +1317,7 @@ describe("progress scheduling", () => {
   });
 
   it("switches to one-minute pacing for a run older than fifteen minutes", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed();
     f.start();
     await f.clock.advanceTo(920_000);
@@ -1332,7 +1332,7 @@ describe("progress scheduling", () => {
   });
 
   it("stops regular edits after eight consecutive failures and still delivers the final edit", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed();
     f.start();
     await f.clock.advanceTo(0);
@@ -1355,7 +1355,7 @@ describe("progress scheduling", () => {
   });
 
   it("abandons a final edit that remains unavailable for six hours", async () => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed({ state: "active" });
     await run.finish();
     f.provider.onWrite = () => ({ status: "retry", notCreated: false, afterMs: 900_000 });
@@ -1380,7 +1380,7 @@ it("shares leases and credential cooldowns with a separate Hub process", async (
     "insert into organization (id, name, slug) values ($1, 'Progress', 'progress')",
     [ORGANIZATION],
   );
-  const f = fixture(postgres.database);
+  const f = await fixture(postgres.database);
 
   for (const exit of ["complete", "crash"] as const) {
     await expectExternalLeaseRecovery(f, connection, exit);
@@ -1389,7 +1389,7 @@ it("shares leases and credential cooldowns with a separate Hub process", async (
 }, 120_000);
 
 async function expectExternalLeaseRecovery(
-  f: ReturnType<typeof fixture>,
+  f: Awaited<ReturnType<typeof fixture>>,
   connection: string,
   exit: "complete" | "crash",
 ): Promise<void> {
@@ -1434,7 +1434,7 @@ async function exitExternalWriter(
 }
 
 async function expectExternalCredentialCooldown(
-  f: ReturnType<typeof fixture>,
+  f: Awaited<ReturnType<typeof fixture>>,
   connection: string,
 ): Promise<void> {
   const origin = f.clock.monotonic();
@@ -1557,7 +1557,7 @@ function startExternalWriter(
 }
 
 it("keeps the lease recoverable if recording a write and its repair request both fail", async () => {
-  const f = fixture();
+  const f = await fixture();
   const run = await f.seed({ state: "active" });
   const update = f.store.updateRunProgressMessage.bind(f.store);
   let failOnce = true;
@@ -1583,7 +1583,7 @@ it("keeps the lease recoverable if recording a write and its repair request both
 });
 
 it("repairs an aborted edit that reports success after the final settle", async () => {
-  const f = fixture();
+  const f = await fixture();
   const run = await f.seed();
   const late = Promise.withResolvers<void>();
   let aborted = false;
@@ -1626,7 +1626,7 @@ it("repairs an aborted edit that reports success after the final settle", async 
 });
 
 it("paces the running message from a timed-out attempt rather than from its previous success", async () => {
-  const f = fixture();
+  const f = await fixture();
   const run = await f.seed();
   f.provider.onWrite = (request, land) =>
     request.time === 20_000 ? new Promise(() => {}) : land();
@@ -1655,7 +1655,7 @@ it("paces the running message from a timed-out attempt rather than from its prev
 it.each(["success", "applied 5xx"] as const)(
   "blocks a changed 121st regular edit after first result %s",
   async (result) => {
-    const f = fixture();
+    const f = await fixture();
     const run = await f.seed();
     const regularBodies: string[] = [];
     f.provider.onWrite = async (request, land) => {
@@ -1691,7 +1691,7 @@ it.each(["success", "applied 5xx"] as const)(
 );
 
 it("blocks a send when ownership changes during the final read with both deadlines live", async () => {
-  const f = fixture();
+  const f = await fixture();
   const run = await f.seed({ state: "active" });
   await run.finish();
   let authorized = false;
@@ -1719,7 +1719,7 @@ it("blocks a send when ownership changes during the final read with both deadlin
 });
 
 it("rechecks a memory credential cooldown published during another writer's authorization", async () => {
-  const f = fixture();
+  const f = await fixture();
   const first = await f.seed({ state: "active" });
   const second = await f.seed({
     state: "active",
@@ -1763,7 +1763,7 @@ it("rechecks a memory credential cooldown published during another writer's auth
 });
 
 it("bounds the lifetime of never-settling edits after the reporter stops", async () => {
-  const f = fixture();
+  const f = await fixture();
   const observers = new LateWriteObservers();
   const runs = [];
   const signals: AbortSignal[] = [];
@@ -1830,7 +1830,7 @@ it("evicts the oldest late-write observation at 256 entries", async () => {
 it.each(["memory", "embedded Postgres"] as const)(
   "paces local edits from the actual send after a delayed final read in %s",
   async (backend) => {
-    const f = fixture(backend === "memory" ? undefined : await embedded());
+    const f = await fixture(backend === "memory" ? undefined : await embedded());
     const run = await f.seed();
     const read = f.store.findRunProgressMessage.bind(f.store);
     let delayNextRead = false;
@@ -1924,7 +1924,7 @@ it.each(["memory", "embedded Postgres", "pooled Postgres"] as const)(
       database = first.database;
       peer = second.database;
     }
-    const f = fixture(database);
+    const f = await fixture(database);
     const run = await f.seed({ state: "active" });
     const lease = await run.acquire("writer");
     assert.ok(lease);

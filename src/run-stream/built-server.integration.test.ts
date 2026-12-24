@@ -64,11 +64,11 @@ describe("built run event route and documented clients", () => {
     harness = await createStreamHarness("embedded");
     compiled = await loadCompiledStreamRuntime();
     build = compiled.build;
-    application = await build.startApplication(() =>
+    application = await build.startApplication(async () =>
       compiled.createApplicationRuntime({
         database: harness.database,
         auth: harness.auth,
-        entitlements: createUnlimitedEntitlementsService(),
+        entitlements: await createUnlimitedEntitlementsService(),
         billing: null,
         runProgress: settings,
         close: async () => undefined,

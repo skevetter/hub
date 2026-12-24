@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it, vi } from "vitest";
 import type { AuthServer } from "../auth/server.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { logger } from "../logger.js";
 import { createStreamHarness, streamRequest } from "../run-stream/test-utils.js";
 import { activityRunDetailView, readActivityExecutions } from "../projects/activity-run-view.js";
@@ -40,7 +40,7 @@ const auth: AuthServer = {
 };
 
 it("redacts memory records and serves expired run views while the receipt remains visible to a live sibling", async () => {
-  const database = createMemoryDatabase({ now: () => OLD, memberships: [MEMBERSHIP] });
+  const database = await createTestDatabase({ memberships: [MEMBERSHIP] });
   const project = await database.createProject({
     organizationId: "org",
     name: "Project",
@@ -202,7 +202,7 @@ it("returns the existing SSE 410 on initial open and reconnect after payload exp
 it("paces receipt pages, repeats hourly and starts no scans in off mode", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase();
   const scan = vi
     .spyOn(database, "scanReceiptPayloads")
     .mockImplementation(async (after, _cutoff, _limit, state) =>

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import type { AuthServer } from "../../auth/server.js";
 import type { OrganizationAccessValue } from "../../auth/organization-access.js";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import type { StartConnectionAttemptInput } from "../../db/types.js";
 import { MemoryDiscordBotClient } from "../../triggers/discord/memory-bot.js";
 import type { DiscordConnectionClient } from "./client.js";
@@ -10,7 +10,7 @@ import { createDiscordRegistration } from "./index.js";
 
 describe("Discord registration", () => {
   it("constructs the complete Discord slice and delegates connection start", async () => {
-    const database = createMemoryDatabase({
+    const database = await createTestDatabase({
       memberships: [
         {
           userId: "user",
@@ -61,9 +61,9 @@ describe("Discord registration", () => {
     assert.match(body.url, /^https:\/\/discord\.test\/authorize/u);
   });
 
-  it("reports readiness without constructing partial provider behavior", () => {
+  it("reports readiness without constructing partial provider behavior", async () => {
     const registration = createDiscordRegistration({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: new RegistrationAuth(),
       applicationBaseUrl: "https://hub.test",
       publicBaseUrl: "https://hub.test",
@@ -80,9 +80,9 @@ describe("Discord registration", () => {
     assert.deepEqual(registration.outputs, []);
   });
 
-  it("keeps provider runtime active without browser authentication", () => {
+  it("keeps provider runtime active without browser authentication", async () => {
     const registration = createDiscordRegistration({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: null,
       applicationBaseUrl: "https://hub.test",
       publicBaseUrl: "https://hub.test",

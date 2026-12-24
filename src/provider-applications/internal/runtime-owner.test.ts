@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
 import { createApplicationRuntime } from "../../application-runtime.js";
 import type { AuthServer } from "../../auth/server.js";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import type { DurableProviderEvent } from "../../db/types.js";
 import { createUnlimitedEntitlementsService } from "../../entitlements/test-utils.js";
 import type { ProviderRegistration } from "../../providers/registration.js";
@@ -24,7 +24,7 @@ describe("dynamic provider runtime", () => {
     "opens Linear progress work only after activation with progress = %s",
     async (enabled) => {
       vi.useFakeTimers();
-      const database = createMemoryDatabase();
+      const database = await createTestDatabase();
       const readOpen = vi.spyOn(database, "listOpenRunProgressMessages");
       const providerRuntime = new DynamicProviderRuntime({
         database,
@@ -36,7 +36,7 @@ describe("dynamic provider runtime", () => {
         application = await createApplicationRuntime({
           database,
           auth: null,
-          entitlements: createUnlimitedEntitlementsService(),
+          entitlements: await createUnlimitedEntitlementsService(),
           billing: null,
           registrations: providerRuntime.registrations(),
           runProgress: readRunProgressSettings({
@@ -68,7 +68,7 @@ describe("dynamic provider runtime", () => {
   it("exposes and delivers GitHub replies through the hosted provider registration", async () => {
     const comments: unknown[] = [];
     const runtime = new DynamicProviderRuntime({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: testAuth(),
       applicationBaseUrl: "https://hub.test",
       registrationFactory: () => ({
@@ -143,7 +143,7 @@ describe("dynamic provider runtime", () => {
     "github.push",
   ] as const)("publishes raw source %s through the activated GitHub runtime", async (eventName) => {
     const runtime = new DynamicProviderRuntime({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: testAuth(),
       applicationBaseUrl: "https://hub.test",
       registrationFactory: ({ configuration }) =>
@@ -171,7 +171,7 @@ describe("dynamic provider runtime", () => {
     const stopped: string[] = [];
     const completed: string[] = [];
     const runtime = new DynamicProviderRuntime({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: testAuth(),
       applicationBaseUrl: "https://hub.test",
       registrationFactory: ({ configuration }) =>
@@ -226,7 +226,7 @@ describe("dynamic provider runtime", () => {
   it("routes replies and attachments through the active registration", async () => {
     const used: string[] = [];
     const stopped: string[] = [];
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const runtime = new DynamicProviderRuntime({
       database,
       auth: testAuth(),
@@ -289,7 +289,7 @@ describe("dynamic provider runtime", () => {
   it("lets a Discord-triggered execution use the active GitHub integration and authority", async () => {
     const used: string[] = [];
     const runtime = new DynamicProviderRuntime({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: testAuth(),
       applicationBaseUrl: "https://hub.test",
       registrationFactory: ({ configuration }) =>
@@ -346,7 +346,7 @@ describe("dynamic provider runtime", () => {
 
   it("reports an unavailable capability with a stable diagnostic code", async () => {
     const runtime = new DynamicProviderRuntime({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: testAuth(),
       applicationBaseUrl: "https://hub.test",
     });
@@ -369,7 +369,7 @@ describe("dynamic provider runtime", () => {
     const used: string[] = [];
     const stopped: string[] = [];
     const runtime = new DynamicProviderRuntime({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: testAuth(),
       applicationBaseUrl: "https://hub.test",
       registrationFactory: ({ configuration }) =>
@@ -432,7 +432,7 @@ describe("dynamic provider runtime", () => {
 
   it("leaves the active registration untouched when a candidate cannot start", async () => {
     const runtime = new DynamicProviderRuntime({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: testAuth(),
       applicationBaseUrl: "https://hub.test",
       registrationFactory: ({ configuration }) =>
@@ -474,7 +474,7 @@ describe("dynamic provider runtime", () => {
   for (const provider of ["github", "slack", "discord"] as const) {
     it(`activates ${provider} for new connection actions without a restart`, async () => {
       const runtime = new DynamicProviderRuntime({
-        database: createMemoryDatabase(),
+        database: await createTestDatabase(),
         auth: testAuth(),
         applicationBaseUrl: "https://hub.test",
         registrationFactory: ({ provider: candidateProvider, configuration }) =>
@@ -502,7 +502,7 @@ describe("dynamic provider runtime", () => {
 
     it(`keeps the working ${provider} registration when replacement startup fails`, async () => {
       const runtime = new DynamicProviderRuntime({
-        database: createMemoryDatabase(),
+        database: await createTestDatabase(),
         auth: testAuth(),
         applicationBaseUrl: "https://hub.test",
         registrationFactory: ({ provider: candidateProvider, configuration }) =>
@@ -544,7 +544,7 @@ describe("dynamic provider runtime", () => {
   }
 
   it("reconstructs callbacks from the configuration version and origin that began OAuth", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     database.findConnectionAttemptConfiguration = () =>
       Promise.resolve({
         configurationVersion: 1,
@@ -584,7 +584,7 @@ describe("dynamic provider runtime", () => {
     const sourceHandlers = new Map<string, TriggerHandler>();
     const accepted: string[] = [];
     const runtime = new DynamicProviderRuntime({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: testAuth(),
       applicationBaseUrl: "https://hub.test",
       registrationFactory: ({ provider, configuration }) => ({

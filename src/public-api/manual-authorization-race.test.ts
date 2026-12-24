@@ -49,13 +49,13 @@ function buildManualRequest(baseUrl: string, secret: string, input: ManualReques
 
 const cliEmail = "webhook@example.test";
 
-function applicationForEmailPolicy(
+async function applicationForEmailPolicy(
   hub: Awaited<ReturnType<typeof webhookFixture>>,
   verifiedActorEmailRequired: boolean,
 ) {
   return createHubApplication({
     database: hub.database,
-    entitlements: createUnlimitedEntitlementsService(),
+    entitlements: await createUnlimitedEntitlementsService(),
     publicApi: {
       status: "enabled",
       authenticator: new PublicCredentialAuthenticator(
@@ -77,7 +77,7 @@ describe("credential actors on the public manual endpoint", () => {
     "checks CLI email when mail is %s and verification is %s",
     async (mail, verified) => {
       const hub = await webhookFixture();
-      const application = applicationForEmailPolicy(hub, mail);
+      const application = await applicationForEmailPolicy(hub, mail);
       try {
         await hub.runtime.query('update "user" set email_verified = $1 where id = $2', [
           verified,

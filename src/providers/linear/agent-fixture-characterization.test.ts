@@ -13,7 +13,10 @@ function viewerRequest(accessToken: string) {
 
 describe("Linear agent transport fixture", () => {
   it("records GraphQL calls, returns configured viewers and delegates other operations", async () => {
-    const fixture = linearAgentFixture((operation, call) => ({ operation, vars: call.variables }));
+    const fixture = await linearAgentFixture((operation, call) => ({
+      operation,
+      vars: call.variables,
+    }));
     const { fetch } = fixture.options;
     const request = viewerRequest(fixture.a.accessToken);
     const viewer = appViewer(fixture.a);
@@ -35,7 +38,7 @@ describe("Linear agent transport fixture", () => {
   });
 
   it("uses updated scopes for subsequent refreshes and keeps connection lookup order", async () => {
-    const fixture = linearAgentFixture();
+    const fixture = await linearAgentFixture();
     await fixture.options.connectionForLinearOrganization(fixture.b.linearOrganizationId);
     await fixture.options.connectionForLinearOrganization("missing");
     expect(fixture.lookups).toEqual([fixture.b.linearOrganizationId, "missing"]);

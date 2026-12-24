@@ -23,7 +23,7 @@ beforeAll(async () => {
   application = await createApplicationRuntime({
     database: harness.database,
     auth: harness.auth,
-    entitlements: createUnlimitedEntitlementsService(),
+    entitlements: await createUnlimitedEntitlementsService(),
     billing: null,
     runProgress: settings,
     close: async () => undefined,

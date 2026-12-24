@@ -191,7 +191,7 @@ run:
 `,
     });
     targetTriggerId = target.id;
-    auth = createTestAuth(signingSettings);
+    auth = await createTestAuth(signingSettings);
     const signup = await auth.handle(
       new Request(`${ORIGIN}/api/auth/sign-up/email`, {
         method: "POST",
@@ -449,7 +449,9 @@ run:
   it.each([false, true])(
     "parses the ordinary browser account reply when signing enabled is %s",
     async (enabled) => {
-      const server = createTestAuth(enabled ? signingSettings : readWebhookSigningSettings({}));
+      const server = await createTestAuth(
+        enabled ? signingSettings : readWebhookSigningSettings({}),
+      );
       try {
         const name = "Browser Bearer";
         const response = await server.browserAccount!(
@@ -629,7 +631,7 @@ run:
           return locks.withTxLock(transaction, key);
         },
       };
-      const racing = createTestAuth(signingSettings, changingLocks);
+      const racing = await createTestAuth(signingSettings, changingLocks);
       try {
         const response = await browserRequest(
           "/api/auth/paseo/revoke-api-key",
@@ -715,7 +717,7 @@ run:
     const { authentication } = z
       .object({ authentication: webhookSigningSummarySchema })
       .parse(await rotated.json());
-    const excluded = createTestAuth({
+    const excluded = await createTestAuth({
       ...signingSettings,
       organizationIds: new Set(["identity-b"]),
     });
@@ -1134,7 +1136,7 @@ run:
             return locks.withTxLock(transaction, key);
           },
         };
-        const racing = createTestAuth(signingSettings, pausedLocks);
+        const racing = await createTestAuth(signingSettings, pausedLocks);
         try {
           const request = browserRequest(operation.path, operation.body, racing);
           await reachedMembershipLock.promise;
@@ -1339,14 +1341,14 @@ run:
     };
   }
 
-  function createTestAuth(
+  async function createTestAuth(
     webhookSigning: WebhookSigningSettings,
     authLocks: Locks = locks,
-  ): AuthServer {
+  ): Promise<AuthServer> {
     return createAuthServer({
       database: runtime,
       locks: authLocks,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: await createUnlimitedEntitlementsService(),
       secret: "webhook-key-test-auth-secret-at-least-32-characters",
       baseURL: ORIGIN,
       webhookSigning,

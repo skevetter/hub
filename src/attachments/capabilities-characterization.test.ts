@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { AttachmentRecord } from "../db/types.js";
 import {
   createAttachmentCapabilityRegistry,
@@ -21,7 +21,7 @@ const registration: AttachmentCapabilityRegistration = {
 };
 
 async function fixture() {
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase();
   const execution = await database.insertAgentExecution({
     id: "execution/id",
     organizationId: "org",

@@ -365,7 +365,7 @@ async function embeddedHub() {
       const address = server.address();
       assert.ok(address && typeof address === "object");
       const origin = "http://127.0.0.1:" + address.port;
-      const entitlements = createUnlimitedEntitlementsService();
+      const entitlements = await createUnlimitedEntitlementsService();
       runtime = await startApplication(() =>
         createApplicationRuntime({
           database,

@@ -1,7 +1,8 @@
+import type { Database } from "./types.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, it } from "vitest";
-import { createMemoryDatabase } from "./memory.js";
+import { createTestDatabase } from "./test-utils/embedded.js";
 import { LinearRunReplyWriter } from "../run-replies/linear.js";
 import { fakeLinearReplies, replyEvidence } from "../run-replies/test-utils/linear.js";
 import {
@@ -12,9 +13,9 @@ import {
 
 describe.each(["memory", "postgres"])("run reply admissions (%s)", (driver) => {
   let harness: TimelinePostgresHarness | undefined;
-  let memory: ReturnType<typeof createMemoryDatabase>;
+  let memory: Database;
   beforeEach(async () => {
-    memory = createMemoryDatabase();
+    memory = await createTestDatabase();
     if (driver === "postgres") harness = await createTimelinePostgresHarness();
   }, 120_000);
   afterEach(async () => {

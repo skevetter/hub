@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "vitest";
-import { createMemoryDatabase } from "../memory.js";
+import { createTestDatabase } from "./embedded.js";
 import type { QueryHandle } from "../runtime/index.js";
 import {
   createRevision,
@@ -11,7 +11,7 @@ import {
 } from "./receipt-proof-fixture.js";
 
 it("preserves receipt SQL, parameter order, and result keys", async () => {
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase();
   const route = await createRevision(database, "manual.run");
   const statements: unknown[] = [];
   const runtime: QueryHandle = {
@@ -79,7 +79,7 @@ it("preserves receipt SQL, parameter order, and result keys", async () => {
 });
 
 it("seeds the complete memory matrix in provider and case order", async () => {
-  const cases = await seedProofMatrix(createMemoryDatabase());
+  const cases = await seedProofMatrix(await createTestDatabase());
   assert.deepEqual(
     cases.map(({ key }) => key),
     [

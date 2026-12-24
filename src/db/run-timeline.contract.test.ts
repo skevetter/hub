@@ -12,7 +12,7 @@ import type {
   RunTimelineEvent,
   RunTimelineStore,
 } from "../run-timeline/store.js";
-import { createMemoryDatabase } from "./memory.js";
+import { createTestDatabase } from "./test-utils/embedded.js";
 import { createDatabase } from "./pg.js";
 import { embeddedDatabaseRuntime, type DatabaseRuntime } from "./runtime/index.js";
 import type { Database } from "./types.js";
@@ -34,7 +34,9 @@ interface Harness {
 }
 
 async function memoryHarness(): Promise<Harness> {
-  const database = createMemoryDatabase({ organizationIds: [ORGANIZATION, FOREIGN_ORGANIZATION] });
+  const database = await createTestDatabase({
+    organizationIds: [ORGANIZATION, FOREIGN_ORGANIZATION],
+  });
   const project = await database.createProject({
     organizationId: ORGANIZATION,
     name: "Timeline contracts",

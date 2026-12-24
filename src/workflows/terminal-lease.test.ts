@@ -1,5 +1,6 @@
+import type { Database } from "../db/types.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import {
   seedTerminalNotification,
   TERMINAL_LEASE_MS,
@@ -20,7 +21,7 @@ type FixtureOptions = Pick<DurableWorkflowEngineOptions, "terminalNotificationHo
 
 async function fixture({ reconcile = false, ...options }: FixtureOptions = {}) {
   const now = () => new Date();
-  const database = createMemoryDatabase({ organizationIds: [TERMINAL_TEST_ORG], now });
+  const database = await createTestDatabase({ organizationIds: [TERMINAL_TEST_ORG] });
   const runId = await seedTerminalNotification(database, now());
   const logger = {
     error: vi.fn<(record: unknown, message?: unknown) => void>(),
@@ -55,7 +56,7 @@ async function fixture({ reconcile = false, ...options }: FixtureOptions = {}) {
   };
 }
 
-function createReconciler(database: ReturnType<typeof createMemoryDatabase>) {
+function createReconciler(database: Database) {
   const options = {
     bus: new RunTimelineBus(),
     scrub: createTimelineScrubber(),

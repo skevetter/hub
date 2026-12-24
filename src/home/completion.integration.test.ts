@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it, vi } from "vitest";
 import { composeEntitlements } from "../auth/entitlements.js";
 import { createAuthServer } from "../auth/server.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { createDatabase } from "../db/pg.js";
 import { embeddedDatabaseRuntime } from "../db/runtime/index.js";
 import { SLACK_REQUIRED_BOT_SCOPES } from "../providers/slack/client.js";
@@ -173,7 +173,7 @@ describe("organization checklist completion", () => {
   });
 
   it("refuses to complete setup for an unknown organization in either store", async () => {
-    const memory = createMemoryDatabase({ organizationIds: [fixture.organizationId] });
+    const memory = await createTestDatabase({ organizationIds: [fixture.organizationId] });
     for (const database of [fixture.database, memory]) {
       await assert.rejects(database.completeHomeChecklist("absent"), {
         message: "organization is unavailable",

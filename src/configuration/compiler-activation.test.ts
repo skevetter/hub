@@ -1,13 +1,14 @@
+import type { Database } from "../db/types.js";
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { dump } from "js-yaml";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { parseProjectConfiguration, ProjectConfigurationStore } from "./store.js";
 import { configurationBundleFixture } from "../test-utils/configuration-bundle.js";
 
 describe("compiled workflow activation", () => {
   it("activates a valid step-based configuration and stores the compiled contract", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     await enrollTestDaemon(database);
     const project = await database.createProject({
       organizationId: "org_1",
@@ -81,7 +82,7 @@ describe("compiled workflow activation", () => {
   });
 
   it("preserves the active revision when workflow steps resolve to non-daemon environments", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     await enrollTestDaemon(database);
     const project = await database.createProject({
       organizationId: "org_1",
@@ -168,7 +169,7 @@ function triggerConfiguration(name: string, environment: string): Record<string,
   };
 }
 
-async function enrollTestDaemon(database: ReturnType<typeof createMemoryDatabase>): Promise<void> {
+async function enrollTestDaemon(database: Database): Promise<void> {
   await database.issueEnrollmentToken({
     id: "token-1",
     verifier: "token-verifier",

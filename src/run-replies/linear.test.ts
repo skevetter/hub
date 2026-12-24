@@ -5,7 +5,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { describe, it, onTestFinished, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import * as replyFormat from "./format.js";
 import { LinearRunReplyWriter } from "./linear.js";
 import { yieldToEventLoop } from "./test-utils/event-loop.js";
@@ -54,7 +54,7 @@ function assertNoMentionNodes(tree: Root, index: number): void {
 }
 
 async function fixture(options: { differentTarget?: boolean; canceled?: boolean } = {}) {
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase();
   const { run } = await database.createAcceptedTriggerRun({
     organizationId: "org",
     projectId: "project",

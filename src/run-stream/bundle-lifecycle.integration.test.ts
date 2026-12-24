@@ -26,7 +26,7 @@ describe("compiled response lifecycle ownership", () => {
     application = await compiled.createApplicationRuntime({
       database: harness.database,
       auth: harness.auth,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: await createUnlimitedEntitlementsService(),
       billing: null,
       runProgress: settings,
       close: async () => undefined,

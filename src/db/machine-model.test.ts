@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "vitest";
-import { createMemoryDatabase } from "./memory.js";
+import { createTestDatabase } from "./test-utils/embedded.js";
 
 describe("machine model database contract", () => {
   it("inserts, selects, and transitions machines and agent executions", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const triggerContext = { provider: "manual", deliveryId: "delivery-1" };
 
     const machine = await database.insertMachine({
@@ -58,7 +58,7 @@ describe("machine model database contract", () => {
   });
 
   it("does not overwrite terminal agent executions", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const machine = await database.insertMachine({
       orgId: "org-1",
       source: { kind: "daemon", daemonId: "mob-hetzner" },

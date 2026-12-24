@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
-import { createMemoryDatabase } from "./memory.js";
+import { createTestDatabase } from "./test-utils/embedded.js";
 import type { AcceptedTriggerRunRecord } from "./types.js";
 
 it("includes only unsuccessful runs in the memory activity page", async () => {
   const organizationId = "team";
-  const database = createMemoryDatabase({ organizationIds: [organizationId] });
+  const database = await createTestDatabase({ organizationIds: [organizationId] });
   const project = await database.createProject({
     organizationId,
     name: "Activity",

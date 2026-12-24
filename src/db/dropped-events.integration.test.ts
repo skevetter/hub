@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { appendFile } from "node:fs/promises";
 import { createLinearWebhookSource } from "../triggers/linear/webhook.js";
 import { describe, beforeAll, afterAll, it } from "vitest";
-import { createMemoryDatabase } from "./memory.js";
+import { createTestDatabase } from "./test-utils/embedded.js";
 import {
   createTimelinePostgresHarness,
   TIMELINE_ORGANIZATION as organizationId,
@@ -139,8 +139,8 @@ async function assertRunReceiptIsNotDropped(database: Database, receiptId: strin
   );
 }
 
-describe("memory dropped event pages", () => {
-  const database = createMemoryDatabase({
+describe("memory dropped event pages", async () => {
+  const database = await createTestDatabase({
     organizationIds: [organizationId, other],
     slackConnections: [
       slack(organizationId, connectionId, "main"),
@@ -193,7 +193,7 @@ describe("memory dropped event pages", () => {
     await assertRunReceiptIsNotDropped(database, result.event.providerEventReceiptId);
   });
   it("resolves a Linear workspace and expires a verified unsupported receipt", async () => {
-    const store = createMemoryDatabase({
+    const store = await createTestDatabase({
       organizationIds: [organizationId],
       linearConnections: [
         {

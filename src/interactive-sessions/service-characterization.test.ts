@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AuthServer } from "../auth/server.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { SessionEventBus } from "./bus.js";
 import {
   InteractiveSessionService,
@@ -75,8 +75,8 @@ function fixtureAuth(): AuthServer {
   };
 }
 
-function setup() {
-  const database = createMemoryDatabase({
+async function setup() {
+  const database = await createTestDatabase({
     memberships: [
       {
         membershipId: "owner",
@@ -132,7 +132,7 @@ function setup() {
 
 describe("interactive session command, profile, and list policy", () => {
   it("validates a start message and dispatches each allowed command with its control values", async () => {
-    const { service, coordinator, request } = setup();
+    const { service, coordinator, request } = await setup();
     const start = {
       kind: "start",
       organizationSlug: "org",
@@ -172,7 +172,7 @@ describe("interactive session command, profile, and list policy", () => {
   });
 
   it("validates profile data before daemon lookup or configuration validation", async () => {
-    const { service, request, validateAgentConfiguration } = setup();
+    const { service, request, validateAgentConfiguration } = await setup();
     expect(await service.saveProfile(request, { ...profile, name: "" })).toMatchObject({
       code: "invalid_profile",
     });
@@ -189,7 +189,7 @@ describe("interactive session command, profile, and list policy", () => {
   });
 
   it("preserves list fallbacks and rejects malformed list cursor payloads", async () => {
-    const { service, request } = setup();
+    const { service, request } = await setup();
     const input = { organizationSlug: "org", filter: "all" as const };
     const valid = Buffer.from(JSON.stringify([now.toISOString(), id])).toString("base64url");
     const page = await service.list(request, { ...input, cursor: valid });

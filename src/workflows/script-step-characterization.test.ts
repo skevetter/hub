@@ -5,7 +5,7 @@ import {
   type ScriptRunInput,
   type ScriptStepRunner,
 } from "../daemons/terminals/script.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { scriptTerminalName } from "./script-output.js";
 import {
   MAX_EVENT_JSON_BYTES,
@@ -25,7 +25,7 @@ const wakeup = {
 };
 
 async function fixture(triggerContext: unknown = { provider: "manual", event: { name: "demo" } }) {
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase();
   const { run } = await database.createAcceptedTriggerRun({
     id: "run",
     organizationId: "org_1",
