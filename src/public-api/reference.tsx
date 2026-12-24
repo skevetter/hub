@@ -66,6 +66,8 @@ const referenceConfiguration = {
   hideModels: false,
   hideClientButton: true,
   hideTestRequestButton: true,
+  // The toolbar links out to Scalar's hosted services.
+  showDeveloperTools: "never",
   persistAuth: false,
   telemetry: false,
   withDefaultFonts: false,
