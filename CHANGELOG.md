@@ -4,6 +4,7 @@
 
 ### Added
 
+- A run page leads with how long the run has taken over its state, and shows its facts beside the prompt and result on a wide screen.
 - Home lists the latest runs with their state, trigger, source and agent, links each one to its page, and refreshes every 10 seconds.
 - Connections shows a connection that needs authorization in the attention colour, and a run with its timeline off no longer shows an empty timeline table under the notice.
 
