@@ -3,7 +3,8 @@ import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, it, vi } from "vitest";
 import { z } from "zod";
 import { createGitHubAuth } from "../auth/github.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { manualReceipt, seedProject } from "../db/test-utils/seed-run.js";
 import type { GitHubConnectionRecord, GitHubRepositoryRecord } from "../db/types.js";
 import { logger } from "../logger.js";
 import { CredentialBackoff } from "./backoff.js";
@@ -79,10 +80,10 @@ async function fixture(path: "app" | "token" = "token") {
       return () => clearTimeout(timer);
     },
   };
-  const database = createMemoryDatabase({
+  const database = await createTestDatabase({
     organizationIds: [organizationId, unmappedOrganizationId],
-    now: () => new Date(time.value),
   });
+  const targets = new Map<string, Awaited<ReturnType<typeof seedProject>>>();
   let slug = "mapped";
   database.findOrganizationSlugById = async (requestedOrganizationId) => {
     if (requestedOrganizationId === organizationId) return slug;
@@ -183,11 +184,12 @@ async function fixture(path: "app" | "token" = "token") {
     options: { issue?: number | null; repo?: string; ownerId?: string } = {},
   ) {
     const { issue = 9, repo = "acme/widgets", ownerId = organizationId } = options;
+    const project = targets.get(ownerId) ?? (await seedProject(database, ownerId));
+    targets.set(ownerId, project);
     const { run } = await database.createAcceptedTriggerRun({
       organizationId: ownerId,
-      projectId: "project",
-      configurationRevisionId: "revision",
-      providerEventReceiptId: `receipt-${crypto.randomUUID()}`,
+      ...project,
+      providerEventReceiptId: await manualReceipt(database, ownerId, project.projectId),
       configuredTriggerName: "trigger",
       prompt: "",
       inputs: {},
