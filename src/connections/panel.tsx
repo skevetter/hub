@@ -18,17 +18,16 @@ import {
 } from "react";
 import { useActiveAccount } from "../auth/active-account.js";
 import { CONNECTION_MUTATION_KEY } from "../auth/tenant-mutation.js";
-import { Card, CardSkeleton } from "../components/app/card.js";
 import { ConfirmMenuItem } from "../components/app/confirm-action.js";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { toast } from "../components/app/toast-store.js";
 import { PageHeader } from "../components/app/page.js";
 import { RecordList, RecordRow } from "../components/app/record-list.js";
 import { RowActions } from "../components/app/row-actions.js";
-import { Section } from "../components/app/section.js";
 import { StatusLine } from "../components/app/status-line.js";
-import { connectionState, pillTone, type ConnectionState } from "../components/app/state-label.js";
-import { StatusPill } from "../components/app/status-pill.js";
+import { Figure, Figures } from "../components/app/figure.js";
+import { StateRow, StateRows, StateRowSkeleton } from "../components/app/state-row.js";
+import { connectionState, type StateView } from "../components/app/state-label.js";
 import { TwoLine } from "../components/app/two-line.js";
 import { Button } from "../components/ui/button.js";
 import { useRouteTenant } from "../projects/context.js";
@@ -64,7 +63,6 @@ import {
 import type { ProviderConnectionStatus } from "./status.js";
 
 const HEADING_ID = "connections-heading";
-const GRID_COLUMNS = "sm:grid-cols-2";
 const ACCESS_FORMAT = new Intl.ListFormat("en");
 
 function providerCard(provider: ConnectionProvider, description: string) {
@@ -92,19 +90,7 @@ const PROVIDER_CARDS = [
 
 type ProviderStatus = ProviderConnectionStatus["status"];
 
-const UPDATING = <StatusPill tone="neutral">Updating</StatusPill>;
-const STATE_PILLS = {
-  connected: connectionPill("connected"),
-  notConfigured: connectionPill("notConfigured"),
-  disconnected: connectionPill("disconnected"),
-  requiresReauthorization: connectionPill("requiresReauthorization"),
-  suspended: connectionPill("suspended"),
-} satisfies Record<ProviderStatus, ReactNode>;
-
-function connectionPill(status: ConnectionState) {
-  const { label, tone } = connectionState(status);
-  return <StatusPill tone={pillTone(tone)}>{label}</StatusPill>;
-}
+const UPDATING: StateView = { label: "Updating", tone: "off" };
 const ACTION_VERBS = {
   connected: "Connect",
   disconnected: "Connect",
@@ -118,11 +104,11 @@ function ConnectionsLoading({ focus = false }: { focus?: boolean }) {
     if (focus) region.current?.focus();
   }, [focus]);
   const skeletons = (
-    <Section className={GRID_COLUMNS}>
+    <StateRows>
       {PROVIDER_CARDS.map(({ provider }) => (
-        <CardSkeleton key={provider} />
+        <StateRowSkeleton key={provider} />
       ))}
-    </Section>
+    </StateRows>
   );
   return focus ? (
     <div ref={region} role="region" aria-label="Loading connections" tabIndex={-1}>
@@ -309,9 +295,8 @@ function renderConnections({
       ) : null}
       {banner?.tone === "error" ? <ConnectionReturnFailure copy={banner} /> : null}
       <CommandError mutations={mutations} />
-      <Section className={GRID_COLUMNS}>
-        {PROVIDER_CARDS.map((card) => renderConnectionCard(card, view))}
-      </Section>
+      <ConnectionFigures connections={connections} />
+      <StateRows>{PROVIDER_CARDS.map((card) => renderConnectionCard(card, view))}</StateRows>
     </>
   );
 }
@@ -331,6 +316,33 @@ interface ConnectionCardView {
   connectProvider: (provider: ConnectionProvider) => void;
 }
 
+/** How many accounts are linked, and how many of them are waiting on a person. */
+function ConnectionFigures({
+  connections,
+}: {
+  connections: Record<ConnectionProvider, ConnectionRecord[]>;
+}) {
+  const all = Object.values(connections).flat();
+  if (all.length === 0) return null;
+  const waiting = all.filter(({ attention }) => attention !== undefined);
+  return (
+    <Figures label="Connection summary">
+      <Figure value={String(all.length)} unit={all.length === 1 ? "connection" : "connections"}>
+        Across every provider.
+      </Figure>
+      <Figure
+        value={String(waiting.length)}
+        unit={waiting.length === 1 ? "needs attention" : "need attention"}
+        tone={waiting.length > 0 ? "attention" : undefined}
+      >
+        {waiting.length === 0
+          ? "All connections ready."
+          : `${waiting.map(({ name }) => name).join(", ")}.`}
+      </Figure>
+    </Figures>
+  );
+}
+
 function renderConnectionCard(card: (typeof PROVIDER_CARDS)[number], view: ConnectionCardView) {
   const { provider, label, icon, description } = card;
   const { connections, canManage, busy, removing, isInstanceOperator } = view;
@@ -340,13 +352,12 @@ function renderConnectionCard(card: (typeof PROVIDER_CARDS)[number], view: Conne
   const removingId = removing?.provider === provider ? removing.connectionId : undefined;
   const dropped = view.data.droppedConnectionEvents[provider];
   return (
-    <Card
+    <StateRow
       key={provider}
-      label={label}
       icon={icon}
       title={label}
       description={description}
-      status={updating ? UPDATING : STATE_PILLS[status]}
+      state={updating ? UPDATING : connectionState(status)}
     >
       {connections[provider].length > 0 ? (
         <ProviderConnections
@@ -379,7 +390,7 @@ function renderConnectionCard(card: (typeof PROVIDER_CARDS)[number], view: Conne
           onConnect={view.connectProvider}
         />
       ) : null}
-    </Card>
+    </StateRow>
   );
 }
 

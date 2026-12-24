@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "vitest";
 import type { DurableProviderEvent } from "../../db/types.js";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import type { TriggerDispatchOutcome, TriggerHandler, TriggerSource } from "../index.js";
 import {
   createManualTriggerSource,
@@ -161,7 +161,7 @@ describe("manual trigger source", () => {
   });
 
   it("returns the replay flag for a receipt without accepted routes", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     database.persistManualEvent = async () => ({
       status: "duplicate",
       providerEventReceiptId: "unrouted-receipt",
@@ -204,7 +204,7 @@ class ManualTriggers {
   ) {}
 
   static async recording(handler?: TriggerHandler): Promise<ManualTriggers> {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const project = await database.createProject({
       organizationId: "org_1",
       name: "Manual project",

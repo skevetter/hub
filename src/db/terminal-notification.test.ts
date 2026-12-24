@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import type { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { createMemoryDatabase } from "./memory.js";
 import { createPostgresTestRuntime } from "./test-utils/runtime.js";
 import {
   seedTerminalNotification,
@@ -279,13 +278,6 @@ function renewalTests(getDatabase: () => Database) {
     );
   });
 }
-
-describe("memory terminal notification renewal", () => {
-  const database = () =>
-    createMemoryDatabase({ organizationIds: [TERMINAL_TEST_ORG], now: () => NOW });
-  renewalTests(database);
-  retryTests(database);
-});
 
 describe("Postgres terminal notification renewal", () => {
   let postgres: Awaited<ReturnType<PostgreSqlContainer["start"]>> | undefined;

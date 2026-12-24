@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import type { AuthServer } from "../auth/server.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { TriggerSummary } from "./activity-summary.js";
 import { activityRunDetailView, readActivityExecutions } from "./activity-run-view.js";
 import { ProjectDashboard } from "./dashboard.js";
 
 describe("project dashboard read models", () => {
   it("uses canonical Linear health in the organization snapshot", async () => {
-    const database = createMemoryDatabase({
+    const database = await createTestDatabase({
       memberships: [
         {
           userId: "user-1",
@@ -80,7 +80,7 @@ describe("project dashboard read models", () => {
   });
 
   it("omits payload-bearing evidence from run detail and the organization snapshot", async () => {
-    const database = createMemoryDatabase({
+    const database = await createTestDatabase({
       memberships: [
         {
           userId: "user-1",
@@ -204,7 +204,7 @@ describe("project dashboard read models", () => {
   });
 
   it("projects bounded webhook display data without adding receipt payloads to activity lists", async () => {
-    const database = createMemoryDatabase({
+    const database = await createTestDatabase({
       memberships: ["acme", "other"].map((slug, index) => ({
         userId: "user-1",
         organizationId: `org-${String(index + 1)}`,

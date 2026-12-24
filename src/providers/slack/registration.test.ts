@@ -3,7 +3,7 @@ import { describe, it } from "vitest";
 import { z } from "zod";
 import type { OrganizationAccessValue } from "../../auth/organization-access.js";
 import type { AuthServer } from "../../auth/server.js";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import type {
   BindSlackConnectionInput,
   ConnectionAttemptRecord,
@@ -19,7 +19,7 @@ import { createSlackRegistration } from "./index.js";
 
 describe("Slack registration", () => {
   it("constructs the complete webhook slice and starts OAuth with a protected state", async () => {
-    const callback = callbackDatabase();
+    const callback = await callbackDatabase();
     const database = callback.database;
     let attempt: StartConnectionAttemptInput | undefined;
     database.startConnectionAttempt = (input) => {
@@ -70,9 +70,9 @@ describe("Slack registration", () => {
     assert.notEqual(attempt?.stateVerifier, state);
   });
 
-  it("does not construct partial behavior when app configuration is absent", () => {
+  it("does not construct partial behavior when app configuration is absent", async () => {
     const registration = createSlackRegistration({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: new RegistrationAuth(),
       applicationBaseUrl: "https://hub.test",
       publicBaseUrl: "https://hub.test",
@@ -90,7 +90,7 @@ describe("Slack registration", () => {
   });
 
   it("verifies the returned bot before activating and binding the workspace", async () => {
-    const callback = callbackDatabase();
+    const callback = await callbackDatabase();
     const database = callback.database;
     const client = new CompletingSlackConnectionFake();
     let activated = false;
@@ -134,7 +134,7 @@ describe("Slack registration", () => {
   });
 
   it("does not activate or bind Slack when the returned bot token fails", async () => {
-    const callback = callbackDatabase();
+    const callback = await callbackDatabase();
     const database = callback.database;
     const client = new CompletingSlackConnectionFake(true);
     let activated = false;
@@ -173,7 +173,7 @@ describe("Slack registration", () => {
   });
 
   it("rejects a new installation that did not grant every required bot scope", async () => {
-    const callback = callbackDatabase();
+    const callback = await callbackDatabase();
     const client = new CompletingSlackConnectionFake(false, ["app_mentions:read", "chat:write"]);
     let activated = false;
     const registration = createSlackRegistration({
@@ -211,7 +211,7 @@ describe("Slack registration", () => {
   });
 
   it("does not publish configuration when the durable workspace bind fails", async () => {
-    const callback = callbackDatabase();
+    const callback = await callbackDatabase();
     callback.database.bindSlackConnection = () => Promise.reject(new Error("bind failed"));
     let published = false;
     const registration = createSlackRegistration({
@@ -244,7 +244,7 @@ describe("Slack registration", () => {
   });
 
   it("returns a trusted callback result when the operator cancels at Slack", async () => {
-    const callback = callbackDatabase();
+    const callback = await callbackDatabase();
     const registration = createSlackRegistration({
       database: callback.database,
       auth: new RegistrationAuth(),
@@ -273,9 +273,9 @@ describe("Slack registration", () => {
     assert.equal(callback.boundInstallation, undefined);
   });
 
-  it("surfaces legacy Slack installations that need the expanded grant", () => {
+  it("surfaces legacy Slack installations that need the expanded grant", async () => {
     const registration = createSlackRegistration({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: null,
       applicationBaseUrl: "https://hub.test",
       publicBaseUrl: "https://hub.test",
@@ -305,7 +305,7 @@ describe("Slack registration", () => {
   });
 
   it("does not lend a rebound workspace token to an older organization execution", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     database.findSlackConnectionForOrganization = () =>
       Promise.resolve({
         id: "slack-connection",
@@ -378,8 +378,8 @@ function slackConfiguration() {
   };
 }
 
-function callbackDatabase() {
-  const database = createMemoryDatabase({
+async function callbackDatabase() {
+  const database = await createTestDatabase({
     memberships: [
       {
         userId: "user",

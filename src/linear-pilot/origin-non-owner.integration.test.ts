@@ -19,7 +19,7 @@ import {
 } from "./test-utils/intake-fixtures.js";
 
 type Provider = Parameters<LinearPilotRegistration["offer"]>[1];
-type AgentFixture = ReturnType<typeof linearAgentFixture>;
+type AgentFixture = Awaited<ReturnType<typeof linearAgentFixture>>;
 
 function payload(actorId: string, base = createdPayload()) {
   const session = objectAt(base, "agentSession");
@@ -103,7 +103,7 @@ function providerWith(fixture: AgentFixture, connectionId: string): Provider {
   };
 }
 
-function trace(body: JsonObject, kind: string) {
+async function trace(body: JsonObject, kind: string) {
   return linearAgentFixture((operation, { query, variables }) => {
     if (operation === "PaseoPilotNonOwnerOrigin") {
       assert.match(
@@ -139,7 +139,7 @@ async function deliver(
     kind?: string;
   },
 ) {
-  const fixture = trace(body, options.kind ?? "human");
+  const fixture = await trace(body, options.kind ?? "human");
   const attempt = await origin.qualify(
     {
       payload: body,

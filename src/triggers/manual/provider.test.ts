@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { parseCompiledHubConfig } from "../../config/compiler.js";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import { createActiveProjectConfiguration } from "../../test-utils/project-configuration.js";
 import {
   createManualRunProvider,
@@ -12,7 +12,7 @@ import {
 
 describe("manual invocation provider", () => {
   it("uses the same typed invocation evidence as message providers", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(database, {
       environments: [{ name: "runner", kind: "daemon", daemon: "runner", cwd: "/repo" }],
       triggers: [
@@ -65,7 +65,7 @@ describe("manual invocation provider", () => {
   });
 
   it("returns a rejected branch before resolving an unusable launch environment", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(database, {
       environments: [{ name: "runner", kind: "daemon", daemon: "runner", cwd: "/repo" }],
       triggers: [
@@ -341,7 +341,7 @@ describe("manual structured payloads", () => {
 });
 
 async function matchedPayload(payload: ManualRunPayload) {
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase();
   const { project, store } = await createActiveProjectConfiguration(database, {
     environments: [{ name: "runner", kind: "daemon", daemon: "runner", cwd: "/repo" }],
     triggers: [

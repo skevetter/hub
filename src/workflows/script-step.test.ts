@@ -13,7 +13,7 @@ import {
   type ScriptRunResult,
   type ScriptStepRunner,
 } from "../daemons/terminals/script.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { Database, DurableProviderEvent, TriggerRunRecord } from "../db/types.js";
 import { UNLIMITED_TEMPLATE } from "../entitlements/catalog.js";
 import { EntitlementsService } from "../entitlements/service.js";
@@ -60,7 +60,7 @@ async function fixture(
   startedByUserId?: string,
   daemonId = "daemon-1",
 ): Promise<Fixture> {
-  const database = createMemoryDatabase({ organizationIds: ["org-1"] });
+  const database = await createTestDatabase({ organizationIds: ["org-1"] });
   const entitlements = new EntitlementsService(database, { seats: async () => 0 });
   await entitlements.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
   const project = await database.createProject({

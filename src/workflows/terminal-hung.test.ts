@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import {
   seedTerminalNotification,
   TERMINAL_LEASE_MS,
   TERMINAL_TEST_ORG,
 } from "../db/test-utils/terminal-notification.js";
-import type { TriggerRunRecord } from "../db/types.js";
+import type { TriggerRunRecord, Database } from "../db/types.js";
 import type { JsonValue } from "../config/compiler.js";
 import { RunTimelineBus } from "../run-timeline/bus.js";
 import { RunTimeline } from "../run-timeline/index.js";
@@ -18,7 +18,7 @@ const GRACE_MS = 10_000;
 
 async function fixture(hungRuns: number, options: { reconcile?: boolean } = {}) {
   const now = () => new Date();
-  const database = createMemoryDatabase({ organizationIds: [TERMINAL_TEST_ORG], now });
+  const database = await createTestDatabase({ organizationIds: [TERMINAL_TEST_ORG] });
   const runIds: string[] = [];
   for (let i = 0; i < hungRuns + 1; i += 1) {
     runIds.push(await seedTerminalNotification(database, now(), { provider: "slack" }));
@@ -50,7 +50,7 @@ async function fixture(hungRuns: number, options: { reconcile?: boolean } = {}) 
   return { engine, database, runIds, calls, gates, logger };
 }
 
-function hangingReconciler(database: ReturnType<typeof createMemoryDatabase>) {
+function hangingReconciler(database: Database) {
   vi.spyOn(RunTimelineReconciler.prototype, "reconcileBeforeTerminal").mockImplementation(
     () => new Promise<void>(() => undefined),
   );

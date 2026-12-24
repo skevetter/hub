@@ -12,7 +12,11 @@ export default defineConfig({
     }),
     environment: "node",
     testTimeout: 30_000,
-    setupFiles: ["./src/test-utils/real-timers.ts", "./src/test-utils/reset-modules.ts"],
+    setupFiles: [
+      "./src/test-utils/real-timers.ts",
+      "./src/test-utils/reset-modules.ts",
+      "./src/test-utils/release-test-databases.ts",
+    ],
     pool: "forks",
     maxWorkers: 1,
     isolate: false,

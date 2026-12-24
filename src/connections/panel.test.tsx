@@ -250,9 +250,8 @@ describe("Connections cards", () => {
     },
   );
 
-  it("keeps four loading boxes", () => {
+  it("keeps four loading rows", () => {
     const markup = renderPanel({ pending: true });
     expect(markup.match(/aria-busy="true"/gu)).toHaveLength(4);
-    expect(markup).toMatch(/sm:grid-cols-2/u);
   });
 });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { afterEach, it, vi } from "vitest";
 import { createHubApplication } from "../app.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
 import { RunTimelineBus } from "./bus.js";
 import { RunTimeline } from "./index.js";
@@ -23,7 +23,7 @@ it("does not keep the native process alive solely for accounting recovery", asyn
 it.each([false, true])(
   "reports and reclaims retained accounting through Hub resources with permanent failure=%s",
   async (permanent) => {
-    const database = createMemoryDatabase({ organizationIds: [ORGANIZATION] });
+    const database = await createTestDatabase({ organizationIds: [ORGANIZATION] });
     const project = await database.createProject({
       organizationId: ORGANIZATION,
       name: "Accounting",

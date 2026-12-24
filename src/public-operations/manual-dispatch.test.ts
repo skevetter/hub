@@ -4,7 +4,7 @@ import { describe, it } from "vitest";
 import { z } from "zod";
 import { ProblemSchema } from "../public-api/contracts.js";
 import { createHubApplication } from "../app.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
 import { createActiveProjectConfiguration } from "../test-utils/project-configuration.js";
 import type { PublicAuthorization } from "./types.js";
@@ -27,7 +27,7 @@ const contextSchema = z
   .loose();
 
 async function harness(access = authorization) {
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase();
   const fixture = await createActiveProjectConfiguration(
     database,
     {

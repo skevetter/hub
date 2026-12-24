@@ -45,13 +45,14 @@ async function capture(page: Page, name: string) {
     ["1280", 1280, 800],
     ["390", 390, 844],
   ] as const) {
+    // Reduced motion throughout, or a capture catches a colour transition half way.
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
     await page.setViewportSize({ width, height });
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: join(SHOTS, `${name}-${label}.png`), fullPage: true });
-    // Reduced motion, or the dark capture catches the colour transition half way.
-    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    await page.emulateMedia({ colorScheme: "dark" });
     await page.screenshot({ path: join(SHOTS, `${name}-${label}-dark.png`), fullPage: true });
-    await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+    await page.emulateMedia({ colorScheme: "light" });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
 }

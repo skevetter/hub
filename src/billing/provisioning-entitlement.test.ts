@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { Database, SyncBillingPlanInput } from "../db/types.js";
 import { composeBilling, type BillingRuntime } from "./index.js";
 import type { StripeCatalogSource } from "./stripe-catalog-source.js";
@@ -56,7 +56,7 @@ function freePlan(overrides: Partial<SyncBillingPlanInput> = {}): SyncBillingPla
 
 describe("BillingRuntime.provisioningEntitlement", () => {
   it("stamps the mirrored Free plan when one is active", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     await database.syncBillingPlan(freePlan());
 
     const entitlement = await billingOver(database).provisioningEntitlement();
@@ -70,7 +70,7 @@ describe("BillingRuntime.provisioningEntitlement", () => {
   });
 
   it("falls back to a conservative floor (not unlimited) when no Free plan is mirrored", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     // A configured instance whose catalog carries only a paid plan — a misconfigured Stripe, or a
     // first boot before the Free plan synced. Provisioning must not fail open to unlimited.
     await database.syncBillingPlan(freePlan({ id: "prod_solo", slug: "solo", name: "Solo" }));
@@ -86,7 +86,7 @@ describe("BillingRuntime.provisioningEntitlement", () => {
   });
 
   it("ignores an inactive Free plan and uses the fallback", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     await database.syncBillingPlan(freePlan({ active: false }));
 
     const entitlement = await billingOver(database).provisioningEntitlement();
