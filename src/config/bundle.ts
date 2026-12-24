@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { load } from "js-yaml";
+import { loadYaml } from "./yaml.js";
 import { z } from "zod";
 import {
   compileHubConfig,
@@ -254,7 +254,7 @@ function validateWorkflowBundlePath(path: string): void {
 function parseYamlRecord(file: HubBundleFile): Record<string, unknown> {
   let parsed: unknown;
   try {
-    parsed = load(file.content);
+    parsed = loadYaml(file.content);
   } catch (error) {
     throw issue([file.path], `invalid YAML: ${yamlLocation(error)}`);
   }
