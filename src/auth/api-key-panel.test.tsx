@@ -122,7 +122,7 @@ describe("API key form", () => {
 
   it("submits the read-only timeline scope without granting dispatch", () => {
     const markup = renderFields("Timeline reader", ["runs:read"]);
-    assert.match(markup, /Read run timelines/u);
+    assert.match(markup, /Read runs/u);
     const checkbox = [...markup.matchAll(/<input\b[^>]*>/gu)].find(([element]) =>
       element.includes('value="runs:read"'),
     )?.[0];

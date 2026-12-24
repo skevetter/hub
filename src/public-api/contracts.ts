@@ -422,6 +422,81 @@ export const EnrollmentTokenSchema = z
 
 export type Problem = z.infer<typeof ProblemSchema>;
 
+const RunStatusSchema = z.enum([
+  "running",
+  "succeeded",
+  "failed",
+  "timed_out",
+  "canceled",
+  "rejected",
+]);
+const TimestampSchema = z.iso.datetime({ offset: true });
+
+export const ListRunsQuerySchema = z
+  .object({
+    trigger: z.string().min(1).max(200).optional().describe("Exact trigger name."),
+    status: RunStatusSchema.optional(),
+    since: TimestampSchema.optional().describe("Runs created at or after this time."),
+    until: TimestampSchema.optional().describe("Runs created before this time."),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    cursor: z.string().max(512).optional().describe("nextCursor from the previous page."),
+  })
+  .strict()
+  .openapi("ListRunsQuery");
+
+const runSummaryShape = {
+  id: z.uuid(),
+  trigger: z.string(),
+  provider: z.string(),
+  source: z.string(),
+  repo: z.string().nullable(),
+  status: RunStatusSchema,
+  createdAt: TimestampSchema,
+  completedAt: TimestampSchema.nullable(),
+  payloadExpiredAt: TimestampSchema.nullable().describe(
+    "When retention removed the run's prompt and outputs.",
+  ),
+};
+
+export const RunSummarySchema = z.object(runSummaryShape).strict().openapi("RunSummary");
+
+export const RunListSchema = z
+  .object({ runs: z.array(RunSummarySchema), nextCursor: z.string().nullable() })
+  .strict()
+  .openapi("RunList");
+
+export const RunStepSchema = z
+  .object({
+    id: z.string().describe("The step's id in the trigger document."),
+    ordinal: z.number().int(),
+    status: z.enum([
+      "pending",
+      "running",
+      "succeeded",
+      "skipped",
+      "failed",
+      "timed_out",
+      "canceled",
+    ]),
+    startedAt: TimestampSchema.nullable(),
+    completedAt: TimestampSchema.nullable(),
+    output: z.unknown(),
+    outputExpired: z.boolean(),
+    failureReason: z.string().nullable(),
+  })
+  .strict()
+  .openapi("RunStep");
+
+export const RunDetailSchema = z
+  .object({
+    ...runSummaryShape,
+    prompt: z.string().nullable(),
+    failureReason: z.string().nullable(),
+    steps: z.array(RunStepSchema),
+  })
+  .strict()
+  .openapi("RunDetail");
+
 export const RunStopPathSchema = z.object({ id: z.uuid() });
 export const StoppedRunSchema = z
   .object({

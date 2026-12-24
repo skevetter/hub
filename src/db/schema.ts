@@ -407,6 +407,12 @@ export const organizationTriggers = pgTable(
     activeRevisionId: uuid("active_revision_id").references(
       (): AnyPgColumn => organizationTriggerRevisions.id,
     ),
+    /**
+     * A deleted trigger keeps its row, so its past runs keep an owner. It has no active revision
+     * and a placeholder name, which frees the old one; `deletedName` is what the runs show.
+     */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedName: text("deleted_name"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

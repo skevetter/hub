@@ -52,6 +52,7 @@ import { ExecutionAuthorityRepository } from "../execution-authority/index.js";
 import { postgresStopInterrupts } from "./stop-interrupt.js";
 import { temporaryCredentialFact } from "../agent-sessions/credentials.js";
 import { ScheduleRepository } from "../triggers/schedule/index.js";
+import { deleteTrigger, listDeletedTriggers } from "./trigger-deletion.js";
 import { GitHubNotificationRepository } from "../triggers/github-notifications/index.js";
 import {
   acceptWorkflowRun,
@@ -2713,24 +2714,18 @@ class PgDatabase implements Database {
 
   async listOrganizationActivityPage(
     organizationId: string,
-    scopes: readonly ActivityRunScope[],
+    scopes: readonly ActivityRunScope[] | "all",
     request: ActivityRunPageRequest,
   ): Promise<ActivityRunPageRecord> {
     if (scopes.length === 0) return { records: [], older: null, newer: null };
-    const scopeParams: unknown[] = [
-      organizationId,
-      scopes.map(({ projectId }) => projectId),
-      scopes.map(({ triggerName }) => triggerName ?? null),
-    ];
+    const scopeParams: unknown[] = [organizationId];
+    const scopeSql = activityRunScopeSql(scopes, scopeParams);
     const scoped = `from trigger_runs runs
        join provider_event_receipts receipts
          on receipts.id = runs.provider_event_receipt_id
         and receipts.organization_id = runs.organization_id
        where runs.organization_id = $1
-         and exists (
-           select 1 from unnest($2::uuid[], $3::text[]) as scope(project_id, trigger_name)
-           where scope.project_id = runs.project_id
-             and (scope.trigger_name is null or scope.trigger_name = runs.configured_trigger_name))
+       ${scopeSql}
        ${activityRunFilterSql(request, scopeParams)}`;
     const boundary = `($${scopeParams.length + 1}::timestamptz, $${scopeParams.length + 2}::uuid)`;
     // The null ordering matches the index; both columns are not null, so it changes no row order.
@@ -3785,6 +3780,18 @@ class PgDatabase implements Database {
       : toOrganizationTriggerRevisionRecord(rows.rows[0]);
   }
 
+  async deleteOrganizationTrigger(organizationId: string, triggerId: string): Promise<void> {
+    await this.pool.transaction(async (client) => {
+      await this.locks.withTxLock(client, linearTriggerRoutesLock(organizationId));
+      await deleteTrigger(client, organizationId, triggerId);
+    });
+    ScheduleRepository.noteChange();
+  }
+
+  listDeletedOrganizationTriggers(organizationId: string) {
+    return listDeletedTriggers(this.pool, organizationId);
+  }
+
   async saveOrganizationTrigger(
     input: SaveOrganizationTriggerInput,
   ): Promise<OrganizationTriggerRecord> {
@@ -4570,7 +4577,8 @@ class PgDatabase implements Database {
   ): Promise<OrganizationRunRecord[]> {
     const rows = await query<OrganizationRunRow>(
       this.pool,
-      `select runs.id, coalesce(triggers.name, runs.configured_trigger_name) as trigger_name,
+      `select runs.id,
+              coalesce(triggers.deleted_name, triggers.name, runs.configured_trigger_name) as trigger_name,
               runs.status, receipts.provider, receipts.source, receipts.received_at, runs.payload_expired_at,
               (select case when runs.payload_expiry_state is null then executions.launch_intent -> 'agent'
                            when steps.payload_summary ->> 'provider' is not null then steps.payload_summary
@@ -5742,7 +5750,7 @@ async function upsertSavedTrigger(
   const updated = await client.query<OrganizationTriggerRow>(
     `update organization_triggers
            set name = $3, enabled = $4, format = $5, updated_at = clock_timestamp()
-           where id = $1 and organization_id = $2 returning *`,
+           where id = $1 and organization_id = $2 and deleted_at is null returning *`,
     [input.triggerId, input.organizationId, input.name, input.enabled, input.format],
   );
   if (updated.rows[0] === undefined) throw new OrganizationTriggerNotFoundError();
@@ -5984,6 +5992,19 @@ function organizationTriggerHasEventSql(comparison: string): string {
       and revision.trigger_id = t.id and ${comparison})`;
 }
 
+function activityRunScopeSql(
+  scopes: readonly ActivityRunScope[] | "all",
+  params: unknown[],
+): string {
+  if (scopes === "all") return "";
+  const projects = params.push(scopes.map(({ projectId }) => projectId));
+  const names = params.push(scopes.map(({ triggerName }) => triggerName ?? null));
+  return `and exists (
+           select 1 from unnest($${projects}::uuid[], $${names}::text[]) as scope(project_id, trigger_name)
+           where scope.project_id = runs.project_id
+             and (scope.trigger_name is null or scope.trigger_name = runs.configured_trigger_name))`;
+}
+
 function activityRunFilterSql(request: ActivityRunPageRequest, params: unknown[]): string {
   const filters: string[] = [];
   if (request.status !== undefined) {
@@ -5994,6 +6015,16 @@ function activityRunFilterSql(request: ActivityRunPageRequest, params: unknown[]
   if (request.createdSince !== undefined) {
     filters.push(
       `and runs.created_at >= $${params.push(request.createdSince.toISOString())}::timestamptz`,
+    );
+  }
+  if (request.createdBefore !== undefined) {
+    filters.push(
+      `and runs.created_at < $${params.push(request.createdBefore.toISOString())}::timestamptz`,
+    );
+  }
+  if (request.triggerNames !== undefined) {
+    filters.push(
+      `and runs.configured_trigger_name = any($${params.push([...request.triggerNames])}::text[])`,
     );
   }
   if (request.provider === "webhook") {

@@ -41,7 +41,10 @@ import {
   ValidatedConfigurationSchema,
   ValidatedTriggerSchema,
   StoppedRunSchema,
+  RunListSchema,
+  RunDetailSchema,
 } from "./contracts.js";
+import type { ListRunsResult, ReadRunResult } from "../public-operations/runs.js";
 import { publicOpenApiDocument } from "./openapi.js";
 import {
   publicOperation,
@@ -64,7 +67,9 @@ type PublicOperationResult =
   | DispatchManualRunResult
   | ReceiveWebhookResult
   | IssueEnrollmentTokenResult
-  | StopRunResult;
+  | StopRunResult
+  | ListRunsResult
+  | ReadRunResult;
 
 export interface PublicApi {
   handle(request: Request): Promise<Response>;
@@ -457,6 +462,11 @@ async function executeAuthorized(
       });
     input = parsed.data;
   }
+  if (definition.querySchema !== undefined) {
+    const parsed = readQuery(request, definition.querySchema);
+    if (!parsed.success) return invalidQuery(requestId, parsed.issues);
+    input = parsed.data;
+  }
   if (definition.requestSchema !== undefined) {
     const parsedBody = await readJson(
       request,
@@ -471,6 +481,31 @@ async function executeAuthorized(
   }
   const result = await definition.invoke(operations, access, input);
   return mapOperationResult(definition.resultMapping, requestId, result);
+}
+
+function readQuery(
+  request: Request,
+  schema: NonNullable<PublicOperationDefinition["querySchema"]>,
+) {
+  const params = new URL(request.url).searchParams;
+  const repeated = [...new Set(params.keys())].filter((key) => params.getAll(key).length > 1);
+  if (repeated.length > 0) {
+    return {
+      success: false as const,
+      issues: repeated.map((key) => ({ path: [key], message: "Give this parameter once." })),
+    };
+  }
+  const parsed = schema.safeParse(Object.fromEntries(params));
+  return parsed.success
+    ? { success: true as const, data: parsed.data }
+    : { success: false as const, issues: parsed.error.issues };
+}
+
+function invalidQuery(
+  requestId: string,
+  issues: readonly { path: readonly PropertyKey[]; message: string }[],
+): Response {
+  return validationProblem(requestId, issues, "The query has invalid parameters.");
 }
 
 function invalidOperationBody(requestId: string, tooLarge: boolean | undefined): Response {
@@ -515,6 +550,8 @@ function checkedResponse<T extends PublicOperationResult>(
 
 const operationResponses = {
   "run-stop": stopRunResponse,
+  "run-list": checkedResponse(isRunListResult, runListResponse, "invalid run list result"),
+  "run-detail": checkedResponse(isReadRunResult, runDetailResponse, "invalid run result"),
   triggers: checkedResponse(
     isTriggersResult,
     triggersResponse,
@@ -567,6 +604,37 @@ const operationResponses = {
     "invalid enrollment operation result",
   ),
 } satisfies Record<PublicOperationDefinition["resultMapping"], OperationResponse>;
+
+function runListResponse(requestId: string, result: ListRunsResult): Response {
+  switch (result.status) {
+    case "listed":
+      return success(requestId, 200, RunListSchema, {
+        runs: result.runs,
+        nextCursor: result.nextCursor,
+      });
+    case "invalid_cursor":
+      return invalidQuery(requestId, [
+        { path: ["cursor"], message: "Use the nextCursor of an earlier page." },
+      ]);
+    case "infrastructure_unavailable":
+      return infrastructureProblem(requestId);
+    default:
+      return assertNever(result);
+  }
+}
+
+function runDetailResponse(requestId: string, result: ReadRunResult): Response {
+  switch (result.status) {
+    case "found":
+      return success(requestId, 200, RunDetailSchema, result.run);
+    case "run_not_found":
+      return stopRunProblem(requestId, 404);
+    case "infrastructure_unavailable":
+      return infrastructureProblem(requestId);
+    default:
+      return assertNever(result);
+  }
+}
 
 function triggersResponse(requestId: string, result: ListTriggersResult): Response {
   return result.status === "listed"
@@ -1048,10 +1116,12 @@ const webhookResultStatus: Record<
   expected_configuration_not_current: false,
   filtered: true,
   forbidden: false,
+  found: false,
   infrastructure_unavailable: true,
   installed: false,
   invalid_bundle: false,
   invalid_configuration: false,
+  invalid_cursor: false,
   invalid_input: true,
   invalid_trigger: false,
   issued: false,
@@ -1200,9 +1270,11 @@ const stopRunProblemStatus: Record<
   expected_configuration_not_current: null,
   filtered: null,
   forbidden: 403,
+  found: null,
   installed: null,
   invalid_bundle: null,
   invalid_configuration: null,
+  invalid_cursor: null,
   invalid_input: null,
   invalid_trigger: null,
   issued: null,
@@ -1260,12 +1332,13 @@ function stopRunProblem(requestId: string, status: 403 | 404 | null | undefined)
 function validationProblem(
   requestId: string,
   issues: readonly { path: readonly PropertyKey[]; message: string }[],
+  detail = "The request body contains invalid fields.",
 ): Response {
   return problem(requestId, {
     status: 400,
     code: "invalid_request",
     title: "Invalid request",
-    detail: "The request body contains invalid fields.",
+    detail,
     issues: issues.map((issue) => ({
       path: issue.path.flatMap((part) => (typeof part === "symbol" ? [] : [part])),
       message: issue.message,
@@ -1497,6 +1570,18 @@ function isTriggerInstallationResult(
     result.status === "invalid_trigger" ||
     (result.status === "installed" && "triggerId" in result)
   );
+}
+
+function isRunListResult(result: PublicOperationResult): result is ListRunsResult {
+  return (
+    result.status === "infrastructure_unavailable" ||
+    result.status === "invalid_cursor" ||
+    (result.status === "listed" && "runs" in result)
+  );
+}
+
+function isReadRunResult(result: PublicOperationResult): result is ReadRunResult {
+  return ["found", "run_not_found", "infrastructure_unavailable"].includes(result.status);
 }
 
 function isProjectsResult(result: PublicOperationResult): result is ListProjectsResult {

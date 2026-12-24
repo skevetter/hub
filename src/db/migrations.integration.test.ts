@@ -46,6 +46,14 @@ const WORKFLOW_WORKER_LOAD_MIGRATION = "0073_workflow_worker_load";
 const DAEMON_CONNECTION_ID_MIGRATION = "0074_daemon_connection_id";
 const DAEMON_LAST_CLOSE_MIGRATION = "0075_daemon_last_close";
 const API_KEY_CREATOR_ACCESS_MIGRATION = "0076_api_key_creator_access";
+const TRIGGER_DELETION_MIGRATION = "0077_melodic_mulholland_black";
+async function journalEntry(index: number, tag: string) {
+  const entry = (await readMigrationJournal()).entries[index];
+  assert.ok(entry);
+  assert.equal(entry.tag, tag);
+  return entry;
+}
+
 const LINEAR_RUN_REPLIES_WHEN = 1795305193694;
 const migrationJournalSchema = z.object({
   entries: z.array(
@@ -139,6 +147,7 @@ describe("database migration application", () => {
           [74, DAEMON_CONNECTION_ID_MIGRATION],
           [75, DAEMON_LAST_CLOSE_MIGRATION],
           [76, API_KEY_CREATOR_ACCESS_MIGRATION],
+          [77, TRIGGER_DELETION_MIGRATION],
         ],
       );
       const baseline = (await journal()).rows;
@@ -198,6 +207,7 @@ describe("database migration application", () => {
         { hash: await migrationHash(DAEMON_CONNECTION_ID_MIGRATION) },
         { hash: await migrationHash(DAEMON_LAST_CLOSE_MIGRATION) },
         { hash: await migrationHash(API_KEY_CREATOR_ACCESS_MIGRATION) },
+        { hash: await migrationHash(TRIGGER_DELETION_MIGRATION) },
       ]);
       const [definition] = (await index(triggerIndex)).rows;
       assert.ok(definition);
@@ -297,6 +307,7 @@ describe("database migration application", () => {
       assert.equal(daemonLastClose?.tag, DAEMON_LAST_CLOSE_MIGRATION);
       const apiKeyCreatorAccess = (await readMigrationJournal()).entries[76];
       assert.equal(apiKeyCreatorAccess?.tag, API_KEY_CREATOR_ACCESS_MIGRATION);
+      const triggerDeletion = await journalEntry(77, TRIGGER_DELETION_MIGRATION);
       const upgraded = [
         ...baseline,
         {
@@ -334,6 +345,10 @@ describe("database migration application", () => {
         {
           hash: await migrationHash(API_KEY_CREATOR_ACCESS_MIGRATION),
           created_at: String(apiKeyCreatorAccess.when),
+        },
+        {
+          hash: await migrationHash(TRIGGER_DELETION_MIGRATION),
+          created_at: String(triggerDeletion.when),
         },
       ];
       await runtime.migrate();
@@ -592,7 +607,7 @@ describe("database migration application", () => {
         url,
         "select hash from drizzle.__drizzle_migrations order by id",
       );
-      assert.equal(migrated.rowCount, baseline.rows.length + 18);
+      assert.equal(migrated.rowCount, baseline.rows.length + 19);
       assert.deepEqual(migrated.rows, [
         ...baseline.rows,
         { hash: createHash("sha256").update(receiptMigration).digest("hex") },
@@ -613,6 +628,7 @@ describe("database migration application", () => {
         { hash: await migrationHash(DAEMON_CONNECTION_ID_MIGRATION) },
         { hash: await migrationHash(DAEMON_LAST_CLOSE_MIGRATION) },
         { hash: await migrationHash(API_KEY_CREATOR_ACCESS_MIGRATION) },
+        { hash: await migrationHash(TRIGGER_DELETION_MIGRATION) },
       ]);
       assert.deepEqual(
         (await poolQuery(url, "select home_checklist_completed_at from organization")).rows,
@@ -799,6 +815,7 @@ describe("database migration application", () => {
       { hash: await migrationHash(DAEMON_CONNECTION_ID_MIGRATION) },
       { hash: await migrationHash(DAEMON_LAST_CLOSE_MIGRATION) },
       { hash: await migrationHash(API_KEY_CREATOR_ACCESS_MIGRATION) },
+      { hash: await migrationHash(TRIGGER_DELETION_MIGRATION) },
     ]);
     assert.deepEqual(
       (

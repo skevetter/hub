@@ -1,3 +1,4 @@
+import type { ListRunsQuery, ListRunsResult, ReadRunResult, RunReads } from "./runs.js";
 import type { OperationAuthorization } from "../auth/api-keys.js";
 import type { StopRun, StopRunResult } from "../triggers/run-stop.js";
 import type { HubBundleFile } from "../config/bundle.js";
@@ -193,6 +194,8 @@ export type ListTriggersResult =
   | InfrastructureUnavailable;
 
 export interface PublicOperations {
+  listRuns?(authorization: PublicAuthorization, query: ListRunsQuery): Promise<ListRunsResult>;
+  getRun?(authorization: PublicAuthorization, runId: string): Promise<ReadRunResult>;
   stopRun?(
     authorization: PublicAuthorization,
     runId: string,
@@ -276,6 +279,7 @@ export interface PublicOperationRepository {
 export interface PublicOperationCapabilities {
   verifiedActorEmailRequired?: boolean;
   stopRun?: StopRun;
+  runReads?: RunReads;
   triggerForOrganization?(organizationId: string): {
     list(): Promise<readonly PublicTrigger[]>;
     validate(yaml: string): Promise<{ name: string }>;

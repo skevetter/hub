@@ -22,6 +22,8 @@ interface StreamAccess {
   kind: "apiKey" | "cliCredential" | "session";
   /** A browser member who cannot manage triggers gets events without free-text failures. */
   forMember: boolean;
+  /** An API key restricted to some triggers. Null or absent reads every trigger's runs. */
+  allowedTriggers?: readonly string[] | null | undefined;
   reauthorize(): Promise<boolean>;
 }
 
@@ -108,7 +110,7 @@ export class RunStream {
     try {
       const access = await this.authorize(request);
       if (typeof access === "string") return this.failure(requestId, access);
-      const prepared = await this.prepare(request, runId, access.organizationId, infrastructure);
+      const prepared = await this.prepare(request, runId, access, infrastructure);
       if (typeof prepared === "string") return this.failure(requestId, prepared);
       if (this.closing) return this.failure(requestId, "shutting_down");
       return this.open({ request, requestId, access, prepared, infrastructure });
@@ -130,13 +132,13 @@ export class RunStream {
   private async prepare(
     request: Request,
     runId: string,
-    organizationId: string,
+    { organizationId, allowedTriggers }: StreamAccess,
     { database, reconciler }: StreamInfrastructure,
   ): Promise<PreparedStream | keyof typeof errors> {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(runId))
       return "run_not_found";
     const run = await database.findTriggerRunForOrganization(organizationId, runId);
-    if (!isAcceptedRun(run)) return "run_not_found";
+    if (!isAcceptedRun(run) || !isAllowedRun(run, allowedTriggers)) return "run_not_found";
     let state = await database.readRunTimelineState(organizationId, run.id);
     const expired = () => this.timelineExpired(run, state);
     if (expired()) return "timeline_expired";
@@ -307,6 +309,13 @@ function isAcceptedRun(
   run: Awaited<ReturnType<Database["findTriggerRunForOrganization"]>>,
 ): run is AcceptedTriggerRunRecord {
   return run?.outcome === "accepted";
+}
+
+function isAllowedRun(
+  run: AcceptedTriggerRunRecord,
+  allowedTriggers: StreamAccess["allowedTriggers"],
+): boolean {
+  return allowedTriggers?.includes(run.configuredTriggerName) ?? true;
 }
 
 function shouldReconcile(run: AcceptedTriggerRunRecord, state: StreamContext["state"]): boolean {

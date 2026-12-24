@@ -484,6 +484,12 @@ export interface OrganizationTriggerRecord {
   updatedAt: Date;
 }
 
+/** What is left of a deleted trigger: enough to name its past runs. */
+export type DeletedOrganizationTriggerRecord = Pick<
+  OrganizationTriggerRecord,
+  "id" | "organizationId" | "name" | "runtimeProjectId"
+>;
+
 export interface OrganizationTriggerRevisionRecord {
   id: string;
   triggerId: string;
@@ -970,6 +976,9 @@ export interface ActivityRunPageRequest {
   status?: RunStatusFilter;
   provider?: ListProvider;
   createdSince?: Date;
+  createdBefore?: Date;
+  /** Keeps only runs of triggers with one of these names. An empty list matches nothing. */
+  triggerNames?: readonly string[];
   /** `before` reads older than the key, `after` reads newer. No position reads the newest page. */
   position?: { direction: "before" | "after"; key: ActivityRunKey };
 }
@@ -1522,7 +1531,7 @@ export interface Database
   ): Promise<ProjectActivityRunListRecord[]>;
   listOrganizationActivityPage(
     organizationId: string,
-    scopes: readonly ActivityRunScope[],
+    scopes: readonly ActivityRunScope[] | "all",
     request: ActivityRunPageRequest,
   ): Promise<ActivityRunPageRecord>;
   findProjectActivityRun(
@@ -1947,6 +1956,10 @@ export interface Database
     triggerId: string,
   ): Promise<OrganizationTriggerRevisionRecord | undefined>;
   saveOrganizationTrigger(input: SaveOrganizationTriggerInput): Promise<OrganizationTriggerRecord>;
+  deleteOrganizationTrigger(organizationId: string, triggerId: string): Promise<void>;
+  listDeletedOrganizationTriggers(
+    organizationId: string,
+  ): Promise<DeletedOrganizationTriggerRecord[]>;
   listProjectsForOrganization(organizationId: string): Promise<ProjectRecord[]>;
   findProjectForOrganization(
     organizationId: string,

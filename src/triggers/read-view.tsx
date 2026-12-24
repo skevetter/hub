@@ -14,6 +14,7 @@ import { Button } from "../components/ui/button.js";
 import { useCrumbLabel } from "../navigation/crumb-label-context.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { triggerEventClause } from "./configuration/describe.js";
+import { DeleteTriggerButton, useDeleteTrigger } from "./delete-trigger.js";
 import { dropManagerQueries, resetManagerQueries } from "./editor-query.js";
 import { runManualTrigger, triggerReadSnapshot, type TriggerSnapshot } from "./functions.js";
 import { TRIGGER_PROVIDER_LABELS } from "./list-providers.js";
@@ -172,6 +173,7 @@ function TriggerReadHeader({
 }) {
   const search =
     useLocation({ select: ({ state: history }) => history.triggerListSearch }) ?? NO_EDITOR_SEARCH;
+  const remover = useDeleteTrigger(scope);
   return (
     <div>
       <PageHeader title={title} description={description} status={state}>
@@ -188,7 +190,16 @@ function TriggerReadHeader({
             </Link>
           </Button>
         ) : null}
+        {canManage ? <DeleteTriggerButton name={title} runner={remover} /> : null}
       </PageHeader>
+      {remover.failure ? (
+        <FailureAlert
+          page
+          title="Trigger not deleted"
+          error={remover.failure}
+          fallback="Hub couldn't delete this trigger."
+        />
+      ) : null}
       <div className="max-md:hidden">
         <RunStatus scope={scope} run={runner.run} reason={reason} id="run-reason-desktop" />
       </div>

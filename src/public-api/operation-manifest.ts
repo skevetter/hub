@@ -33,7 +33,11 @@ import {
   ValidatedTriggerSchema,
   RunStopPathSchema,
   StoppedRunSchema,
+  ListRunsQuerySchema,
+  RunListSchema,
+  RunDetailSchema,
 } from "./contracts.js";
+import type { ListRunsResult, ReadRunResult } from "../public-operations/runs.js";
 
 export type PublicOperationId =
   | "listTriggers"
@@ -46,6 +50,8 @@ export type PublicOperationId =
   | "installConfiguration"
   | "dispatchManualRun"
   | "stopRun"
+  | "listRuns"
+  | "getRun"
   | "receiveWebhook"
   | "receiveGitHubWebhook"
   | "issueEnrollmentToken";
@@ -56,6 +62,7 @@ export interface PublicOperationDefinition {
   path: string;
   scope: OperationScope;
   pathSchema?: typeof RunStopPathSchema;
+  querySchema?: typeof ListRunsQuerySchema;
   requestSchema?:
     | typeof InstallConfigurationRequestSchema
     | typeof DispatchManualRunRequestSchema
@@ -72,7 +79,9 @@ export interface PublicOperationDefinition {
     | typeof DispatchedManualRunSchema
     | typeof EnrollmentTokenSchema
     | typeof ReceivedWebhookSchema
-    | typeof StoppedRunSchema;
+    | typeof StoppedRunSchema
+    | typeof RunListSchema
+    | typeof RunDetailSchema;
   successStatus: 200 | 201 | 202;
   webhook?: "bearer" | "github_sha256";
   resultMapping:
@@ -86,6 +95,8 @@ export interface PublicOperationDefinition {
     | "configuration"
     | "manual-run"
     | "run-stop"
+    | "run-list"
+    | "run-detail"
     | "webhook"
     | "enrollment-token";
   summary: string;
@@ -109,6 +120,8 @@ export interface PublicOperationDefinition {
     | ReceiveWebhookResult
     | IssueEnrollmentTokenResult
     | StopRunResult
+    | ListRunsResult
+    | ReadRunResult
     | { status: "infrastructure_unavailable" }
   >;
 }
@@ -414,6 +427,57 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
     },
     invoke: (operations, authorization, input) =>
       operations.stopRun?.(authorization, RunStopPathSchema.parse(input).id) ??
+      Promise.resolve({ status: "infrastructure_unavailable" }),
+  },
+  {
+    id: "listRuns",
+    method: "get",
+    path: "/api/v1/runs",
+    querySchema: ListRunsQuerySchema,
+    scope: "runs:read",
+    successSchema: RunListSchema,
+    successStatus: 200,
+    resultMapping: "run-list",
+    summary: "List runs",
+    description:
+      "Lists the organization's runs newest first. Pass nextCursor back as cursor, with the same filters, to read older runs. A key restricted to some triggers sees only their runs.",
+    tag: "Runs",
+    responses: {
+      200: "One page of runs.",
+      400: "A query parameter or the cursor is invalid.",
+      401: "The bearer credential is missing, malformed, or revoked.",
+      403: "The bearer credential lacks runs:read.",
+      500: "The operation failed unexpectedly.",
+      503: "Hub authentication or storage is unavailable.",
+    },
+    invoke: (operations, authorization, input) =>
+      operations.listRuns?.(authorization, ListRunsQuerySchema.parse(input)) ??
+      Promise.resolve({ status: "infrastructure_unavailable" }),
+  },
+  {
+    id: "getRun",
+    method: "get",
+    path: "/api/v1/runs/{id}",
+    pathSchema: RunStopPathSchema,
+    scope: "runs:read",
+    successSchema: RunDetailSchema,
+    successStatus: 200,
+    resultMapping: "run-detail",
+    summary: "Read a run",
+    description:
+      "Returns one run with its steps and their outputs. Prompt and outputs are null once retention has removed them.",
+    tag: "Runs",
+    responses: {
+      200: "The run.",
+      400: "The run ID is invalid.",
+      401: "The bearer credential is missing, malformed, or revoked.",
+      403: "The bearer credential lacks runs:read.",
+      404: "No run with that ID is readable by this credential.",
+      500: "The operation failed unexpectedly.",
+      503: "Hub authentication or storage is unavailable.",
+    },
+    invoke: (operations, authorization, input) =>
+      operations.getRun?.(authorization, RunStopPathSchema.parse(input).id) ??
       Promise.resolve({ status: "infrastructure_unavailable" }),
   },
   {

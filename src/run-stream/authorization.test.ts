@@ -155,6 +155,27 @@ for (const backend of ["embedded", "pooled"] as const) {
       assert.equal((await service.handle(streamRequest(run.id, cli.token), run.id)).status, 401);
     });
 
+    it("streams only allowed triggers' runs to a restricted key", async () => {
+      const { apiKeys } = harness;
+      assert.ok(apiKeys);
+      const run = await harness.createRun();
+      for (const [allowed, status] of [
+        ["stream", 200],
+        ["deploy", 404],
+      ] as const) {
+        const key = await apiKeys.create({
+          organizationId: ORGANIZATION,
+          createdByUserId: "stream-owner",
+          name: `only ${allowed}`,
+          scopes: ["runs:read"],
+          identity: { actor: "reader", allowedTriggers: [allowed] },
+        });
+        const response = await stream().handle(streamRequest(run.id, key.secret), run.id);
+        assert.equal(response.status, status, allowed);
+        await response.body?.cancel();
+      }
+    });
+
     it.each(["removed", "demoted"])(
       "refuses a CLI owner who is %s before initial authorization",
       async (mode) => {

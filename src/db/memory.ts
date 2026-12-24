@@ -5408,9 +5408,10 @@ class MemoryDatabase implements Database {
 
   async listOrganizationActivityPage(
     organizationId: string,
-    scopes: readonly ActivityRunScope[],
+    scopes: readonly ActivityRunScope[] | "all",
     request: ActivityRunPageRequest,
   ): Promise<ActivityRunPageRecord> {
+    if (scopes === "all") throw new Error("organization-wide run pages need a real database");
     const { createdSince, provider, status } = request;
     const statuses = status === undefined ? undefined : runStatusesFor(status);
     const records = [...this.triggerRuns.values()]
@@ -6335,6 +6336,14 @@ class MemoryDatabase implements Database {
           revision.triggerId === triggerId && revision.sourceKind === "project_migration",
       )
       .sort((left, right) => left.version - right.version)[0];
+  }
+
+  deleteOrganizationTrigger(): Promise<never> {
+    return Promise.reject(new Error("Trigger deletion needs a real database."));
+  }
+
+  listDeletedOrganizationTriggers(): Promise<never[]> {
+    return Promise.resolve([]);
   }
 
   async saveOrganizationTrigger(
