@@ -1,6 +1,8 @@
+import { Navigate } from "@tanstack/react-router";
+import { parseExecutionLinkId } from "../agent-executions/link.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { accountState } from "./functions.js";
 import { DaemonHandoffEntry } from "../daemons/handoff.js";
 import { AccountEntry, InvitationEntry, OrganizationGate } from "./account-entry.js";
@@ -53,7 +55,7 @@ function AccountApplication() {
   }
   if (account.status === "success") {
     if (failure !== null) setFailure(null);
-    return <ResolvedAccount state={account.data} />;
+    return <ResolvedAccount state={account.data} search={search} />;
   }
   if (failure === null) return <PendingEntry />;
   return <FailedAccount message={failure} retrying={account.isFetching} onRetry={retry} />;
@@ -73,7 +75,13 @@ function PendingEntry() {
   return useFramedRoute() ? <ShellFrameSkeleton /> : <LoadingEntry />;
 }
 
-function ResolvedAccount({ state }: { state: AccountState }) {
+function ResolvedAccount({
+  state,
+  search,
+}: {
+  state: AccountState;
+  search: URLSearchParams | undefined;
+}) {
   // App onboarding is complete on the server before the tab-only handoff starts.
   const [handoff, setHandoff] = useState(false);
   const enterHandoff = useCallback(() => setHandoff(true), []);
@@ -91,6 +99,8 @@ function ResolvedAccount({ state }: { state: AccountState }) {
   if (state.status === "instanceSetupRequired") return <InstanceSetupEntry />;
   if (state.status === "passwordChangeRequired")
     return <PasswordChangeEntry account={state.account} />;
+  const execution = resumeExecution(state, search);
+  if (execution !== undefined) return execution;
   if (state.status === "appSetupRequired") {
     return <AppSetupEntry organizationId={state.organization.id} onLeft={enterHandoff} />;
   }
@@ -111,6 +121,18 @@ function OrganizationEntry({
   }
   if (state.status === "organizationRequired") return <OrganizationGate account={state} />;
   return <DashboardShell account={state} />;
+}
+
+function resumeExecution(state: AccountState, search: URLSearchParams | undefined) {
+  if (state.status === "signedOut" || search === undefined) return undefined;
+  const id = parseExecutionLinkId(search.get("openExecution"));
+  if (id === undefined) return undefined;
+  return <ResumeExecution id={id} />;
+}
+
+function ResumeExecution({ id }: { id: string }) {
+  const params = useMemo(() => ({ executionId: id }), [id]);
+  return <Navigate to="/open/executions/$executionId" params={params} reloadDocument replace />;
 }
 
 type AuthCallback =

@@ -1,3 +1,4 @@
+import { executionLinkUrl } from "../agent-executions/link.js";
 import type { ErrorObject } from "ajv";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -20,6 +21,7 @@ import type { FinishCallRegistry } from "./finish-calls.js";
 import {
   executionToolDefinitions,
   finishExecutionToolName,
+  replyOutputTool,
   type MaterializedOutputCapability,
   type OutputExecutorRegistry,
   type OutputToolSchema,
@@ -34,6 +36,7 @@ export interface ExecutionCapabilityServer {
 
 interface ExecutionCapabilityOptions {
   completionTokenSecret?: string;
+  publicBaseUrl?: string;
   database: Database;
   outputs: OutputExecutorRegistry;
   completeExecution(input: {
@@ -432,6 +435,7 @@ async function executeOutputCall({
     await options.outputs.execute({
       agentExecutionId: execution.id,
       attemptId: attempt.id,
+      ...replyLink(options, execution, toolName),
       toolType: output.declaration.type,
       args,
       outputContext: execution.outputContext,
@@ -469,6 +473,17 @@ async function executeOutputCall({
       ),
     );
   }
+}
+
+/** A reply carries a link back to the session that wrote it, once there is an agent to open. */
+function replyLink(
+  options: ExecutionCapabilityOptions,
+  execution: AgentExecutionRecord,
+  toolName: string,
+): { openInPaseoUrl?: string } {
+  if (toolName !== replyOutputTool.name) return {};
+  const url = executionLinkUrl(options.publicBaseUrl, execution);
+  return url === undefined ? {} : { openInPaseoUrl: url };
 }
 
 function outputLimitFailure(execution: AgentExecutionRecord, output: MaterializedOutputCapability) {
