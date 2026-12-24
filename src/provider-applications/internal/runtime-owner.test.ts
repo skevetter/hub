@@ -141,6 +141,7 @@ describe("dynamic provider runtime", () => {
     "github.pull_request_review",
     "github.pull_request_review_comment",
     "github.push",
+    "github.workflow_run",
   ] as const)("publishes raw source %s through the activated GitHub runtime", async (eventName) => {
     const runtime = new DynamicProviderRuntime({
       database: createMemoryDatabase(),
