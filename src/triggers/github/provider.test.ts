@@ -7,6 +7,7 @@ import { createActiveProjectConfiguration } from "../../test-utils/project-confi
 import { createDurableWorkflowHandler } from "../../workflows/engine.js";
 import type { GitHubReactionClient } from "./provider.js";
 import { createGitHubReactionClient, createGitHubTriggerProvider } from "./provider.js";
+import type { GitHubWorkflowRunClient } from "./workflow-run.js";
 import type { NormalizedGitHubEvent } from "../../auth/github-events.js";
 import type { GitHubAuth } from "../../auth/github.js";
 import { isAcceptedTriggerProviderMatch } from "../index.js";
@@ -728,6 +729,111 @@ describe("GitHub Phase 1 trigger provider", () => {
       );
     },
   );
+});
+
+function workflowRunConfiguration(): ReturnType<typeof githubConfiguration> {
+  const base = githubConfiguration();
+  const [trigger] = base.triggers;
+  assert.ok(trigger);
+  return {
+    ...base,
+    triggers: [
+      {
+        ...trigger,
+        on: "github.workflow_run_completed",
+        filters: Object.assign(
+          { repo: "boudra/faro", contains: "", from_users: ["boudra"] },
+          {
+            conclusions: ["failure"],
+          },
+        ),
+      },
+    ],
+  };
+}
+
+function workflowRunEvent(): NormalizedGitHubEvent {
+  return {
+    id: "github-delivery-ci",
+    type: "workflow_run",
+    repo: "boudra/faro",
+    repositoryId: 7,
+    installationId: 42,
+    createdAt: "2026-05-19T00:00:00.000Z",
+    payload: {
+      action: "completed",
+      sender: { login: "boudra" },
+      workflow_run: {
+        id: 10,
+        name: "CI",
+        workflow_id: 20,
+        run_number: 7,
+        run_attempt: 1,
+        event: "pull_request",
+        conclusion: "failure",
+        head_branch: "fix",
+        head_sha: "abc123",
+        html_url: "https://github.com/boudra/faro/actions/runs/10",
+        head_repository: { id: 7 },
+        pull_requests: [{ number: 211 }],
+      },
+    },
+  };
+}
+
+describe("GitHub workflow run triggers", () => {
+  async function matchWith(client: GitHubWorkflowRunClient) {
+    const { project, revision, store } = await activeConfiguration(workflowRunConfiguration());
+    const provider = createGitHubTriggerProvider({
+      configurationStoreForProject: () => store,
+      reactions: new TestReactions(),
+      workflowRuns: client,
+    });
+    return provider.match(external(project.id, revision.id, workflowRunEvent()));
+  }
+
+  it("starts a run with the branch, commit and failing jobs in context", async () => {
+    const job = { name: "test", conclusion: "failure", url: null, failed_steps: ["vitest"] };
+    const result = await matchWith({
+      countConsecutiveFailures: async () => 1,
+      listFailedJobs: async () => [job],
+    });
+    if (typeof result === "string") throw new Error(result);
+    const [match] = result;
+    assert.ok(match);
+    assert.equal(match.conversation?.label, "boudra/faro#211");
+    assert.deepEqual(match.triggerContext.event.github.workflow_run, {
+      id: 10,
+      name: "CI",
+      attempt: 1,
+      event: "pull_request",
+      conclusion: "failure",
+      branch: "fix",
+      head_sha: "abc123",
+      url: "https://github.com/boudra/faro/actions/runs/10",
+      consecutive_failures: 1,
+      failed_jobs: [job],
+    });
+  });
+
+  it("starts nothing once a branch has failed too many times in a row", async () => {
+    const result = await matchWith({
+      countConsecutiveFailures: async () => 4,
+      listFailedJobs: async () => [],
+    });
+    assert.equal(result, "trigger_filters_rejected");
+  });
+
+  it("starts nothing when the App cannot read Actions", async () => {
+    const denied = Object.assign(new Error("Resource not accessible by integration"), {
+      status: 403,
+    });
+    const result = await matchWith({
+      countConsecutiveFailures: () => Promise.reject(denied),
+      listFailedJobs: async () => [],
+    });
+    assert.equal(result, "configuration_unavailable");
+  });
 });
 
 function createProvider(
