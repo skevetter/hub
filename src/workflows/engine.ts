@@ -58,6 +58,7 @@ import type {
 } from "../triggers/index.js";
 import type { ProviderEventDropReasonCode } from "../triggers/drop-reason.js";
 import { logProviderEventRouting } from "../triggers/audit.js";
+import { ReactionQueue } from "./reaction-queue.js";
 import { asTriggerContextValue, isAcceptedTriggerProviderMatch } from "../triggers/index.js";
 import {
   ExpressionEvaluationError,
@@ -191,6 +192,7 @@ export class DurableWorkflowEngine {
   private readonly now: () => Date;
   private readonly scripts: ScriptStepRuntime | undefined;
   private readonly background = new Set<Promise<void>>();
+  private readonly reactions = new ReactionQueue();
   private workerTimer: NodeJS.Timeout | undefined;
   private processing: Promise<void> | undefined;
   private processingFull = false;
@@ -1268,16 +1270,7 @@ export class DurableWorkflowEngine {
 
   private async deliverWorkflowRunAccepted(run: AcceptedTriggerRunRecord): Promise<void> {
     const callback = this.options.onWorkflowRunAccepted;
-    if (callback === undefined || this.options.database === null) return;
-    try {
-      const result = await callback(run);
-      await this.options.database.setWorkflowRunReactionState(
-        run.id,
-        result === undefined ? run.reactionState : result,
-      );
-    } catch (error: unknown) {
-      this.report(error, "workflow.reaction.accepted", { triggerRunId: run.id });
-    }
+    if (callback !== undefined) await this.deliverRunReaction(run.id, "accepted", callback);
   }
 
   private async deliverWorkflowRunStarted(run: AcceptedTriggerRunRecord): Promise<void> {
@@ -1290,16 +1283,35 @@ export class DurableWorkflowEngine {
       this.report(error, "run.timeline.capture", { triggerRunId: run.id });
     }
     const callback = this.options.onWorkflowRunStarted;
-    if (callback === undefined || this.options.database === null) return;
-    try {
-      const result = await callback(run);
-      await this.options.database.setWorkflowRunReactionState(
-        run.id,
-        result === undefined ? run.reactionState : result,
-      );
-    } catch (error: unknown) {
-      this.report(error, "workflow.reaction.started", { triggerRunId: run.id });
-    }
+    if (callback !== undefined) await this.deliverRunReaction(run.id, "started", callback);
+  }
+
+  /**
+   * The worker can start a step while the run's acceptance is still being announced, so updates for
+   * one run are queued and each reads the run as the one before it left it.
+   */
+  private async deliverRunReaction(
+    triggerRunId: string,
+    phase: "accepted" | "started",
+    callback: (run: AcceptedTriggerRunRecord) => Promise<JsonValue | null | void>,
+  ): Promise<void> {
+    const database = this.options.database;
+    if (database === null) return;
+    await this.reactions.run(triggerRunId, async () => {
+      try {
+        const run = await database.findTriggerRunById(triggerRunId);
+        if (run?.outcome !== "accepted" || run.status !== "running") return;
+        // A run that already started must not be announced as merely accepted.
+        if (phase === "accepted" && run.reactionState !== null) return;
+        const result = await callback(run);
+        await database.setWorkflowRunReactionState(
+          run.id,
+          result === undefined ? run.reactionState : result,
+        );
+      } catch (error: unknown) {
+        this.report(error, `workflow.reaction.${phase}`, { triggerRunId });
+      }
+    });
   }
 
   private kickTerminalNotificationRecovery(): void {
@@ -1431,10 +1443,12 @@ export class DurableWorkflowEngine {
     const generation = run.terminalNotificationGeneration;
     try {
       let reactionState: JsonValue | void;
+      let current = run;
       try {
+        current = await this.afterAnnouncements(database, run);
         const owns = await database.ownsWorkflowRunTerminalNotification(run.id, generation);
         if (!owns || lease.lost) return;
-        reactionState = await this.options.onWorkflowRunTerminal?.(run);
+        reactionState = await this.options.onWorkflowRunTerminal?.(current);
       } finally {
         lease.stop();
       }
@@ -1445,12 +1459,22 @@ export class DurableWorkflowEngine {
         run.id,
         generation,
         this.now(),
-        reactionState === undefined ? terminalReactionState(run) : reactionState,
+        reactionState === undefined ? terminalReactionState(current) : reactionState,
       );
     } catch (error) {
       await lease.pendingRenewal;
       if (!lease.lost) await this.settleFailedTerminalNotification(database, run, error);
     }
+  }
+
+  /** Cleanup waits for an announcement still in flight, then removes what it added. */
+  private async afterAnnouncements(
+    database: Database,
+    run: ClaimedTerminalNotification,
+  ): Promise<ClaimedTerminalNotification> {
+    await this.reactions.settled(run.id);
+    const latest = await database.findTriggerRunById(run.id);
+    return latest?.outcome === "accepted" ? { ...run, reactionState: latest.reactionState } : run;
   }
 
   private async settleFailedTerminalNotification(
