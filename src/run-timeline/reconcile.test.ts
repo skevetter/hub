@@ -337,7 +337,6 @@ describe.each(backends)("timeline reconciliation (%s)", (_name, open) => {
         background: true,
         triggerContext: {},
         outputContext: {},
-        hubConfig: {},
       });
       const execution = await database.insertAgentExecution({
         organizationId: ORGANIZATION,

@@ -78,7 +78,6 @@ async function fixture(
       triggerContext: {},
       outputContext: { arrival: executionId },
       configurationRevisionId: randomUUID(),
-      hubConfig: {},
       ...(key === false ? {} : { continuation: { key, compatibility: { target } } }),
       ...overrides,
     };

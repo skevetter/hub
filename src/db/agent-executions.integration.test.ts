@@ -1543,7 +1543,6 @@ function launchIntent(
     triggerContext: { provider: "slack" },
     outputContext: {},
     configurationRevisionId,
-    hubConfig: {},
   };
 }
 
