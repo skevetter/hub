@@ -37,6 +37,7 @@ import {
   validateGitHubAuthority,
   type CompiledGitHubAuthority,
 } from "./github-authority.js";
+import { WORKFLOW_CONCLUSIONS } from "../triggers/github/workflow-conclusions.js";
 import { validateConnectionTemplate } from "./connection-template.js";
 
 const IDENTIFIER = /^[a-z][a-z0-9_-]*$/u;
@@ -107,6 +108,12 @@ const AuthoredTriggerFilterSchema = z
     repo: z.string().min(1).optional(),
     /** GitHub notification reason, such as `mention` or `review_requested`. */
     reason: z.string().min(1).optional(),
+    /** GitHub workflow run results which may start a run. */
+    conclusions: z.array(z.enum(WORKFLOW_CONCLUSIONS)).min(1).optional(),
+    branches: z.array(z.string().min(1)).min(1).optional(),
+    workflows: z.array(z.string().min(1)).min(1).optional(),
+    /** Stops a branch that keeps failing from starting run after run. */
+    max_consecutive_failures: z.number().int().positive().max(50).optional(),
     guild: z.string().min(1).optional(),
     workspace: z.string().min(1).optional(),
     /** A Linear project UUID. It is deliberately a string so imported Linear IDs work verbatim. */
@@ -654,6 +661,14 @@ function validateLinearAudiences(triggers: readonly CompiledTrigger[]): void {
   }
 }
 
+function requireWorkflowConclusions(trigger: AuthoredTrigger): void {
+  if (trigger.on !== "github.workflow_run_completed" || trigger.filters?.conclusions) return;
+  throw new HubConfigurationCompilationError(
+    ["triggers", trigger.name, "filters", "conclusions"],
+    "github.workflow_run_completed needs filters.conclusions, for example [failure].",
+  );
+}
+
 function compileTrigger(
   trigger: AuthoredTrigger,
   options: TriggerCompilationOptions,
@@ -674,6 +689,7 @@ function compileTrigger(
     if (error !== undefined)
       throw new HubConfigurationCompilationError([...triggerPath, "reply_message"], error);
   }
+  requireWorkflowConclusions(trigger);
   const inputs = compileAt([...triggerPath, "inputs"], () => compileInputs(trigger));
   compileAt([...triggerPath, "filters"], () => validateInputFilters(trigger, inputs));
   compileAt([...triggerPath, "steps"], () =>

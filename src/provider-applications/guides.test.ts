@@ -233,6 +233,7 @@ test("GitHub renders permissions as a mapping and events as a list, never as pro
     { name: "Contents", access: "Read and write" },
     { name: "Issues", access: "Read and write" },
     { name: "Pull requests", access: "Read and write" },
+    { name: "Actions", access: "Read-only" },
     { name: "Metadata", access: "Read-only" },
     { name: "Members", access: "Read-only" },
   ]);
@@ -245,6 +246,7 @@ test("GitHub renders permissions as a mapping and events as a list, never as pro
       "Pull request review",
       "Pull request review comment",
       "Push",
+      "Workflow run",
     ],
   );
   const prose = steps.map(stepText).join(" ");
