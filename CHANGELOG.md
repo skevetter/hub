@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Saving a trigger checks its model against the daemon's catalog for the trigger's working directory, so a model configured only for that project is no longer rejected.
+
 ### Added
 
 - A Slack-triggered agent's context says where the mention was posted and lists the files sent with it, under `slack.trigger_message`.
