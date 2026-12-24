@@ -38,6 +38,7 @@ const EVENTS: Readonly<Record<string, string>> = {
   "github.pull_request_review": "a GitHub pull request review event arrives",
   "github.pull_request_review_comment": "a GitHub review comment event arrives",
   "github.push": "GitHub receives a push",
+  "github.workflow_run_completed": "a GitHub Actions workflow finishes",
   "linear.issue_assigned": "a Linear issue is assigned or delegated to the Hub app",
   "linear.issue_entered_scope": "a Linear issue enters the configured scope",
   "linear.comment_created": "a comment is added to a Linear issue",
@@ -230,6 +231,9 @@ function describeQualifier(
 ): string | undefined {
   if (value === undefined || value === "") return undefined;
   const name = label.toLowerCase();
+  if (key === "max_consecutive_failures") {
+    return `up to ${JSON.stringify(value)} failures in a row per branch`;
+  }
   if (typeof value === "string") {
     return describeTextQualifier({ key, name, value, prefixCommand });
   }

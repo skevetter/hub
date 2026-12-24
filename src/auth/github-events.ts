@@ -70,6 +70,7 @@ export function readGitHubTriggerUrl(payload: unknown): string | undefined {
     readNestedString(payload, "review", "html_url") ??
     readNestedString(payload, "issue", "html_url") ??
     readNestedString(payload, "pull_request", "html_url") ??
+    readNestedString(payload, "workflow_run", "html_url") ??
     readString(payload, "compare") ??
     readNestedString(payload, "repository", "html_url")
   );

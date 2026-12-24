@@ -1,3 +1,4 @@
+import { WORKFLOW_CONCLUSIONS } from "../github/workflow-conclusions.js";
 import { RecurrenceSchema } from "../schedule/recurrence.js";
 import { z } from "zod";
 import { ContinuationSchema } from "../continuation.js";
@@ -50,6 +51,12 @@ export const TriggerFilterSchema = z
     labels: z.array(z.string().min(1)).min(1).optional(),
     repo: z.string().min(1).optional(),
     reason: z.string().min(1).optional(),
+    /** GitHub workflow run results which may start a run. */
+    conclusions: z.array(z.enum(WORKFLOW_CONCLUSIONS)).min(1).optional(),
+    branches: z.array(z.string().min(1)).min(1).optional(),
+    workflows: z.array(z.string().min(1)).min(1).optional(),
+    /** Stops a branch that keeps failing from starting run after run. */
+    max_consecutive_failures: z.number().int().positive().max(50).optional(),
     guild: z.string().min(1).optional(),
     workspace: z.string().min(1).optional(),
     project: z.string().min(1).optional(),

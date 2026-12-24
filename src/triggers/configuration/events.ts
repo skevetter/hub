@@ -62,6 +62,10 @@ export type QualifierKey =
   | "exclude_labels"
   | "repo"
   | "reason"
+  | "conclusions"
+  | "branches"
+  | "workflows"
+  | "max_consecutive_failures"
   | "project"
   | "states"
   | "assignees"
@@ -77,7 +81,7 @@ export type QualifierValues = Partial<Record<QualifierKey, string>>;
 
 export interface QualifierDefinition {
   key: QualifierKey;
-  kind: "text" | "list" | "inputs";
+  kind: "text" | "list" | "inputs" | "count";
   label: string;
   description: string;
   required: boolean;
@@ -247,6 +251,33 @@ const EVENTS = {
   "github.pull_request": github("GitHub pull request webhook", "Pull request text", "optional"),
   "github.pull_request_review": github("GitHub pull request review webhook", "Review"),
   "github.pull_request_review_comment": github("GitHub review comment webhook", "Comment"),
+  "github.workflow_run_completed": event(
+    "github",
+    "GitHub Actions workflow finished",
+    [
+      REPO,
+      {
+        ...list(
+          "conclusions",
+          "Results",
+          "GitHub results such as failure, timed_out, startup_failure or success.",
+        ),
+        required: true,
+      },
+      list("branches", "Branches", "Exact branch names. Any listed branch can match."),
+      list("workflows", "Workflow names", "Exact workflow names. Any listed one can match."),
+      {
+        key: "max_consecutive_failures",
+        kind: "count",
+        label: "Failures in a row",
+        description:
+          "Stop starting runs once a branch fails this many times running. Blank means 3.",
+        required: false,
+      },
+      INPUTS,
+    ],
+    { audience: "wildcard", receiptSource: "github.workflow_run" },
+  ),
   "github.push": event("github", "GitHub push", [REPO, INPUTS], { audience: "wildcard" }),
   "linear.issue_entered_scope": linear("Linear issue entered scope", "scope"),
   "linear.issue_assigned": linear("Linear issue assigned", "assignment"),

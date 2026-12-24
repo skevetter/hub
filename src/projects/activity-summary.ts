@@ -1,3 +1,4 @@
+import { WorkflowRunPayloadSchema } from "../triggers/github/workflow-run.js";
 import { z } from "zod";
 import { reportFailure } from "../failures/index.js";
 import {
@@ -75,6 +76,7 @@ const GITHUB_EVENT_SUMMARIES: Record<string, (payload: unknown) => GitHubHeadlin
   pull_request_review: summarizePullRequestReview,
   pull_request_review_comment: summarizePullRequestReviewComment,
   push: summarizePush,
+  workflow_run: summarizeWorkflowRun,
 };
 
 function summarizeGitHub(payload: unknown): TriggerSummary {
@@ -173,6 +175,15 @@ function summarizePush(payload: unknown): GitHubHeadline {
   return {
     headline: `Push to ${branch}${count > 0 ? ` (${String(count)} commit${count === 1 ? "" : "s"})` : ""}`,
     actor: body.sender?.login ?? null,
+  };
+}
+
+function summarizeWorkflowRun(payload: unknown): GitHubHeadline {
+  const { workflow_run: run, sender } = WorkflowRunPayloadSchema.parse(payload);
+  const branch = run.head_branch === null ? "" : ` on ${run.head_branch}`;
+  return {
+    headline: `${run.name} ${run.conclusion.replaceAll("_", " ")}${branch}`,
+    actor: sender?.login ?? null,
   };
 }
 

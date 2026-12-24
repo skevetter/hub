@@ -14,6 +14,7 @@ const PROGRESS_DESTINATION_EVENTS: ReadonlySet<string> = new Set([
   "github.pull_request_comment_created",
   "github.issue_label_added",
   "github.pull_request_label_added",
+  "github.workflow_run_completed",
   "github.notification",
   "slack.mention",
   "linear.issue_entered_scope",
