@@ -10,7 +10,8 @@ import type { AlertDelivery, AlertStore } from "./store.js";
 const INTERVAL_MS = 15_000;
 const LEASE_MS = 60_000;
 const DAY_MS = 24 * 60 * 60_000;
-const PERMISSION_WAIT_MS = 60_000;
+/** Soon enough to answer before the run fails for waiting. */
+const PERMISSION_ALERT_MS = 30_000;
 /** Long enough that a daemon restart or a Hub deploy sends nothing. */
 export const DAEMON_OFFLINE_ALERT_MS = 5 * 60_000;
 const RETENTION_MS = 30 * DAY_MS;
@@ -61,7 +62,7 @@ export class AlertNotifier {
     const ago = (ms: number) => new Date(now.getTime() - ms);
     await store.enqueue({
       since: ago(DAY_MS),
-      permissionBefore: ago(PERMISSION_WAIT_MS),
+      permissionBefore: ago(PERMISSION_ALERT_MS),
       offlineBefore: ago(DAEMON_OFFLINE_ALERT_MS),
     });
     for (let sent = 0; sent < MAX_PER_CYCLE && !this.stopped; sent += 1) {

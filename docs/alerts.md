@@ -12,7 +12,8 @@ channel or an HTTPS webhook. A trigger's page can turn its own alerts off or sen
 | A run is waiting for approval | Once per request unanswered for one minute. |
 | A daemon is offline           | Once per outage, after five minutes.        |
 
-Approval alerts read the run timeline, so they need `PASEO_HUB_RUN_TIMELINE=true`. Daemon alerts go
+Approval alerts read the run timeline, so they need `PASEO_HUB_RUN_TIMELINE=true`. A run that
+still waits after two minutes fails, which sends the failure alert too. Daemon alerts go
 to the organization's destination only. Nothing that happened before alerts were turned on is sent.
 
 ## Delivery
