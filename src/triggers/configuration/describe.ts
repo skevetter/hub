@@ -38,6 +38,8 @@ const EVENTS: Readonly<Record<string, string>> = {
   "github.pull_request_review": "a GitHub pull request review event arrives",
   "github.pull_request_review_comment": "a GitHub review comment event arrives",
   "github.push": "GitHub receives a push",
+  "github.pull_request_review_submitted": "a GitHub pull request review is submitted",
+  "github.pull_request_review_comment_created": "a comment is added to a GitHub pull request diff",
   "github.workflow_run_completed": "a GitHub Actions workflow finishes",
   "linear.issue_assigned": "a Linear issue is assigned or delegated to the Hub app",
   "linear.issue_entered_scope": "a Linear issue enters the configured scope",

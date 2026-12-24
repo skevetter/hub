@@ -37,6 +37,7 @@ import {
   validateGitHubAuthority,
   type CompiledGitHubAuthority,
 } from "./github-authority.js";
+import { REVIEW_STATES } from "../triggers/github/review-states.js";
 import { WORKFLOW_CONCLUSIONS } from "../triggers/github/workflow-conclusions.js";
 import { validateConnectionTemplate } from "./connection-template.js";
 
@@ -114,6 +115,8 @@ const AuthoredTriggerFilterSchema = z
     workflows: z.array(z.string().min(1)).min(1).optional(),
     /** Stops a branch that keeps failing from starting run after run. */
     max_consecutive_failures: z.number().int().positive().max(50).optional(),
+    /** GitHub pull request review states which may start a run. */
+    review_states: z.array(z.enum(REVIEW_STATES)).min(1).optional(),
     guild: z.string().min(1).optional(),
     workspace: z.string().min(1).optional(),
     /** A Linear project UUID. It is deliberately a string so imported Linear IDs work verbatim. */

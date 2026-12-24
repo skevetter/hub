@@ -23,6 +23,12 @@ import type { Conversation } from "../continuation.js";
 import type { GitHubCommentClient } from "./reply.js";
 import { billingNoticeSince, executionLimitNoticeMarker } from "./billing-notice.js";
 import { matchGitHubInvocations } from "./match.js";
+import {
+  readReview,
+  readReviewComment,
+  type GitHubReviewCommentData,
+  type GitHubReviewData,
+} from "./review.js";
 import type { CompiledTriggerConfig } from "../../config/index.js";
 import {
   DEFAULT_MAX_CONSECUTIVE_FAILURES,
@@ -81,6 +87,8 @@ export interface GitHubMergeData {
     item: GitHubContextItem | null;
     pull_request: { draft: boolean | null; head_sha: string | null } | null;
     workflow_run?: GitHubWorkflowRunData;
+    review?: GitHubReviewData;
+    review_comment?: GitHubReviewCommentData;
   };
 }
 
@@ -252,6 +260,8 @@ interface GitHubTriggerProviderOptions {
   comments?: Pick<GitHubCommentClient, "createIssueComment" | "findIssueCommentByMarker">;
   billingUrlForOrganization?: (organizationId: string) => Promise<string>;
   workflowRuns?: GitHubWorkflowRunClient;
+  /** Lets review triggers ignore the Hub's own replies. */
+  appSlug?: string;
 }
 
 export function createGitHubTriggerProvider(
@@ -319,7 +329,12 @@ async function matchTrigger(
     .configurationStoreForProject(externalTrigger.projectId)
     .getRevision(externalTrigger.configurationRevisionId);
   if (stored === undefined) return "configuration_unavailable";
-  const matches = matchGitHubInvocations(stored.configuration, event, externalTrigger);
+  const matches = matchGitHubInvocations(
+    stored.configuration,
+    event,
+    externalTrigger,
+    options.appSlug,
+  );
   if (typeof matches === "string") return matches;
   const guarded = await guardWorkflowRun(options, event, stored.configuration.triggers, matches);
   if (typeof guarded === "string") return guarded;
@@ -442,6 +457,8 @@ async function postExecutionLimitNotice(
 
 function buildGitHubMergeData(event: NormalizedGitHubEvent): GitHubMergeData {
   const classified = classifyGitHubEvent(event);
+  const review = readReview(event);
+  const reviewComment = readReviewComment(event);
   return {
     github: {
       delivery_id: event.id,
@@ -456,6 +473,8 @@ function buildGitHubMergeData(event: NormalizedGitHubEvent): GitHubMergeData {
               draft: classified.pullRequest.draft,
               head_sha: classified.pullRequest.headSha,
             },
+      ...(review === undefined ? {} : { review }),
+      ...(reviewComment === undefined ? {} : { review_comment: reviewComment }),
     },
   };
 }

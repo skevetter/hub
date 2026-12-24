@@ -66,6 +66,7 @@ export type QualifierKey =
   | "branches"
   | "workflows"
   | "max_consecutive_failures"
+  | "review_states"
   | "project"
   | "states"
   | "assignees"
@@ -154,6 +155,17 @@ function textFilters(subject: string) {
     text("contains", `${subject} contains`, "Match literal text anywhere in the value."),
   ];
 }
+
+function review(label: string, subject: string, extra: readonly QualifierDefinition[] = []) {
+  const definition = github(label, subject);
+  return { ...definition, qualifiers: [...extra, ...definition.qualifiers] };
+}
+
+const REVIEW_STATE_LIST = list(
+  "review_states",
+  "Review states",
+  "approved, changes_requested or commented. Leave blank for any.",
+);
 
 function github(label: string, subject: string, addedLabel?: "required" | "optional") {
   return event(
@@ -245,6 +257,13 @@ const EVENTS = {
     "GitHub pull request label added",
     "Pull request text",
     "required",
+  ),
+  "github.pull_request_review_submitted": review("GitHub pull request review submitted", "Review", [
+    REVIEW_STATE_LIST,
+  ]),
+  "github.pull_request_review_comment_created": review(
+    "GitHub review comment added to the diff",
+    "Comment",
   ),
   "github.issue_comment": github("GitHub issue or PR comment webhook", "Comment"),
   "github.issues": github("GitHub issue webhook", "Issue text", "optional"),

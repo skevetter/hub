@@ -22,6 +22,8 @@ test("preserves the event origins and optional receipt sources", () => {
     ["github.pull_request_comment_created", "provider", null],
     ["github.issue_label_added", "provider", null],
     ["github.pull_request_label_added", "provider", null],
+    ["github.pull_request_review_submitted", "provider", null],
+    ["github.pull_request_review_comment_created", "provider", null],
     ["github.issue_comment", "provider", null],
     ["github.issues", "provider", null],
     ["github.pull_request", "provider", null],

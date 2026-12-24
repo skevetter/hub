@@ -152,6 +152,7 @@ export function createGitHubRegistration(
       return createGitHubTriggerProvider({
         configurationStoreForProject,
         ...clients,
+        appSlug: configuration.appSlug,
         billingUrlForOrganization: (organizationId) =>
           organizationBillingUrl(database, publicBaseUrl, organizationId),
       });

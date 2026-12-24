@@ -1,3 +1,4 @@
+import { REVIEW_STATES } from "../github/review-states.js";
 import { WORKFLOW_CONCLUSIONS } from "../github/workflow-conclusions.js";
 import { RecurrenceSchema } from "../schedule/recurrence.js";
 import { z } from "zod";
@@ -57,6 +58,8 @@ export const TriggerFilterSchema = z
     workflows: z.array(z.string().min(1)).min(1).optional(),
     /** Stops a branch that keeps failing from starting run after run. */
     max_consecutive_failures: z.number().int().positive().max(50).optional(),
+    /** GitHub pull request review states which may start a run. */
+    review_states: z.array(z.enum(REVIEW_STATES)).min(1).optional(),
     guild: z.string().min(1).optional(),
     workspace: z.string().min(1).optional(),
     project: z.string().min(1).optional(),
