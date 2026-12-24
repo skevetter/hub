@@ -8,6 +8,7 @@
 
 ### Added
 
+- Replies an agent sends to Slack, Discord, GitHub or Linear end with an "Open in Paseo" link to its session. It opens a signed-in page in Hub that hands off to the Paseo app. Needs an HTTPS public URL.
 - A Slack-triggered agent's context says where the mention was posted and lists the files sent with it, under `slack.trigger_message`.
 - Slack shows the eyes reaction as soon as a run is accepted.
 - A run page leads with how long the run has taken over its state, and shows its facts beside the prompt and result on a wide screen.

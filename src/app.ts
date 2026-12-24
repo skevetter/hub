@@ -2,6 +2,7 @@ import { logger } from "./logger.js";
 import type { RunTimeline } from "./run-timeline/index.js";
 import type { RunTimelineReconciler } from "./run-timeline/reconcile.js";
 import type { RunStream } from "./run-stream/index.js";
+import { createExecutionLauncher } from "./agent-executions/launcher.js";
 import { createScheduleSource, createScheduleProvider } from "./triggers/schedule/index.js";
 import {
   createGitHubNotificationProvider,
@@ -144,6 +145,7 @@ export interface HubOperations {
   handleOrganizationDaemonRevocation(request: Request, daemonId: string): Promise<Response>;
   handleSessionCapabilities(request: Request, sessionId: string): Promise<Response>;
   handleExecutionCapabilities(request: Request, executionId: string): Promise<Response>;
+  handleExecutionLauncher(request: Request, executionId: string): Promise<Response>;
   handleAttachmentDownload(
     request: Request,
     executionId: string,
@@ -548,6 +550,10 @@ function createAppOperations(
       capabilityServer === null
         ? databaseUnavailable()
         : capabilityServer.handle(request, executionId),
+    handleExecutionLauncher: createExecutionLauncher(
+      options.database,
+      options.browserOrganizationAccess,
+    ),
     handleAttachmentDownload: (request, executionId, attachmentId) =>
       attachments === undefined
         ? databaseUnavailable()
@@ -691,6 +697,7 @@ function createAppExecutionCapabilityServer(
       ? {}
       : { completionTokenSecret: options.completionTokenSecret }),
     database: options.database,
+    ...(options.publicBaseUrl === undefined ? {} : { publicBaseUrl: options.publicBaseUrl }),
     outputs: outputRegistry,
     finishCalls: daemonModule.lifecycle.finishCalls,
     completeExecution: (input) =>

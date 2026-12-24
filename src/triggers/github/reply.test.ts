@@ -43,3 +43,30 @@ describe("GitHub reply output", () => {
     );
   });
 });
+
+describe("GitHub reply launcher link", () => {
+  it("appends Open in Paseo to the comment", async () => {
+    const url = "https://hub.example/open/executions/00000000-0000-4000-8000-000000000001";
+    const comments: string[] = [];
+    await createGitHubReplyExecutor({
+      client: {
+        async createIssueComment(comment) {
+          comments.push(comment.body);
+          return { id: 1 };
+        },
+      },
+    })({
+      agentExecutionId: "execution-1",
+      toolType: "github.reply",
+      args: { content: "Shipped." },
+      openInPaseoUrl: url,
+      outputContext: {
+        provider: "github",
+        target: { installationId: 42, repository: "getpaseo/hub" },
+        event: { github: { item: { number: 92 } } },
+      },
+    });
+
+    assert.deepEqual(comments, [`Shipped.\n\n[Open in Paseo](${url})`]);
+  });
+});
