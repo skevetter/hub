@@ -20,11 +20,21 @@ export type InvocationRejection =
       value: JsonPrimitive;
       choices: readonly JsonPrimitive[];
     }
-  | { code: "invalid_type"; inputName: string; expectedType: InvocationInputType }
+  | {
+      code: "invalid_type";
+      inputName: string;
+      expectedType: InvocationInputType;
+    }
   | { code: "duplicate_input"; inputName: string }
   | { code: "missing_required"; inputName: string }
-  | { code: "invalid_default_type"; inputName: string; expectedType: InvocationInputType }
-  | { code: "invalid_default_choice"; inputName: string };
+  | {
+      code: "invalid_default_type";
+      inputName: string;
+      expectedType: InvocationInputType;
+    }
+  | { code: "invalid_default_choice"; inputName: string }
+  /** Not about an input: the loop guard stopped a CI failure trigger from starting again. */
+  | { code: "consecutive_failures"; limit: number };
 
 const JsonPrimitiveSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
@@ -53,7 +63,18 @@ export const InvocationRejectionSchema = z.discriminatedUnion("code", [
       expectedType: z.enum(["string", "number", "boolean"]),
     })
     .strict(),
-  z.object({ code: z.literal("invalid_default_choice"), inputName: z.string() }).strict(),
+  z
+    .object({
+      code: z.literal("invalid_default_choice"),
+      inputName: z.string(),
+    })
+    .strict(),
+  z
+    .object({
+      code: z.literal("consecutive_failures"),
+      limit: z.number().int(),
+    })
+    .strict(),
 ]);
 
 export function parseInvocationRejection(value: unknown): InvocationRejection {
@@ -63,6 +84,11 @@ export function parseInvocationRejection(value: unknown): InvocationRejection {
 export function parseInvocationInputs(value: unknown): InvocationInputs {
   const parsed = z.record(z.string(), JsonPrimitiveSchema).parse(value);
   return Object.freeze(parsed);
+}
+
+/** Where a public API reports a rejection: the input it is about, when it is about one. */
+export function inputPath(rejection: InvocationRejection): string[] {
+  return rejection.code === "consecutive_failures" ? ["input"] : ["input", rejection.inputName];
 }
 
 export function formatInvocationRejection(rejection: InvocationRejection): string {
@@ -79,6 +105,8 @@ export function formatInvocationRejection(rejection: InvocationRejection): strin
       return `input ${rejection.inputName} default does not match type ${rejection.expectedType}`;
     case "invalid_default_choice":
       return `input ${rejection.inputName} default is not one of the declared choices`;
+    case "consecutive_failures":
+      return `the workflow failed more than ${rejection.limit} times in a row, which is this trigger's limit; one passing run resets the count`;
     default:
       throw new Error("unknown invocation rejection");
   }

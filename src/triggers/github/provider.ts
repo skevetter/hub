@@ -20,6 +20,7 @@ import {
   missingBillingUrl,
 } from "../failure-notice.js";
 import type { Conversation } from "../continuation.js";
+import { formatInvocationRejection, type InvocationParseResult } from "../invocation.js";
 import type { GitHubCommentClient } from "./reply.js";
 import { billingNoticeSince, executionLimitNoticeMarker } from "./billing-notice.js";
 import { matchGitHubInvocations } from "./match.js";
@@ -366,7 +367,9 @@ async function matchTrigger(
  * Stops an agent whose own push keeps failing CI from starting itself forever, and reads the
  * failing jobs for the run's context. Other events pass straight through.
  */
-async function guardWorkflowRun<Match extends { triggerName: string }>(
+async function guardWorkflowRun<
+  Match extends { triggerName: string; invocation: InvocationParseResult },
+>(
   options: GitHubTriggerProviderOptions,
   event: NormalizedGitHubEvent,
   triggers: readonly CompiledTriggerConfig[],
@@ -392,10 +395,15 @@ async function guardWorkflowRun<Match extends { triggerName: string }>(
           limit: Math.max(...matches.map(limitFor)),
         })
       : 0;
-    const allowed = matches.filter((match) => failures <= limitFor(match));
-    if (allowed.length === 0) return "trigger_filters_rejected" as const;
-    const failedJobs = await client.listFailedJobs(target);
-    return { matches: allowed, workflowRun: workflowRunData(run, failures, failedJobs) };
+    const allowed = matches.some((match) => failures <= limitFor(match));
+    const failedJobs = allowed ? await client.listFailedJobs(target) : [];
+    return {
+      // A match over its limit still becomes a run, a rejected one, so activity says why.
+      matches: matches.map((match) =>
+        failures <= limitFor(match) ? match : overFailureLimit(match, limitFor(match)),
+      ),
+      workflowRun: workflowRunData(run, failures, failedJobs),
+    };
   } catch (error) {
     if (!isActionsAccessDenied(error)) throw error;
     reportFailure(error, {
@@ -405,6 +413,19 @@ async function guardWorkflowRun<Match extends { triggerName: string }>(
     });
     return "configuration_unavailable" as const;
   }
+}
+
+function overFailureLimit<Match extends { invocation: InvocationParseResult }>(
+  match: Match,
+  limit: number,
+): Match {
+  const rejection = { code: "consecutive_failures", limit } as const;
+  const { prompt, inputs } = match.invocation;
+  const reason = formatInvocationRejection(rejection);
+  return {
+    ...match,
+    invocation: { status: "rejected", prompt, inputs, reason, rejection },
+  };
 }
 
 function workflowRunData(

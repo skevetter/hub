@@ -34,6 +34,7 @@ import {
   unattendedAgentOptions,
   unattendedModeOptions,
 } from "./provider-catalog.js";
+import { UnattendedPermissions } from "./unattended-permissions.js";
 
 type StepFieldUpdate = <Key extends TriggerStepField & keyof TriggerStepFormValue>(
   key: Key,
@@ -261,6 +262,12 @@ function StepAgentChoice(props: StepFieldProps & ProviderEntries) {
         )}
       </FormField>
       <StepExecutionFields {...props} />
+      <UnattendedPermissions
+        form={form}
+        onChange={onChange}
+        index={index}
+        provider={selectedProviderModel(entries, stepAt(form, index).agent).entry?.provider}
+      />
     </>
   );
 }
