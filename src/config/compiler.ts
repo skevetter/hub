@@ -123,6 +123,8 @@ const AuthoredTriggerFilterSchema = z
     workflows: z.array(z.string().min(1)).min(1).optional(),
     /** Stops a branch that keeps failing from starting run after run. */
     max_consecutive_failures: z.number().int().positive().max(50).optional(),
+    /** The one GitHub pull request or issue which may start a run. */
+    number: z.number().int().positive().optional(),
     /** GitHub pull request review states which may start a run. */
     review_states: z.array(z.enum(REVIEW_STATES)).min(1).optional(),
     guild: z.string().min(1).optional(),
