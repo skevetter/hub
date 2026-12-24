@@ -55,7 +55,7 @@ stays inside `run`. Existing triggers, their saved text, and their hashes do not
 | Reply            | `reply_message` adds the reply output to the last agent step only.                                   |
 
 A step accepts the fields `run` accepts for its kind, except `target`. A script step refuses the
-same agent options as a script `run`. See [script actions](script-actions.md). A step can also send an [HTTP request](http-request-step.md). A `worktree` under
+same agent options as a script `run`. See [script actions](script-actions.md). A step can also send an [HTTP request](http-request-step.md). An agent step can be given [MCP servers](agent-mcp-servers.md). A `worktree` under
 `target` is refused when any step is a script, because a script runs in the directory as it is.
 
 ## When a step fails

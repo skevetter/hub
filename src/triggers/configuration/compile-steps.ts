@@ -134,7 +134,7 @@ export function withAutomaticReply(trigger: CompiledTrigger): CompiledTrigger {
 
 /**
  * Agent steps that continue the same conversation share one session, and a session only accepts
- * steps with the same agent, env, github grant, background setting, output schema and allowed
+ * steps with the same agent, env, github grant, MCP servers, background setting, output schema and allowed
  * outputs. Refuse that at save time instead of failing the second step when it dispatches. Each
  * event is checked on its own, after the reply output a chat event adds to its last agent step is
  * applied. A key that reads inputs or event data is only known when the step dispatches and is
@@ -201,6 +201,7 @@ function sessionDifferences(left: CompiledAgentStep, right: CompiledAgentStep): 
     ["agent", left.agent, right.agent],
     ["env", left.env ?? {}, right.env ?? {}],
     ["github", left.github ?? null, right.github ?? null],
+    ["mcp_servers", left.mcpServers ?? {}, right.mcpServers ?? {}],
     ["background", left.background, right.background],
     ["output schema", left.output, right.output],
     ["allowed outputs", outputs(left), outputs(right)],
@@ -228,6 +229,13 @@ function scriptStep(step: TriggerScriptStep): AuthoredStep {
   };
 }
 
+function stepGrants({ github, mcp_servers }: TriggerAgentStep) {
+  return {
+    ...(github === undefined ? {} : { github }),
+    ...(mcp_servers === undefined ? {} : { mcp_servers }),
+  };
+}
+
 function agentStep(step: TriggerAgentStep): AuthoredAgentStep {
   const allowOutputs = authoredOutputGrants(step.outputs);
   return {
@@ -240,7 +248,7 @@ function agentStep(step: TriggerAgentStep): AuthoredAgentStep {
     ...(step.title === undefined ? {} : { title: step.title }),
     prompt: [{ text: step.prompt }],
     ...(step.env === undefined ? {} : { env: step.env }),
-    ...(step.github === undefined ? {} : { github: step.github }),
+    ...stepGrants(step),
     ...(step.if === undefined ? {} : { if: step.if }),
     ...(step.output === undefined ? {} : { output: step.output }),
     ...(allowOutputs.length === 0 ? {} : { allow_outputs: allowOutputs }),
