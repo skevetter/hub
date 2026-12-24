@@ -4,7 +4,8 @@ import {
   type TriggerStep,
 } from "../triggers/configuration/schema.js";
 import { normalizeSteps, stepContinuation } from "../triggers/configuration/steps.js";
-import { dump, load } from "js-yaml";
+import { dump } from "js-yaml";
+import { loadYaml } from "../config/yaml.js";
 import { z } from "zod";
 import {
   compiledConfigurationHash,
@@ -354,7 +355,7 @@ function triggerDocument(revision: ProjectConfigurationRevisionRecord) {
   if (revision.rawYaml === null)
     throw new Error("Trigger revision is missing its authored document");
   // Preserved legacy workflows share the adapter but retain their original run policy.
-  const legacy = z.object({ legacy_multistep: z.object({}) }).safeParse(load(revision.rawYaml));
+  const legacy = z.object({ legacy_multistep: z.object({}) }).safeParse(loadYaml(revision.rawYaml));
   if (legacy.success) return undefined;
   return parseTriggerDocument(revision.rawYaml);
 }

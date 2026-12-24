@@ -1,4 +1,4 @@
-import { load } from "js-yaml";
+import { loadYaml } from "../../config/yaml.js";
 
 import { TriggerDocumentSchema, type TriggerDocument } from "./schema.js";
 
@@ -32,7 +32,7 @@ export class TriggerDocumentError extends Error {
 export function parseTriggerDocument(yaml: string): TriggerDocument {
   let input: unknown;
   try {
-    input = load(yaml);
+    input = loadYaml(yaml);
   } catch (error) {
     throw new TriggerDocumentError([
       { path: [], message: error instanceof Error ? error.message : "invalid YAML" },
