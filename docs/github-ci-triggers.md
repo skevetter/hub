@@ -51,8 +51,9 @@ A run from a fork's code never matches `"*"`. It matches only when `from_users` 
 
 An agent that pushes a fix which also fails would start itself again. Before starting a run for a
 `failure`, `timed_out` or `startup_failure`, Hub counts the failures in a row for the same
-workflow, branch and GitHub event, back to the last success. Past the limit, nothing starts until
-the workflow passes on that branch. Canceled and skipped runs neither count nor reset it.
+workflow, branch and GitHub event, back to the last success. Past the limit, no agent starts until
+the workflow passes on that branch. Activity shows the skipped failure as a rejected run that names
+the limit. Canceled and skipped runs neither count nor reset it.
 
 The guard is per workflow. Several workflows failing on one commit start one run each.
 
@@ -64,3 +65,36 @@ steps). When GitHub links the run to a pull request, `github.item` names it, and
 `progress_message` and conversation continuation use that pull request.
 
 Branch, workflow, job and step names are written by whoever pushed the code. Treat them as data.
+
+## What the agent may do without asking
+
+Nobody can answer a permission prompt during a run. A request left open for 2 minutes fails the
+run with `permission required:` and the tool, plus the command prefix when the provider suggests
+one. Someone watching the agent in the Paseo app can still answer within that time.
+
+Choose what the agent may do ahead of time with the step's `mode` and `options`. Under
+**Execution mode**, **Limit to the checkout** fills them in; nothing changes until you press it.
+For Claude it writes:
+
+```yaml
+mode: acceptEdits
+options:
+  sandbox:
+    enabled: true
+    failIfUnavailable: true
+    autoAllowBashIfSandboxed: true
+    allowUnsandboxedCommands: false
+    network: { strictAllowlist: true }
+  disallowedTools: [AskUserQuestion, WebFetch, WebSearch]
+```
+
+For Codex it writes `mode: auto` with `approval_policy: never`.
+
+With either, commands have no network, so `gh` cannot fetch logs or push. The agent works from the
+failed job and step names in the event and reproduces the failure in the checkout. Allow a host
+only if the run needs it, and remember what it reads: CI logs and branch code can be written by
+other people.
+
+The sandbox limits writes, not reads. Other files on the daemon host stay readable, so run these
+agents on a host, or as a user, that holds nothing they should not see. Claude also loads the
+checkout's own `.claude/settings.json`, which can allow more than you chose here.

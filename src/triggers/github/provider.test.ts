@@ -357,7 +357,11 @@ describe("GitHub Phase 1 trigger provider", () => {
   );
 
   it("uses the issue reactions endpoint for item create and delete", async () => {
-    const calls: Array<{ url: string; method: string; body: string | undefined }> = [];
+    const calls: Array<{
+      url: string;
+      method: string;
+      body: string | undefined;
+    }> = [];
     const octokit = new Octokit({
       request: {
         fetch: async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -849,12 +853,21 @@ describe("GitHub workflow run triggers", () => {
     });
   });
 
-  it("starts nothing once a branch has failed too many times in a row", async () => {
+  it("rejects the run and names the limit once a branch has failed too many times", async () => {
     const result = await matchWith({
       countConsecutiveFailures: async () => 4,
-      listFailedJobs: async () => [],
+      listFailedJobs: async () => {
+        throw new Error("a rejected run reads no jobs");
+      },
     });
-    assert.equal(result, "trigger_filters_rejected");
+    assert(typeof result !== "string");
+    const [match] = result;
+    assert(match !== undefined && match.invocation.status === "rejected");
+    assert.deepEqual(match.invocation.rejection, {
+      code: "consecutive_failures",
+      limit: 3,
+    });
+    assert.match(match.invocation.reason, /more than 3 times in a row/u);
   });
 
   it("starts nothing when the App cannot read Actions", async () => {
