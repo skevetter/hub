@@ -77,10 +77,73 @@ and admins see the response in the run history. Other members do not.
 
 ## Credentials
 
-Headers can carry a connection's token. Today only a GitHub connection has one, and Hub sends it only
-to `api.github.com` and `uploads.github.com`. Hub mints it for the request and revokes it afterward.
-It has the permissions of the GitHub App installation, so choose the URL and method accordingly.
+A header can carry the token of a Hub connection with `${{ paseo.connections.<slug>.token }}`. Hub
+sends each token only to its own service:
 
-Hub does not store or log request headers or bodies, and replaces the token with `***` if a response
+| Connection | Host                                      | Header           |
+| ---------- | ----------------------------------------- | ---------------- |
+| GitHub     | `api.github.com`, `uploads.github.com`    | `Bearer <token>` |
+| Slack      | `slack.com`                               | `Bearer <token>` |
+| Linear     | `api.linear.app`                          | `Bearer <token>` |
+| Discord    | `discord.com`, limited as described below | `Bot <token>`    |
+
+A GitHub token is minted for the request and revoked afterward. It has the permissions of the GitHub
+App installation. A Slack or Linear token is the connection's own, with the scopes you granted when
+you connected it. Choose the URL and method accordingly.
+
+### Post a Slack message
+
+```yaml
+- id: announce
+  request:
+    method: POST
+    url: https://slack.com/api/chat.postMessage
+    headers:
+      authorization: Bearer ${{ paseo.connections.your-slack.token }}
+      content-type: application/json; charset=utf-8
+    body:
+      channel: C0123456789
+      text: ${{ steps.summarize.outputs.summary }}
+```
+
+Slack answers HTTP 200 even when it refuses a message, and the step then succeeds. The reason is in
+`steps.announce.outputs.body.error`, and `steps.announce.outputs.body.ok` is `false`.
+
+### Create a Linear issue
+
+```yaml
+- id: file-issue
+  request:
+    method: POST
+    url: https://api.linear.app/graphql
+    headers:
+      authorization: Bearer ${{ paseo.connections.your-linear.token }}
+    body:
+      query: >-
+        mutation($input: IssueCreateInput!) {
+          issueCreate(input: $input) { success issue { identifier url } }
+        }
+      variables:
+        input:
+          teamId: your-team-id
+          title: ${{ steps.summarize.outputs.summary }}
+```
+
+Linear also answers HTTP 200 for most GraphQL errors. Read `steps.file-issue.outputs.body.errors`.
+
+### Discord
+
+One bot serves every connected Discord server, so Hub limits its token to the server of the
+connection you name. The URL must be one of these, under `https://discord.com/api/v10`:
+
+- `/channels/{channel}`, `/channels/{channel}/messages`, `/channels/{channel}/messages/{message}`,
+  and the threads of a channel or message.
+- `/guilds/{server}`, `/guilds/{server}/channels`, and `/guilds/{server}/threads/active`.
+
+A body must be a JSON object without `message_reference`. Direct messages are not reachable.
+
+### What Hub keeps
+
+Hub does not store or log request headers or bodies, and replaces a token with `***` if a response
 repeats it. A literal header is part of the trigger's YAML and visible to people who manage triggers.
 Do not paste a secret there. Stored API keys for other services are not supported yet.

@@ -41,6 +41,7 @@ import {
   type DaemonConnections,
   type DaemonModule,
 } from "./daemons/index.js";
+import type { RequestCredentials } from "./workflows/request-credentials.js";
 import { createDispatcherWithEngine, type LaunchMachineIntent } from "./dispatcher/index.js";
 import type { DurableWorkflowEngine, DurableWorkflowEngineOptions } from "./workflows/engine.js";
 import type {
@@ -82,8 +83,8 @@ export interface HubRuntimeOptions {
   executionAuthority?: ExecutionAuthority;
   attachmentResolvers?: Partial<Record<AttachmentProvider, AttachmentResolver>>;
   connectionsForProject?: TriggerProviderResources["connectionsForProject"];
-  /** Ends a GitHub installation token minted for one request step. */
-  revokeGitHubToken?: ((token: string) => Promise<void>) | undefined;
+  /** The connection tokens request steps may carry. */
+  requestCredentials?: RequestCredentials | undefined;
   configurationRevisionId?: string;
   outputRegistry?: OutputExecutorRegistry;
   publicApi: PublicApiComposition;
@@ -321,14 +322,7 @@ function createAppDispatcher(
   return createDispatcherWithEngine({
     scriptRunner: createScriptStepRunner((id) => daemonConnections.connection(id)),
     scriptLimits: options.scriptLimits,
-    ...(options.connectionsForProject === undefined
-      ? {}
-      : {
-          requestCredentials: {
-            connectionsForProject: options.connectionsForProject,
-            revoke: options.revokeGitHubToken,
-          },
-        }),
+    requestCredentials: options.requestCredentials,
     dispatchableDaemonIds: () => daemonConnections.dispatchableDaemonIds(),
     database: options.database,
     onProgressRequested: options.onProgressRequested,

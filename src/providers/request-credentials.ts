@@ -1,0 +1,50 @@
+import type { Database, OrganizationConnectionUsage } from "../db/types.js";
+import type { RequestCredentials } from "../workflows/request-credentials.js";
+import type { ProviderRegistration } from "./registration.js";
+
+/**
+ * The connection tokens a request step may carry. The slug picks one connection of the project's
+ * organization, and its provider decides where that token may go.
+ */
+export function createRequestCredentials(
+  database: Database | null,
+  registrations: readonly ProviderRegistration[],
+): RequestCredentials | undefined {
+  if (database === null) return undefined;
+  return {
+    async token(projectId, slug, value, target) {
+      if (value !== "token") throw new Error(`unsupported connection value: ${value}`);
+      const project = await database.findProjectById(projectId);
+      if (project === undefined) throw new Error("execution project unavailable");
+      const { organizationId } = project;
+      const usage = await database.organizationConnectionUsage(organizationId);
+      const provider = providerOf(usage, organizationId, slug);
+      const credential = registrations.find(
+        (registration) => registration.connection.name === provider,
+      )?.requestCredential;
+      if (credential === undefined) {
+        throw new Error(`connection capability is unavailable: ${slug}`);
+      }
+      if (!credential.hosts.includes(target.url.host)) {
+        throw new Error(
+          `connection ${slug} cannot be used with ${target.url.host}: a connection's token is only sent to its own service`,
+        );
+      }
+      return credential.issue(organizationId, slug, target);
+    },
+  };
+}
+
+function providerOf(usage: OrganizationConnectionUsage, organizationId: string, slug: string) {
+  const matches = (["github", "discord", "slack", "linear"] as const).flatMap((provider) =>
+    usage[provider]
+      .filter(
+        (connection) => connection.organizationId === organizationId && connection.slug === slug,
+      )
+      .map(() => provider),
+  );
+  const [provider, ...others] = matches;
+  if (provider === undefined) throw new Error(`connection slug is unavailable: ${slug}`);
+  if (others.length > 0) throw new Error(`connection slug is ambiguous: ${slug}`);
+  return provider;
+}
