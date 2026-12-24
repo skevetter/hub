@@ -68,6 +68,7 @@ import { compileJsonSchema, formatJsonSchemaErrors } from "../workflows/json-sch
 import type { Logger } from "pino";
 import { isHubFinishExecutionToolName } from "../hub/protocol.js";
 import { inferredTurnEndResult, TURN_END_SETTLE_MS, TurnEndTracker } from "./turn-end.js";
+import { PermissionWaits } from "./permission-wait.js";
 import { RunReplyCapture, type OnRunReplyAnswer } from "./reply-capture.js";
 import { DisconnectSweep } from "./disconnect-sweep.js";
 
@@ -222,6 +223,10 @@ export class DaemonDispatchLifecycle {
   private readonly turnEnds = new Map<string, TurnEndTracker>();
   private readonly turnEndTimers = new Map<string, () => void>();
   private readonly turnEndRuns = new Set<Promise<void>>();
+  private readonly permissionWaits = new PermissionWaits(
+    (callback, delayMs) => this.scheduleDeadline(callback, delayMs),
+    (executionId, reason) => this.failAwaitingPermission(executionId, reason),
+  );
   private readonly replyCapture: RunReplyCapture | undefined;
   private disconnectSweep: DisconnectSweep | undefined;
   private stopping = false;
@@ -311,6 +316,7 @@ export class DaemonDispatchLifecycle {
     for (const clear of this.turnEndTimers.values()) clear();
     this.turnEndTimers.clear();
     this.turnEnds.clear();
+    this.permissionWaits.clearAll();
     this.replyCapture?.stop();
     this.startedExecutions.clear();
     await Promise.allSettled([
@@ -1793,6 +1799,7 @@ export class DaemonDispatchLifecycle {
 
   private observeSessionEvent(executionId: string, daemonId: string, event: AgentEvent): void {
     this.replyCapture?.observe(executionId, event);
+    this.permissionWaits.observe(executionId, event);
     const turnEnd = this.turnEnds.get(executionId);
     if (turnEnd !== undefined) this.observeTurnEnd(executionId, turnEnd, event);
     const normalized =
@@ -1919,6 +1926,15 @@ export class DaemonDispatchLifecycle {
         ? "agent dispatch lost a daemon response and will be repeated"
         : "agent dispatch hit a transient database error and will be retried",
     );
+  }
+
+  private async failAwaitingPermission(executionId: string, reason: string): Promise<void> {
+    await this.waitForPendingStreamHandlers(executionId);
+    const execution = await this.options.database.findAgentExecutionById(executionId);
+    if (!isActiveExecution(execution)) return;
+    await this.failAgentExecution(executionId, reason).catch((error: unknown) => {
+      this.report(error, "daemon.execution.permission-wait", { executionId });
+    });
   }
 
   /** Starts following turn ends for an opted-in execution; events before this are not counted. */
@@ -2097,6 +2113,7 @@ export class DaemonDispatchLifecycle {
     }
     if (this.replyCapture?.release(executionId) !== false) this.unsubscribeExecution(executionId);
     this.clearTurnEnd(executionId);
+    this.permissionWaits.clear(executionId);
     this.finishCalls.release(executionId);
   }
 

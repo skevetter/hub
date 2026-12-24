@@ -4,7 +4,7 @@ import { DaemonDispatchFailure } from "../daemons/index.js";
 import { isDatabaseUnavailableError } from "../db/errors.js";
 import type { ProviderEventReplayMetadata } from "../db/types.js";
 import { hasPostgresText, isPostgresJson } from "../http/json-storage.js";
-import { formatInvocationRejection } from "../triggers/invocation.js";
+import { formatInvocationRejection, inputPath } from "../triggers/invocation.js";
 import {
   ManualRunRejected,
   parseManualInvocation,
@@ -146,7 +146,11 @@ async function settleManualReceipt(
 
 async function readDispatchedRun(
   { repository, capabilities }: ManualRunServices,
-  request: { identity: ManualDispatchIdentity; target: ManualRunTarget; deliveryKey: string },
+  request: {
+    identity: ManualDispatchIdentity;
+    target: ManualRunTarget;
+    deliveryKey: string;
+  },
   { receipt, receiptId }: { receipt: ProviderEventReplayMetadata | undefined; receiptId: string },
 ): Promise<DispatchManualRunResult> {
   const { identity, target, deliveryKey } = request;
@@ -190,7 +194,7 @@ function validateNewManualInvocation(payload: ManualRunPayload, trigger: Compile
   const invocation = parseManualInvocation(payload, trigger.inputs);
   if (invocation.status !== "rejected") return undefined;
   return {
-    path: ["input", invocation.rejection.inputName],
+    path: inputPath(invocation.rejection),
     message: formatInvocationRejection(invocation.rejection),
   };
 }
