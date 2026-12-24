@@ -1,57 +1,29 @@
+import type { Database } from "./types.js";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, it } from "vitest";
-import { createMemoryDatabase } from "./memory.js";
 import { LinearRunReplyWriter } from "../run-replies/linear.js";
 import { fakeLinearReplies, replyEvidence } from "../run-replies/test-utils/linear.js";
 import {
   createTimelinePostgresHarness,
-  TIMELINE_ORGANIZATION,
   type TimelinePostgresHarness,
 } from "./test-utils/run-timeline-postgres.js";
 
-describe.each(["memory", "postgres"])("run reply admissions (%s)", (driver) => {
-  let harness: TimelinePostgresHarness | undefined;
-  let memory: ReturnType<typeof createMemoryDatabase>;
+describe("run reply admissions", () => {
+  let harness: TimelinePostgresHarness;
   beforeEach(async () => {
-    memory = createMemoryDatabase();
-    if (driver === "postgres") harness = await createTimelinePostgresHarness();
+    harness = await createTimelinePostgresHarness();
   }, 120_000);
   afterEach(async () => {
-    await harness?.close();
+    await harness.close();
   }, 120_000);
 
-  function primaryDatabase() {
-    return harness?.database ?? memory;
-  }
-
-  async function peerDatabase() {
-    return (await harness?.connect())?.database ?? memory;
-  }
-
   async function createRun(replyMessage = true) {
-    if (harness)
-      return harness.createRun({ ...replyEvidence, ...(replyMessage ? { replyMessage } : {}) });
-    return (
-      await memory.createAcceptedTriggerRun({
-        organizationId: TIMELINE_ORGANIZATION,
-        projectId: "project",
-        configurationRevisionId: "revision",
-        providerEventReceiptId: randomUUID(),
-        configuredTriggerName: "reply",
-        prompt: "",
-        inputs: {},
-        ...replyEvidence,
-        deadlineAt: new Date(Date.now() + 5_000),
-        stepIds: ["work"],
-        ...(replyMessage ? { replyMessage } : {}),
-      })
-    ).run;
+    return harness.createRun({ ...replyEvidence, ...(replyMessage ? { replyMessage } : {}) });
   }
 
   it("reserves one comment across independent clients and retains only delivery metadata", async () => {
-    const database = primaryDatabase();
-    const peer = await peerDatabase();
+    const database = harness.database;
+    const peer = (await harness.connect()).database;
     const run = await createRun();
     const key = { organizationId: run.organizationId, runId: run.id };
     const input = {
@@ -74,7 +46,7 @@ describe.each(["memory", "postgres"])("run reply admissions (%s)", (driver) => {
     ]);
     assert.deepEqual(attempts.toSorted(), ["already_handled", "reserved"]);
 
-    const freshClient = await peerDatabase();
+    const freshClient = (await harness.connect()).database;
     const reserved = await freshClient.runReplies.find(key);
     assert.equal(reserved?.state, "sending");
     assert.equal(reserved?.commentId, pending?.commentId);
@@ -84,8 +56,8 @@ describe.each(["memory", "postgres"])("run reply admissions (%s)", (driver) => {
   });
 
   async function verifyReplyCompletion(
-    database: ReturnType<typeof primaryDatabase>,
-    freshClient: ReturnType<typeof primaryDatabase>,
+    database: Database,
+    freshClient: Database,
     {
       run,
       key,
@@ -93,7 +65,7 @@ describe.each(["memory", "postgres"])("run reply admissions (%s)", (driver) => {
     }: {
       run: Awaited<ReturnType<typeof createRun>>;
       key: { organizationId: string; runId: string };
-      input: Parameters<ReturnType<typeof primaryDatabase>["runReplies"]["reserve"]>[0];
+      input: Parameters<Database["runReplies"]["reserve"]>[0];
     },
   ) {
     const recoverable = await freshClient.runReplies.recoverable(new Date(Date.now() + 1_000));
@@ -107,8 +79,8 @@ describe.each(["memory", "postgres"])("run reply admissions (%s)", (driver) => {
   }
 
   it("does not reserve for failed or canceled runs and charges concurrent sends against the cap", async () => {
-    const database = harness?.database ?? memory;
-    const peer = (await harness?.connect())?.database ?? memory;
+    const database = harness.database;
+    const peer = (await harness.connect()).database;
     const failed = await createRun();
     const canceled = await createRun();
     const successful = [await createRun(), await createRun()];
@@ -141,7 +113,7 @@ describe.each(["memory", "postgres"])("run reply admissions (%s)", (driver) => {
     );
   });
 
-  async function finishAcceptedRun(database: ReturnType<typeof primaryDatabase>, runId: string) {
+  async function finishAcceptedRun(database: Database, runId: string) {
     const terminal = await database.succeedTriggerRun(runId);
     assert.equal(terminal?.run.outcome, "accepted");
     if (terminal?.run.outcome !== "accepted") throw new Error("expected accepted run");
@@ -149,7 +121,7 @@ describe.each(["memory", "postgres"])("run reply admissions (%s)", (driver) => {
   }
 
   async function verifyRepairResult(
-    restarted: ReturnType<typeof primaryDatabase>,
+    restarted: Database,
     key: { organizationId: string; runId: string },
     retainMarker: boolean,
   ) {
@@ -161,7 +133,7 @@ describe.each(["memory", "postgres"])("run reply admissions (%s)", (driver) => {
   it.each([true, false])(
     "repairs without another create after a lost response (marker retained: %s)",
     async (retainMarker) => {
-      const database = primaryDatabase();
+      const database = harness.database;
       const run = await createRun();
       const fake = fakeLinearReplies(run.organizationId, database);
       fake.loseCreateResponse();
@@ -182,7 +154,7 @@ describe.each(["memory", "postgres"])("run reply admissions (%s)", (driver) => {
         signal,
       );
 
-      const restarted = await peerDatabase();
+      const restarted = (await harness.connect()).database;
       const record = await restarted.runReplies.find(key);
       assert.equal(record?.state, "sending");
       assert.doesNotMatch(JSON.stringify(record), /Example final answer/u);

@@ -8,7 +8,6 @@ import { PAGE_SIZES } from "../components/app/page-size.js";
 import { compileTriggerDocument } from "../triggers/configuration/index.js";
 import { eventDefinition } from "../triggers/configuration/events.js";
 import { LIST_PROVIDERS, type ListProvider } from "../triggers/list-providers.js";
-import { createMemoryDatabase } from "./memory.js";
 import { createDatabase } from "./pg.js";
 import { embeddedDatabaseRuntime, type DatabaseRuntime } from "./runtime/index.js";
 import { createPostgresTestRuntime } from "./test-utils/runtime.js";
@@ -46,7 +45,7 @@ run:
   prompt: Run task
 `;
 
-describe.each(["postgres", "pglite", "memory"] as const)("trigger list pages on %s", (engine) => {
+describe.each(["postgres", "pglite"] as const)("trigger list pages on %s", (engine) => {
   let runtime: DatabaseRuntime | undefined;
   let database: Database;
   let cleanup: (() => Promise<void>) | undefined;
@@ -61,15 +60,13 @@ describe.each(["postgres", "pglite", "memory"] as const)("trigger list pages on 
         await container.stop();
       };
       ({ runtime, database } = await createPostgresTestRuntime(container.getConnectionUri()));
-    } else if (engine === "pglite") {
+    } else {
       const directory = await mkdtemp(join(tmpdir(), "hub-trigger-paging-"));
       cleanup = () => rm(directory, { recursive: true, force: true });
       const bundle = await embeddedDatabaseRuntime(directory);
       runtime = bundle.runtime;
       await runtime.migrate();
       database = createDatabase(runtime, bundle.locks);
-    } else {
-      database = createMemoryDatabase();
     }
     await runtime?.query(
       "insert into organization (id, name, slug) values ($1, 'Fixture', 'fixture'), ($2, 'Other', 'other')",

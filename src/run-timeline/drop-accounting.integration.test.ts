@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
 import {
   createTimelinePostgresHarness,
   TIMELINE_ORGANIZATION,
@@ -19,57 +18,6 @@ interface Harness {
   createRun(): Promise<AcceptedTriggerRunRecord>;
   close(): Promise<void>;
   pooled?: TimelinePostgresHarness;
-}
-
-async function memoryHarness(): Promise<Harness> {
-  const database = createMemoryDatabase({
-    organizationIds: [ORGANIZATION, "foreign-organization"],
-  });
-  const project = await database.createProject({
-    organizationId: ORGANIZATION,
-    name: "Drop accounting",
-    slug: "drop-accounting",
-    createdByUserId: null,
-  });
-  const revision = await database.insertProjectConfigurationRevision({
-    projectId: project.id,
-    sourceKind: "manual",
-    sourceEvidence: { kind: "test" },
-    normalizedConfiguration: { environments: [], triggers: [] },
-    contentHash: "drop-accounting-configuration",
-  });
-  await database.activateProjectConfigurationRevision(project.id, revision.id, []);
-  return {
-    database,
-    async createRun() {
-      const receipt = await database.persistManualEvent({
-        organizationId: ORGANIZATION,
-        projectId: project.id,
-        deliveryId: randomUUID(),
-        source: "manual.run",
-        payload: {},
-        receivedAt: new Date(),
-      });
-      assert.equal(receipt.status, "accepted");
-      if (receipt.status !== "accepted") throw new Error("Manual receipt was not accepted");
-      return (
-        await database.createAcceptedTriggerRun({
-          organizationId: ORGANIZATION,
-          projectId: project.id,
-          configurationRevisionId: revision.id,
-          providerEventReceiptId: receipt.event.providerEventReceiptId,
-          configuredTriggerName: "timeline",
-          prompt: "",
-          inputs: {},
-          triggerContext: {},
-          outputContext: {},
-          deadlineAt: new Date(Date.now() + 3_600_000),
-          stepIds: ["work"],
-        })
-      ).run;
-    },
-    close: async () => undefined,
-  };
 }
 
 async function pooledHarness(): Promise<Harness> {
@@ -114,10 +62,7 @@ function isStateRead(sql: string): boolean {
   return sql.includes("from run_timeline_state where trigger_run_id = $1 and organization_id = $2");
 }
 
-const backends = [
-  ["memory", memoryHarness],
-  ["pooled PostgreSQL", pooledHarness],
-] as const;
+const backends = [["pooled PostgreSQL", pooledHarness]] as const;
 
 describe.each(backends)("durable timeline drop accounting (%s)", (name, open) => {
   let harness: Harness;
