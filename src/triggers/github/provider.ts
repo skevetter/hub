@@ -47,7 +47,7 @@ import {
   PullRequestReviewCommentPayloadSchema,
 } from "../../auth/github-events.js";
 import type { NormalizedGitHubEvent } from "../../auth/github-events.js";
-import { classifyGitHubEvent, GITHUB_TRIGGER_SOURCE_NAMES } from "./classification.js";
+import { classifyGitHubEvent, GITHUB_RECEIVED_EVENT_NAMES } from "./classification.js";
 
 export interface GitHubReactionClient {
   /** Returns null when the installation or reaction target is unavailable (GitHub 404 or 410). */
@@ -269,8 +269,7 @@ export function createGitHubTriggerProvider(
 ): TriggerProvider<"github", GitHubTriggerContext> {
   return {
     name: "github",
-    // Workflow runs are received under their raw name but only offered as the semantic event.
-    eventNames: [...GITHUB_TRIGGER_SOURCE_NAMES, "github.workflow_run"],
+    eventNames: GITHUB_RECEIVED_EVENT_NAMES,
     async match(externalTrigger) {
       return matchTrigger(options, externalTrigger);
     },
