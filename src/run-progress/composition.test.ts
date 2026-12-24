@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
 import { createApplicationRuntime } from "../application-runtime.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
 import type { ProviderRegistration } from "../providers/registration.js";
 import { TimelineRetention } from "../run-timeline/retention.js";
@@ -13,7 +13,7 @@ import { readRunProgressSettings } from "./settings.js";
 describe("run progress composition", () => {
   it("passes retention days to the running sweeper even with the timeline off", async () => {
     vi.useFakeTimers();
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const expire = vi.spyOn(database, "expireRunTimelines").mockResolvedValue(0);
     const earliest = Date.now() - 7 * 24 * 60 * 60_000;
     let runtime: ApplicationRuntime | undefined;
@@ -21,7 +21,7 @@ describe("run progress composition", () => {
       runtime = await createApplicationRuntime({
         database,
         auth: null,
-        entitlements: await createUnlimitedEntitlementsService(),
+        entitlements: createUnlimitedEntitlementsService(),
         billing: null,
         runProgress: readRunProgressSettings({ PASEO_HUB_TIMELINE_RETENTION_DAYS: "7" }),
         close: async () => undefined,
@@ -40,11 +40,11 @@ describe("run progress composition", () => {
   });
 
   it("does not write timeline or message rows for a run completed under default settings", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const runtime = await createApplicationRuntime({
       database,
       auth: null,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       billing: null,
       close: async () => undefined,
     });
@@ -94,9 +94,9 @@ describe("run progress composition", () => {
       let runtime: ApplicationRuntime | undefined;
       try {
         runtime = await createApplicationRuntime({
-          database: await createTestDatabase(),
+          database: createMemoryDatabase(),
           auth: null,
-          entitlements: await createUnlimitedEntitlementsService(),
+          entitlements: createUnlimitedEntitlementsService(),
           billing: null,
           registrations: [registration(events)],
           ...(explicitSettings ? { runProgress: readRunProgressSettings({}) } : {}),
@@ -139,11 +139,11 @@ describe("run progress composition", () => {
     });
     try {
       await assert.rejects(
-        async () =>
+        () =>
           createApplicationRuntime({
-            database: await createTestDatabase(),
+            database: createMemoryDatabase(),
             auth: null,
-            entitlements: await createUnlimitedEntitlementsService(),
+            entitlements: createUnlimitedEntitlementsService(),
             billing: null,
             registrations: [registration(events), registration(events)],
             close: async () => {
@@ -192,9 +192,9 @@ describe("reporter admission", () => {
     let runtime: ApplicationRuntime | undefined;
     try {
       runtime = await createApplicationRuntime({
-        database: await createTestDatabase(),
+        database: createMemoryDatabase(),
         auth: null,
-        entitlements: await createUnlimitedEntitlementsService(),
+        entitlements: createUnlimitedEntitlementsService(),
         billing: null,
         runProgress: readRunProgressSettings({
           PASEO_HUB_RUN_TIMELINE: "true",
@@ -247,14 +247,14 @@ describe("reporter admission", () => {
     "opens reporter work only with the flag and a provider ($flag/$provider)",
     async ({ flag, provider, starts }) => {
       vi.useFakeTimers();
-      const database = await createTestDatabase();
+      const database = createMemoryDatabase();
       const list = vi.spyOn(database, "listOpenRunProgressMessages");
       let runtime: ApplicationRuntime | undefined;
       try {
         runtime = await createApplicationRuntime({
           database,
           auth: null,
-          entitlements: await createUnlimitedEntitlementsService(),
+          entitlements: createUnlimitedEntitlementsService(),
           billing: null,
           runProgress: readRunProgressSettings({
             PASEO_HUB_RUN_TIMELINE: "true",

@@ -55,7 +55,7 @@ async function applicationForEmailPolicy(
 ) {
   return createHubApplication({
     database: hub.database,
-    entitlements: await createUnlimitedEntitlementsService(),
+    entitlements: createUnlimitedEntitlementsService(),
     publicApi: {
       status: "enabled",
       authenticator: new PublicCredentialAuthenticator(

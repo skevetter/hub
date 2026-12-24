@@ -1,4 +1,4 @@
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import type { ConnectionResolutionContext } from "../config/connections.js";
@@ -6,13 +6,13 @@ import type { CompiledGitHubAuthority } from "../config/github-authority.js";
 import type { CreateExecutionAuthorityOptions, ExecutionAuthorityClock } from "./index.js";
 import { createExecutionAuthority as createProductionExecutionAuthority } from "./index.js";
 
-async function createExecutionAuthority(
+function createExecutionAuthority(
   options: Omit<CreateExecutionAuthorityOptions, "isExecutionActive" | "database"> &
     Partial<Pick<CreateExecutionAuthorityOptions, "isExecutionActive" | "database">>,
 ) {
   return createProductionExecutionAuthority({
     ...options,
-    database: options.database ?? (await createTestDatabase()),
+    database: options.database ?? createMemoryDatabase(),
     isExecutionActive: options.isExecutionActive ?? (async () => true),
   });
 }
@@ -23,7 +23,7 @@ describe("Hub execution authority", () => {
       connectionsForProject: () => async () => "unused",
       githubAuthority: githubAuthorityFake(),
     };
-    const authority = await createExecutionAuthority(options);
+    const authority = createExecutionAuthority(options);
     const input = {
       executionId: "recovery",
       projectId: "project-1",
@@ -40,7 +40,7 @@ describe("Hub execution authority", () => {
     assert.equal(await authority.canResume(input), true);
     await authority.stop();
     assert.equal(await authority.canResume(input), false);
-    assert.equal(await (await createExecutionAuthority(options)).canResume(input), false);
+    assert.equal(await createExecutionAuthority(options).canResume(input), false);
     assert.equal(
       await authority.canResume({ ...input, github: undefined, env: { STATIC: "value" } }),
       true,
@@ -51,7 +51,7 @@ describe("Hub execution authority", () => {
     "resolves explicit connection templates for the %s trigger source without automatic GitHub authority",
     async (provider) => {
       const connectionRevocations: string[] = [];
-      const authority = await createExecutionAuthority({
+      const authority = createExecutionAuthority({
         connectionsForProject: () => async (slug, value, context) => {
           await context?.registerToken?.({
             provider: "github",
@@ -97,7 +97,7 @@ describe("Hub execution authority", () => {
 
   it("mints only explicit scoped GitHub authority and installs ordinary Git environment", async () => {
     const mint = githubAuthorityFake();
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       connectionsForProject: () => async () => "unused",
       githubAuthority: mint,
     });
@@ -144,7 +144,7 @@ describe("Hub execution authority", () => {
 
   it("defaults an omitted repository list to only the GitHub event repository", async () => {
     const mint = githubAuthorityFake();
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       connectionsForProject: () => async () => "unused",
       githubAuthority: mint,
     });
@@ -168,7 +168,7 @@ describe("Hub execution authority", () => {
 
   it("rejects an omitted repository list when no safe event repository exists", async () => {
     const mint = githubAuthorityFake();
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       connectionsForProject: () => async () => "unused",
       githubAuthority: mint,
     });
@@ -195,7 +195,7 @@ describe("Hub execution authority", () => {
   it("revokes shorter leases at their deadline and every lease at terminal", async () => {
     const clock = new TestClock();
     const mint = githubAuthorityFake(() => clock.now());
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       connectionsForProject: () => async () => "unused",
       githubAuthority: mint,
       clock,
@@ -230,7 +230,7 @@ describe("Hub execution authority", () => {
 
   it("isolates per-step leases so terminal cleanup cannot revoke another step", async () => {
     const mint = githubAuthorityFake();
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       connectionsForProject: () => async () => "unused",
       githubAuthority: mint,
     });
@@ -262,7 +262,7 @@ describe("Hub execution authority", () => {
   it("uses durable terminal state to reject stale post-terminal materialization", async () => {
     let mints = 0;
     let active = true;
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       connectionsForProject: () => async () => "unused",
       githubAuthority: {
         ...githubAuthorityFake(),
@@ -303,7 +303,7 @@ describe("Hub execution authority", () => {
   it("consults durable execution status immediately before returning a credential", async () => {
     let active = true;
     const revocations: string[] = [];
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       githubAuthority: {
         ...githubAuthorityFake(),
         revoke: async (token) => {
@@ -345,7 +345,7 @@ describe("Hub execution authority", () => {
       resolveFinalQuery = resolve;
     });
     const revocations: string[] = [];
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       githubAuthority: {
         ...githubAuthorityFake(),
         revoke: async (token) => {
@@ -386,7 +386,7 @@ describe("Hub execution authority", () => {
   it("does not return an explicit GitHub token after durable execution becomes terminal", async () => {
     let active = true;
     const revoked: string[] = [];
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       connectionsForProject: () => async () => "unused",
       githubAuthority: {
         mint: async () => {
@@ -442,7 +442,7 @@ describe("Hub execution authority", () => {
       releaseMint = resolve;
     });
     const revoked: string[] = [];
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       connectionsForProject: () => async () => "unused",
       githubAuthority: {
         mint: async () => {
@@ -483,7 +483,7 @@ describe("Hub execution authority", () => {
     const clock = new TestClock();
     let attempts = 0;
     const revoked: string[] = [];
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       connectionsForProject: () => async () => "unused",
       githubAuthority: {
         mint: async () => ({
@@ -524,7 +524,7 @@ describe("Hub execution authority", () => {
     const clock = new TestClock();
     let attempts = 0;
     const revoked: string[] = [];
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       connectionsForProject: () => async () => "unused",
       githubAuthority: {
         mint: async () => ({
@@ -564,7 +564,7 @@ describe("Hub execution authority", () => {
   it("bounds failed revocation retention at the upstream token expiry", async () => {
     const clock = new TestClock();
     let attempts = 0;
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       connectionsForProject: () => async () => "unused",
       githubAuthority: {
         mint: async () => ({
@@ -604,7 +604,7 @@ describe("Hub execution authority", () => {
 
   it("does not retain empty terminal execution states", async () => {
     const inactive = new Set<string>();
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       connectionsForProject: () => async () => "unused",
       isExecutionActive: async (executionId) => !inactive.has(executionId),
     });
@@ -633,7 +633,7 @@ describe("Hub execution authority", () => {
   it.each(["shutdown", "crash"])(
     "recovers the original credential and deadline after %s",
     async (kind) => {
-      const database = await createTestDatabase();
+      const database = createMemoryDatabase();
       const clock = new TestClock();
       const mint = githubAuthorityFake(() => clock.now());
       const options = {
@@ -642,14 +642,14 @@ describe("Hub execution authority", () => {
         githubAuthority: mint,
         connectionsForProject: () => async () => "unused",
       };
-      const first = await createExecutionAuthority(options);
+      const first = createExecutionAuthority(options);
       const input = restartInput();
       const initial = await first.materialize(input);
       if (kind === "shutdown") await first.stop();
       // A fresh clock represents a replacement process: old timers cannot help recovery.
       const replacementClock = new TestClock();
       await replacementClock.advance(30_000);
-      const replacement = await createExecutionAuthority({ ...options, clock: replacementClock });
+      const replacement = createExecutionAuthority({ ...options, clock: replacementClock });
       await replacement.recover();
       assert.equal(await replacement.canResume(input), true);
       assert.deepEqual(await replacement.materialize(input), initial);
@@ -664,7 +664,7 @@ describe("Hub execution authority", () => {
   );
 
   it("recovers connection tokens and resolved values that do not own a revocable token", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const mint = githubAuthorityFake();
     const options = {
       database,
@@ -680,7 +680,7 @@ describe("Hub execution authority", () => {
           return "resolved-value";
         },
     };
-    const first = await createExecutionAuthority(options);
+    const first = createExecutionAuthority(options);
     for (const slug of ["leased", "static"]) {
       await first.materialize({
         ...restartInput(),
@@ -690,7 +690,7 @@ describe("Hub execution authority", () => {
       });
     }
     await first.stop();
-    const replacement = await createExecutionAuthority(options);
+    const replacement = createExecutionAuthority(options);
     await replacement.recover();
     for (const slug of ["leased", "static"]) {
       const input = {
@@ -711,7 +711,7 @@ describe("Hub execution authority", () => {
   });
 
   it("finishes terminal cleanup after a crash and an upstream revocation failure", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const clock = new TestClock();
     const mint = githubAuthorityFake(() => clock.now());
     let active = true;
@@ -729,13 +729,13 @@ describe("Hub execution authority", () => {
         },
       },
     };
-    const first = await createExecutionAuthority(options);
+    const first = createExecutionAuthority(options);
     const input = restartInput();
     await first.materialize(input);
     active = false;
     await first.onExecutionTerminal(input.executionId);
     await first.stop();
-    const replacement = await createExecutionAuthority(options);
+    const replacement = createExecutionAuthority(options);
     await replacement.recover();
     assert.equal(attempts, 1);
     await clock.advance(1_000);
@@ -746,7 +746,7 @@ describe("Hub execution authority", () => {
   });
 
   it("does not let an old process revoke a replacement process's active credentials on shutdown", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const clock = new TestClock();
     const mint = githubAuthorityFake(() => clock.now());
     const options = {
@@ -755,10 +755,10 @@ describe("Hub execution authority", () => {
       githubAuthority: mint,
       connectionsForProject: () => async () => "unused",
     };
-    const first = await createExecutionAuthority(options);
+    const first = createExecutionAuthority(options);
     const input = restartInput();
     await first.materialize(input);
-    const replacement = await createExecutionAuthority(options);
+    const replacement = createExecutionAuthority(options);
     await replacement.recover();
     await first.stop();
     assert.deepEqual(mint.revoked, []);
@@ -769,7 +769,7 @@ describe("Hub execution authority", () => {
   });
 
   it("serializes revocation across two recovering processes", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const clock = new TestClock();
     const mint = githubAuthorityFake(() => clock.now());
     const options = {
@@ -778,10 +778,10 @@ describe("Hub execution authority", () => {
       githubAuthority: mint,
       connectionsForProject: () => async () => "unused",
     };
-    const first = await createExecutionAuthority(options);
+    const first = createExecutionAuthority(options);
     const input = restartInput();
     await first.materialize(input);
-    const replacement = await createExecutionAuthority(options);
+    const replacement = createExecutionAuthority(options);
     await replacement.recover();
     await Promise.all([
       first.onExecutionTerminal(input.executionId),
@@ -793,15 +793,15 @@ describe("Hub execution authority", () => {
   });
 
   it("commits one environment when two processes materialize the same execution", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const mint = githubAuthorityFake();
     const options = {
       database,
       githubAuthority: mint,
       connectionsForProject: () => async () => "unused",
     };
-    const first = await createExecutionAuthority(options);
-    const second = await createExecutionAuthority(options);
+    const first = createExecutionAuthority(options);
+    const second = createExecutionAuthority(options);
     const input = restartInput();
     const [a, b] = await Promise.all([first.materialize(input), second.materialize(input)]);
     assert.deepEqual(a, b);
@@ -814,7 +814,7 @@ describe("Hub execution authority", () => {
   });
 
   it("returns promptly from shutdown with a hung mint and revokes its late result", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const mint = githubAuthorityFake();
     let begun!: () => void;
     const started = new Promise<void>((resolve) => {
@@ -824,7 +824,7 @@ describe("Hub execution authority", () => {
     const blocked = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    const authority = await createExecutionAuthority({
+    const authority = createExecutionAuthority({
       database,
       connectionsForProject: () => async () => "unused",
       githubAuthority: {

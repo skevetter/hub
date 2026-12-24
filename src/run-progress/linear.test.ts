@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { describe, it, vi } from "vitest";
 import { createApplicationRuntime } from "../application-runtime.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import type { Database, LinearConnectionRecord, LinearConnectionTokenUpdate } from "../db/types.js";
 import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
 import { logger } from "../logger.js";
@@ -30,7 +30,7 @@ const ref = {
 };
 const signal = new AbortController().signal;
 
-async function fixture(fetch: typeof globalThis.fetch) {
+function fixture(fetch: typeof globalThis.fetch) {
   const connection: LinearConnectionRecord = {
     id: "connection",
     organizationId: scope.organizationId,
@@ -51,7 +51,7 @@ async function fixture(fetch: typeof globalThis.fetch) {
   const persist = vi.fn(async (tokens: LinearConnectionTokenUpdate) => {
     Object.assign(connection, tokens);
   });
-  const database = await createTestDatabase();
+  const database = createMemoryDatabase();
   const lock = {
     requested: vi.fn(),
     acquire: () => Promise.resolve(),
@@ -135,7 +135,7 @@ describe("Linear run progress", () => {
     "persists a missing write scope before attempting %s",
     async (operation) => {
       const fetch = vi.fn(neverFetch);
-      const { provider, connection, database, refresh } = await fixture(fetch);
+      const { provider, connection, database, refresh } = fixture(fetch);
       const { message, writer, read } = await seedProgress(database);
       if (operation !== "create") {
         const now = new Date();
@@ -176,7 +176,7 @@ describe("Linear run progress", () => {
           errors: [{ message: providerContent, extensions: { code: "FORBIDDEN" } }],
         }),
       );
-    const { provider, database } = await fixture(fetch);
+    const { provider, database } = fixture(fetch);
     const { message, writer, read } = await seedProgress(database);
     assert.equal((await writer.write(message, provider)).row?.state, "active");
     await database.succeedTriggerRun(message.triggerRunId);
@@ -189,7 +189,7 @@ describe("Linear run progress", () => {
       runtime = await createApplicationRuntime({
         database,
         auth: null,
-        entitlements: await createUnlimitedEntitlementsService(),
+        entitlements: createUnlimitedEntitlementsService(),
         billing: null,
         progressProviders: [provider],
         runProgress: readRunProgressSettings({
@@ -229,7 +229,7 @@ describe("Linear run progress", () => {
       { commentUpdate: { success: true } },
     ];
     const bodies: unknown[] = [];
-    const { provider, authorize } = await fixture(async (_url, init) => {
+    const { provider, authorize } = fixture(async (_url, init) => {
       assert.equal(new Headers(init?.headers).get("authorization"), "Bearer fake-access-token");
       assert.equal(init?.signal, signal);
       const body = init?.body;
@@ -239,7 +239,7 @@ describe("Linear run progress", () => {
       bodies.push(payload.variables);
       return Response.json({ data: replies.shift() });
     });
-    const run = await seedRun(await createTestDatabase());
+    const run = await seedRun(createMemoryDatabase());
     const target = provider.destination(run);
     assert.deepEqual(target, destination);
     assert.equal(
@@ -352,7 +352,7 @@ describe("Linear run progress", () => {
           { status, headers: { "retry-after": "7" } },
         ),
       );
-      const { provider, authorize } = await fixture(fetch);
+      const { provider, authorize } = fixture(fetch);
       await authorize(ref);
       assert.deepEqual(await provider.edit(ref, "Finished", signal), expected);
       assert.equal(fetch.mock.calls.length, 1);
@@ -378,7 +378,7 @@ describe("Linear run progress", () => {
           ],
         }),
       );
-      const { provider, authorize } = await fixture(fetch);
+      const { provider, authorize } = fixture(fetch);
       const expected = { status: "unavailable", code: reason };
       await authorize(destination);
       assert.deepEqual(await provider.create(destination, "Started", signal), expected);
@@ -395,7 +395,7 @@ describe("Linear run progress", () => {
   ])("classifies HTTP $status even with an oversized body", async ({ status, expected }) => {
     const body = "x".repeat(1024 * 1024 + 1);
     const fetch = vi.fn(async () => new Response(body, { status }));
-    const { provider, authorize } = await fixture(fetch);
+    const { provider, authorize } = fixture(fetch);
     await authorize(destination);
     assert.deepEqual(await provider.create(destination, "Started", signal), expected);
     await authorize(ref);
@@ -409,7 +409,7 @@ describe("Linear run progress", () => {
         errors: [{ message: "Lookup failed", extensions: { code: "ENTITY_NOT_FOUND" } }],
       }),
     );
-    const { provider, authorize } = await fixture(fetch);
+    const { provider, authorize } = fixture(fetch);
     await authorize(destination);
     assert.deepEqual(await provider.create(destination, "Started", signal), uncertain);
     assert.equal(fetch.mock.calls.length, 1);
@@ -426,7 +426,7 @@ describe("Linear run progress", () => {
           { status, headers: { "retry-after": "9" } },
         ),
       );
-      const { provider, authorize } = await fixture(fetch);
+      const { provider, authorize } = fixture(fetch);
       await authorize(destination);
       assert.deepEqual(await provider.create(destination, "Started", signal), {
         status: "retry",
@@ -474,7 +474,7 @@ describe("Linear run progress", () => {
     { name: "empty HTTP 429", status: 429, body: null },
   ])("keeps a create uncertain after one POST for $name", async ({ status, body }) => {
     const fetch = vi.fn(async () => new Response(body, { status }));
-    const { provider, authorize } = await fixture(fetch);
+    const { provider, authorize } = fixture(fetch);
     await authorize(destination);
     assert.deepEqual(await provider.create(destination, "Started", signal), uncertain);
     assert.equal(fetch.mock.calls.length, 1);
@@ -482,7 +482,7 @@ describe("Linear run progress", () => {
 
   it("treats an edit transport failure as transient", async () => {
     const fetch = vi.fn(() => Promise.reject(new TypeError("connection reset")));
-    const { provider, authorize } = await fixture(fetch);
+    const { provider, authorize } = fixture(fetch);
     await authorize(ref);
     assert.deepEqual(await provider.edit(ref, "Finished", signal), uncertain);
     assert.equal(fetch.mock.calls.length, 1);
@@ -490,7 +490,7 @@ describe("Linear run progress", () => {
 
   it("requires reauthorization when the refresh token grant is invalid", async () => {
     const fetch = vi.fn(neverFetch);
-    const { provider, connection, authorize, refresh, persist } = await fixture(fetch);
+    const { provider, connection, authorize, refresh, persist } = fixture(fetch);
     connection.accessTokenExpiresAt = new Date(0);
     const oauth = vi.fn(async () => Response.json({ error: "invalid_grant" }, { status: 400 }));
     const connectionClient = createLinearConnectionClient({
@@ -521,7 +521,7 @@ describe("Linear run progress", () => {
           { status },
         ),
       );
-      const { provider, authorize } = await fixture(fetch);
+      const { provider, authorize } = fixture(fetch);
       await authorize(destination);
       assert.deepEqual(await provider.create(destination, "Started", signal), uncertain);
       assert.equal(fetch.mock.calls.length, 1);
@@ -540,7 +540,7 @@ describe("Linear run progress", () => {
           { status },
         ),
       );
-      const { provider, authorize } = await fixture(fetch);
+      const { provider, authorize } = fixture(fetch);
       await authorize(destination);
       assert.deepEqual(await provider.create(destination, "Started", signal), {
         status: "retry",
@@ -556,7 +556,7 @@ describe("Linear run progress", () => {
     const fetch = vi.fn(async () =>
       Response.json({ data: { commentCreate: { success: true, comment: null } } }),
     );
-    const { provider, authorize } = await fixture(fetch);
+    const { provider, authorize } = fixture(fetch);
     await authorize(destination);
     await assert.rejects(provider.create(destination, "Started", signal));
     assert.equal(fetch.mock.calls.length, 1);
@@ -574,7 +574,7 @@ describe("Linear run progress", () => {
       await once(server, "listening");
       const address = server.address();
       assert.ok(address !== null && typeof address !== "string");
-      const { provider, authorize } = await fixture((_url, init) =>
+      const { provider, authorize } = fixture((_url, init) =>
         fetch(`http://127.0.0.1:${address.port}/graphql`, init),
       );
       await authorize(destination);
@@ -598,7 +598,7 @@ describe("Linear run progress", () => {
 
   it("keeps a server error uncertain and sends a create only once", async () => {
     const fetch = vi.fn(async () => new Response("error", { status: 503 }));
-    const { provider, authorize } = await fixture(fetch);
+    const { provider, authorize } = fixture(fetch);
     await authorize(destination);
     assert.deepEqual(await provider.create(destination, "Started", signal), uncertain);
     assert.equal(fetch.mock.calls.length, 1);
@@ -610,7 +610,7 @@ describe("Linear run progress", () => {
     { ...ref, linearOrganizationId: "other-workspace", commentId: "other-workspace-comment" },
   ])("refuses a mismatched stored target for comment $commentId", async (stored) => {
     const fetch = vi.fn(neverFetch);
-    const { provider, authorize } = await fixture(fetch);
+    const { provider, authorize } = fixture(fetch);
     await authorize(ref);
     const { issueId, ...fields } = stored;
     const target = issueId === undefined ? fields : { ...fields, issueId };
@@ -623,7 +623,7 @@ describe("Linear run progress", () => {
 
   it("refuses a locator from a workspace other than the run's workspace", async () => {
     const fetch = vi.fn(neverFetch);
-    const { provider, lookup } = await fixture(fetch);
+    const { provider, lookup } = fixture(fetch);
     assert.deepEqual(
       await provider.authorize(
         { ...credential, linearOrganizationId: "other-workspace" },
@@ -638,7 +638,7 @@ describe("Linear run progress", () => {
 
   it("refuses a connection returned for a different workspace", async () => {
     const fetch = vi.fn(neverFetch);
-    const { provider, connection } = await fixture(fetch);
+    const { provider, connection } = fixture(fetch);
     connection.linearOrganizationId = "other-workspace";
     assert.deepEqual(await provider.authorize(credential, scope, signal), {
       refused: "target_mismatch",
@@ -647,7 +647,7 @@ describe("Linear run progress", () => {
   });
 
   it("requires reauthorization before using an expired connection without a refresh token", async () => {
-    const { provider, connection } = await fixture(neverFetch);
+    const { provider, connection } = fixture(neverFetch);
     connection.accessTokenExpiresAt = new Date(0);
     connection.refreshToken = null;
     assert.deepEqual(await provider.authorize(credential, scope, signal), {
@@ -657,7 +657,7 @@ describe("Linear run progress", () => {
 
   it("refuses a connection owned by another Hub organization before create or edit", async () => {
     const fetch = vi.fn(neverFetch);
-    const { provider, connection } = await fixture(fetch);
+    const { provider, connection } = fixture(fetch);
     connection.organizationId = "other-org";
     assert.deepEqual(await provider.authorize(credential, scope, signal), {
       refused: "connection_not_owned",
@@ -675,7 +675,7 @@ describe("Linear run progress", () => {
 
   it("refuses a rebound connection when acquiring the write token", async () => {
     const fetch = vi.fn(neverFetch);
-    const { provider, connection, authorize } = await fixture(fetch);
+    const { provider, connection, authorize } = fixture(fetch);
     await authorize(ref);
     connection.organizationId = "other-org";
     assert.deepEqual(await provider.edit(ref, "Finished", signal), {
@@ -690,7 +690,7 @@ describe("Linear run progress", () => {
       assert.equal(new Headers(init?.headers).get("authorization"), "Bearer rotated-access-token");
       return Response.json({ data: { commentUpdate: { success: true } } });
     });
-    const { provider, connection, authorize, lookup, refresh } = await fixture(fetch);
+    const { provider, connection, authorize, lookup, refresh } = fixture(fetch);
     await authorize(ref);
     const selected = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
@@ -713,7 +713,7 @@ describe("Linear run progress", () => {
 
   it("refuses to create when the final lookup sees that write was removed", async () => {
     const fetch = vi.fn(neverFetch);
-    const { provider, connection, authorize, lookup } = await fixture(fetch);
+    const { provider, connection, authorize, lookup } = fixture(fetch);
     await authorize(destination);
     lookup.mockResolvedValueOnce({ ...connection });
     connection.scopes = [...LINEAR_REQUIRED_SCOPES];
@@ -726,7 +726,7 @@ describe("Linear run progress", () => {
 
   it("refuses to send the refreshed access token in a progress body", async () => {
     const fetch = vi.fn(neverFetch);
-    const { provider, connection, authorize, refresh } = await fixture(fetch);
+    const { provider, connection, authorize, refresh } = fixture(fetch);
     connection.accessTokenExpiresAt = new Date(0);
     await authorize(ref);
     assert.deepEqual(await provider.edit(ref, "Run details: refreshed-token", signal), {
@@ -739,7 +739,7 @@ describe("Linear run progress", () => {
 
   it("skips token refresh and the mutation after cancellation during connection lookup", async () => {
     const fetch = vi.fn(neverFetch);
-    const { provider, connection, authorize, lookup, refresh } = await fixture(fetch);
+    const { provider, connection, authorize, lookup, refresh } = fixture(fetch);
     connection.accessTokenExpiresAt = new Date(0);
     await authorize(ref);
     const controller = new AbortController();
@@ -754,7 +754,7 @@ describe("Linear run progress", () => {
 
   it("refuses a rebound connection while waiting for the refresh lock", async () => {
     const fetch = vi.fn(neverFetch);
-    const { provider, connection, authorize, lookup, refresh } = await fixture(fetch);
+    const { provider, connection, authorize, lookup, refresh } = fixture(fetch);
     connection.accessTokenExpiresAt = new Date(0);
     await authorize(ref);
     lookup.mockResolvedValueOnce({ ...connection });
@@ -771,7 +771,7 @@ describe("Linear run progress", () => {
     { organizationId: scope.organizationId, id: "reconnected" },
   ])("refuses the earlier token after the refresh lock releases to $id", async (binding) => {
     const fetch = vi.fn(neverFetch);
-    const { provider, connection, authorize, refresh, persist, lock } = await fixture(fetch);
+    const { provider, connection, authorize, refresh, persist, lock } = fixture(fetch);
     connection.accessTokenExpiresAt = new Date(0);
     await authorize(ref);
     lock.release = () => {
@@ -788,7 +788,7 @@ describe("Linear run progress", () => {
 
   it("skips refresh and persistence when canceled while waiting for the lock", async () => {
     const fetch = vi.fn(neverFetch);
-    const { provider, connection, authorize, refresh, persist, lock } = await fixture(fetch);
+    const { provider, connection, authorize, refresh, persist, lock } = fixture(fetch);
     connection.accessTokenExpiresAt = new Date(0);
     await authorize(ref);
     const started = Promise.withResolvers<void>();
@@ -810,7 +810,7 @@ describe("Linear run progress", () => {
 
   it("skips persistence if cancellation arrives during the refresh request", async () => {
     const fetch = vi.fn(neverFetch);
-    const { provider, connection, authorize, refresh, persist } = await fixture(fetch);
+    const { provider, connection, authorize, refresh, persist } = fixture(fetch);
     connection.accessTokenExpiresAt = new Date(0);
     const controller = new AbortController();
     await authorize(ref);
@@ -827,7 +827,7 @@ describe("Linear run progress", () => {
       assert.equal(new Headers(init?.headers).get("authorization"), "Bearer refreshed-token");
       return Response.json({ data: { commentUpdate: { success: true } } });
     });
-    const { provider, connection, authorize, refresh, persist, lock } = await fixture(fetch);
+    const { provider, connection, authorize, refresh, persist, lock } = fixture(fetch);
     connection.accessTokenExpiresAt = new Date(0);
     const refreshStarted = Promise.withResolvers<void>();
     const releaseRefresh = Promise.withResolvers<{ accessToken: string }>();

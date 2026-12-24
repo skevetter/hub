@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { z } from "zod";
-import { createTestDatabase } from "../../../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../../../db/memory.js";
 import type {
   Database,
   LinearConnectionRecord,
@@ -121,7 +121,7 @@ function fixtureConnectionClient(
   });
 }
 
-export async function linearAgentFixture(
+export function linearAgentFixture(
   respond: (operation: string, call: GraphqlCall) => unknown = () => {
     throw new Error("Unexpected GraphQL operation");
   },
@@ -133,7 +133,7 @@ export async function linearAgentFixture(
   const lookups: string[] = [];
   const refreshTokens: string[] = [];
   const approved = new Set([a.id, b.id]);
-  const locks = await createTestDatabase();
+  const locks = createMemoryDatabase();
   const options = {
     hubBaseUrl: "https://hub.example.test",
     authorize: async ({ id }: { id: string }) => approved.has(id),

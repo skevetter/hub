@@ -9,7 +9,7 @@ describe("Hub application", () => {
   it("serves execution completion capabilities without reply executors", async () => {
     const application = createHubApplication({
       database: await createTestDatabase(),
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       publicApi: { status: "unavailable" },
     });
 

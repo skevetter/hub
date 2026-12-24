@@ -22,7 +22,7 @@ describe("manual trigger durable workflow boundary", () => {
     const source = createManualTriggerSource(database);
     const { handler } = createDispatcherWithEngine({
       database,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       providers: [noMatchingProvider()],
       configurationRevisionId: revision.id,
     });
@@ -62,7 +62,7 @@ describe("manual trigger durable workflow boundary", () => {
     const dispatches: string[] = [];
     const { handler, engine } = createDispatcherWithEngine({
       database,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       providers: [matchingProvider(configuration, revision.id)],
       configurationRevisionId: revision.id,
       dispatchLaunchMachineIntent: async (intent) => {

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "vitest";
-import { createTestDatabase } from "../../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../../db/memory.js";
 import { fakeLinearReplies } from "./linear.js";
 
 it("records reserved creates and reads without writing rejected responses", async () => {
-  const fake = fakeLinearReplies("org", await createTestDatabase());
+  const fake = fakeLinearReplies("org", createMemoryDatabase());
   const linearOrganizationId = "linear-org";
   const read = (commentId: string) =>
     fake.client.readComment(
@@ -53,7 +53,7 @@ it("records reserved creates and reads without writing rejected responses", asyn
 });
 
 it("rejects unsupported operations and creates without a reserved ID before recording a call", async () => {
-  const fake = fakeLinearReplies("org", await createTestDatabase());
+  const fake = fakeLinearReplies("org", createMemoryDatabase());
   await assert.rejects(
     fake.client.createComment({
       linearOrganizationId: "linear-org",

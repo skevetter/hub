@@ -1348,7 +1348,7 @@ run:
     return createAuthServer({
       database: runtime,
       locks: authLocks,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       secret: "webhook-key-test-auth-secret-at-least-32-characters",
       baseURL: ORIGIN,
       webhookSigning,

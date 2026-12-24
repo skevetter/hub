@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, it, vi } from "vitest";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import { createDatabase } from "../db/pg.js";
 import { embeddedDatabaseRuntime } from "../db/runtime/index.js";
 import type { Database, WorkflowStepRunRecord } from "../db/types.js";
@@ -30,7 +30,7 @@ interface Harness {
 }
 
 async function memoryHarness(): Promise<Harness> {
-  const database = await createTestDatabase({ organizationIds: [ORGANIZATION] });
+  const database = createMemoryDatabase({ organizationIds: [ORGANIZATION] });
   const project = await database.createProject({
     organizationId: ORGANIZATION,
     name: "Reconciliation",

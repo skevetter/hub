@@ -529,7 +529,7 @@ ${notificationYaml("reader-only")}`,
     const runtime = await createApplicationRuntime({
       database: fixture.database,
       auth: null,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       billing: null,
       publicBaseUrl: "http://notify.test",
       completionTokenSecret: "notify-test-secret",
@@ -581,7 +581,7 @@ ${notificationYaml("reader-only")}`,
     fixture.github.reply([webapp]);
     const runtime = createHubRuntime({
       database: fixture.database,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       publicApi: { status: "unavailable" },
       publicBaseUrl: "http://notify.test",
       completionTokenSecret: "notify-test-secret",

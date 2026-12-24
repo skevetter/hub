@@ -74,7 +74,7 @@ it.each([false, true])(
     });
     const application = createHubApplication({
       database,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       runTimeline: timeline,
       publicApi: { status: "unavailable" },
     });

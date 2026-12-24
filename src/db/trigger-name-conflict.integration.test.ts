@@ -8,7 +8,7 @@ import { classifyFailure, respondWithFailure } from "../failures/index.js";
 import { createLogger } from "../logger.js";
 import { compileTriggerDocument } from "../triggers/configuration/index.js";
 import { TriggerNameConflictError } from "./errors.js";
-import { createTestDatabase } from "./test-utils/embedded.js";
+import { createMemoryDatabase } from "./memory.js";
 import { createDatabase } from "./pg.js";
 import { embeddedDatabaseRuntime, type DatabaseRuntime } from "./runtime/index.js";
 import type { Database } from "./types.js";
@@ -67,7 +67,7 @@ describe.each(["pglite", "memory"] as const)("a duplicate trigger name on %s", (
 
   beforeAll(async () => {
     if (engine === "memory") {
-      database = await createTestDatabase();
+      database = createMemoryDatabase();
       return;
     }
     directory = await mkdtemp(join(tmpdir(), "hub-trigger-name-"));

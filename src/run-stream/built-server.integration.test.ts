@@ -68,7 +68,7 @@ describe("built run event route and documented clients", () => {
       compiled.createApplicationRuntime({
         database: harness.database,
         auth: harness.auth,
-        entitlements: await createUnlimitedEntitlementsService(),
+        entitlements: createUnlimitedEntitlementsService(),
         billing: null,
         runProgress: settings,
         close: async () => undefined,

@@ -36,7 +36,7 @@ describe("dynamic provider runtime", () => {
         application = await createApplicationRuntime({
           database,
           auth: null,
-          entitlements: await createUnlimitedEntitlementsService(),
+          entitlements: createUnlimitedEntitlementsService(),
           billing: null,
           registrations: providerRuntime.registrations(),
           runProgress: readRunProgressSettings({

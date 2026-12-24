@@ -6,7 +6,7 @@ import {
   type AgentConnection,
   type AgentSnapshot,
 } from "../daemons/agents/index.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import type { StopInterruptCoverage } from "../db/stop-interrupt.js";
 import type { Database } from "../db/types.js";
 import { OutputExecutorRegistry } from "../execution-capabilities/outputs.js";
@@ -51,7 +51,7 @@ function insertExecution(database: Database, id: string, deadlineAt?: Date) {
 }
 
 async function fixture() {
-  const database = await createTestDatabase();
+  const database = createMemoryDatabase();
   const execution = await insertExecution(database, "execution", new Date(1000));
   const sessions = new AgentSessions(database, "fixture-secret", "https://hub.test", {
     outputs: new OutputExecutorRegistry(),

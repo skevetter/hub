@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { z } from "zod";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import type { Database } from "../db/types.js";
 import {
   EntitlementDenied,
@@ -12,20 +12,20 @@ import {
 } from "./catalog.js";
 import { EntitlementsService, type EntitlementCounters } from "./service.js";
 
-async function serviceWith(
-  database?: Database,
+function serviceWith(
+  database: Database = createMemoryDatabase(),
   counters: EntitlementCounters = { seats: async () => 0 },
-): Promise<EntitlementsService> {
-  return new EntitlementsService(database ?? (await createTestDatabase()), counters);
+): EntitlementsService {
+  return new EntitlementsService(database, counters);
 }
 
 describe("EntitlementsService", () => {
   it("throws reading an organization that was never stamped", async () => {
-    await assert.rejects(async () => (await serviceWith()).read("org-1"));
+    await assert.rejects(() => serviceWith().read("org-1"));
   });
 
   it("stamps the unlimited default template and reads it back as effective", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await service.stamp("org-1", UNLIMITED_TEMPLATE, {
       source: "provisioning",
       planId: null,
@@ -42,7 +42,7 @@ describe("EntitlementsService", () => {
   });
 
   it("re-stamping replaces granted without touching overrides", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await service.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
     const capped = {
       seats: { max: 3 },
@@ -60,7 +60,7 @@ describe("EntitlementsService", () => {
 
   it("re-stamping the identical template and plan is a no-op", async () => {
     let now = new Date("2026-01-01T00:00:00.000Z");
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const service = new EntitlementsService(database, { seats: async () => 0 }, () => now);
     const template = {
       seats: { max: 3 },
@@ -81,7 +81,7 @@ describe("EntitlementsService", () => {
   });
 
   it("records plan provenance in the audit snapshot so identical templates stay distinguishable", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const service = new EntitlementsService(database, { seats: async () => 0 });
     const template = {
       seats: { max: 3 },
@@ -97,7 +97,7 @@ describe("EntitlementsService", () => {
   });
 
   it("rejects stamping an invalid template", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await assert.rejects(() =>
       service.stamp(
         "org-1",
@@ -112,7 +112,7 @@ describe("EntitlementsService", () => {
   });
 
   it("keeps an override intact across a later plan re-stamp", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await service.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
     await service.override("org-1", { seats: { max: 2 } }, "admin-1", "Custom deal");
 
@@ -132,7 +132,7 @@ describe("EntitlementsService", () => {
   });
 
   it("merges successive override patches without dropping earlier keys", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await service.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
     await service.override("org-1", { seats: { max: 4 } }, "admin-1", "Cap seats");
     await service.override("org-1", { canInviteMembers: false }, "admin-1", "Freeze invites");
@@ -142,7 +142,7 @@ describe("EntitlementsService", () => {
   });
 
   it("clearing an override returns that entitlement to its plan-granted value", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await service.stamp(
       "org-1",
       {
@@ -163,7 +163,7 @@ describe("EntitlementsService", () => {
   });
 
   it("clearing one override leaves the other overrides untouched", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await service.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
     await service.override("org-1", { seats: { max: 4 } }, "admin-1", "Cap seats");
     await service.override("org-1", { canInviteMembers: false }, "admin-1", "Freeze invites");
@@ -175,7 +175,7 @@ describe("EntitlementsService", () => {
   });
 
   it("records a clear in the audit trail as an override change with actor and reason", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await service.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
     await service.override("org-1", { seats: { max: 2 } }, "owner-1", "Cap seats");
     await service.clearOverride("org-1", "seats", "owner-1", "Reset to plan default");
@@ -188,7 +188,7 @@ describe("EntitlementsService", () => {
   });
 
   it("reports an overage when the live count sits above a capped limit", async () => {
-    const service = await serviceWith(await createTestDatabase(), { seats: async () => 5 });
+    const service = serviceWith(createMemoryDatabase(), { seats: async () => 5 });
     await service.stamp(
       "org-1",
       {
@@ -205,7 +205,7 @@ describe("EntitlementsService", () => {
   });
 
   it("reports no overage when within the cap or the cap is unlimited", async () => {
-    const withinCap = await serviceWith(await createTestDatabase(), { seats: async () => 1 });
+    const withinCap = serviceWith(createMemoryDatabase(), { seats: async () => 1 });
     await withinCap.stamp(
       "org-1",
       {
@@ -217,16 +217,14 @@ describe("EntitlementsService", () => {
     );
     assert.deepEqual(await withinCap.overages("org-1"), []);
 
-    const unlimited = await serviceWith(await createTestDatabase(), { seats: async () => 9999 });
+    const unlimited = serviceWith(createMemoryDatabase(), { seats: async () => 9999 });
     await unlimited.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
     assert.deepEqual(await unlimited.overages("org-1"), []);
   });
 
   it("allows headroom under the cap and denies it at the cap", async () => {
     let seatsInUse = 1;
-    const service = await serviceWith(await createTestDatabase(), {
-      seats: async () => seatsInUse,
-    });
+    const service = serviceWith(createMemoryDatabase(), { seats: async () => seatsInUse });
     await service.stamp(
       "org-1",
       {
@@ -251,7 +249,7 @@ describe("EntitlementsService", () => {
   });
 
   it("passes a flag that is enabled and denies one that is disabled", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await service.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
 
     await service.requireFlag("org-1", "canInviteMembers");
@@ -269,16 +267,14 @@ describe("EntitlementsService", () => {
   });
 
   it("never denies headroom for an unlimited cap", async () => {
-    const service = await serviceWith(await createTestDatabase(), { seats: async () => 9999 });
+    const service = serviceWith(createMemoryDatabase(), { seats: async () => 9999 });
     await service.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
     await service.requireHeadroom("org-1", "seats");
   });
 
   it("enforces an overridden cap even when the plan grants more", async () => {
     let seatsInUse = 2;
-    const service = await serviceWith(await createTestDatabase(), {
-      seats: async () => seatsInUse,
-    });
+    const service = serviceWith(createMemoryDatabase(), { seats: async () => seatsInUse });
     await service.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
     await service.override("org-1", { seats: { max: 2 } }, "admin-1", "Trial cap");
 
@@ -293,7 +289,7 @@ describe("EntitlementsService", () => {
   });
 
   it("records the audit trail newest first with actor and reason", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await service.stamp("org-1", UNLIMITED_TEMPLATE, {
       source: "provisioning",
       planId: null,
@@ -312,7 +308,7 @@ describe("EntitlementsService", () => {
   });
 
   it("consumes usage under the meter limit and denies at the limit", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await service.stamp(
       "org-1",
       {
@@ -347,7 +343,7 @@ describe("EntitlementsService", () => {
   });
 
   it("denies every execution for a zero-execution Hosted Free stamp", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await service.stamp(
       "org-free",
       {
@@ -373,7 +369,7 @@ describe("EntitlementsService", () => {
   });
 
   it("rejects a non-positive or non-integer consume amount before touching usage", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await service.stamp(
       "org-1",
       {
@@ -392,7 +388,7 @@ describe("EntitlementsService", () => {
   });
 
   it("never denies consumption for an unlimited meter", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await service.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
 
     await service.consume("org-1", "executions.monthly", 1000);
@@ -404,7 +400,7 @@ describe("EntitlementsService", () => {
   });
 
   it("enforces an overridden meter limit even when the plan grants more", async () => {
-    const service = await serviceWith();
+    const service = serviceWith();
     await service.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
     await service.override(
       "org-1",
@@ -423,7 +419,7 @@ describe("EntitlementsService", () => {
 
   it("resets usage in a new period", async () => {
     let now = new Date("2026-01-15T00:00:00.000Z");
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const service = new EntitlementsService(database, { seats: async () => 0 }, () => now);
     await service.stamp(
       "org-1",

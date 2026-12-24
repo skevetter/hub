@@ -347,6 +347,9 @@
     "src/interactive-sessions/store.integration.test.ts": {
       "typescript(no-non-null-assertion)": 2
     },
+    "src/interactive-sessions/store.memory.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
     "src/interactive-sessions/store.ts": {
       "eslint(max-lines)": 1
     },
@@ -424,7 +427,7 @@
       "typescript(no-non-null-assertion)": 9
     },
     "src/providers/github/registration.test.ts": {
-      "typescript(no-non-null-assertion)": 4
+      "typescript(no-non-null-assertion)": 5
     },
     "src/providers/linear/agent.test.ts": {
       "typescript(no-non-null-assertion)": 5
@@ -469,6 +472,9 @@
       "typescript(no-non-null-assertion)": 2
     },
     "src/receipt-retention/retention.integration.test.ts": {
+      "typescript(no-non-null-assertion)": 1
+    },
+    "src/root-head.test.tsx": {
       "typescript(no-non-null-assertion)": 1
     },
     "src/routes/_shell/connections.tsx": {

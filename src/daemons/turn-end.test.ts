@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import type { AgentExecutionRecord } from "../db/types.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import { mayCompleteOnTurnEnd } from "./lifecycle.js";
@@ -138,7 +138,7 @@ describe("runtime guard for a launch intent that skipped compile-time validation
     intent: Partial<LaunchMachineIntent>,
     record: Partial<AgentExecutionRecord> = {},
   ) {
-    const database = await createTestDatabase({ organizationIds: ["org-guard"] });
+    const database = createMemoryDatabase({ organizationIds: ["org-guard"] });
     const base: LaunchMachineIntent = {
       kind: "launch_machine",
       organizationId: "org-guard",
@@ -261,7 +261,7 @@ describe("turn end output cut", () => {
 
 describe("daemon lifecycle with the in-memory database", () => {
   registerTurnEndScenarios(async () => ({
-    database: await createTestDatabase({ organizationIds: ["org-turn-end"] }),
+    database: createMemoryDatabase({ organizationIds: ["org-turn-end"] }),
     organizationId: "org-turn-end",
   }));
 });
@@ -339,10 +339,10 @@ describe("turn-end completion ownership", () => {
   });
 });
 
-async function ownershipFixture(continuationKey?: string) {
+function ownershipFixture(continuationKey?: string) {
   const organizationId = "org-turn-owner";
   return turnEndFixture({
-    database: await createTestDatabase({ organizationIds: [organizationId] }),
+    database: createMemoryDatabase({ organizationIds: [organizationId] }),
     organizationId,
     completeOnTurnEnd: true,
     ...(continuationKey === undefined ? {} : { continuationKey }),

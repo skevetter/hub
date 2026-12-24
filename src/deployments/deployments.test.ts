@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import {
   createActiveProjectConfiguration,
   enrollTestDaemon,
@@ -33,7 +33,7 @@ const validConfig = {
 
 describe("project configuration lifecycle", () => {
   it("activates immutable revisions and rolls back within one project", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     await enrollTestDaemon(database, "organization-a");
     const {
       project,
@@ -55,7 +55,7 @@ describe("project configuration lifecycle", () => {
   });
 
   it("rejects invalid and cross-project activation", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     await enrollTestDaemon(database, "organization-a");
     const projectA = await createActiveProjectConfiguration(database, validConfig, {
       organizationId: "organization-a",

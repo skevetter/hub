@@ -184,7 +184,7 @@ describe.each(["embedded", "postgres"] as const)("schedule on %s", (kind) => {
     let time = new Date();
     const runtime = createHubRuntime({
       database: fixture.database,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       publicApi: { status: "unavailable" },
       publicBaseUrl: "http://schedule.test",
       completionTokenSecret: "schedule-test-secret",
@@ -224,14 +224,10 @@ it("two independent Hub workers leave queued work for the process with the daemo
   const dispatches: { worker: string; prompt: string }[] = [];
   let connected = false;
   let time = new Date();
-  const worker = async (
-    database: typeof peerDatabase,
-    name: string,
-    ownsConnection: () => boolean,
-  ) =>
+  const worker = (database: typeof peerDatabase, name: string, ownsConnection: () => boolean) =>
     new DurableWorkflowEngine({
       database,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       providers: [createScheduleProvider()],
       now: () => time,
       dispatchableDaemonIds: () => (ownsConnection() ? [fixture.daemonId] : []),
@@ -245,8 +241,8 @@ it("two independent Hub workers leave queued work for the process with the daemo
         return { execution: await database.findAgentExecutionById(execution!.id) };
       },
     });
-  const first = await worker(fixture.database, "without-connection", () => false);
-  const second = await worker(peerDatabase, "connection-owner", () => connected);
+  const first = worker(fixture.database, "without-connection", () => false);
+  const second = worker(peerDatabase, "connection-owner", () => connected);
   try {
     await fixture.store.save({ yaml: scheduleYaml, userId: null });
     time = await fixture.due();
@@ -283,7 +279,7 @@ it("parks offline work until retry and dispatches on the tick after reconnect", 
   let connected = false;
   const runtime = createHubRuntime({
     database: fixture.database,
-    entitlements: await createUnlimitedEntitlementsService(),
+    entitlements: createUnlimitedEntitlementsService(),
     publicApi: { status: "unavailable" },
     publicBaseUrl: "http://schedule.test",
     completionTokenSecret: "schedule-test-secret",
@@ -322,7 +318,7 @@ it("times out a run parked for an offline daemon at its deadline", async () => {
   let time = new Date();
   const engine = new DurableWorkflowEngine({
     database: fixture.database,
-    entitlements: await createUnlimitedEntitlementsService(),
+    entitlements: createUnlimitedEntitlementsService(),
     providers: [createScheduleProvider()],
     now: () => time,
     dispatchableDaemonIds: () => [],
@@ -360,7 +356,7 @@ it("Hub runtime dispatches through the peer daemon port and completes ordinary s
   let time = new Date();
   let connected = false;
   const options = {
-    entitlements: await createUnlimitedEntitlementsService(),
+    entitlements: createUnlimitedEntitlementsService(),
     publicApi: { status: "unavailable" as const },
     publicBaseUrl: "http://schedule.test",
     completionTokenSecret: "schedule-test-secret",
@@ -450,7 +446,7 @@ it("validates, installs, exports and edits scheduled YAML through the existing p
   const fixture = await setup("embedded");
   const application = createHubApplication({
     database: fixture.database,
-    entitlements: await createUnlimitedEntitlementsService(),
+    entitlements: createUnlimitedEntitlementsService(),
     // Installing asks the daemon about the agent, so the fixture daemon answers for it.
     daemonConnections: scheduleTestDaemonConnections(
       fixture.daemonId,
@@ -506,7 +502,7 @@ it("runs one trigger from its schedule and from a manual dispatch by the trigger
   const fixture = await setup("embedded");
   const application = createHubApplication({
     database: fixture.database,
-    entitlements: await createUnlimitedEntitlementsService(),
+    entitlements: createUnlimitedEntitlementsService(),
     daemonConnections: scheduleTestDaemonConnections(
       fixture.daemonId,
       () => new ScheduleTestDaemon(),

@@ -214,7 +214,7 @@ describe("organization API-key boundary", () => {
     await enrollTestDaemon(database, "organization-a");
     const application = createHubApplication({
       database,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       publicApi: { status: "enabled", authenticator: auth.publicCredentials! },
     });
     await application.hub.start();

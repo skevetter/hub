@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Writable } from "node:stream";
 import { describe, it } from "vitest";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import { respondWithFailure } from "../failures/index.js";
 import { createLogger } from "../logger.js";
 import {
@@ -43,7 +43,7 @@ async function saveWith(
   validator: DaemonAgentConfigurationValidator,
   yaml = TRIGGER,
 ): Promise<Error> {
-  const database = await createTestDatabase({ organizationIds: ["org"] });
+  const database = createMemoryDatabase({ organizationIds: ["org"] });
   await database.issueEnrollmentToken({
     id: "token",
     verifier: "token-verifier",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
-import { createTestDatabase } from "../../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../../db/memory.js";
 import { createAttachmentCapabilityRegistry } from "../../attachments/capabilities.js";
 import { createActiveProjectConfiguration } from "../../test-utils/project-configuration.js";
 import {
@@ -17,7 +17,7 @@ describe("Slack Phase 1 trigger provider", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-28T23:00:00Z"));
     try {
-      const database = await createTestDatabase();
+      const database = createMemoryDatabase();
       const { project, revision, store } = await createActiveProjectConfiguration(
         database,
         configuration(),
@@ -53,7 +53,7 @@ describe("Slack Phase 1 trigger provider", () => {
     }
   });
   it("accepts the explicit wildcard without a pointless username lookup", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const wildcard = configuration();
     wildcard.triggers[0]!.filters.from_users = ["*"];
     const { project, revision, store } = await createActiveProjectConfiguration(
@@ -77,7 +77,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("resolves the authored Slack username once before matching", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       usernameConfiguration(),
@@ -104,7 +104,7 @@ describe("Slack Phase 1 trigger provider", () => {
 
   it("validates before lookup, resolves bot identity before configuration, and propagates errors", async () => {
     const { project, revision, store } = await createActiveProjectConfiguration(
-      await createTestDatabase(),
+      createMemoryDatabase(),
       configuration(),
       { organizationId: "org-1" },
     );
@@ -137,7 +137,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("normalizes typed inputs identically at the provider boundary", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       inputConfiguration(),
@@ -164,7 +164,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("parses typed inputs after a matched command marker", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       inputMarkerConfiguration(),
@@ -188,7 +188,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("preserves the complete message when the mention is last", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       configuration(),
@@ -208,7 +208,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("uses exact input filters to select one configured trigger", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       inputFilterFanoutConfiguration(),
@@ -232,7 +232,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("matches the literal step and preserves the message reply target", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       configuration(),
@@ -253,7 +253,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("keeps provider reactions idempotent across the durable lifecycle hooks", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       configuration(),
@@ -282,7 +282,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("keeps a root Slack mention as the reply thread root", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       configuration(),
@@ -314,7 +314,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("targets Slack failure output at the originating message thread", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       configuration(),
@@ -344,7 +344,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("propagates terminal Slack reaction and notice failures", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       configuration(),
@@ -390,7 +390,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("defers routed thread hydration until context materialization", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       configuration(),
@@ -455,7 +455,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("exposes thread messages and execution-scoped attachments only through context", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       configuration(),
@@ -560,7 +560,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("distinguishes an unavailable Slack thread from an empty hydrated thread", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       configuration(),
@@ -610,7 +610,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("marks partially traversed Slack history incomplete", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       configuration(),
@@ -650,7 +650,7 @@ describe("Slack Phase 1 trigger provider", () => {
     const maximumPageCount = 10;
     const messagesPerPage = 100;
     let requests = 0;
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       configuration(),
@@ -707,7 +707,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("does not require attachment capability during Slack ingestion", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       configuration(),
@@ -742,7 +742,7 @@ describe("Slack Phase 1 trigger provider", () => {
   });
 
   it("does not hydrate an unrouted Slack thread", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       configuration(),

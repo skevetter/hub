@@ -1,4 +1,4 @@
-import { createTestDatabase } from "../../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../../db/memory.js";
 import { RunTimelineBus } from "../bus.js";
 import { RunTimeline } from "../index.js";
 import { RunTimelineReconciler } from "../reconcile.js";
@@ -8,7 +8,7 @@ import { RunTimelineQueue } from "../queue.js";
 
 const mode = process.argv[2];
 if (mode === "reconciliation") {
-  const database = await createTestDatabase();
+  const database = createMemoryDatabase();
   const options = {
     bus: new RunTimelineBus(),
     scrub: createTimelineScrubber(),

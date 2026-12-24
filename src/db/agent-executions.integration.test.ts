@@ -182,7 +182,7 @@ describe("agent execution PostgreSQL repository", () => {
       const providerMatch = phaseOneMatch(fixture.execution.configurationRevisionId);
       const { handler, engine } = createDurableWorkflowHandler({
         database: fixture.database,
-        entitlements: await createUnlimitedEntitlementsService(),
+        entitlements: createUnlimitedEntitlementsService(),
         providers: [
           {
             name: "test",
@@ -701,7 +701,7 @@ describe("agent execution PostgreSQL repository", () => {
       const createEngine = async () =>
         createDurableWorkflowHandler({
           database: fixture.database,
-          entitlements: await createUnlimitedEntitlementsService(),
+          entitlements: createUnlimitedEntitlementsService(),
           providers: [
             {
               name: "test",
@@ -780,7 +780,7 @@ describe("agent execution PostgreSQL repository", () => {
     const createEngine = async (crashBeforeHandoff: boolean) =>
       createDurableWorkflowHandler({
         database: fixture.database,
-        entitlements: await createUnlimitedEntitlementsService(),
+        entitlements: createUnlimitedEntitlementsService(),
         providers: [
           {
             name: "test",
@@ -855,7 +855,7 @@ describe("agent execution PostgreSQL repository", () => {
     const delivered: string[] = [];
     const restarted = createDurableWorkflowHandler({
       database: fixture.database,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       providers: [],
       onWorkflowRunTerminal: async (terminalRun) => {
         delivered.push(terminalRun.id);
@@ -936,7 +936,7 @@ describe("agent execution PostgreSQL repository", () => {
       const createEngine = async () => {
         const engine = createDurableWorkflowHandler({
           database: fixture.database,
-          entitlements: await createUnlimitedEntitlementsService(),
+          entitlements: createUnlimitedEntitlementsService(),
           providers: [],
           now: () => now,
           leaseMs: 1_000,
@@ -1002,7 +1002,7 @@ describe("agent execution PostgreSQL repository", () => {
       try {
         const { handler, engine } = createDurableWorkflowHandler({
           database: fixture.database,
-          entitlements: await createUnlimitedEntitlementsService(),
+          entitlements: createUnlimitedEntitlementsService(),
           providers: [
             {
               name: "test",
@@ -1086,7 +1086,7 @@ describe("agent execution PostgreSQL repository", () => {
       ];
       const { handler, engine } = createDurableWorkflowHandler({
         database: fixture.database,
-        entitlements: await createUnlimitedEntitlementsService(),
+        entitlements: createUnlimitedEntitlementsService(),
         providers: [
           {
             name: "test",
@@ -1243,7 +1243,7 @@ describe("agent execution PostgreSQL repository", () => {
       };
       const { handler, engine } = createDurableWorkflowHandler({
         database: fixture.database,
-        entitlements: await createUnlimitedEntitlementsService(),
+        entitlements: createUnlimitedEntitlementsService(),
         providers: [
           {
             name: "test",
@@ -1680,7 +1680,7 @@ async function postgresDeadlineEngine(options: {
   const { database, configuration, configurationRevisionId, now, dispatches } = options;
   return createDurableWorkflowHandler({
     database,
-    entitlements: await createUnlimitedEntitlementsService(),
+    entitlements: createUnlimitedEntitlementsService(),
     now,
     providers: [
       {

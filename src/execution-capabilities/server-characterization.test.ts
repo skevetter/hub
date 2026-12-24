@@ -3,7 +3,7 @@ import {
   deriveAgentExecutionCompletionToken,
   hashAgentExecutionCompletionToken,
 } from "../agent-executions/completion-token.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import type { AgentExecutionRecord, Database } from "../db/types.js";
 import { runWithFailureTracking } from "../failures/index.js";
 import { takeResponseLifecycle } from "../http/response-lifecycle.js";
@@ -60,9 +60,7 @@ interface Probe {
 }
 
 async function fixtureExecution(probe: Probe): Promise<AgentExecutionRecord> {
-  const execution = await (
-    await createTestDatabase()
-  ).insertAgentExecution({
+  const execution = await createMemoryDatabase().insertAgentExecution({
     id: executionId,
     organizationId: "org",
     projectId: "project",
@@ -97,11 +95,11 @@ async function fixtureExecution(probe: Probe): Promise<AgentExecutionRecord> {
   return execution;
 }
 
-async function fixtureDatabase(
+function fixtureDatabase(
   probe: Probe,
   execution: AgentExecutionRecord,
   trace: unknown[],
-): Promise<Database> {
+): Database {
   const plainTool = { ...replyOutputTool, name: "plain", inputSchema: { type: "object" } } as const;
   const session = {
     id: sessionId,
@@ -118,7 +116,7 @@ async function fixtureDatabase(
     tools: probe.plainSessionToolOnly ? [plainTool] : [replyOutputTool, plainTool],
   } satisfies NonNullable<Awaited<ReturnType<Database["findAgentSession"]>>>;
   let reads = 0;
-  return Object.assign(await createTestDatabase(), {
+  return Object.assign(createMemoryDatabase(), {
     async findAgentSession(id: string) {
       trace.push(["session", id]);
       return probe.missing ? undefined : session;
@@ -155,13 +153,13 @@ async function fixtureDatabase(
   } satisfies Partial<Database>);
 }
 
-async function fixtureServer(
+function fixtureServer(
   probe: Probe,
   execution: AgentExecutionRecord,
   trace: unknown[],
   factory: typeof createExecutionCapabilityServer,
 ) {
-  const database = await fixtureDatabase(probe, execution, trace);
+  const database = fixtureDatabase(probe, execution, trace);
   const finishCalls = new FinishCallRegistry();
   const outputs = new OutputExecutorRegistry();
   const completionToken = { completionTokenSecret: secret };
@@ -231,7 +229,7 @@ export async function runCapabilityProbe(
 ) {
   const trace: unknown[] = [];
   const execution = await fixtureExecution(probe);
-  const { server, finishCalls } = await fixtureServer(probe, execution, trace, factory);
+  const { server, finishCalls } = fixtureServer(probe, execution, trace, factory);
   const routeId = probeRouteId(probe);
   const request = requestFor(probe, routeId);
   const log = (record: unknown, message?: unknown) => {

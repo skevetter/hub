@@ -13,7 +13,7 @@ import {
   hashPromptPartialContent,
   type ResolvedPromptPartials,
 } from "../config/prompt-partials.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import type {
   Database,
   DurableProviderEvent,
@@ -902,8 +902,9 @@ run:
     "abandons an over-cap GitHub %s reaction once the client's single retry also fails",
     async (method) => {
       const now = new Date();
-      const database = await createTestDatabase({
+      const database = createMemoryDatabase({
         organizationIds: [TERMINAL_TEST_ORG],
+        now: () => now,
       });
       const id = await seedTerminalNotification(database, now);
       const reports = new FailureLogStream();
@@ -923,7 +924,7 @@ run:
       };
       const { engine } = createDurableWorkflowHandler({
         database,
-        entitlements: await createUnlimitedEntitlementsService(),
+        entitlements: createUnlimitedEntitlementsService(),
         providers: [],
         now: () => now,
         logger: createLogger(reports),
@@ -947,7 +948,7 @@ run:
 
   it("does not repost a GitHub billing notice after recording delivery fails", async () => {
     let now = new Date("2026-08-06T12:00:00.000Z");
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase({ now: () => now });
     const notices: string[] = [];
     const findIssueCommentByMarker = vi.fn(async ({ marker }: { marker: string }) => {
       for (const body of notices) if (body.includes(marker)) return 1;
@@ -975,7 +976,7 @@ run:
     });
     const { engine } = createDurableWorkflowHandler({
       database,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       providers: [],
       now: () => now,
       logger: createLogger(new FailureLogStream()),
@@ -2588,7 +2589,7 @@ async function workflowFixture(
     daemonId?: string;
   } = {},
 ): Promise<Fixture> {
-  const database = await createTestDatabase({ organizationIds: ["org-1"] });
+  const database = createMemoryDatabase({ organizationIds: ["org-1"] });
   // A real EntitlementsService over the SAME database the engine uses — not an auto-unlimited
   // proxy over a separate store. Metering the engine performs is therefore observable here, and
   // a per-execution regression actually fails these tests. Stamped unlimited by default; tests
@@ -3299,9 +3300,7 @@ async function slackTerminalDelivery(
   options: { connected?: boolean; now?: Date } = {},
 ) {
   let now = options.now ?? new Date();
-  const database = await createTestDatabase({
-    organizationIds: [TERMINAL_TEST_ORG],
-  });
+  const database = createMemoryDatabase({ organizationIds: [TERMINAL_TEST_ORG], now: () => now });
   const id = await seedTerminalNotification(database, now);
   const logs = new FailureLogStream();
   let checkmarkCalls = 0;
@@ -3329,10 +3328,10 @@ async function slackTerminalDelivery(
     threadTs: "1.000001",
     messageTs: "1.000001",
   };
-  const start = async () =>
+  const start = () =>
     createDurableWorkflowHandler({
       database,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       providers: [],
       now: () => now,
       leaseMs: 1_000,
@@ -3346,7 +3345,7 @@ async function slackTerminalDelivery(
         }),
     });
   const drain = async () => {
-    const { engine } = await start();
+    const { engine } = start();
     try {
       await engine.processAvailable();
     } finally {

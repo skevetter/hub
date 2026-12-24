@@ -52,7 +52,7 @@ for (const enabled of [true, false]) {
         compiled.createApplicationRuntime({
           database: harness.database,
           auth: harness.auth,
-          entitlements: await createUnlimitedEntitlementsService(),
+          entitlements: createUnlimitedEntitlementsService(),
           billing: null,
           runProgress: { ...settings, runStreamEnabled: enabled },
           close: async () => undefined,

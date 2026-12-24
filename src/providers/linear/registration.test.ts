@@ -4,7 +4,7 @@ import { describe, it } from "vitest";
 import { z } from "zod";
 import type { OrganizationAccessValue } from "../../auth/organization-access.js";
 import type { AuthServer } from "../../auth/server.js";
-import { createTestDatabase } from "../../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../../db/memory.js";
 import type { StartConnectionAttemptInput } from "../../db/types.js";
 import { createActiveProjectConfiguration } from "../../test-utils/project-configuration.js";
 import { isAcceptedTriggerProviderMatch } from "../../triggers/index.js";
@@ -13,7 +13,7 @@ import { createLinearRegistration } from "./index.js";
 
 describe("Linear registration", () => {
   it("constructs the complete Linear slice and starts OAuth with a protected state", async () => {
-    const database = await createTestDatabase({
+    const database = createMemoryDatabase({
       memberships: [
         {
           userId: "user",
@@ -68,9 +68,9 @@ describe("Linear registration", () => {
     assert.notEqual(attempt?.stateVerifier, state);
   });
 
-  it("does not construct partial behavior when Linear is not configured", async () => {
+  it("does not construct partial behavior when Linear is not configured", () => {
     const registration = createLinearRegistration({
-      database: await createTestDatabase(),
+      database: createMemoryDatabase(),
       auth: new RegistrationAuth(),
       applicationBaseUrl: "https://hub.test",
       publicBaseUrl: "https://hub.test",
@@ -88,7 +88,7 @@ describe("Linear registration", () => {
   });
 
   it("rejects an insecure direct connection start before auth or attempt persistence", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     let attempts = 0;
     database.startConnectionAttempt = () => {
       attempts += 1;
@@ -115,9 +115,9 @@ describe("Linear registration", () => {
     assert.equal(auth.organizationAccessReads, 0);
   });
 
-  it("requires reconnection for missing authority or an expired non-refreshable token", async () => {
+  it("requires reconnection for missing authority or an expired non-refreshable token", () => {
     const registration = createLinearRegistration({
-      database: await createTestDatabase(),
+      database: createMemoryDatabase(),
       auth: null,
       applicationBaseUrl: "https://hub.test",
       publicBaseUrl: "https://hub.test",
@@ -188,7 +188,7 @@ describe("Linear registration", () => {
   });
 
   it("deduplicates a repeated delegated webhook delivery into one run", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     database.findLinearConnection = async () => ({
       id: "linear-connection",
       organizationId: "org",
@@ -295,7 +295,7 @@ describe("Linear registration", () => {
   });
 
   it("drops an under-scoped compact event before attempting issue hydration", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     database.findLinearConnection = async (linearOrganizationId) =>
       linearOrganizationId === "linear-org"
         ? {

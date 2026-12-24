@@ -59,7 +59,7 @@ async function harness(access = authorization) {
   );
   const application = createHubApplication({
     database,
-    entitlements: await createUnlimitedEntitlementsService(),
+    entitlements: createUnlimitedEntitlementsService(),
     publicApi: {
       status: "enabled",
       authenticator: {

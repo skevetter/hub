@@ -16,7 +16,7 @@ import {
   readWebhookSigningSettings,
   type WebhookSigningSettings,
 } from "../../auth/webhook-signatures.js";
-import { createTestDatabase } from "../../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../../db/memory.js";
 import { createDatabase } from "../../db/pg.js";
 import { embeddedDatabaseRuntime, type DatabaseRuntimeBundle } from "../../db/runtime/index.js";
 import { createUnlimitedEntitlementsService } from "../../entitlements/test-utils.js";
@@ -241,7 +241,7 @@ export async function webhookFixture(
   await seedWebhookRows(runtime);
   const memory = fixtureOptions.memory === true;
   const postgres = createDatabase(runtime, locks);
-  const database = memory ? await createTestDatabase() : postgres;
+  const database = memory ? createMemoryDatabase() : postgres;
   await enrollTestDaemon(database, "webhook-a");
   if (memory) await enrollTestDaemon(postgres, "webhook-a");
   const keys = new OrganizationApiKeys(runtime, locks, fixtureOptions.signing);
@@ -251,7 +251,7 @@ export async function webhookFixture(
   );
   const application = createHubApplication({
     database,
-    entitlements: await createUnlimitedEntitlementsService(),
+    entitlements: createUnlimitedEntitlementsService(),
     publicApi: { status: "enabled", authenticator, webhookKeys: keys },
     webhookOptions: { ...DEFAULT_WEBHOOK_OPTIONS, burst: 1000, ...overrides },
   });

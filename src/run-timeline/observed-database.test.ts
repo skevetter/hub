@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { describe, it, vi } from "vitest";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import type { Database, WorkflowStepExecutionInput } from "../db/types.js";
 import { RunTimelineBus } from "./bus.js";
 import { RunTimeline } from "./index.js";
@@ -22,7 +22,7 @@ function isStepFinished(row: { kind: string }): boolean {
 }
 
 async function fixture(stepIds = ["work", "later"], deadlineAt = new Date(Date.now() + DAY)) {
-  const database = await createTestDatabase({ organizationIds: [ORGANIZATION] });
+  const database = createMemoryDatabase({ organizationIds: [ORGANIZATION] });
   const project = await database.createProject({
     organizationId: ORGANIZATION,
     name: "Observed",

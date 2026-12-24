@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "vitest";
 import { compileHubConfig } from "../config/compiler.js";
 import { ProjectConfigurationStore } from "../configuration/store.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import { scanRunPayloads } from "../db/run-payload-retention.js";
 import type { QueryHandle } from "../db/runtime/index.js";
 import {
@@ -316,7 +316,7 @@ async function verifyMatrix(database: Database, seedEvidence: SeedEvidence) {
 }
 
 it("proves pinned provider fan-out in memory", async () => {
-  const database = await createTestDatabase({ organizationIds: [ORGANIZATION] });
+  const database = createMemoryDatabase({ organizationIds: [ORGANIZATION] });
   await verifyMatrix(database, async (id, event) => {
     const receipt = await database.findProviderEventReceiptById(id);
     assert.ok(receipt);

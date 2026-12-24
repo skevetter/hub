@@ -5,7 +5,7 @@ import {
   deriveAgentExecutionCompletionToken,
   hashAgentExecutionCompletionToken,
 } from "../agent-executions/completion-token.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import type { JsonValue } from "../config/compiler.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import {
@@ -15,7 +15,7 @@ import {
 
 describe("structured daemon completion", () => {
   it("rejects invalid output for retry, then atomically completes and deduplicates", async () => {
-    const database = await createTestDatabase({ organizationIds: ["org-1"] });
+    const database = createMemoryDatabase({ organizationIds: ["org-1"] });
     const executionId = randomUUID();
     const token = deriveAgentExecutionCompletionToken("completion-secret", executionId);
     const schema: JsonValue = {

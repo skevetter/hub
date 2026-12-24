@@ -6,7 +6,7 @@ import { deriveAgentExecutionCompletionToken } from "../agent-executions/complet
 import { compiledConfigurationHash, parseCompiledHubConfig } from "../config/compiler.js";
 import { DaemonAgents } from "../daemons/agents/index.js";
 import { ProjectConfigurationStore } from "../configuration/store.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import type {
   AcceptedTriggerRunRecord,
   Database,
@@ -36,14 +36,14 @@ describe("workflow-owned provider reactions", () => {
   it.each(["new-arrival", "human-retry", "parallel", "parallel-lost"] as const)(
     "fences wire interrupt recovery (%s)",
     async (retry) => {
-      await runTwoStepWorkflow(await createDiscordReactionFixture(), { shared: true, retry });
+      await runTwoStepWorkflow(createDiscordReactionFixture(), { shared: true, retry });
     },
   );
 
   it.each(["stop", "stop_offline"] as const)(
     "interrupts a shared agent once and settles the other run (%s)",
     async (outcome) => {
-      const result = await runTwoStepWorkflow(await createDiscordReactionFixture(), {
+      const result = await runTwoStepWorkflow(createDiscordReactionFixture(), {
         outcome,
         shared: true,
       });
@@ -61,7 +61,7 @@ describe("workflow-owned provider reactions", () => {
   it.each(["connected", "offline"] as const)(
     "stops a run with a %s daemon and releases execution authority",
     async (availability) => {
-      const result = await runTwoStepWorkflow(await createDiscordReactionFixture(), {
+      const result = await runTwoStepWorkflow(createDiscordReactionFixture(), {
         outcome: availability === "offline" ? "stop_offline" : "stop",
       });
       assert.equal(result.run.status, "canceled");
@@ -74,7 +74,7 @@ describe("workflow-owned provider reactions", () => {
   );
 
   it("uses one reaction sequence for a two-step Discord workflow", async () => {
-    const result = await runTwoStepWorkflow(await createDiscordReactionFixture());
+    const result = await runTwoStepWorkflow(createDiscordReactionFixture());
 
     assert.deepEqual(result.visible(), ["✅"]);
     assert.deepEqual(result.calls(), {
@@ -85,7 +85,7 @@ describe("workflow-owned provider reactions", () => {
   });
 
   it("uses one reaction sequence for a two-step Slack workflow", async () => {
-    const result = await runTwoStepWorkflow(await createSlackReactionFixture());
+    const result = await runTwoStepWorkflow(createSlackReactionFixture());
 
     assert.deepEqual(result.visible(), ["white_check_mark"]);
     assert.deepEqual(result.calls(), [
@@ -98,7 +98,7 @@ describe("workflow-owned provider reactions", () => {
   });
 
   it("removes the accepted reaction when every workflow step is skipped", async () => {
-    const result = await runTwoStepWorkflow(await createDiscordReactionFixture(), {
+    const result = await runTwoStepWorkflow(createDiscordReactionFixture(), {
       skipAllSteps: true,
     });
 
@@ -110,7 +110,7 @@ describe("workflow-owned provider reactions", () => {
   });
 
   it("keeps GitHub reaction state out of immutable trigger context", async () => {
-    const fixture = await createGitHubReactionFixture();
+    const fixture = createGitHubReactionFixture();
     const original = structuredClone(fixture.triggerContext);
     const result = await runTwoStepWorkflow(fixture);
 
@@ -123,7 +123,7 @@ describe("workflow-owned provider reactions", () => {
   });
 
   it("uses one reaction sequence for a two-step GitHub workflow", async () => {
-    const result = await runTwoStepWorkflow(await createGitHubReactionFixture());
+    const result = await runTwoStepWorkflow(createGitHubReactionFixture());
 
     assert.deepEqual(result.visible(), ["+1"]);
     assert.deepEqual(result.calls(), {
@@ -137,7 +137,7 @@ describe("workflow-owned provider reactions", () => {
   it.each(["stop", "stop_offline"] as const)(
     "removes the GitHub reaction when a workflow is canceled (%s)",
     async (outcome) => {
-      const result = await runTwoStepWorkflow(await createGitHubReactionFixture(), { outcome });
+      const result = await runTwoStepWorkflow(createGitHubReactionFixture(), { outcome });
 
       assert.equal(result.run.status, "canceled");
       assert.deepEqual(result.visible(), []);
@@ -157,7 +157,7 @@ describe("workflow-owned provider reactions", () => {
     ["timed_out", "workflow_timed_out"],
     ["failed", "workflow_failed"],
   ] as const)("passes the fallback reason for a %s workflow", async (status, reason) => {
-    const result = await runTwoStepWorkflow(await createGitHubReactionFixture());
+    const result = await runTwoStepWorkflow(createGitHubReactionFixture());
     const onAgentExecutionFailed = vi.fn<NonNullable<TriggerProvider["onAgentExecutionFailed"]>>(
       async () => null,
     );
@@ -168,7 +168,7 @@ describe("workflow-owned provider reactions", () => {
       onAgentExecutionFailed,
     };
     const lifecycle = createDaemonDispatchLifecycle({
-      database: await createTestDatabase(),
+      database: createMemoryDatabase(),
       connectionForDaemon: () => undefined,
       providers: [provider],
     });
@@ -184,7 +184,7 @@ describe("workflow-owned provider reactions", () => {
   it.each(["step_failure", "timeout", "prelaunch_failure"] as const)(
     "converges %s to one terminal workflow reaction",
     async (outcome) => {
-      const fixture = await createDiscordReactionFixture();
+      const fixture = createDiscordReactionFixture();
       const result = await runTwoStepWorkflow(fixture, { outcome });
 
       assert.deepEqual(result.visible(), ["❌"]);
@@ -198,7 +198,7 @@ describe("workflow-owned provider reactions", () => {
   it.each(["step_failure", "timeout", "prelaunch_failure"] as const)(
     "converges Slack %s without a stale workflow reaction",
     async (outcome) => {
-      const result = await runTwoStepWorkflow(await createSlackReactionFixture(), { outcome });
+      const result = await runTwoStepWorkflow(createSlackReactionFixture(), { outcome });
 
       assert.deepEqual(result.visible(), ["x"]);
       assert.deepEqual(result.calls(), [
@@ -213,7 +213,7 @@ describe("workflow-owned provider reactions", () => {
   it.each(["step_failure", "timeout", "prelaunch_failure"] as const)(
     "converges GitHub %s without a stale workflow reaction",
     async (outcome) => {
-      const result = await runTwoStepWorkflow(await createGitHubReactionFixture(), { outcome });
+      const result = await runTwoStepWorkflow(createGitHubReactionFixture(), { outcome });
 
       assert.deepEqual(result.visible(), ["-1"]);
       assert.deepEqual(result.calls(), {
@@ -225,11 +225,11 @@ describe("workflow-owned provider reactions", () => {
   );
 });
 
-async function createDiscordReactionFixture() {
-  const database = await createTestDatabase();
+function createDiscordReactionFixture() {
   const bot = new RecordingDiscordBot();
   const provider = createDiscordTriggerProvider({
-    configurationStoreForProject: () => new ProjectConfigurationStore(database, "unused"),
+    configurationStoreForProject: () =>
+      new ProjectConfigurationStore(createMemoryDatabase(), "unused"),
     bot,
   });
   return {
@@ -260,11 +260,11 @@ async function createDiscordReactionFixture() {
   };
 }
 
-async function createSlackReactionFixture() {
-  const database = await createTestDatabase();
+function createSlackReactionFixture() {
   const client = new RecordingSlackClient();
   const provider = createSlackTriggerProvider({
-    configurationStoreForProject: () => new ProjectConfigurationStore(database, "unused"),
+    configurationStoreForProject: () =>
+      new ProjectConfigurationStore(createMemoryDatabase(), "unused"),
     botUserIdForWorkspace: async () => "bot-1",
     client,
   });
@@ -295,11 +295,11 @@ async function createSlackReactionFixture() {
   };
 }
 
-async function createGitHubReactionFixture() {
-  const database = await createTestDatabase();
+function createGitHubReactionFixture() {
   const reactions = new RecordingGitHubReactions();
   const provider = createGitHubTriggerProvider({
-    configurationStoreForProject: () => new ProjectConfigurationStore(database, "unused"),
+    configurationStoreForProject: () =>
+      new ProjectConfigurationStore(createMemoryDatabase(), "unused"),
     reactions,
   });
   return {
@@ -346,7 +346,7 @@ async function runTwoStepWorkflow<
 ) {
   let now = new Date();
   const organizationId = `org-reactions-${randomUUID()}`;
-  const database = await createTestDatabase({ organizationIds: [organizationId] });
+  const database = createMemoryDatabase({ organizationIds: [organizationId], now: () => now });
   const tokenVerifier = `verifier-${randomUUID()}`;
   await database.issueEnrollmentToken({
     id: randomUUID(),
@@ -472,10 +472,10 @@ async function runTwoStepWorkflow<
       completionTokenSecret: "reaction-secret",
     });
   const lifecycle = createLifecycle();
-  const createEngine = async () =>
+  const createEngine = () =>
     createDurableWorkflowHandler({
       database,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       providers: [input.provider],
       now: () => now,
       leaseMs: 1_000,
@@ -486,7 +486,7 @@ async function runTwoStepWorkflow<
       onWorkflowRunStarted: (started) => lifecycle.notifyWorkflowRunStarted(started),
       onWorkflowRunTerminal: (terminal) => lifecycle.notifyWorkflowRunTerminal(terminal),
     }).engine;
-  const engine = await createEngine();
+  const engine = createEngine();
 
   async function settleScenario(): Promise<void> {
     if (options.retry !== undefined) {

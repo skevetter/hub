@@ -15,7 +15,7 @@ import {
   type TimelinePostgresHarness,
 } from "../db/test-utils/run-timeline-postgres.js";
 import type { Database, DurableProviderEvent, ProviderEventEvidence } from "../db/types.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import { ProjectConfigurationStore } from "../configuration/store.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
@@ -472,7 +472,7 @@ describe("native provider receipt replay", () => {
   );
 
   it("projects both provider marker states in memory with the same dedupe scopes", async () => {
-    const database = await createTestDatabase({ organizationIds: [org] });
+    const database = createMemoryDatabase({ organizationIds: [org] });
     const gitHub = await harness.database.findGitHubConnection(42);
     const linear = await harness.database.findLinearConnection("linear-org");
     const slack = await harness.database.findSlackConnection("T123");

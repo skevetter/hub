@@ -6,7 +6,7 @@ import { activityRunDetailView } from "../projects/activity-run-view.js";
 import { ReceiptRetention } from "../receipt-retention/index.js";
 import { createManualTriggerSource, dispatchManualTrigger } from "../triggers/manual/source.js";
 import { DurableWorkflowEngine } from "../workflows/engine.js";
-import { createTestDatabase } from "./test-utils/embedded.js";
+import { createMemoryDatabase } from "./memory.js";
 import { markTestReceipt } from "./test-utils/receipt-expiry.js";
 import {
   createTimelinePostgresHarness,
@@ -392,7 +392,7 @@ describe("native receipt writer fences", () => {
 
 describe.each(["expiring", "expired"] as const)("memory receipt replay in %s", (state) => {
   it("acknowledges manual handoff, hides content and stops before match and all writes", async () => {
-    const database = await createTestDatabase({ organizationIds: [organizationId] });
+    const database = createMemoryDatabase({ organizationIds: [organizationId] });
     const { input, event, run } = await intake(database);
     const receipt = await database.findProviderEventReceiptById(event.providerEventReceiptId);
     assert.ok(receipt);
@@ -433,7 +433,7 @@ describe.each(["expiring", "expired"] as const)("memory receipt replay in %s", (
 });
 
 async function memoryStepExecutionFixture() {
-  const database = await createTestDatabase({ organizationIds: [organizationId] });
+  const database = createMemoryDatabase({ organizationIds: [organizationId] });
   const { run } = await intake(database);
   const accepted = await database.createAcceptedTriggerRun(run);
   const [step] = await database.listWorkflowStepRunsForTriggerRun(accepted.run.id);
@@ -522,7 +522,7 @@ it.each(["canceled", "running"] as const)(
 );
 
 it("drops an engine callback that already loaded its event before the receipt was marked", async () => {
-  const database = await createTestDatabase({ organizationIds: [organizationId] });
+  const database = createMemoryDatabase({ organizationIds: [organizationId] });
   const { event } = await intake(database);
   const receipt = await database.findProviderEventReceiptById(event.providerEventReceiptId);
   assert.ok(receipt);

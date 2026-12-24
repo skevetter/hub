@@ -1,8 +1,7 @@
-import type { Database } from "../db/types.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "vitest";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import { createDiscordAttachmentResolver } from "../triggers/discord/attachments.js";
 import { createAttachmentCapabilityRegistry } from "./capabilities.js";
 
@@ -192,8 +191,7 @@ describe("attachment capability boundary", () => {
   });
 });
 
-async function workflowExecution(existing?: Database, deliveryId = "delivery-1") {
-  const database = existing ?? (await createTestDatabase());
+async function workflowExecution(database = createMemoryDatabase(), deliveryId = "delivery-1") {
   let project = (await database.listProjectsForOrganization("org-1"))[0];
   project ??= await database.createProject({
     organizationId: "org-1",

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
 import { Octokit } from "octokit";
-import { createTestDatabase } from "../../db/test-utils/embedded.js";
-import type { DurableProviderEvent, Database } from "../../db/types.js";
+import { createMemoryDatabase } from "../../db/memory.js";
+import type { DurableProviderEvent } from "../../db/types.js";
 import { createActiveProjectConfiguration } from "../../test-utils/project-configuration.js";
 import { createDurableWorkflowHandler } from "../../workflows/engine.js";
 import type { GitHubReactionClient } from "./provider.js";
@@ -453,9 +453,7 @@ describe("GitHub Phase 1 trigger provider", () => {
 
   it("settles a workflow terminal notification without retrying a gone reaction target", async () => {
     let now = new Date("2026-08-05T12:00:00Z");
-    const database = await createTestDatabase({
-      organizationIds: [TERMINAL_TEST_ORG],
-    });
+    const database = createMemoryDatabase({ organizationIds: [TERMINAL_TEST_ORG], now: () => now });
     const id = await seedTerminalNotification(database, now);
     let requests = 0;
     const octokit = new Octokit({
@@ -490,7 +488,7 @@ describe("GitHub Phase 1 trigger provider", () => {
     };
     const { engine } = createDurableWorkflowHandler({
       database,
-      entitlements: await createUnlimitedEntitlementsService(),
+      entitlements: createUnlimitedEntitlementsService(),
       providers: [],
       now: () => now,
       onWorkflowRunTerminal: () =>
@@ -655,7 +653,7 @@ describe("GitHub Phase 1 trigger provider", () => {
   it.each([false, true])(
     "deduplicates durable GitHub dispatch (ready transition=%s)",
     async (ready) => {
-      const database = await createTestDatabase();
+      const database = createMemoryDatabase();
       const configuration = githubConfiguration();
       configuration.triggers[0] = {
         ...configuration.triggers[0]!,
@@ -678,7 +676,7 @@ describe("GitHub Phase 1 trigger provider", () => {
       let dispatches = 0;
       const { handler, engine } = createDurableWorkflowHandler({
         database,
-        entitlements: await createUnlimitedEntitlementsService(),
+        entitlements: createUnlimitedEntitlementsService(),
         providers: [provider],
         dispatchLaunchMachineIntent: async (intent) => {
           dispatches += 1;
@@ -743,7 +741,7 @@ function createProvider(
 }
 
 async function activeConfiguration(rawConfiguration = githubConfiguration()) {
-  return createActiveProjectConfiguration(await createTestDatabase(), rawConfiguration);
+  return createActiveProjectConfiguration(createMemoryDatabase(), rawConfiguration);
 }
 
 function inputConfiguration() {
@@ -771,7 +769,7 @@ function inputConfiguration() {
   };
 }
 
-async function activeFanoutConfiguration(database: Database) {
+async function activeFanoutConfiguration(database: ReturnType<typeof createMemoryDatabase>) {
   const configuration = githubConfiguration();
   const first = configuration.triggers[0]!;
   configuration.triggers.push({

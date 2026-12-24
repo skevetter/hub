@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it, vi } from "vitest";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 import { OrganizationTriggerStore } from "../triggers/store.js";
@@ -10,7 +10,7 @@ const userId = "user";
 const now = new Date("2026-11-22T10:00:00Z");
 
 async function runFixture() {
-  const db = await createTestDatabase({
+  const db = createMemoryDatabase({
     memberships: [
       {
         userId,

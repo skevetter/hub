@@ -1,4 +1,3 @@
-import type { Database } from "../db/types.js";
 import { agentStep, parseCompiledHubConfig } from "../config/compiler.js";
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
@@ -6,7 +5,7 @@ import {
   hashPromptPartialContent,
   type PromptPartialReadResult,
 } from "../config/prompt-partials.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import {
   createActiveProjectConfiguration,
   enrollTestDaemon,
@@ -53,7 +52,7 @@ function bundle(partial = "Safety instructions") {
 
 describe("exact-commit GitHub configuration bundle sync", () => {
   it("discovers, compiles, and stores the complete bundle at one commit", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project } = await createActiveProjectConfiguration(database, INITIAL);
     await enrollTestDaemon(database);
     const client = new GitHubBundleFake({ sha: bundle() });
@@ -80,7 +79,7 @@ describe("exact-commit GitHub configuration bundle sync", () => {
   });
 
   it("preserves the active revision when a later bundle is invalid", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision: initial } = await createActiveProjectConfiguration(
       database,
       INITIAL,
@@ -106,7 +105,7 @@ describe("exact-commit GitHub configuration bundle sync", () => {
   });
 
   it("creates a distinct deterministic revision when only partial content changes", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project } = await createActiveProjectConfiguration(database, INITIAL);
     await enrollTestDaemon(database);
     const client = new GitHubBundleFake({ one: bundle("First"), two: bundle("Second") });
@@ -120,7 +119,7 @@ describe("exact-commit GitHub configuration bundle sync", () => {
   });
 
   it("rejects a symlink entry without reading through it", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision } = await createActiveProjectConfiguration(database, INITIAL);
     await enrollTestDaemon(database);
     const client = new GitHubBundleFake(
@@ -136,7 +135,7 @@ describe("exact-commit GitHub configuration bundle sync", () => {
   });
 
   it("records listing failures and superseded push commits without moving the pointer", async () => {
-    const database = await createTestDatabase();
+    const database = createMemoryDatabase();
     const { project, revision } = await createActiveProjectConfiguration(database, INITIAL);
     await database.setProjectGitHubConfigurationSource({
       projectId: project.id,
@@ -215,7 +214,7 @@ class GitHubBundleFake implements GitHubConfigurationProvider {
 }
 
 function sync(
-  database: Database,
+  database: ReturnType<typeof createMemoryDatabase>,
   client: GitHubConfigurationProvider,
   projectId: string,
   commitSha: string,

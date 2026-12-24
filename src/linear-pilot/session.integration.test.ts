@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { DaemonResponseLostError } from "../daemons/protocol.js";
-import { createTestDatabase, type TestDatabaseOptions } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase, type MemoryDatabaseOptions } from "../db/memory.js";
 import { createDatabase } from "../db/pg.js";
 import type { Database } from "../db/types.js";
 import { embeddedDatabaseRuntime, type DatabaseRuntime } from "../db/runtime/index.js";
@@ -36,13 +36,13 @@ async function fixture(stopTimeoutMs = 2_000, maxActive?: number) {
   const tenant = surfaceTenant();
   const { organizationId } = tenant;
   const principal = { organizationId, userId: tenant.userId, role: "owner" as const };
-  const membership: NonNullable<TestDatabaseOptions["memberships"]>[number] = {
+  const membership: NonNullable<MemoryDatabaseOptions["memberships"]>[number] = {
     ...principal,
     organizationSlug: "tenant",
     organizationName: "Tenant",
     membershipId: tenant.userId,
   };
-  const database = await createTestDatabase({
+  const database = createMemoryDatabase({
     memberships: [membership],
     linearConnections: [tenant.connection],
   });

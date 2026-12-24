@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import type { AuthServer } from "../auth/server.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import { TriggerDashboard } from "../triggers/dashboard.js";
 import { OrganizationTriggerStore } from "../triggers/store.js";
 import { acceptingAgentValidator } from "./agent-validator.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "./project-configuration.js";
 
 export async function dashboardWithRuns(count: number) {
-  const database = await createTestDatabase({
+  const database = createMemoryDatabase({
     memberships: [
       {
         userId: "user-1",

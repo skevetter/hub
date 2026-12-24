@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import type { Database } from "../db/types.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 import {
@@ -46,10 +46,10 @@ function configurationTarget(projectId: string, organizationId = "org") {
   };
 }
 
-async function databaseFixture() {
+function databaseFixture() {
   const attempts: unknown[] = [];
   const revisions: unknown[] = [];
-  const database = Object.assign(await createTestDatabase(), {
+  const database = Object.assign(createMemoryDatabase(), {
     findGitHubConfigurationTarget: async () => configurationTarget("project"),
     recordConfigurationSyncAttempt: async (attempt) => {
       attempts.push(attempt);
@@ -90,7 +90,7 @@ async function rejection(operation: Promise<unknown>) {
 
 describe("GitHub configuration sync characterization", () => {
   it("records a superseded branch head with the expected commit and does not list files", async () => {
-    const { database, attempts } = await databaseFixture();
+    const { database, attempts } = databaseFixture();
     const calls: unknown[] = [];
     const input = projectInput(database, provider([], calls));
     expect(
@@ -111,7 +111,7 @@ describe("GitHub configuration sync characterization", () => {
   });
 
   it("checks for missing resource before checking kinds", async () => {
-    const { database, attempts, revisions } = await databaseFixture();
+    const { database, attempts, revisions } = databaseFixture();
     const calls: unknown[] = [];
     const input = projectInput(database, provider([{ path: workflow, kind: "symlink" }], calls));
     expect(await rejection(synchronizeGitHubProjectConfiguration(input))).toBe("attempt sentinel");
@@ -133,7 +133,7 @@ describe("GitHub configuration sync characterization", () => {
   });
 
   it("captures invalid kinds before reading and compiles after reading a complete bundle", async () => {
-    const { database, attempts, revisions } = await databaseFixture();
+    const { database, attempts, revisions } = databaseFixture();
     const calls: unknown[] = [];
     const link = projectInput(database, provider([{ path: hub, kind: "symlink" }], calls));
     const file = projectInput(database, provider([{ path: hub, kind: "file" }], calls));
@@ -169,7 +169,7 @@ describe("GitHub default branch activation", () => {
   it.each(["default store", "supplied store"] as const)(
     "activates the exact revision using the %s",
     async (selection) => {
-      const database = await createTestDatabase();
+      const database = createMemoryDatabase();
       const project = await database.createProject({
         organizationId: "org_1",
         name: "Test",

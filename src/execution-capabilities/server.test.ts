@@ -14,7 +14,7 @@ import { describe, it, vi } from "vitest";
 import { z } from "zod";
 import { hashAgentExecutionCompletionToken } from "../agent-executions/completion-token.js";
 import type { JsonValue } from "../config/compiler.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createMemoryDatabase } from "../db/memory.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import { createFetchServer } from "../http/node-server.js";
 import { registerResponseLifecycle, takeResponseLifecycle } from "../http/response-lifecycle.js";
@@ -835,7 +835,7 @@ async function capabilityFixture({
   additionalCapabilities?: readonly OutputCapability[];
   finishCalls?: FinishCallRegistry;
 } = {}) {
-  const database = await createTestDatabase();
+  const database = createMemoryDatabase();
   const executionId = randomUUID();
   const token = "token";
   const intent = {
