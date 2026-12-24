@@ -18,6 +18,7 @@ import { createTimelineScrubber } from "./run-timeline/scrub.js";
 import { createObservedDatabase } from "./run-timeline/observed-database.js";
 import type { TimelineRunScope } from "./run-timeline/capture-types.js";
 import type { GitHubNotificationsOptions } from "./triggers/github-notifications/index.js";
+import type { IntegrationToolHandlers } from "./integration-tools/index.js";
 import type { AuthServer } from "./auth/server.js";
 import type { BillingRuntime } from "./billing/index.js";
 import type { ConnectionResolver } from "./config/connections.js";
@@ -160,6 +161,7 @@ async function createOwnedApplicationRuntime(
     connectionsForProject,
     requestCredentials: createRequestCredentials(options.database, registrations),
     ...hubApplicationSettings(options, outputRegistry),
+    integrationTools: createIntegrationTools(registrations),
   });
   ownership.own(() => application.hub.stop(), "composition.hub");
   interactiveSessions?.ownStream(ownership);
@@ -189,6 +191,16 @@ function createOutputRegistry(
     outputRegistry.register(output);
   }
   return outputRegistry;
+}
+
+function createIntegrationTools(
+  registrations: readonly ProviderRegistration[],
+): IntegrationToolHandlers {
+  const integrationTools: IntegrationToolHandlers = {};
+  for (const registration of registrations) {
+    Object.assign(integrationTools, registration.integrationTools);
+  }
+  return integrationTools;
 }
 
 function hubProviderOptions(

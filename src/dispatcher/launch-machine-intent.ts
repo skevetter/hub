@@ -1,3 +1,4 @@
+import type { IntegrationToolGrants } from "../integration-tools/grants.js";
 import type { AllowedOutput } from "../execution-capabilities/outputs.js";
 import type { TriggerAgentConfig } from "../triggers/index.js";
 import type { WorktreeTarget } from "../config/index.js";
@@ -31,6 +32,7 @@ export interface LaunchMachineIntent {
   github?: CompiledGitHubAuthority;
   /** As authored: connection references stay unresolved, so no secret is stored with the run. */
   mcpServers?: AuthoredMcpServers;
+  tools?: IntegrationToolGrants;
   /** Authored workspace title, already rendered; absent means Hub's default workspace title. */
   title?: string;
   prompt: string;
@@ -72,6 +74,7 @@ export function buildLaunchMachineIntent(input: {
   env?: Readonly<Record<string, string>>;
   github?: CompiledGitHubAuthority;
   mcpServers?: AuthoredMcpServers;
+  tools?: IntegrationToolGrants;
   title?: string;
   prompt: string;
   agent: TriggerAgentConfig;
@@ -98,6 +101,7 @@ export function buildLaunchMachineIntent(input: {
     environment: input.environment,
     ...(input.env === undefined ? {} : { env: input.env }),
     ...stepGrants(input),
+    ...(input.tools === undefined ? {} : { tools: input.tools }),
     ...(input.title === undefined ? {} : { title: input.title }),
     prompt: input.prompt,
     agent: input.agent,

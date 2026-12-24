@@ -1,3 +1,5 @@
+import { REST } from "discord.js";
+import { createDiscordIntegrationTools } from "../../integration-tools/index.js";
 import type { AuthServer } from "../../auth/server.js";
 import type { Database, DiscordConnectionRecord } from "../../db/types.js";
 import { reportFailure } from "../../failures/index.js";
@@ -43,6 +45,7 @@ export interface CreateDiscordRegistrationOptions {
   publicBaseUrl?: string;
   configuration?: DiscordRegistrationConfiguration | null;
   bot?: DiscordBotClient;
+  integrationRest?: REST;
   connectionClient?: DiscordConnectionClient;
   fetch?: typeof fetch;
   configurationVersion?: number;
@@ -57,6 +60,20 @@ interface DiscordConnectionOptions {
   configuration: DiscordRegistrationConfiguration;
 }
 
+/** The gateway bot, plus the REST client the granted chat tools call Discord with. */
+function discordTransport(
+  options: CreateDiscordRegistrationOptions,
+  configuration: DiscordRegistrationConfiguration,
+): { bot: DiscordBotClient; rest: REST } {
+  const credentials = { token: configuration.botToken, clientId: configuration.clientId };
+  if (options.bot !== undefined) {
+    const rest = options.integrationRest ?? new REST().setToken(configuration.botToken);
+    return { bot: options.bot, rest };
+  }
+  const bot = createDiscordBotClient(credentials);
+  return { bot, rest: options.integrationRest ?? bot.rest };
+}
+
 export function createDiscordRegistration(
   options: CreateDiscordRegistrationOptions,
 ): ProviderRegistration {
@@ -69,12 +86,7 @@ export function createDiscordRegistration(
   }
   const database = options.database;
 
-  const bot =
-    options.bot ??
-    createDiscordBotClient({
-      token: configuration.botToken,
-      clientId: configuration.clientId,
-    });
+  const { bot, rest } = discordTransport(options, configuration);
   const client = discordConnectionClientFor(options, configuration);
   const connection = configuredDiscordConnection(options, configuration, database, client);
   const gateway = createDiscordGatewaySource({
@@ -100,6 +112,9 @@ export function createDiscordRegistration(
         }),
     ],
     sources: [gateway],
+    integrationTools: {
+      discord: createDiscordIntegrationTools(database, configuration.clientId, rest),
+    },
     outputs: [
       {
         type: "discord.reply",

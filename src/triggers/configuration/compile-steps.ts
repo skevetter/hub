@@ -202,6 +202,7 @@ function sessionDifferences(left: CompiledAgentStep, right: CompiledAgentStep): 
     ["env", left.env ?? {}, right.env ?? {}],
     ["github", left.github ?? null, right.github ?? null],
     ["mcp_servers", left.mcpServers ?? {}, right.mcpServers ?? {}],
+    ["tools", left.tools ?? {}, right.tools ?? {}],
     ["background", left.background, right.background],
     ["output schema", left.output, right.output],
     ["allowed outputs", outputs(left), outputs(right)],
@@ -229,10 +230,11 @@ function scriptStep(step: TriggerScriptStep): AuthoredStep {
   };
 }
 
-function stepGrants({ github, mcp_servers }: TriggerAgentStep) {
+function stepGrants({ github, mcp_servers, tools }: TriggerAgentStep) {
   return {
     ...(github === undefined ? {} : { github }),
     ...(mcp_servers === undefined ? {} : { mcp_servers }),
+    ...(tools === undefined ? {} : { tools }),
   };
 }
 

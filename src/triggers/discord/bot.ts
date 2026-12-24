@@ -8,11 +8,13 @@ import {
   RESTJSONErrorCodes,
   type GuildBasedChannel,
   type Message,
+  type REST,
   type RESTOptions,
   type TextBasedChannel,
 } from "discord.js";
 import { Routes } from "discord-api-types/v10";
 import { reportFailure } from "../../failures/index.js";
+import { resolveDiscordMessageThread } from "../../discord/message-thread.js";
 import { DiscordSnowflakeSchema } from "../../discord/snowflake.js";
 import { normalizeDiscordEmbeds } from "./embeds.js";
 import { NormalizedDiscordContextMessageSchema } from "./events.js";
@@ -221,7 +223,9 @@ export interface CreateDiscordBotClientOptions {
   restOptions?: Pick<RESTOptions, "api">;
 }
 
-export function createDiscordBotClient(options: CreateDiscordBotClientOptions): DiscordBotClient {
+export function createDiscordBotClient(
+  options: CreateDiscordBotClientOptions,
+): DiscordBotClient & { readonly rest: REST } {
   const startup: LoginStartup = { cancellation: new AbortController(), deadline: undefined };
   const signal = startup.cancellation.signal;
   const api = options.restOptions?.api;
@@ -247,7 +251,9 @@ export function createDiscordBotClient(options: CreateDiscordBotClientOptions): 
         GatewayIntentBits.MessageContent,
       ],
     });
+  if (options.client === undefined) client.rest.setToken(options.token);
   return {
+    rest: client.rest,
     ...discordLifecycle(client, options, startup),
     ...discordMessageOperations(client),
     ...discordSubscriptions(client, options, signal),
@@ -516,9 +522,11 @@ async function resolveReplyDestination(
 
   const resolution = (async () => {
     const message = await fetchMessage(client, channelId, messageId);
-    const thread = message.hasThread
-      ? await fetchSendableChannel(client, messageId)
-      : await message.startThread({ name: createThreadName(message.content) });
+    const thread = await resolveDiscordMessageThread({
+      hasThread: message.hasThread,
+      readThread: () => fetchSendableChannel(client, messageId),
+      createThread: () => message.startThread({ name: createThreadName(message.content) }),
+    });
     if (!isSendableChannel(thread)) throw new Error(`discord channel not sendable: ${thread.id}`);
     return thread;
   })();
