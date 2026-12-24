@@ -469,6 +469,15 @@ export function createLinearApiClient(options: LinearApiClientOptions): LinearAp
   };
 }
 
+/** A current access token for a workspace, refreshed first when it is about to expire. */
+export function createLinearAccessTokens(
+  options: LinearApiClientOptions,
+): (linearOrganizationId: string) => Promise<string> {
+  const connectionForToken = createConnectionForToken(options, options.now ?? (() => new Date()));
+  return async (linearOrganizationId) =>
+    (await connectionForToken(linearOrganizationId)).accessToken;
+}
+
 function checkWriteConnection(
   now: () => Date,
   connection: LinearConnectionRecord,

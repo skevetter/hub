@@ -152,15 +152,19 @@ function sender(...responses: OutboundResponse[]) {
   return { sent, send };
 }
 
-function credentials(provider: "github" = "github") {
+function credentials() {
   const revoked: string[] = [];
   const value: RequestCredentials = {
-    connectionsForProject: () => async (_slug, _name, context) => {
-      await context?.registerToken?.({ provider, token: "secret-token", expiresAt: 0 });
-      return "secret-token";
-    },
-    revoke: async (token) => {
-      revoked.push(token);
+    async token(_projectId, slug, _value, target) {
+      if (target.url.host !== "api.github.com") {
+        throw new Error(`connection ${slug} cannot be used with ${target.url.host}`);
+      }
+      return {
+        token: "secret-token",
+        release: async () => {
+          revoked.push("secret-token");
+        },
+      };
     },
   };
   return { revoked, value };
@@ -261,7 +265,7 @@ describe("request steps in the durable workflow engine", () => {
     const settled = await untilSettled(context, engine);
     assert.equal(settled.status, "failed");
     assert.equal(http.sent.length, 0);
-    assert.deepEqual(tokens.revoked, ["secret-token"]);
+    assert.deepEqual(tokens.revoked, []);
   });
 
   it("does not send again after a restart", async () => {

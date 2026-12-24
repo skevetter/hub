@@ -21,6 +21,7 @@ import type { GitHubNotificationsOptions } from "./triggers/github-notifications
 import type { AuthServer } from "./auth/server.js";
 import type { BillingRuntime } from "./billing/index.js";
 import type { ConnectionResolver } from "./config/connections.js";
+import { createRequestCredentials } from "./providers/request-credentials.js";
 import type { Database } from "./db/types.js";
 import type { QueryHandle } from "./db/runtime/index.js";
 import {
@@ -157,7 +158,7 @@ async function createOwnedApplicationRuntime(
     entitlements: options.entitlements,
     ...hubProviderOptions(registrations, executionAuthority),
     connectionsForProject,
-    revokeGitHubToken: githubTokenRevoker(integrations),
+    requestCredentials: createRequestCredentials(options.database, registrations),
     ...hubApplicationSettings(options, outputRegistry),
   });
   ownership.own(() => application.hub.stop(), "composition.hub");
@@ -1057,11 +1058,6 @@ function createConnectionsForProject(
     }
     return integration.resolve(projectId, connectionSlug, value, context);
   };
-}
-
-function githubTokenRevoker(integrations: ReadonlyMap<string, ProviderIntegrationRegistration>) {
-  const authority = integrations.get("github")?.githubAuthority;
-  return authority === undefined ? undefined : (token: string) => authority.revoke(token);
 }
 
 function createRuntimeExecutionAuthority(

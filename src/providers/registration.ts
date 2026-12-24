@@ -1,3 +1,4 @@
+import type { RequestTarget, RequestToken } from "../workflows/request-credentials.js";
 import type { ProjectConfigurationStore } from "../configuration/store.js";
 import type { ConnectionResolutionContext, ConnectionResolver } from "../config/connections.js";
 import type { OrganizationConnectionUsage } from "../db/types.js";
@@ -47,6 +48,12 @@ export interface GitHubAuthorityRegistration {
   revoke(token: string): Promise<void>;
 }
 
+/** How a request step gets this provider's token, and the only hosts it may go to. */
+export interface ProviderRequestCredential {
+  hosts: readonly string[];
+  issue(organizationId: string, slug: string, target: RequestTarget): Promise<RequestToken>;
+}
+
 export interface ProviderConnectionRegistration {
   name: string;
   status(connections: OrganizationConnectionUsage): unknown;
@@ -74,6 +81,7 @@ export interface ProviderRegistration {
   configurationSnapshot?: { version: number; callbackOrigin: string };
   connection: ProviderConnectionRegistration;
   integration?: ProviderIntegrationRegistration;
+  requestCredential?: ProviderRequestCredential | undefined;
   triggerProviders: readonly TriggerProviderFactory[];
   sources: readonly TriggerSource[];
   outputs: readonly ProviderOutputRegistration[];

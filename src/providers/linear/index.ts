@@ -31,8 +31,13 @@ import {
   type LinearWebhookSourceOptions,
 } from "../../triggers/linear/webhook.js";
 import { createLinearAgentClient } from "./agent.js";
-import type { ProviderConnectionRegistration, ProviderRegistration } from "../registration.js";
+import type {
+  ProviderConnectionRegistration,
+  ProviderRegistration,
+  ProviderRequestCredential,
+} from "../registration.js";
 import {
+  createLinearAccessTokens,
   createLinearApiClient,
   createLinearConnectionClient,
   linearConnectionRequiresReauthorization,
@@ -188,23 +193,13 @@ function configuredLinearRegistration({
   database: Database;
   webhook: ReturnType<typeof createLinearWebhookSource>;
 }): ProviderRegistration {
-  const connection =
-    options.auth === null
-      ? linearConnectionStatus(true)
-      : createLinearConnection(
-          {
-            database,
-            auth: options.auth,
-            applicationBaseUrl: options.applicationBaseUrl,
-            callbackOrigin: publicBaseUrl,
-            configurationVersion: options.configurationVersion ?? 0,
-            configuration,
-            expectedConfigurationVersion: options.expectedConfigurationVersion,
-            activateConfiguration: options.activateConfiguration ?? false,
-            onVerifiedInstallation: options.onVerifiedInstallation,
-          },
-          connectionClient,
-        );
+  const connection = configuredLinearConnection({
+    options,
+    configuration,
+    database,
+    publicBaseUrl,
+    connectionClient,
+  });
   return {
     configurationSnapshot: {
       version: options.configurationVersion ?? 0,
@@ -218,6 +213,12 @@ function configuredLinearRegistration({
       api,
       connectionForLinearOrganization,
     }),
+    requestCredential: linearRequestCredential({
+      options,
+      database,
+      connectionClient,
+      connectionForLinearOrganization,
+    }),
     triggerProviders: [
       ({ configurationStoreForProject }) =>
         createLinearTriggerProvider({
@@ -229,6 +230,62 @@ function configuredLinearRegistration({
     sources: [webhook],
     outputs: linearOutputs(api),
     requests: [{ name: "linear.events", handle: (request) => webhook.handle(request) }],
+  };
+}
+
+function configuredLinearConnection({
+  options,
+  configuration,
+  database,
+  publicBaseUrl,
+  connectionClient,
+}: Pick<
+  RegisteredLinearOptions,
+  "options" | "configuration" | "publicBaseUrl" | "connectionClient"
+> & { database: Database }): ProviderConnectionRegistration {
+  if (options.auth === null) return linearConnectionStatus(true);
+  return createLinearConnection(
+    {
+      database,
+      auth: options.auth,
+      applicationBaseUrl: options.applicationBaseUrl,
+      callbackOrigin: publicBaseUrl,
+      configurationVersion: options.configurationVersion ?? 0,
+      configuration,
+      expectedConfigurationVersion: options.expectedConfigurationVersion,
+      activateConfiguration: options.activateConfiguration ?? false,
+      onVerifiedInstallation: options.onVerifiedInstallation,
+    },
+    connectionClient,
+  );
+}
+
+/** The workspace's app token, for Linear's own API. */
+function linearRequestCredential({
+  options,
+  database,
+  connectionClient,
+  connectionForLinearOrganization,
+}: Pick<
+  RegisteredLinearOptions,
+  "options" | "connectionClient" | "connectionForLinearOrganization"
+> & { database: Database }): ProviderRequestCredential {
+  const accessToken = createLinearAccessTokens({
+    connectionForLinearOrganization,
+    withLinearConnectionRefresh: database.withLinearConnectionRefresh.bind(database),
+    connectionClient,
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+  });
+  return {
+    hosts: ["api.linear.app"],
+    async issue(organizationId, slug) {
+      const usage = await database.organizationConnectionUsage(organizationId);
+      const connection = usage.linear.find(
+        (candidate) => candidate.organizationId === organizationId && candidate.slug === slug,
+      );
+      if (connection === undefined) throw new Error(`linear connection is unavailable: ${slug}`);
+      return { token: await accessToken(connection.linearOrganizationId) };
+    },
   };
 }
 
