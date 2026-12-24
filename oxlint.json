@@ -122,6 +122,32 @@
     "typescript/no-meaningless-void-operator": "error",
     "typescript/no-unsafe-class-instance-assignment": "error",
 
+    "typescript/return-await": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-non-null-asserted-optional-chain": "error",
+    "typescript/no-array-delete": "error",
+    "typescript/no-for-in-array": "error",
+    "typescript/no-implied-eval": "error",
+    "typescript/no-unsafe-enum-comparison": "error",
+    "typescript/no-unsafe-unary-minus": "error",
+    "typescript/restrict-plus-operands": "error",
+    "typescript/no-mixed-enums": "error",
+    "typescript/no-redundant-type-constituents": "error",
+    "typescript/no-duplicate-type-constituents": "error",
+    "typescript/no-unnecessary-qualifier": "error",
+    "typescript/prefer-reduce-type-parameter": "error",
+    "typescript/related-getter-setter-pairs": "error",
+    "radix": "error",
+    "no-eval": "error",
+    "no-new-wrappers": "error",
+    "no-sequences": "error",
+    "no-fallthrough": "error",
+    "no-constant-binary-expression": "error",
+    "unicorn/no-instanceof-array": "error",
+    "unicorn/prefer-array-some": "error",
+    "import/no-commonjs": "error",
+    "promise/no-return-wrap": "error",
+
     "jsx-a11y/prefer-tag-over-role": "off",
     "jsx-a11y/no-redundant-roles": "off",
     "jsx-a11y/interactive-supports-focus": "error",
@@ -160,6 +186,20 @@
     ]
   },
   "overrides": [
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.contract.ts",
+        "e2e/**",
+        "src/e2e/**",
+        "src/test-utils/**",
+        "src/**/test-utils/**",
+        "src/**/test-utils.ts",
+        "src/db/memory.ts"
+      ],
+      "rules": { "typescript/no-non-null-assertion": "off" }
+    },
     {
       "files": ["src/index.ts"],
       "rules": {

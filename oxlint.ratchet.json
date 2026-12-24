@@ -3,7 +3,6 @@
   "extends": ["./oxlint.json"],
   "rules": {
     "max-lines": ["error", { "max": 800, "skipBlankLines": true, "skipComments": true }],
-    "typescript/return-await": "error",
     "typescript/no-deprecated": "error",
     "typescript/no-non-null-assertion": "error"
   },
@@ -19,6 +18,20 @@
         "src/test-utils/**"
       ],
       "rules": { "max-lines": "off" }
+    },
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.contract.ts",
+        "e2e/**",
+        "src/e2e/**",
+        "src/test-utils/**",
+        "src/**/test-utils/**",
+        "src/**/test-utils.ts",
+        "src/db/memory.ts"
+      ],
+      "rules": { "typescript/no-non-null-assertion": "error" }
     },
     {
       "files": ["e2e/**", "playwright.config.ts"],
