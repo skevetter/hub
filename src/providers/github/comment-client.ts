@@ -32,7 +32,7 @@ async function scanForNoticeMarker(
         comment.user?.id === botId &&
         comment.body?.split(/\r\n?|\n/u).some((line) => line.trim() === marker),
     );
-    if (found !== undefined) return found.id;
+    if (found !== undefined) return Number(found.id);
     if (comments.length < MARKER_SCAN_PAGE_SIZE) return undefined;
   }
   return undefined;
@@ -59,7 +59,7 @@ export function createGitHubCommentClient(
         "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
         { owner, repo, issue_number: issueNumber, body },
       );
-      return { id: response.data.id };
+      return { id: Number(response.data.id) };
     },
     async updateIssueComment({ installationId, owner, repo, commentId, body }) {
       const octokit = await appAuth.createInstallationOctokit(installationId);
