@@ -161,7 +161,6 @@ describe("runtime guard for a launch intent that skipped compile-time validation
       triggerContext: {},
       outputContext: {},
       configurationRevisionId: "revision-guard",
-      hubConfig: {},
     };
     const execution = await database.insertAgentExecution({
       id: "00000000-0000-4000-8000-0000000000a1",

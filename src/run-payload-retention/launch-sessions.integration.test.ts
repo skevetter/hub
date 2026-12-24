@@ -40,7 +40,6 @@ const LAUNCH_MARKERS = [
   "launch-env",
   "launch-trigger",
   "launch-output",
-  "launch-config",
 ];
 const SESSION_MARKERS = ["session-title", "session-env", "session-provider"];
 const KEEP_MARKERS = [
@@ -200,7 +199,6 @@ function arrivals(database: Database) {
       },
       triggerContext: { body: "launch-trigger" },
       outputContext: { body: "launch-output", executionId: id },
-      hubConfig: { body: "launch-config" },
     };
     const storedIntent = { ...intent };
     if (options.runId === undefined) Reflect.deleteProperty(storedIntent, "triggerRunId");

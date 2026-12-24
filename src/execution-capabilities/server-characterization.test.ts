@@ -87,7 +87,6 @@ async function fixtureExecution(probe: Probe): Promise<AgentExecutionRecord> {
       background: false,
       triggerContext: {},
       outputContext: {},
-      hubConfig: {},
       ...(probe.structured
         ? { outputSchema: { type: "object", additionalProperties: false } }
         : {}),

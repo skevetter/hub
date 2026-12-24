@@ -196,11 +196,6 @@ describe("daemon enrollment and execution", () => {
     });
     assert.deepEqual(agent.env, {
       USER_DEFINED: "yes",
-      PASEO_AGENT_PROVIDER: "opencode",
-      PASEO_AGENT_MODE: "full-access",
-      PASEO_HUB_CONFIG_JSON: JSON.stringify({
-        triggers: [{ name: "discord-ping" }],
-      }),
     });
     assert.deepEqual(agent.mcpServers, {
       hub: {
@@ -312,7 +307,19 @@ describe("daemon enrollment and execution", () => {
     assert.equal(launch.modeId, undefined);
     assert.deepEqual(launch.providerOptions, options);
     assert.deepEqual(persisted.launchIntent?.agent, { provider: "codex", options });
-    assert.equal(isRecord(launch.env) ? launch.env["PASEO_AGENT_MODE"] : undefined, undefined);
+  });
+
+  it("launches the agent with only the materialized environment", async () => {
+    await hub.connectDaemon();
+
+    await hub.dispatch({ env: {}, agent: { provider: "opencode", mode: "full-access" } });
+    assert.deepEqual(hub.createdAgentLaunch().env, {});
+
+    await hub.dispatch({
+      env: { CUSTOM_ENV: "kept" },
+      agent: { provider: "opencode", mode: "full-access" },
+    });
+    assert.deepEqual(hub.createdAgentLaunch().env, { CUSTOM_ENV: "kept" });
   });
 
   it("preserves the ordinary daemon provider-option validation error", async () => {
