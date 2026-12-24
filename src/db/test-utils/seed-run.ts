@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import type { Database } from "../types.js";
+import { testDatabaseRuntime } from "./embedded.js";
 
 /**
  * A project, an active configuration revision and a running trigger run, for tests whose rows hang
@@ -72,4 +73,16 @@ export async function manualReceipt(
   });
   assert.equal(receipt.status, "accepted");
   return receipt.event.providerEventReceiptId;
+}
+
+/** A provider receipt under a chosen id, for tests that write what hangs off it directly. */
+export async function insertReceipt(
+  database: Database,
+  receipt: { id: string; organizationId: string; provider: "discord" | "slack" | "github" },
+): Promise<void> {
+  await testDatabaseRuntime(database).query(
+    `insert into provider_event_receipts (id, organization_id, provider, delivery_id, source, payload)
+     values ($1, $2, $3, $4, $3, '{}')`,
+    [receipt.id, receipt.organizationId, receipt.provider, randomUUID()],
+  );
 }

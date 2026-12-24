@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
 import { createApplicationRuntime } from "../application-runtime.js";
-import { createMemoryDatabase } from "../db/memory.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { manualReceipt, seedProject } from "../db/test-utils/seed-run.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import type { ProviderRegistration } from "../providers/registration.js";
 import { TimelineRetention } from "../run-timeline/retention.js";
 import type { ApplicationRuntime } from "../server/runtime.js";
@@ -13,7 +14,7 @@ import { readRunProgressSettings } from "./settings.js";
 describe("run progress composition", () => {
   it("passes retention days to the running sweeper even with the timeline off", async () => {
     vi.useFakeTimers();
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const expire = vi.spyOn(database, "expireRunTimelines").mockResolvedValue(0);
     const earliest = Date.now() - 7 * 24 * 60 * 60_000;
     let runtime: ApplicationRuntime | undefined;
@@ -21,7 +22,7 @@ describe("run progress composition", () => {
       runtime = await createApplicationRuntime({
         database,
         auth: null,
-        entitlements: createUnlimitedEntitlementsService(),
+        entitlements: unlimitedEntitlementsFor(database),
         billing: null,
         runProgress: readRunProgressSettings({ PASEO_HUB_TIMELINE_RETENTION_DAYS: "7" }),
         close: async () => undefined,
@@ -40,20 +41,20 @@ describe("run progress composition", () => {
   });
 
   it("does not write timeline or message rows for a run completed under default settings", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const runtime = await createApplicationRuntime({
       database,
       auth: null,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(database),
       billing: null,
       close: async () => undefined,
     });
     try {
+      const project = await seedProject(database, "org");
       const { run } = await database.createAcceptedTriggerRun({
         organizationId: "org",
-        projectId: "project",
-        configurationRevisionId: "revision",
-        providerEventReceiptId: "receipt",
+        ...project,
+        providerEventReceiptId: await manualReceipt(database, "org", project.projectId),
         configuredTriggerName: "manual",
         prompt: "run",
         inputs: {},
@@ -92,11 +93,12 @@ describe("run progress composition", () => {
         events.push("retention:stopped");
       });
       let runtime: ApplicationRuntime | undefined;
+      const database = await createTestDatabase();
       try {
         runtime = await createApplicationRuntime({
-          database: createMemoryDatabase(),
+          database,
           auth: null,
-          entitlements: createUnlimitedEntitlementsService(),
+          entitlements: unlimitedEntitlementsFor(database),
           billing: null,
           registrations: [registration(events)],
           ...(explicitSettings ? { runProgress: readRunProgressSettings({}) } : {}),
@@ -137,13 +139,14 @@ describe("run progress composition", () => {
     const stop = vi.spyOn(TimelineRetention.prototype, "stop").mockImplementation(async () => {
       events.push("retention:stop");
     });
+    const database = await createTestDatabase();
     try {
       await assert.rejects(
-        () =>
+        async () =>
           createApplicationRuntime({
-            database: createMemoryDatabase(),
+            database,
             auth: null,
-            entitlements: createUnlimitedEntitlementsService(),
+            entitlements: unlimitedEntitlementsFor(database),
             billing: null,
             registrations: [registration(events), registration(events)],
             close: async () => {
@@ -187,14 +190,15 @@ describe("reporter admission", () => {
     const start = vi.spyOn(ProgressReporter.prototype, "start").mockImplementation(function (
       this: ProgressReporter,
     ) {
-      serialized = JSON.stringify(this);
+      serialized = JSON.stringify(this, withoutDatabase);
     });
+    const database = await createTestDatabase();
     let runtime: ApplicationRuntime | undefined;
     try {
       runtime = await createApplicationRuntime({
-        database: createMemoryDatabase(),
+        database,
         auth: null,
-        entitlements: createUnlimitedEntitlementsService(),
+        entitlements: unlimitedEntitlementsFor(database),
         billing: null,
         runProgress: readRunProgressSettings({
           PASEO_HUB_RUN_TIMELINE: "true",
@@ -247,14 +251,14 @@ describe("reporter admission", () => {
     "opens reporter work only with the flag and a provider ($flag/$provider)",
     async ({ flag, provider, starts }) => {
       vi.useFakeTimers();
-      const database = createMemoryDatabase();
+      const database = await createTestDatabase();
       const list = vi.spyOn(database, "listOpenRunProgressMessages");
       let runtime: ApplicationRuntime | undefined;
       try {
         runtime = await createApplicationRuntime({
           database,
           auth: null,
-          entitlements: createUnlimitedEntitlementsService(),
+          entitlements: unlimitedEntitlementsFor(database),
           billing: null,
           runProgress: readRunProgressSettings({
             PASEO_HUB_RUN_TIMELINE: "true",
@@ -285,6 +289,11 @@ describe("reporter admission", () => {
     },
   );
 });
+
+/** The database holds the PGlite client, which refers to itself and holds no settings. */
+function withoutDatabase(key: string, value: unknown): unknown {
+  return key === "database" ? undefined : value;
+}
 
 function registration(events: string[]): ProviderRegistration {
   return {
