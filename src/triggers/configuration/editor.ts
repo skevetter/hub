@@ -57,6 +57,7 @@ import { normalizeSteps } from "./steps.js";
 
 import {
   eventDefinition,
+  formQualifiers,
   hasReplyDestination,
   isEditorEvent,
   replyMessageError,
@@ -93,6 +94,8 @@ export interface TriggerFormValue extends StepOrderMetadata {
   allowedUsers: string;
   manualNoCallers?: boolean;
   qualifiers: QualifierValues;
+  /** Set by a template whose agent works in one checkout, so "any repository" would be wrong. */
+  repositoryRequired?: boolean;
   advancedFilters?: string[];
   sharedFields?: TriggerFormField[];
   recurrence?: Recurrence;
@@ -591,7 +594,7 @@ function triggerEventErrors(value: TriggerFormValue): TriggerFieldErrors {
 
 function qualifierErrors(value: TriggerFormValue): TriggerFieldErrors {
   const errors: TriggerFieldErrors = {};
-  for (const qualifier of eventDefinition(value.event).qualifiers) {
+  for (const qualifier of formQualifiers(value.event, value.repositoryRequired)) {
     const selection = value.qualifiers[qualifier.key];
     const error =
       qualifier.required && (selection === undefined || selection.trim().length === 0)
@@ -730,6 +733,7 @@ export function changeTriggerEvent(value: TriggerFormValue, event: EditorEvent):
   };
   if (value.advancedFilters !== undefined) result.advancedFilters = [];
   delete result.manualNoCallers;
+  delete result.repositoryRequired;
   return result;
 }
 
@@ -842,6 +846,7 @@ function authoredQualifier(qualifier: QualifierDefinition, value: string | undef
     return entries.length === 0 ? undefined : entries;
   }
   if (qualifier.kind === "count") return authoredCount(qualifier.label, value);
+  if (qualifier.kind === "number") return authoredItemNumber(qualifier.label, value);
   return qualifier.kind === "inputs" ? authoredInputs(value) : authoredText(qualifier.key, value);
 }
 
@@ -852,6 +857,15 @@ function authoredCount(label: string, value: string): number | undefined {
     throw new Error(`${label} must be a whole number from 1 to 50.`);
   }
   return count;
+}
+
+function authoredItemNumber(label: string, value: string): number | undefined {
+  if (value.trim() === "") return undefined;
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number < 1) {
+    throw new Error(`${label} must be a positive whole number.`);
+  }
+  return number;
 }
 
 function authoredText(key: QualifierKey, value: string): string | undefined {

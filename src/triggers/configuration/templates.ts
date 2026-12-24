@@ -15,6 +15,8 @@ export interface TriggerTemplate {
   prompt: string;
   /** Filters the event cannot do without, shown in the form like any other. */
   qualifiers?: QualifierValues;
+  /** The agent fixes one checkout, so the trigger has to say which repository that is. */
+  repositoryRequired?: boolean;
 }
 
 /** What the organization and the reader's browser already know, so a template need not ask. */
@@ -30,6 +32,7 @@ export const TRIGGER_TEMPLATES: readonly TriggerTemplate[] = [
     description: "When a GitHub Actions workflow fails or times out, find the cause and fix it.",
     event: "github.workflow_run_completed",
     qualifiers: { conclusions: "failure\ntimed_out" },
+    repositoryRequired: true,
     prompt: [
       "A CI workflow failed. Find the cause from the failing jobs named below and fix it in the",
       "working directory. Commit on a new branch. Do not push to the failing branch or merge.",
@@ -120,16 +123,16 @@ export function applyTriggerTemplate(
   const { origin, provider } = eventDefinition(template.event);
   const prompting = changeStepAction(changed, 0, "prompt");
   const next = patchFirstStep(prompting, { prompt: template.prompt });
-  const connection =
-    origin === "provider"
-      ? next.connection ||
-        (context.connections.find((entry) => entry.provider === provider)?.slug ?? "")
-      : "";
+  // With more than one connection, which one is meant is the reader's call.
+  const candidates = context.connections.filter((entry) => entry.provider === provider);
+  const only = candidates.length === 1 ? candidates[0]?.slug : undefined;
+  const connection = origin === "provider" ? next.connection || (only ?? "") : "";
   return {
     ...next,
     qualifiers: { ...next.qualifiers, ...template.qualifiers },
     name: UNTOUCHED_NAMES.has(form.name) ? template.id : form.name,
     connection,
+    ...(template.repositoryRequired === true ? { repositoryRequired: true } : {}),
     allowedUsers: next.allowedUsers === "*" ? "" : next.allowedUsers,
     ...(template.event === "schedule.tick"
       ? { recurrence: { ...DEFAULT_RECURRENCE, timezone: context.timezone } }
