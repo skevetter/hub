@@ -1,0 +1,13 @@
+name: Hub trigger test
+on:
+  push:
+    branches: [hub-trigger-test-20261224b]
+permissions:
+  contents: read
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: node --test hub-trigger-test/add.test.mjs
+        run: node --test hub-trigger-test/add.test.mjs
