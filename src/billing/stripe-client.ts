@@ -53,15 +53,18 @@ export function createStripeCatalogSource(stripeSecretKey: string): StripeCatalo
           active: price.active,
           currency: price.currency,
           unitAmount: price.unit_amount,
-          interval:
-            price.recurring?.interval === "month" || price.recurring?.interval === "year"
-              ? price.recurring.interval
-              : null,
+          interval: billedInterval(price.recurring?.interval),
         });
       }
       return prices;
     },
   };
+}
+
+// Stripe types the interval as open-ended; plans only bill monthly or yearly.
+function billedInterval(interval: string | undefined): StripeCatalogPrice["interval"] {
+  if (interval === "month") return "month";
+  return interval === "year" ? "year" : null;
 }
 
 /**
