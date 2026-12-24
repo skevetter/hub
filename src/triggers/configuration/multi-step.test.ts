@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { agentStep, isScriptStep, type CompiledAgentStep } from "../../config/compiler.js";
+import {
+  agentStep,
+  isAgentStep,
+  isScriptStep,
+  type CompiledAgentStep,
+} from "../../config/compiler.js";
 import { parseProjectConfiguration } from "../../configuration/store.js";
 import type { ProjectConfigurationRevisionRecord } from "../../db/types.js";
 import { describeTriggerYaml } from "./describe.js";
@@ -127,7 +132,7 @@ describe("a document with steps", () => {
 
   it("puts the automatic reply output on the last agent step only", () => {
     const steps = compileTriggerDocument(MIXED).events[0]?.steps ?? [];
-    const replies = steps.map((step) => (isScriptStep(step) ? [] : outputTypes(step)));
+    const replies = steps.map((step) => (isAgentStep(step) ? outputTypes(step) : []));
     expect(replies).toEqual([[], [], ["slack.reply"]]);
   });
 
@@ -292,7 +297,7 @@ describe("tools that read a document with steps", () => {
       triggers: compiled.events,
     });
     for (const step of stored.triggers[0]?.steps ?? []) {
-      if (!isScriptStep(step)) delete step.continuation;
+      if (isAgentStep(step)) delete step.continuation;
     }
     const revision: ProjectConfigurationRevisionRecord = {
       id: "revision",

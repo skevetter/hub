@@ -115,7 +115,7 @@ describe("Hub configuration bundle", () => {
       ["hub", "paseo"],
     );
     assert.equal(trigger.sourceFile, ".paseo/workflows/route.yml");
-    assert.equal(step.environment, "${{ paseo.inputs.repo }}");
+    assert.equal(agentStep(step).environment, "${{ paseo.inputs.repo }}");
     const selection = agentStep(step).agent;
     assert.ok("selector" in selection);
     if (!("selector" in selection)) return;

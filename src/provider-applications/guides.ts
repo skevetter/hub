@@ -174,6 +174,7 @@ export const GITHUB_GUIDE: ProviderGuide = {
             { name: "Contents", access: "Read and write" },
             { name: "Issues", access: "Read and write" },
             { name: "Pull requests", access: "Read and write" },
+            { name: "Actions", access: "Read-only" },
             { name: "Metadata", access: "Read-only" },
           ],
         },
@@ -241,7 +242,7 @@ export const GITHUB_GUIDE: ProviderGuide = {
       id: "events",
       title: "Event triggers",
       description:
-        "Start workflows from GitHub issues, comments, and pushes. Repository access works without this.",
+        "Start workflows from GitHub issues, comments, pushes, and CI results. Repository access works without this.",
       unavailableAt: (origin) =>
         isSecureOrigin(origin)
           ? undefined
@@ -279,6 +280,7 @@ export const GITHUB_GUIDE: ProviderGuide = {
             "Pull request review",
             "Pull request review comment",
             "Push",
+            "Workflow run",
           ],
         },
       ],

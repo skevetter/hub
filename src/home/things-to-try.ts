@@ -273,6 +273,10 @@ const COMMENT_EVENTS = new Map<string, { action: string; pullRequest: boolean }>
     "github.pull_request_review_comment",
     { action: "Leave an inline review comment on a pull request", pullRequest: true },
   ],
+  [
+    "github.pull_request_review_comment_created",
+    { action: "Leave an inline review comment on a pull request", pullRequest: true },
+  ],
 ]);
 
 export function isTryCommentEvent(event: string): boolean {

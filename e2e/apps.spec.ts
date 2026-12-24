@@ -99,6 +99,7 @@ test("GitHub repository access is set up on plain HTTP while event triggers wait
       Contents: "Read and write",
       Issues: "Read and write",
       "Pull requests": "Read and write",
+      Actions: "Read-only",
       Metadata: "Read-only",
       Members: "Read-only",
     });
@@ -171,6 +172,7 @@ test("on HTTPS GitHub event triggers are set up beside repository access", async
       "Pull request review",
       "Pull request review comment",
       "Push",
+      "Workflow run",
     ]);
     await surface.shoot(SHOTS, "apps-02b-github-expanded-https.desktop");
 

@@ -3,6 +3,7 @@ import type { ProjectConfigurationStore } from "../../configuration/store.js";
 import {
   classifyFailure,
   parseRetryAfterMs,
+  reportFailure,
   retryAdvice,
   UpstreamFailure,
 } from "../../failures/index.js";
@@ -22,6 +23,22 @@ import type { Conversation } from "../continuation.js";
 import type { GitHubCommentClient } from "./reply.js";
 import { billingNoticeSince, executionLimitNoticeMarker } from "./billing-notice.js";
 import { matchGitHubInvocations } from "./match.js";
+import {
+  readReview,
+  readReviewComment,
+  type GitHubReviewCommentData,
+  type GitHubReviewData,
+} from "./review.js";
+import type { CompiledTriggerConfig } from "../../config/index.js";
+import {
+  DEFAULT_MAX_CONSECUTIVE_FAILURES,
+  isActionsAccessDenied,
+  readWorkflowRun,
+  type GitHubFailedJob,
+  type GitHubWorkflowRun,
+  type GitHubWorkflowRunClient,
+} from "./workflow-run.js";
+import { isFailedConclusion } from "./workflow-conclusions.js";
 import {
   IssueCommentPayloadSchema,
   IssuesPayloadSchema,
@@ -69,7 +86,23 @@ export interface GitHubMergeData {
     received_at: string;
     item: GitHubContextItem | null;
     pull_request: { draft: boolean | null; head_sha: string | null } | null;
+    workflow_run?: GitHubWorkflowRunData;
+    review?: GitHubReviewData;
+    review_comment?: GitHubReviewCommentData;
   };
+}
+
+interface GitHubWorkflowRunData {
+  id: number;
+  name: string;
+  attempt: number;
+  event: string;
+  conclusion: string;
+  branch: string | null;
+  head_sha: string;
+  url: string;
+  consecutive_failures: number;
+  failed_jobs: GitHubFailedJob[];
 }
 
 interface GitHubContextItem {
@@ -226,6 +259,9 @@ interface GitHubTriggerProviderOptions {
   reactions: GitHubReactionClient;
   comments?: Pick<GitHubCommentClient, "createIssueComment" | "findIssueCommentByMarker">;
   billingUrlForOrganization?: (organizationId: string) => Promise<string>;
+  workflowRuns?: GitHubWorkflowRunClient;
+  /** Lets review triggers ignore the Hub's own replies. */
+  appSlug?: string;
 }
 
 export function createGitHubTriggerProvider(
@@ -233,9 +269,10 @@ export function createGitHubTriggerProvider(
 ): TriggerProvider<"github", GitHubTriggerContext> {
   return {
     name: "github",
-    eventNames: GITHUB_TRIGGER_SOURCE_NAMES,
+    // Workflow runs are received under their raw name but only offered as the semantic event.
+    eventNames: [...GITHUB_TRIGGER_SOURCE_NAMES, "github.workflow_run"],
     async match(externalTrigger) {
-      return matchTrigger(options.configurationStoreForProject, externalTrigger);
+      return matchTrigger(options, externalTrigger);
     },
     async materializeContext(launch) {
       return launch.triggerContext.event;
@@ -284,35 +321,110 @@ export function createGitHubTriggerProvider(
 }
 
 async function matchTrigger(
-  configurationStoreForProject: GitHubTriggerProviderOptions["configurationStoreForProject"],
+  options: GitHubTriggerProviderOptions,
   externalTrigger: Parameters<TriggerProvider["match"]>[0],
 ) {
   const event = NormalizedGitHubEventSchema.parse(externalTrigger.payload);
-  const stored = await configurationStoreForProject(externalTrigger.projectId).getRevision(
-    externalTrigger.configurationRevisionId,
-  );
+  const stored = await options
+    .configurationStoreForProject(externalTrigger.projectId)
+    .getRevision(externalTrigger.configurationRevisionId);
   if (stored === undefined) return "configuration_unavailable";
-  const matches = matchGitHubInvocations(stored.configuration, event, externalTrigger);
+  const matches = matchGitHubInvocations(
+    stored.configuration,
+    event,
+    externalTrigger,
+    options.appSlug,
+  );
   if (typeof matches === "string") return matches;
+  const guarded = await guardWorkflowRun(options, event, stored.configuration.triggers, matches);
+  if (typeof guarded === "string") return guarded;
+  const data = buildGitHubMergeData(event);
+  if (guarded.workflowRun !== undefined) data.github.workflow_run = guarded.workflowRun;
   const triggerContext: GitHubTriggerContext = {
     provider: "github",
     organizationId: externalTrigger.organizationId,
     target: { installationId: event.installationId, repository: event.repo },
-    event: buildGitHubMergeData(event),
+    event: data,
     reactionSubject: reactionSubjectForEvent(event),
   };
-  return matches.map(({ triggerName, invocation }): TriggerProviderMatch<GitHubTriggerContext> => {
-    const match = {
-      conversation: githubConversation(event),
-      triggerName,
-      triggerContext,
-      outputContext: triggerContext,
-      configurationRevisionId: stored.revision.id,
-      hubConfig: stored.configuration,
-    };
-    if (invocation.status === "accepted") return Object.assign(match, { invocation });
-    return Object.assign(match, { invocation });
-  });
+  return guarded.matches.map(
+    ({ triggerName, invocation }): TriggerProviderMatch<GitHubTriggerContext> => {
+      const match = {
+        conversation: githubConversation(event),
+        triggerName,
+        triggerContext,
+        outputContext: triggerContext,
+        configurationRevisionId: stored.revision.id,
+        hubConfig: stored.configuration,
+      };
+      if (invocation.status === "accepted") return Object.assign(match, { invocation });
+      return Object.assign(match, { invocation });
+    },
+  );
+}
+
+/**
+ * Stops an agent whose own push keeps failing CI from starting itself forever, and reads the
+ * failing jobs for the run's context. Other events pass straight through.
+ */
+async function guardWorkflowRun<Match extends { triggerName: string }>(
+  options: GitHubTriggerProviderOptions,
+  event: NormalizedGitHubEvent,
+  triggers: readonly CompiledTriggerConfig[],
+  matches: readonly Match[],
+) {
+  const run = readWorkflowRun(event);
+  if (run === undefined) return { matches, workflowRun: undefined };
+  const client = options.workflowRuns;
+  if (client === undefined) throw new Error("GitHub workflow run client unavailable");
+  const target = {
+    installationId: event.installationId,
+    repo: event.repo,
+    repositoryId: event.repositoryId,
+    run,
+  };
+  const limitFor = ({ triggerName }: Match) =>
+    triggers.find((trigger) => trigger.name === triggerName)?.filters?.max_consecutive_failures ??
+    DEFAULT_MAX_CONSECUTIVE_FAILURES;
+  try {
+    const failures = isFailedConclusion(run.conclusion)
+      ? await client.countConsecutiveFailures({
+          ...target,
+          limit: Math.max(...matches.map(limitFor)),
+        })
+      : 0;
+    const allowed = matches.filter((match) => failures <= limitFor(match));
+    if (allowed.length === 0) return "trigger_filters_rejected" as const;
+    const failedJobs = await client.listFailedJobs(target);
+    return { matches: allowed, workflowRun: workflowRunData(run, failures, failedJobs) };
+  } catch (error) {
+    if (!isActionsAccessDenied(error)) throw error;
+    reportFailure(error, {
+      operation: "github.workflow_run.read",
+      component: "triggers",
+      provider: "github",
+    });
+    return "configuration_unavailable" as const;
+  }
+}
+
+function workflowRunData(
+  run: GitHubWorkflowRun,
+  failures: number,
+  failedJobs: GitHubFailedJob[],
+): GitHubWorkflowRunData {
+  return {
+    id: run.id,
+    name: run.name,
+    attempt: run.run_attempt,
+    event: run.event,
+    conclusion: run.conclusion,
+    branch: run.head_branch,
+    head_sha: run.head_sha,
+    url: run.html_url,
+    consecutive_failures: failures,
+    failed_jobs: failedJobs,
+  };
 }
 
 async function postExecutionLimitNotice(
@@ -345,6 +457,8 @@ async function postExecutionLimitNotice(
 
 function buildGitHubMergeData(event: NormalizedGitHubEvent): GitHubMergeData {
   const classified = classifyGitHubEvent(event);
+  const review = readReview(event);
+  const reviewComment = readReviewComment(event);
   return {
     github: {
       delivery_id: event.id,
@@ -359,6 +473,8 @@ function buildGitHubMergeData(event: NormalizedGitHubEvent): GitHubMergeData {
               draft: classified.pullRequest.draft,
               head_sha: classified.pullRequest.headSha,
             },
+      ...(review === undefined ? {} : { review }),
+      ...(reviewComment === undefined ? {} : { review_comment: reviewComment }),
     },
   };
 }
@@ -456,11 +572,15 @@ function splitRepo(fullName: string): [owner: string, repo: string] {
 }
 
 function githubConversation(event: NormalizedGitHubEvent): Conversation | null {
-  const item = event.payload["pull_request"] ?? event.payload["issue"];
+  // A workflow run names its pull request differently; classification already reads it.
+  const item =
+    event.type === "workflow_run"
+      ? classifyGitHubEvent(event).item
+      : (event.payload["pull_request"] ?? event.payload["issue"]);
   if (typeof item !== "object" || item === null) return null;
   const number: unknown = Reflect.get(item, "number");
   if (typeof number !== "number") return null;
-  const url: unknown = Reflect.get(item, "html_url");
+  const url: unknown = Reflect.get(item, event.type === "workflow_run" ? "url" : "html_url");
   return {
     key: JSON.stringify(["github", event.repositoryId, number]),
     label: `${event.repo}#${String(number)}`,

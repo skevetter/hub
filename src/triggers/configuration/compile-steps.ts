@@ -9,13 +9,16 @@ import { canonicalJson } from "./canonical-json.js";
 import type { TriggerDocumentIssue } from "./document.js";
 import {
   HubConfigurationCompilationError,
-  isScriptStep,
+  isAgentStep,
   MAX_DURATION_MS,
   parseDurationMs,
 } from "../../config/compiler.js";
 import {
+  isAgentStep as isAuthoredAgentStep,
+  isRequestStep as isAuthoredRequestStep,
   isScriptStep as isAuthoredScriptStep,
   type TriggerAgentStep,
+  type TriggerRequestStep,
   type TriggerScriptStep,
   type TriggerStep,
 } from "./schema.js";
@@ -27,7 +30,19 @@ import {
 import { stepContinuation } from "./steps.js";
 
 export function authoredSteps(steps: readonly TriggerStep[]): AuthoredStep[] {
-  return steps.map((step) => (isAuthoredScriptStep(step) ? scriptStep(step) : agentStep(step)));
+  return steps.map((step) => {
+    if (isAuthoredRequestStep(step)) return requestStep(step);
+    return isAuthoredScriptStep(step) ? scriptStep(step) : agentStep(step);
+  });
+}
+
+function requestStep(step: TriggerRequestStep): AuthoredStep {
+  return {
+    id: step.id,
+    max_runtime: step.max_runtime,
+    request: step.request,
+    ...(step.if === undefined ? {} : { if: step.if }),
+  };
 }
 
 /**
@@ -75,7 +90,7 @@ export function sharedNamedAgents(
   steps: readonly TriggerStep[],
 ): Readonly<Record<string, CompiledAgent>> | undefined {
   for (const step of steps) {
-    if (!isAuthoredScriptStep(step) && "choices" in step.agent) return step.agent.choices;
+    if (isAuthoredAgentStep(step) && "choices" in step.agent) return step.agent.choices;
   }
   return undefined;
 }
@@ -89,7 +104,7 @@ export function withStepContinuation(
     ...trigger,
     steps: trigger.steps.map((step, index) => {
       const authored = steps[index];
-      if (authored === undefined || isScriptStep(step) || isAuthoredScriptStep(authored)) {
+      if (authored === undefined || !isAgentStep(step) || !isAuthoredAgentStep(authored)) {
         return step;
       }
       return { ...step, continuation: stepContinuation(authored) };
@@ -105,7 +120,7 @@ export function withAutomaticReply(trigger: CompiledTrigger): CompiledTrigger {
   return {
     ...trigger,
     steps: trigger.steps.map((step, index) =>
-      index !== last || isScriptStep(step)
+      index !== last || !isAgentStep(step)
         ? step
         : {
             ...step,
@@ -133,8 +148,8 @@ function eventContinuationIssues(trigger: CompiledTrigger): TriggerDocumentIssue
   const issues: TriggerDocumentIssue[] = [];
   const firstWith = new Map<string, { id: string; step: CompiledAgentStep }>();
   for (const [index, step] of trigger.steps.entries()) {
-    const key = isScriptStep(step) ? undefined : sharedSessionKey(trigger, step);
-    if (isScriptStep(step) || key === undefined) continue;
+    const key = isAgentStep(step) ? sharedSessionKey(trigger, step) : undefined;
+    if (!isAgentStep(step) || key === undefined) continue;
     const first = firstWith.get(key);
     if (first === undefined) {
       firstWith.set(key, { id: step.id, step });
@@ -198,7 +213,7 @@ function sessionDifferences(left: CompiledAgentStep, right: CompiledAgentStep): 
 function lastAgentIndex(steps: CompiledTrigger["steps"]): number {
   for (let index = steps.length - 1; index >= 0; index--) {
     const step = steps[index];
-    if (step !== undefined && !isScriptStep(step)) return index;
+    if (step !== undefined && isAgentStep(step)) return index;
   }
   return -1;
 }

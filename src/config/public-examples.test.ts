@@ -34,7 +34,10 @@ describe("public Hub examples", () => {
     );
     for (const trigger of bundle.configuration.triggers) {
       assert.deepEqual(
-        trigger.steps.map(({ id, environment }) => ({ id, environment })),
+        trigger.steps.map((step) => ({
+          id: step.id,
+          environment: "environment" in step ? step.environment : undefined,
+        })),
         [
           { id: "classify", environment: "repository" },
           { id: "work", environment: "repository" },

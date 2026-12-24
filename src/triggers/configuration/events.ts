@@ -62,6 +62,11 @@ export type QualifierKey =
   | "exclude_labels"
   | "repo"
   | "reason"
+  | "conclusions"
+  | "branches"
+  | "workflows"
+  | "max_consecutive_failures"
+  | "review_states"
   | "project"
   | "states"
   | "assignees"
@@ -77,7 +82,7 @@ export type QualifierValues = Partial<Record<QualifierKey, string>>;
 
 export interface QualifierDefinition {
   key: QualifierKey;
-  kind: "text" | "list" | "inputs";
+  kind: "text" | "list" | "inputs" | "count";
   label: string;
   description: string;
   required: boolean;
@@ -150,6 +155,17 @@ function textFilters(subject: string) {
     text("contains", `${subject} contains`, "Match literal text anywhere in the value."),
   ];
 }
+
+function review(label: string, subject: string, extra: readonly QualifierDefinition[] = []) {
+  const definition = github(label, subject);
+  return { ...definition, qualifiers: [...extra, ...definition.qualifiers] };
+}
+
+const REVIEW_STATE_LIST = list(
+  "review_states",
+  "Review states",
+  "approved, changes_requested or commented. Leave blank for any.",
+);
 
 function github(label: string, subject: string, addedLabel?: "required" | "optional") {
   return event(
@@ -242,11 +258,45 @@ const EVENTS = {
     "Pull request text",
     "required",
   ),
+  "github.pull_request_review_submitted": review("GitHub pull request review submitted", "Review", [
+    REVIEW_STATE_LIST,
+  ]),
+  "github.pull_request_review_comment_created": review(
+    "GitHub review comment added to the diff",
+    "Comment",
+  ),
   "github.issue_comment": github("GitHub issue or PR comment webhook", "Comment"),
   "github.issues": github("GitHub issue webhook", "Issue text", "optional"),
   "github.pull_request": github("GitHub pull request webhook", "Pull request text", "optional"),
   "github.pull_request_review": github("GitHub pull request review webhook", "Review"),
   "github.pull_request_review_comment": github("GitHub review comment webhook", "Comment"),
+  "github.workflow_run_completed": event(
+    "github",
+    "GitHub Actions workflow finished",
+    [
+      REPO,
+      {
+        ...list(
+          "conclusions",
+          "Results",
+          "GitHub results such as failure, timed_out, startup_failure or success.",
+        ),
+        required: true,
+      },
+      list("branches", "Branches", "Exact branch names. Any listed branch can match."),
+      list("workflows", "Workflow names", "Exact workflow names. Any listed one can match."),
+      {
+        key: "max_consecutive_failures",
+        kind: "count",
+        label: "Failures in a row",
+        description:
+          "Stop starting runs once a branch fails this many times running. Blank means 3.",
+        required: false,
+      },
+      INPUTS,
+    ],
+    { audience: "wildcard", receiptSource: "github.workflow_run" },
+  ),
   "github.push": event("github", "GitHub push", [REPO, INPUTS], { audience: "wildcard" }),
   "linear.issue_entered_scope": linear("Linear issue entered scope", "scope"),
   "linear.issue_assigned": linear("Linear issue assigned", "assignment"),

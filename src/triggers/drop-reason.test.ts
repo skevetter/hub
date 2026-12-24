@@ -25,7 +25,7 @@ describe("provider event drop reasons", () => {
       }
       for (const source of [
         "github.check_run",
-        "github.workflow_run",
+        "github.workflow_job",
         "github.organization",
         "linear.agent_session",
       ]) {

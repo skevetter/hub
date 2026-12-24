@@ -1,6 +1,6 @@
 import { parseTriggerDocument } from "../triggers/configuration/index.js";
 import {
-  isScriptStep as isAuthoredScriptStep,
+  isAgentStep as isAuthoredAgentStep,
   type TriggerStep,
 } from "../triggers/configuration/schema.js";
 import { normalizeSteps, stepContinuation } from "../triggers/configuration/steps.js";
@@ -8,7 +8,7 @@ import { dump, load } from "js-yaml";
 import { z } from "zod";
 import {
   compiledConfigurationHash,
-  isScriptStep,
+  isAgentStep,
   parseCompiledHubConfig,
   type CompiledAgent,
   type CompiledHubConfig,
@@ -45,6 +45,7 @@ export interface DaemonAgentConfigurationValidator {
   validateAgentConfiguration(
     daemonId: string,
     agent: CompiledAgent,
+    options?: { cwd?: string },
   ): Promise<
     | { valid: true }
     | {
@@ -332,7 +333,7 @@ function withAuthoredContinuation(
   step: CompiledStep,
   authored: TriggerStep | undefined,
 ): CompiledStep {
-  if (isScriptStep(step) || authored === undefined || isAuthoredScriptStep(authored)) return step;
+  if (!isAgentStep(step) || authored === undefined || !isAuthoredAgentStep(authored)) return step;
   return { ...step, continuation: step.continuation ?? stepContinuation(authored) };
 }
 
@@ -434,9 +435,9 @@ async function validateNamedAgents(
   validator: DaemonAgentConfigurationValidator | undefined,
 ): Promise<ConfigurationValidationErrors | undefined> {
   if (targets.length === 0) return undefined;
-  const daemonIdByEnvironment = new Map(
+  const daemonByEnvironment = new Map(
     configuration.environments.flatMap((environment) =>
-      environment.kind === "daemon" ? [[environment.name, environment.daemonId] as const] : [],
+      environment.kind === "daemon" ? [[environment.name, environment] as const] : [],
     ),
   );
   if (validator === undefined) {
@@ -453,10 +454,11 @@ async function validateNamedAgents(
   const validations: Array<Promise<readonly { path: (string | number)[]; message: string }[]>> = [];
   for (const { name, agent, environmentNames } of targets) {
     for (const environmentName of environmentNames) {
-      const daemonId = daemonIdByEnvironment.get(environmentName);
-      if (daemonId === undefined) continue;
+      const environment = daemonByEnvironment.get(environmentName);
+      if (environment === undefined) continue;
+      const { daemonId, cwd } = environment;
       validations.push(
-        validator.validateAgentConfiguration(daemonId, agent).then(
+        validator.validateAgentConfiguration(daemonId, agent, { cwd }).then(
           (result) =>
             result.valid
               ? []

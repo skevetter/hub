@@ -245,7 +245,8 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       terminals: active.terminals,
       getProviderSnapshot: (options) => this.getProviderSnapshot(daemonId, options),
       refreshProviderSnapshot: (options) => this.refreshProviderSnapshot(daemonId, options),
-      validateAgentConfiguration: (agent) => this.validateAgentConfiguration(daemonId, agent),
+      validateAgentConfiguration: (agent, options) =>
+        this.validateAgentConfiguration(daemonId, agent, options),
     };
   }
 
@@ -258,6 +259,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
   validateAgentConfiguration(
     daemonId: string,
     agent: CompiledAgent,
+    options: { cwd?: string } = {},
   ): Promise<AgentValidationVerdict> {
     const active = this.active.get(daemonId);
     if (!active?.ready) return Promise.reject(new Error("daemon_not_connected"));
@@ -269,6 +271,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       type: "hub.execution.agent.validate.request",
       requestId,
       provider: agent.provider,
+      cwd: options.cwd,
       model: agent.model,
       modeId: agent.mode,
       thinkingOptionId: agent.thinkingOptionId,

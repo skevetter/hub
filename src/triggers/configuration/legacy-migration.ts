@@ -6,6 +6,7 @@ import {
   type CompiledAgent,
   type CompiledAgentSelection,
   type CompiledAgentStep,
+  type CompiledStep,
   type CompiledEnvironment,
   type CompiledHubConfig,
   type CompiledInput,
@@ -13,6 +14,7 @@ import {
   compileHubConfig,
   type CompileHubConfigOptions,
   HubConfigurationCompilationError,
+  isAgentStep,
   isScriptStep,
   type JsonPrimitive,
   parseCompiledHubConfig,
@@ -125,7 +127,7 @@ function convertSingleRun(
   if (Object.keys(trigger.values).length > 0) blockers.push("trigger defines workflow values");
   const step = trigger.steps[0];
   if (step === undefined) return { success: false, blockers };
-  if (isScriptStep(step)) return { success: false, blockers: [...blockers, "run is a script"] };
+  if (!isAgentStep(step)) return { success: false, blockers: [...blockers, notAnAgent(step)] };
   if (step.condition !== undefined) blockers.push("run is conditional");
   if (hasNullableInputs(trigger.inputs)) blockers.push("trigger inputs allow null values");
   const environment = legacyTarget(step, configuration, blockers);
@@ -134,6 +136,10 @@ function convertSingleRun(
   }
 
   return { success: true, trigger: singleRunDocument(trigger, step, environment) };
+}
+
+function notAnAgent(step: CompiledStep): string {
+  return isScriptStep(step) ? "run is a script" : "run is an HTTP request";
 }
 
 function legacyTarget(

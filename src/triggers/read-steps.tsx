@@ -77,6 +77,12 @@ function HostSentence({ view }: { view: { daemon: string; cwd: string; steps: un
   );
 }
 
+const TEXT_LABELS: Record<TriggerStepView["kind"], string> = {
+  agent: "Prompt",
+  script: "Script",
+  request: "Request",
+};
+
 function TriggerStep({ step, position }: { step: TriggerStepView; position: number }) {
   return (
     <li className="grid min-w-0 gap-2 py-4 first:pt-0 last:pb-0">
@@ -84,16 +90,16 @@ function TriggerStep({ step, position }: { step: TriggerStepView; position: numb
         <span className="text-muted-foreground">{position}. </span>
         <span className="font-mono">{step.id}</span>
       </h3>
-      <p className="text-sm wrap-anywhere text-muted-foreground">{step.agent ?? "Script"}</p>
+      <p className="text-sm wrap-anywhere text-muted-foreground">
+        {step.agent ?? (step.kind === "request" ? "HTTP request" : "Script")}
+      </p>
       {step.condition === null ? null : (
         <p className="text-sm wrap-anywhere text-muted-foreground">
           Runs only if <span className="font-mono">{step.condition}</span>
         </p>
       )}
       {step.text === null ? null : (
-        <CodeBlock label={`${step.kind === "script" ? "Script" : "Prompt"} of step ${step.id}`}>
-          {step.text}
-        </CodeBlock>
+        <CodeBlock label={`${TEXT_LABELS[step.kind]} of step ${step.id}`}>{step.text}</CodeBlock>
       )}
     </li>
   );

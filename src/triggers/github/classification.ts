@@ -6,6 +6,7 @@ import {
   PullRequestReviewPayloadSchema,
 } from "../../auth/github-events.js";
 import type { NormalizedGitHubEvent } from "../../auth/github-events.js";
+import { WorkflowRunPayloadSchema } from "./workflow-run.js";
 
 export const GITHUB_SEMANTIC_TRIGGER_EVENT_NAMES = [
   "github.issue_created",
@@ -16,6 +17,9 @@ export const GITHUB_SEMANTIC_TRIGGER_EVENT_NAMES = [
   "github.pull_request_comment_created",
   "github.issue_label_added",
   "github.pull_request_label_added",
+  "github.workflow_run_completed",
+  "github.pull_request_review_submitted",
+  "github.pull_request_review_comment_created",
 ] as const;
 
 export type GitHubSemanticEvent = (typeof GITHUB_SEMANTIC_TRIGGER_EVENT_NAMES)[number];
@@ -55,7 +59,32 @@ export function classifyGitHubEvent(event: NormalizedGitHubEvent): GitHubClassif
   if (event.type === "issue_comment") return classifyIssueComment(event);
   if (event.type === "pull_request_review") return classifyReview(event);
   if (event.type === "pull_request_review_comment") return classifyReviewComment(event);
+  if (event.type === "workflow_run") return classifyWorkflowRun(event);
   return emptyClassification();
+}
+
+function classifyWorkflowRun(event: NormalizedGitHubEvent): GitHubClassifiedEvent {
+  const parsed = WorkflowRunPayloadSchema.safeParse(event.payload);
+  if (!parsed.success) return emptyClassification();
+  const { action, workflow_run: run, sender } = parsed.data;
+  const number = run.pull_requests[0]?.number;
+  return {
+    ...emptyClassification(),
+    semanticEvent: action === "completed" ? "github.workflow_run_completed" : undefined,
+    pullRequest: number === undefined ? null : { draft: null, headSha: run.head_sha },
+    actor: sender?.login ?? "",
+    item:
+      number === undefined
+        ? null
+        : {
+            type: "pull_request",
+            number,
+            title: run.display_title ?? null,
+            body: null,
+            url: `https://github.com/${event.repo}/pull/${String(number)}`,
+            author: null,
+          },
+  };
 }
 
 function classifyIssue(event: NormalizedGitHubEvent): GitHubClassifiedEvent {
@@ -119,6 +148,8 @@ function classifyReview(event: NormalizedGitHubEvent): GitHubClassifiedEvent {
   const payload = PullRequestReviewPayloadSchema.parse(event.payload);
   return {
     ...emptyClassification(),
+    semanticEvent: reviewSemanticEvent(payload.action),
+    pullRequest: pullRequestStatus(payload.pull_request),
     actor: payload.sender?.login ?? payload.review?.user?.login ?? "",
     text: payload.review?.body ?? "",
     labels: labelsFor(payload.pull_request?.labels),
@@ -130,6 +161,8 @@ function classifyReviewComment(event: NormalizedGitHubEvent): GitHubClassifiedEv
   const payload = PullRequestReviewCommentPayloadSchema.parse(event.payload);
   return {
     ...emptyClassification(),
+    semanticEvent: reviewCommentSemanticEvent(payload.action),
+    pullRequest: pullRequestStatus(payload.pull_request),
     actor: payload.sender?.login ?? payload.comment?.user?.login ?? "",
     text: payload.comment?.body ?? "",
     labels: labelsFor(payload.pull_request?.labels),
@@ -161,6 +194,14 @@ function pullRequestSemanticEvent(action: string | undefined): GitHubSemanticEve
   if (action === "synchronize") return "github.pull_request_synchronized";
   if (action === "labeled") return "github.pull_request_label_added";
   return undefined;
+}
+
+function reviewSemanticEvent(action: string | undefined): GitHubSemanticEvent | undefined {
+  return action === "submitted" ? "github.pull_request_review_submitted" : undefined;
+}
+
+function reviewCommentSemanticEvent(action: string | undefined): GitHubSemanticEvent | undefined {
+  return action === "created" ? "github.pull_request_review_comment_created" : undefined;
 }
 
 function commentSemanticEvent(

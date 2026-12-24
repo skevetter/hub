@@ -913,7 +913,11 @@ test("scalar aliases copy on write and their shared anchors cannot be edited in 
   ).toThrow("through a YAML anchor");
 });
 
-const githubEvents = [...GITHUB_SEMANTIC_TRIGGER_EVENT_NAMES, ...GITHUB_TRIGGER_SOURCE_NAMES];
+// Workflow runs carry no text to match, and cannot be saved without their own result filter.
+const githubEvents = [
+  ...GITHUB_SEMANTIC_TRIGGER_EVENT_NAMES.filter((name) => name !== "github.workflow_run_completed"),
+  ...GITHUB_TRIGGER_SOURCE_NAMES,
+];
 const labelEvents = new Set([
   "github.issue_label_added",
   "github.pull_request_label_added",

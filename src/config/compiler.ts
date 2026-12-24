@@ -37,7 +37,17 @@ import {
   validateGitHubAuthority,
   type CompiledGitHubAuthority,
 } from "./github-authority.js";
+import { REVIEW_STATES } from "../triggers/github/review-states.js";
+import { WORKFLOW_CONCLUSIONS } from "../triggers/github/workflow-conclusions.js";
 import { validateConnectionTemplate } from "./connection-template.js";
+import {
+  HttpRequestSchema,
+  MAX_REQUEST_RUNTIME_MS,
+  requestExpressionPaths,
+  requestTemplates,
+  validateHttpRequest,
+  type HttpRequest,
+} from "./request-step.js";
 
 const IDENTIFIER = /^[a-z][a-z0-9_-]*$/u;
 const EVENT_NAME = /^[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*$/u;
@@ -107,6 +117,14 @@ const AuthoredTriggerFilterSchema = z
     repo: z.string().min(1).optional(),
     /** GitHub notification reason, such as `mention` or `review_requested`. */
     reason: z.string().min(1).optional(),
+    /** GitHub workflow run results which may start a run. */
+    conclusions: z.array(z.enum(WORKFLOW_CONCLUSIONS)).min(1).optional(),
+    branches: z.array(z.string().min(1)).min(1).optional(),
+    workflows: z.array(z.string().min(1)).min(1).optional(),
+    /** Stops a branch that keeps failing from starting run after run. */
+    max_consecutive_failures: z.number().int().positive().max(50).optional(),
+    /** GitHub pull request review states which may start a run. */
+    review_states: z.array(z.enum(REVIEW_STATES)).min(1).optional(),
     guild: z.string().min(1).optional(),
     workspace: z.string().min(1).optional(),
     /** A Linear project UUID. It is deliberately a string so imported Linear IDs work verbatim. */
@@ -212,10 +230,25 @@ const ScriptStepSchema = z
   })
   .strict();
 
-/** Picks the step kind by its `script` key so each kind reports its own field errors. */
+/** One HTTPS request Hub sends itself, so it needs no environment. */
+const RequestStepSchema = z
+  .object({
+    id: z.string().min(1),
+    max_runtime: z.string().min(1),
+    request: HttpRequestSchema,
+    if: z.string().min(1).optional(),
+  })
+  .strict();
+
+function stepSchemaFor(value: unknown) {
+  if (isRecord(value) && "script" in value) return ScriptStepSchema;
+  if (isRecord(value) && "request" in value) return RequestStepSchema;
+  return AgentStepSchema;
+}
+
+/** Picks the step kind by its `script` or `request` key so each kind reports its own field errors. */
 const StepSchema = z.unknown().transform((value, context) => {
-  const kind = isRecord(value) && "script" in value ? ScriptStepSchema : AgentStepSchema;
-  const parsed = kind.safeParse(value);
+  const parsed = stepSchemaFor(value).safeParse(value);
   if (parsed.success) return parsed.data;
   forwardIssues(parsed.error.issues, [], context);
   return z.NEVER;
@@ -273,7 +306,8 @@ export type JsonValue = JsonPrimitive | JsonValue[] | { readonly [key: string]: 
 export type AuthoredEnvironment = z.infer<typeof EnvironmentSchema>;
 export type AuthoredAgentStep = z.infer<typeof AgentStepSchema>;
 export type AuthoredScriptStep = z.infer<typeof ScriptStepSchema>;
-export type AuthoredStep = AuthoredAgentStep | AuthoredScriptStep;
+export type AuthoredRequestStep = z.infer<typeof RequestStepSchema>;
+export type AuthoredStep = AuthoredAgentStep | AuthoredScriptStep | AuthoredRequestStep;
 export type AuthoredTrigger = z.infer<typeof AuthoredTriggerSchema>;
 export type AuthoredTriggerFilter = z.infer<typeof AuthoredTriggerFilterSchema>;
 export type AuthoredHubConfig = z.infer<typeof AuthoredSchema>;
@@ -341,15 +375,33 @@ export interface CompiledScriptStep {
   output?: undefined;
 }
 
-export type CompiledStep = CompiledAgentStep | CompiledScriptStep;
+/** A step where Hub sends one HTTPS request. It runs on no daemon, so it has no environment. */
+export interface CompiledRequestStep {
+  kind: "request";
+  id: string;
+  maxRuntimeMs: number;
+  request: HttpRequest;
+  condition?: Expression | undefined;
+  output?: undefined;
+}
+
+export type CompiledStep = CompiledAgentStep | CompiledScriptStep | CompiledRequestStep;
 
 export function isScriptStep(step: CompiledStep): step is CompiledScriptStep {
   return step.kind === "script";
 }
 
+export function isRequestStep(step: CompiledStep): step is CompiledRequestStep {
+  return step.kind === "request";
+}
+
+export function isAgentStep(step: CompiledStep): step is CompiledAgentStep {
+  return step.kind === undefined || step.kind === "agent";
+}
+
 /** The step as an agent step, for code that is only ever given one. */
 export function agentStep(step: CompiledStep | undefined): CompiledAgentStep {
-  if (step === undefined || isScriptStep(step)) throw new Error("expected an agent step");
+  if (step === undefined || !isAgentStep(step)) throw new Error("expected an agent step");
   return step;
 }
 
@@ -530,8 +582,19 @@ const CompiledScriptStepSchema = z
   })
   .strict();
 
+const CompiledRequestStepSchema = z
+  .object({
+    kind: z.literal("request"),
+    id: z.string().regex(IDENTIFIER),
+    maxRuntimeMs: z.number().int().positive().max(MAX_REQUEST_RUNTIME_MS),
+    request: HttpRequestSchema,
+    condition: z.custom<Expression>(isExpression).optional(),
+  })
+  .strict();
+
 const CompiledStepSchema: z.ZodType<CompiledStep> = z.union([
   CompiledScriptStepSchema,
+  CompiledRequestStepSchema,
   CompiledAgentStepSchema,
 ]);
 
@@ -654,6 +717,14 @@ function validateLinearAudiences(triggers: readonly CompiledTrigger[]): void {
   }
 }
 
+function requireWorkflowConclusions(trigger: AuthoredTrigger): void {
+  if (trigger.on !== "github.workflow_run_completed" || trigger.filters?.conclusions) return;
+  throw new HubConfigurationCompilationError(
+    ["triggers", trigger.name, "filters", "conclusions"],
+    "github.workflow_run_completed needs filters.conclusions, for example [failure].",
+  );
+}
+
 function compileTrigger(
   trigger: AuthoredTrigger,
   options: TriggerCompilationOptions,
@@ -674,6 +745,7 @@ function compileTrigger(
     if (error !== undefined)
       throw new HubConfigurationCompilationError([...triggerPath, "reply_message"], error);
   }
+  requireWorkflowConclusions(trigger);
   const inputs = compileAt([...triggerPath, "inputs"], () => compileInputs(trigger));
   compileAt([...triggerPath, "filters"], () => validateInputFilters(trigger, inputs));
   compileAt([...triggerPath, "steps"], () =>
@@ -705,6 +777,7 @@ function compileStep(
   options: StepCompilationOptions,
 ): CompiledStep {
   const { environmentNames, environments, resolvedPromptPartials, namedAgents } = options;
+  if ("request" in step) return compileRequestStep(trigger, step);
   checkStepEnvironment(trigger, step, environmentNames, environments);
   if ("script" in step) return compileScriptStep(trigger, step);
   return compileAgentStep(trigger, step, resolvedPromptPartials, namedAgents);
@@ -712,7 +785,7 @@ function compileStep(
 
 function checkStepEnvironment(
   trigger: AuthoredTrigger,
-  step: AuthoredStep,
+  step: AuthoredAgentStep | AuthoredScriptStep,
   environmentNames: ReadonlySet<string>,
   environments: ReadonlyMap<string, AuthoredEnvironment>,
 ): void {
@@ -743,6 +816,32 @@ function compileScriptStep(trigger: AuthoredTrigger, step: AuthoredScriptStep): 
     environment: step.environment,
     maxRuntimeMs,
     script: step.script,
+    ...(condition === undefined ? {} : { condition }),
+  };
+}
+
+function compileRequestStep(
+  trigger: AuthoredTrigger,
+  step: AuthoredRequestStep,
+): CompiledRequestStep {
+  const stepPath = ["triggers", trigger.name, "steps", step.id] as const;
+  const maxRuntimeMs = compileAt([...stepPath, "max_runtime"], () => {
+    const runtime = parseDurationMs(
+      step.max_runtime,
+      `trigger ${trigger.name} step ${step.id} max_runtime`,
+    );
+    if (runtime > MAX_REQUEST_RUNTIME_MS) {
+      throw new Error(`step ${step.id} max_runtime must be at most 5m for a request`);
+    }
+    return runtime;
+  });
+  const condition = compileStepCondition(step.if, stepPath);
+  compileAt([...stepPath, "request"], () => validateHttpRequest(step.request));
+  return {
+    kind: "request",
+    id: step.id,
+    maxRuntimeMs,
+    request: step.request,
     ...(condition === undefined ? {} : { condition }),
   };
 }
@@ -1057,6 +1156,7 @@ function validateEnvironmentInputChoices(
   environments: ReadonlyMap<string, AuthoredEnvironment>,
 ): void {
   for (const step of trigger.steps) {
+    if ("request" in step) continue;
     for (const choice of environmentInputChoices(step.environment, inputs)) {
       if (typeof choice !== "string" || !environmentNames.has(choice)) {
         throw new Error(
@@ -1133,7 +1233,7 @@ function validateExpressionContract(
     validateStepExpressions(contract, step, ordinal, ["triggers", triggerName, "steps", step.id]);
   }
   if (
-    trigger.steps.some((step) => step.environment.includes("${{")) &&
+    trigger.steps.some((step) => !isRequestStep(step) && step.environment.includes("${{")) &&
     contract.environmentNames.size === 0
   ) {
     throw new Error(`trigger ${triggerName} has no configured environments`);
@@ -1151,6 +1251,10 @@ function validateStepExpressions(
     compileAt([...stepPath, "if"], () =>
       validateExpression(contract, condition, { ordinal, path: `step ${step.id} if` }),
     );
+  if (isRequestStep(step)) {
+    compileAt([...stepPath, "request"], () => validateRequestExpressions(contract, step, ordinal));
+    return;
+  }
   compileAt([...stepPath, "environment"], () => {
     validateTemplate(contract, step.environment, {
       ordinal,
@@ -1159,7 +1263,22 @@ function validateStepExpressions(
     });
     validateEnvironmentSelection(contract, step.environment, ordinal, step.id);
   });
-  if (!isScriptStep(step)) validateAgentStepExpressions(contract, step, ordinal, stepPath);
+  if (isAgentStep(step)) validateAgentStepExpressions(contract, step, ordinal, stepPath);
+}
+
+function validateRequestExpressions(
+  contract: ExpressionContract,
+  step: CompiledRequestStep,
+  ordinal: number,
+): void {
+  const site = { ordinal, path: `step ${step.id} request` };
+  for (const template of requestTemplates(step.request)) {
+    validateTemplate(contract, template, site);
+  }
+  // A request has no trigger context to read, and its url and body are not run identifiers.
+  for (const reference of requestExpressionPaths(step.request)) {
+    validateReference(contract, reference, site);
+  }
 }
 
 function validateAgentStepExpressions(
@@ -1423,6 +1542,8 @@ function validateStepReference(
     throw new Error(`${path} cannot reference forward step ${reference.stepId}`);
   }
   const referencedStep = contract.trigger.steps[referencedOrdinal];
+  // A request step always records status, body and truncated, so it declares no schema.
+  if (referencedStep !== undefined && isRequestStep(referencedStep) && !authorityBearing) return;
   if (referencedStep?.output === undefined) {
     throw new Error(
       `${path} references output from step ${reference.stepId} without an output schema`,
@@ -1574,6 +1695,11 @@ function validateCompiledSteps(
     assertContextName(step.id, "step id");
     if (stepIds.has(step.id)) throw new Error(`duplicate step id: ${step.id}`);
     stepIds.add(step.id);
+    if (isRequestStep(step)) {
+      validateHttpRequest(step.request);
+      validateCompiledStepCondition(step);
+      continue;
+    }
     if (!environments.has(step.environment) && !step.environment.includes(EXPRESSION_START)) {
       throw new Error(`step ${step.id} references unknown environment ${step.environment}`);
     }
@@ -1641,7 +1767,7 @@ function validateEnvironmentTemplates(
 }
 
 function validateCompiledStepEnvironment(
-  step: CompiledStep,
+  step: CompiledAgentStep | CompiledScriptStep,
   inputs: Readonly<Record<string, CompiledInput>>,
   environments: ReadonlyMap<string, CompiledEnvironment>,
 ): void {

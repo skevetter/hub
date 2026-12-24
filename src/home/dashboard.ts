@@ -1,6 +1,6 @@
 import { ProductRequestError } from "../auth/organization-access.js";
 import type { AuthServer } from "../auth/server.js";
-import { isScriptStep, parseCompiledHubConfig, type CompiledTrigger } from "../config/compiler.js";
+import { isAgentStep, parseCompiledHubConfig, type CompiledTrigger } from "../config/compiler.js";
 import type { SessionPrincipal } from "../interactive-sessions/types.js";
 import type {
   Database,
@@ -326,7 +326,7 @@ function fallbackTriggerEvent(
 function commentFacts(comment: CompiledTrigger, connections: OrganizationConnectionUsage) {
   const replyType = `${comment.on.split(".", 1)[0]}.reply`;
   const hasReplyOutput = comment.steps.some(
-    (step) => !isScriptStep(step) && step.allowOutputs.some(({ type }) => type === replyType),
+    (step) => isAgentStep(step) && step.allowOutputs.some(({ type }) => type === replyType),
   );
   return {
     on: comment.on,
@@ -399,7 +399,8 @@ function githubAcceptsExample(
 ): boolean {
   const healthy = connections.filter(({ status }) => status !== "suspended");
   const type =
-    trigger.on === "github.pull_request_review_comment"
+    trigger.on === "github.pull_request_review_comment" ||
+    trigger.on === "github.pull_request_review_comment_created"
       ? "pull_request_review_comment"
       : "issue_comment";
   return (

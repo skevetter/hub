@@ -45,9 +45,10 @@ async function visitApiReference(page: Page): Promise<Response> {
 }
 
 async function expectApiReferenceOperations(page: Page): Promise<void> {
-  await expect(page.getByRole("button", { name: /^Configurations /u })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Runs /u })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Daemons /u })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Group - Configurations" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Group - Runs" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Group - Daemons" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Developer Tools" })).toHaveCount(0);
 }
 
 function expectRestrictivePolicy(response: Response): void {

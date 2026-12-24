@@ -91,7 +91,11 @@ function QualifierFields({
                 ? `${qualifier.description} Enter one per line.`
                 : qualifier.description
             }
-            kind={qualifier.kind === "text" && !draft.includes("\n") ? "text" : "multiline"}
+            kind={
+              (qualifier.kind === "text" || qualifier.kind === "count") && !draft.includes("\n")
+                ? "text"
+                : "multiline"
+            }
             value={draft}
             onChange={(next) => updateQualifier(qualifier.key, next)}
             required={qualifier.required}

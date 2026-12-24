@@ -13,6 +13,7 @@ import {
 import { recurrenceSummary } from "../schedule/recurrence.js";
 import { eventDefinition, isEditorEvent, type QualifierDefinition } from "./events.js";
 import {
+  isRequestStep,
   isScriptStep,
   TriggerDocumentSchema,
   type TriggerDocument,
@@ -38,6 +39,9 @@ const EVENTS: Readonly<Record<string, string>> = {
   "github.pull_request_review": "a GitHub pull request review event arrives",
   "github.pull_request_review_comment": "a GitHub review comment event arrives",
   "github.push": "GitHub receives a push",
+  "github.pull_request_review_submitted": "a GitHub pull request review is submitted",
+  "github.pull_request_review_comment_created": "a comment is added to a GitHub pull request diff",
+  "github.workflow_run_completed": "a GitHub Actions workflow finishes",
   "linear.issue_assigned": "a Linear issue is assigned or delegated to the Hub app",
   "linear.issue_entered_scope": "a Linear issue enters the configured scope",
   "linear.comment_created": "a comment is added to a Linear issue",
@@ -160,6 +164,7 @@ function describeAction(
   path: readonly (string | number)[],
 ): string {
   if (isScriptStep(step)) return "a script";
+  if (isRequestStep(step)) return "an HTTP request";
   if ("choices" in step.agent || !literal([...path, "agent", "provider"])) {
     return "the selected agent";
   }
@@ -230,6 +235,9 @@ function describeQualifier(
 ): string | undefined {
   if (value === undefined || value === "") return undefined;
   const name = label.toLowerCase();
+  if (key === "max_consecutive_failures") {
+    return `up to ${JSON.stringify(value)} failures in a row per branch`;
+  }
   if (typeof value === "string") {
     return describeTextQualifier({ key, name, value, prefixCommand });
   }

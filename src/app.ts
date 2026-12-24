@@ -81,6 +81,8 @@ export interface HubRuntimeOptions {
   executionAuthority?: ExecutionAuthority;
   attachmentResolvers?: Partial<Record<AttachmentProvider, AttachmentResolver>>;
   connectionsForProject?: TriggerProviderResources["connectionsForProject"];
+  /** Ends a GitHub installation token minted for one request step. */
+  revokeGitHubToken?: ((token: string) => Promise<void>) | undefined;
   configurationRevisionId?: string;
   outputRegistry?: OutputExecutorRegistry;
   publicApi: PublicApiComposition;
@@ -317,6 +319,14 @@ function createAppDispatcher(
   return createDispatcherWithEngine({
     scriptRunner: createScriptStepRunner((id) => daemonConnections.connection(id)),
     scriptLimits: options.scriptLimits,
+    ...(options.connectionsForProject === undefined
+      ? {}
+      : {
+          requestCredentials: {
+            connectionsForProject: options.connectionsForProject,
+            revoke: options.revokeGitHubToken,
+          },
+        }),
     dispatchableDaemonIds: () => daemonConnections.dispatchableDaemonIds(),
     database: options.database,
     onProgressRequested: options.onProgressRequested,
@@ -569,8 +579,8 @@ function createAgentValidator(
 ): DaemonAgentConfigurationValidator | null {
   if (daemons === null) return null;
   return {
-    validateAgentConfiguration: (daemonId, agent) =>
-      connectionForDaemon(daemonId)?.validateAgentConfiguration(agent) ??
+    validateAgentConfiguration: (daemonId, agent, options) =>
+      connectionForDaemon(daemonId)?.validateAgentConfiguration(agent, options) ??
       Promise.reject(new Error("daemon_not_connected")),
   };
 }
