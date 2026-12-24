@@ -134,7 +134,7 @@ function validateUrl(value: string, path: string): void {
 export interface McpSecretTemplate {
   template: string;
   /** Set for a header: the only host whose provider's token may be sent there. */
-  host?: string;
+  host?: string | undefined;
   path: string;
 }
 
@@ -149,7 +149,7 @@ export function mcpSecretTemplates(servers: AuthoredMcpServers): McpSecretTempla
       .map(([key, template]) => ({
         template,
         path: `mcp_servers.${name}.${field}.${key}`,
-        ...(host === undefined ? {} : { host }),
+        host,
       }));
   });
 }

@@ -169,16 +169,27 @@ export class AgentSessions {
     return { ...stored, ...(hub === undefined ? {} : { mcpServers: { [HUB_MCP_SERVER]: hub } }) };
   }
 
+  /** Also asks for fresh options when another dispatch saved a session without its agent. */
+  private async selectLaunchableSession(
+    input: DispatchInput,
+    scope: DispatchScope,
+    options: DaemonCreateAgentOptions | undefined,
+  ) {
+    const selection = await this.selectDispatchSession(input, scope, options);
+    if (selection && !options && lacksAuthoredServers(selection.session, input.intent)) {
+      return undefined;
+    }
+    return selection;
+  }
+
   private async dispatchLocked(
     input: DispatchInput,
     scope: DispatchScope,
     options: DaemonCreateAgentOptions | undefined,
   ) {
     const current = await this.requireActiveExecution(input.executionId);
-    const selection = await this.selectDispatchSession(input, scope, options);
+    const selection = await this.selectLaunchableSession(input, scope, options);
     if (selection === undefined) return undefined;
-    // Another dispatch saved the session without creating its agent: prepare options again.
-    if (!options && lacksAuthoredServers(selection.session, input.intent)) return undefined;
     const { id } = selection;
     let { session } = selection;
     const { startupTimeoutMs } = scope;

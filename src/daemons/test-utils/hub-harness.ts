@@ -3183,8 +3183,7 @@ export class TestDaemon {
     const hubMcp = request.config.mcpServers?.["hub"];
     const interactive = isInteractiveAgentRequest(request);
     // The real daemon does not require Hub MCP to create an interactive agent.
-    const hubPath = hubMcp?.url === undefined ? undefined : URL.parse(hubMcp.url)?.pathname;
-    const executionId = interactive ? request.idempotencyKey : hubPath?.split("/")[2];
+    const executionId = interactive ? request.idempotencyKey : hubExecutionId(hubMcp?.url);
     if (!executionId) return;
     this.createRequests += 1;
     this.createIdempotencyKeys.push(request.idempotencyKey);
@@ -3471,6 +3470,11 @@ function readAgentStatus(value: unknown): HubExecutionAgentSnapshot["status"] {
     return value;
   }
   return "running";
+}
+
+/** The execution named by the path of the URL Hub serves its tools at. */
+function hubExecutionId(url: string | undefined): string | undefined {
+  return url === undefined ? undefined : URL.parse(url)?.pathname.split("/")[2];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
