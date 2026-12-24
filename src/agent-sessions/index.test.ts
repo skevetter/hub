@@ -568,7 +568,8 @@ test("a trigger's MCP servers reach the agent and their secrets are not stored",
       tracker: { headers: { Authorization: "resolved-secret" } },
     });
     const { agentSessionId } = await f.execution(request.executionId);
-    const session = await f.database.findAgentSession(agentSessionId!);
+    const session = await f.database.findAgentSession(agentSessionId ?? "");
+    expect(session).toBeDefined();
     expect(JSON.stringify(session)).not.toContain("resolved-secret");
   }
 });

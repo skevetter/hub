@@ -54,6 +54,13 @@ export interface LaunchMachineIntent {
   deadlineAt?: Date;
 }
 
+function stepGrants({ github, mcpServers }: Pick<LaunchMachineIntent, "github" | "mcpServers">) {
+  return {
+    ...(github === undefined ? {} : { github }),
+    ...(mcpServers === undefined ? {} : { mcpServers }),
+  };
+}
+
 export function buildLaunchMachineIntent(input: {
   organizationId: string;
   projectId: string;
@@ -90,8 +97,7 @@ export function buildLaunchMachineIntent(input: {
     environmentName: input.environmentName,
     environment: input.environment,
     ...(input.env === undefined ? {} : { env: input.env }),
-    ...(input.github === undefined ? {} : { github: input.github }),
-    ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
+    ...stepGrants(input),
     ...(input.title === undefined ? {} : { title: input.title }),
     prompt: input.prompt,
     agent: input.agent,

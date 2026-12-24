@@ -160,30 +160,34 @@ export function mcpServerConfigs(
   resolved: ReadonlyMap<string, string>,
 ): Record<string, McpServerConfig> {
   return Object.fromEntries(
-    Object.entries(servers).map(([name, server]) => {
-      const field = server.type === "stdio" ? "env" : "headers";
-      const fill = (values: Readonly<Record<string, string>>) =>
-        Object.fromEntries(
-          Object.entries(values).map(([key, value]) => [
-            key,
-            resolved.get(`mcp_servers.${name}.${field}.${key}`) ?? value,
-          ]),
-        );
-      if (server.type === "stdio") {
-        const config: McpServerConfig = {
-          type: "stdio",
-          command: server.command,
-          ...(server.args === undefined ? {} : { args: [...server.args] }),
-          ...(server.env === undefined ? {} : { env: fill(server.env) }),
-        };
-        return [name, config];
-      }
-      const config: McpServerConfig = {
-        type: server.type === "sse" ? "sse" : "http",
-        url: server.url,
-        ...(server.headers === undefined ? {} : { headers: fill(server.headers) }),
-      };
-      return [name, config];
-    }),
+    Object.entries(servers).map(([name, server]) => [name, serverConfig(name, server, resolved)]),
   );
+}
+
+function serverConfig(
+  name: string,
+  server: AuthoredMcpServer,
+  resolved: ReadonlyMap<string, string>,
+): McpServerConfig {
+  const field = server.type === "stdio" ? "env" : "headers";
+  const fill = (values: Readonly<Record<string, string>>) =>
+    Object.fromEntries(
+      Object.entries(values).map(([key, value]) => [
+        key,
+        resolved.get(`mcp_servers.${name}.${field}.${key}`) ?? value,
+      ]),
+    );
+  if (server.type === "stdio") {
+    return {
+      type: "stdio",
+      command: server.command,
+      ...(server.args === undefined ? {} : { args: [...server.args] }),
+      ...(server.env === undefined ? {} : { env: fill(server.env) }),
+    };
+  }
+  return {
+    type: server.type === "sse" ? "sse" : "http",
+    url: server.url,
+    ...(server.headers === undefined ? {} : { headers: fill(server.headers) }),
+  };
 }

@@ -133,7 +133,9 @@ const ExecutionSessionRequestSchema = z.object({
         .object({
           provider: z.string(),
           cwd: z.string(),
-          mcpServers: z.record(z.string(), z.object({ url: z.string() }).loose()).optional(),
+          mcpServers: z
+            .record(z.string(), z.object({ url: z.string().optional() }).loose())
+            .optional(),
         })
         .loose(),
       env: z.record(z.string(), z.string()).optional(),
@@ -3181,9 +3183,8 @@ export class TestDaemon {
     const hubMcp = request.config.mcpServers?.["hub"];
     const interactive = isInteractiveAgentRequest(request);
     // The real daemon does not require Hub MCP to create an interactive agent.
-    const executionId = interactive
-      ? request.idempotencyKey
-      : hubMcp && URL.parse(hubMcp.url)?.pathname.split("/")[2];
+    const hubPath = hubMcp?.url === undefined ? undefined : URL.parse(hubMcp.url)?.pathname;
+    const executionId = interactive ? request.idempotencyKey : hubPath?.split("/")[2];
     if (!executionId) return;
     this.createRequests += 1;
     this.createIdempotencyKeys.push(request.idempotencyKey);

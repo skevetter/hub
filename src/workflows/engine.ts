@@ -1804,6 +1804,7 @@ function buildAgentLaunchIntent(
     },
     ...(step.env === undefined ? {} : { env: step.env }),
     ...(step.github === undefined ? {} : { github: step.github }),
+    ...(step.mcpServers === undefined ? {} : { mcpServers: step.mcpServers }),
     ...(step.title === undefined
       ? {}
       : { title: renderExecutionTemplate(step.title, executionId) }),
@@ -1848,6 +1849,7 @@ function buildStepContinuation(
             ...(step.background ? { background: true } : {}),
             env: step.env ?? {},
             github: step.github ?? null,
+            ...(step.mcpServers === undefined ? {} : { mcpServers: step.mcpServers }),
           },
         },
       };

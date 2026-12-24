@@ -127,9 +127,7 @@ export class AgentSessions {
           "Continuation settings differ from the existing agent; use a different key or choose a new agent",
         );
       }
-      // Another dispatch saved the session without creating its agent: prepare options again.
-      if (!options && lacksAuthoredServers(session, input.intent)) return undefined;
-      return { id, session, authored: authoredServers(options) };
+      return { id, session };
     }
     if (!options) return undefined;
     const token = deriveAgentExecutionCompletionToken(this.secret, `session:${id}`);
@@ -147,7 +145,7 @@ export class AgentSessions {
       creationOptions: this.sessionCreationOptions(options, policy, { id, token }),
     };
     await this.database.saveAgentSession(session);
-    return { id, session, authored: authoredServers(options) };
+    return { id, session };
   }
 
   /**
@@ -179,6 +177,8 @@ export class AgentSessions {
     const current = await this.requireActiveExecution(input.executionId);
     const selection = await this.selectDispatchSession(input, scope, options);
     if (selection === undefined) return undefined;
+    // Another dispatch saved the session without creating its agent: prepare options again.
+    if (!options && lacksAuthoredServers(selection.session, input.intent)) return undefined;
     const { id } = selection;
     let { session } = selection;
     const { startupTimeoutMs } = scope;
@@ -197,7 +197,7 @@ export class AgentSessions {
     if (session.agentId === null) {
       const agent = await input.connection.create(
         id,
-        bootstrapOptions(session, selection.authored),
+        bootstrapOptions(session, authoredServers(options)),
         startupTimeoutMs,
       );
       // Recorded before the agent is saved: a repeat then either finds no agent and creates it

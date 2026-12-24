@@ -715,8 +715,13 @@ export class DaemonDispatchLifecycle {
       materialized.intent,
       hubExecutionEnv,
       this.executionCapabilities,
-      materialized.env,
-      await this.materializeMcpServers(materialized.intent, hubExecutionEnv.executionId),
+      {
+        env: materialized.env,
+        mcpServers: await this.materializeMcpServers(
+          materialized.intent,
+          hubExecutionEnv.executionId,
+        ),
+      },
     );
   }
 
@@ -2706,8 +2711,10 @@ async function buildCreateAgentOptions(
     publicBaseUrl: string;
   },
   capabilities: OutputExecutorRegistry,
-  materializedEnv: Readonly<Record<string, string>>,
-  mcpServers: Readonly<Record<string, McpServerConfig>>,
+  materialized: {
+    env: Readonly<Record<string, string>>;
+    mcpServers: Readonly<Record<string, McpServerConfig>>;
+  },
 ): Promise<DaemonCreateAgentOptions> {
   return {
     provider: intent.agent.provider,
@@ -2723,9 +2730,9 @@ async function buildCreateAgentOptions(
       ? {}
       : { providerOptions: structuredClone(intent.agent.options) }),
     cwd: intent.environment.cwd,
-    env: { ...materializedEnv },
+    env: { ...materialized.env },
     mcpServers: {
-      ...mcpServers,
+      ...materialized.mcpServers,
       hub: buildExecutionCapabilityMcpServer(hubExecutionEnv),
     },
     ...(sendsToolPolicy(intent.agent.provider)
