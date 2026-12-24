@@ -62,6 +62,7 @@ import { Route as ShellOOrganizationSlugSessionsSessionIdRouteImport } from './r
 import { Route as ShellOOrganizationSlugSessionsNewRouteImport } from './routes/_shell/o/$organizationSlug/sessions/new'
 import { Route as ShellOOrganizationSlugSessionsProfilesRouteImport } from './routes/_shell/o/$organizationSlug/sessions/profiles'
 import { Route as ShellOOrganizationSlugSettingsIndexRouteImport } from './routes/_shell/o/$organizationSlug/settings/index'
+import { Route as ShellOOrganizationSlugSettingsAlertsRouteImport } from './routes/_shell/o/$organizationSlug/settings/alerts'
 import { Route as ShellOOrganizationSlugSettingsApiKeysRouteImport } from './routes/_shell/o/$organizationSlug/settings/api-keys'
 import { Route as ShellOOrganizationSlugSettingsBillingRouteImport } from './routes/_shell/o/$organizationSlug/settings/billing'
 import { Route as ShellOOrganizationSlugSettingsInstanceRouteImport } from './routes/_shell/o/$organizationSlug/settings/instance'
@@ -370,6 +371,12 @@ const ShellOOrganizationSlugSettingsIndexRoute =
     path: '/',
     getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
   } as any)
+const ShellOOrganizationSlugSettingsAlertsRoute =
+  ShellOOrganizationSlugSettingsAlertsRouteImport.update({
+    id: '/alerts',
+    path: '/alerts',
+    getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
+  } as any)
 const ShellOOrganizationSlugSettingsApiKeysRoute =
   ShellOOrganizationSlugSettingsApiKeysRouteImport.update({
     id: '/api-keys',
@@ -510,6 +517,7 @@ export interface FileRoutesByFullPath {
   '/o/$organizationSlug/sessions/$sessionId': typeof ShellOOrganizationSlugSessionsSessionIdRoute
   '/o/$organizationSlug/sessions/new': typeof ShellOOrganizationSlugSessionsNewRoute
   '/o/$organizationSlug/sessions/profiles': typeof ShellOOrganizationSlugSessionsProfilesRoute
+  '/o/$organizationSlug/settings/alerts': typeof ShellOOrganizationSlugSettingsAlertsRoute
   '/o/$organizationSlug/settings/api-keys': typeof ShellOOrganizationSlugSettingsApiKeysRoute
   '/o/$organizationSlug/settings/billing': typeof ShellOOrganizationSlugSettingsBillingRoute
   '/o/$organizationSlug/settings/instance': typeof ShellOOrganizationSlugSettingsInstanceRouteWithChildren
@@ -574,6 +582,7 @@ export interface FileRoutesByTo {
   '/o/$organizationSlug/sessions/$sessionId': typeof ShellOOrganizationSlugSessionsSessionIdRoute
   '/o/$organizationSlug/sessions/new': typeof ShellOOrganizationSlugSessionsNewRoute
   '/o/$organizationSlug/sessions/profiles': typeof ShellOOrganizationSlugSessionsProfilesRoute
+  '/o/$organizationSlug/settings/alerts': typeof ShellOOrganizationSlugSettingsAlertsRoute
   '/o/$organizationSlug/settings/api-keys': typeof ShellOOrganizationSlugSettingsApiKeysRoute
   '/o/$organizationSlug/settings/billing': typeof ShellOOrganizationSlugSettingsBillingRoute
   '/o/$organizationSlug/settings/profile': typeof ShellOOrganizationSlugSettingsProfileRoute
@@ -643,6 +652,7 @@ export interface FileRoutesById {
   '/_shell/o/$organizationSlug/sessions/$sessionId': typeof ShellOOrganizationSlugSessionsSessionIdRoute
   '/_shell/o/$organizationSlug/sessions/new': typeof ShellOOrganizationSlugSessionsNewRoute
   '/_shell/o/$organizationSlug/sessions/profiles': typeof ShellOOrganizationSlugSessionsProfilesRoute
+  '/_shell/o/$organizationSlug/settings/alerts': typeof ShellOOrganizationSlugSettingsAlertsRoute
   '/_shell/o/$organizationSlug/settings/api-keys': typeof ShellOOrganizationSlugSettingsApiKeysRoute
   '/_shell/o/$organizationSlug/settings/billing': typeof ShellOOrganizationSlugSettingsBillingRoute
   '/_shell/o/$organizationSlug/settings/instance': typeof ShellOOrganizationSlugSettingsInstanceRouteWithChildren
@@ -714,6 +724,7 @@ export interface FileRouteTypes {
     | '/o/$organizationSlug/sessions/$sessionId'
     | '/o/$organizationSlug/sessions/new'
     | '/o/$organizationSlug/sessions/profiles'
+    | '/o/$organizationSlug/settings/alerts'
     | '/o/$organizationSlug/settings/api-keys'
     | '/o/$organizationSlug/settings/billing'
     | '/o/$organizationSlug/settings/instance'
@@ -778,6 +789,7 @@ export interface FileRouteTypes {
     | '/o/$organizationSlug/sessions/$sessionId'
     | '/o/$organizationSlug/sessions/new'
     | '/o/$organizationSlug/sessions/profiles'
+    | '/o/$organizationSlug/settings/alerts'
     | '/o/$organizationSlug/settings/api-keys'
     | '/o/$organizationSlug/settings/billing'
     | '/o/$organizationSlug/settings/profile'
@@ -846,6 +858,7 @@ export interface FileRouteTypes {
     | '/_shell/o/$organizationSlug/sessions/$sessionId'
     | '/_shell/o/$organizationSlug/sessions/new'
     | '/_shell/o/$organizationSlug/sessions/profiles'
+    | '/_shell/o/$organizationSlug/settings/alerts'
     | '/_shell/o/$organizationSlug/settings/api-keys'
     | '/_shell/o/$organizationSlug/settings/billing'
     | '/_shell/o/$organizationSlug/settings/instance'
@@ -1274,6 +1287,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellOOrganizationSlugSettingsIndexRouteImport
       parentRoute: typeof ShellOOrganizationSlugSettingsRoute
     }
+    '/_shell/o/$organizationSlug/settings/alerts': {
+      id: '/_shell/o/$organizationSlug/settings/alerts'
+      path: '/alerts'
+      fullPath: '/o/$organizationSlug/settings/alerts'
+      preLoaderRoute: typeof ShellOOrganizationSlugSettingsAlertsRouteImport
+      parentRoute: typeof ShellOOrganizationSlugSettingsRoute
+    }
     '/_shell/o/$organizationSlug/settings/api-keys': {
       id: '/_shell/o/$organizationSlug/settings/api-keys'
       path: '/api-keys'
@@ -1446,6 +1466,7 @@ const ShellOOrganizationSlugSettingsInstanceRouteWithChildren =
   )
 
 interface ShellOOrganizationSlugSettingsRouteChildren {
+  ShellOOrganizationSlugSettingsAlertsRoute: typeof ShellOOrganizationSlugSettingsAlertsRoute
   ShellOOrganizationSlugSettingsApiKeysRoute: typeof ShellOOrganizationSlugSettingsApiKeysRoute
   ShellOOrganizationSlugSettingsBillingRoute: typeof ShellOOrganizationSlugSettingsBillingRoute
   ShellOOrganizationSlugSettingsInstanceRoute: typeof ShellOOrganizationSlugSettingsInstanceRouteWithChildren
@@ -1457,6 +1478,8 @@ interface ShellOOrganizationSlugSettingsRouteChildren {
 
 const ShellOOrganizationSlugSettingsRouteChildren: ShellOOrganizationSlugSettingsRouteChildren =
   {
+    ShellOOrganizationSlugSettingsAlertsRoute:
+      ShellOOrganizationSlugSettingsAlertsRoute,
     ShellOOrganizationSlugSettingsApiKeysRoute:
       ShellOOrganizationSlugSettingsApiKeysRoute,
     ShellOOrganizationSlugSettingsBillingRoute:

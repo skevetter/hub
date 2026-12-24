@@ -1,3 +1,6 @@
+import { AlertDashboard } from "./alerts/dashboard.js";
+import { AlertNotifier } from "./alerts/notifier.js";
+import { createAlertSender, type SendAlert } from "./alerts/send.js";
 import { RunPayloadRetention } from "./run-payload-retention/index.js";
 import {
   assertRunPayloadWindow,
@@ -167,6 +170,7 @@ async function createOwnedApplicationRuntime(
   await application.hub.start(registrations.flatMap(triggerSourcesFor));
 
   startRunPayloadRetention(options, ownership);
+  const sendAlert = startAlertNotifier(options, ownership, registrations);
   interactiveSessions?.startRetention(ownership);
 
   return createApplicationSurface({
@@ -178,6 +182,7 @@ async function createOwnedApplicationRuntime(
     interactiveSessions,
     registrations,
     connections,
+    sendAlert,
   });
 }
 
@@ -259,6 +264,7 @@ interface ApplicationSurfaceOptions {
   interactiveSessions: ReturnType<typeof createInteractiveSessionsRuntime>;
   registrations: readonly ProviderRegistration[];
   connections: ReadonlyMap<string, ProviderConnectionRegistration>;
+  sendAlert: SendAlert;
 }
 
 function createApplicationSurface(input: ApplicationSurfaceOptions): ApplicationRuntime {
@@ -291,6 +297,7 @@ function createApplicationSurface(input: ApplicationSurfaceOptions): Application
       application.hub,
       timelineRuntime.runTimelineReconciler,
     ),
+    alertDashboard: alertDashboardFor(options, input.sendAlert),
     daemonProviderCatalog: daemonProviderCatalogFor(options, application.hub),
     homeDashboard: homeDashboardFor(options, connections),
     ...entitlementSurfaces(options),
@@ -869,6 +876,37 @@ function startRunPayloadRetention(
   const retention = new RunPayloadRetention(options.database, settings);
   ownership.own(() => retention.stop(), "composition.run_payload_retention");
   retention.start();
+}
+
+function startAlertNotifier(
+  options: ApplicationCompositionOptions,
+  ownership: CompositionResources,
+  registrations: readonly ProviderRegistration[],
+): SendAlert {
+  const send = createAlertSender({ registrations });
+  if (options.database !== null) {
+    const notifier = new AlertNotifier({
+      store: options.database.alerts,
+      send,
+      baseUrl: options.publicBaseUrl,
+    });
+    ownership.own(() => notifier.stop(), "composition.alerts");
+    notifier.start();
+  }
+  return send;
+}
+
+function alertDashboardFor(
+  options: ApplicationCompositionOptions,
+  send: SendAlert,
+): AlertDashboard | null {
+  if (options.database === null || options.auth === null) return null;
+  return new AlertDashboard({
+    database: options.database,
+    auth: options.auth,
+    send,
+    permissionAlerts: options.runProgress?.runTimelineEnabled === true,
+  });
 }
 
 function createRunTimelineRuntime(

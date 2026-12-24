@@ -341,6 +341,9 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
         actions: connectionActions,
       },
       ...(provider === "github" ? { integration: this.stableGitHubIntegration(slot) } : {}),
+      get alertSender() {
+        return slot.active?.registration.alertSender;
+      },
       get progressProvider() {
         return slot.active?.registration.progressProvider;
       },

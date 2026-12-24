@@ -1,3 +1,4 @@
+import type { AlertStore } from "../alerts/store.js";
 import type { RunStatusFilter } from "../triggers/run-status.js";
 import type { QueryHandle } from "./runtime/index.js";
 import type { SurfaceStore } from "../surfaces/store.js";
@@ -1485,6 +1486,7 @@ export interface Database
   readonly executionAuthority: ExecutionAuthorityStore;
   readonly schedules: ScheduleStore;
   readonly githubNotifications: GitHubNotificationStore;
+  readonly alerts: AlertStore;
   findAgentSessionByKey(projectId: string, key: string): Promise<AgentSessionRecord | undefined>;
   findAgentSession(id: string): Promise<AgentSessionRecord | undefined>;
   saveAgentSession(session: AgentSessionRecord): Promise<void>;
