@@ -588,7 +588,8 @@ export function stepDocument(
 }
 
 function agentDocument(step: TriggerStepFormValue): Record<string, unknown> {
-  const agent = splitAgentId(step.agent);
+  // Only an unfinished draft is written without an agent: a saved trigger is validated first.
+  const agent = step.agent === "" ? { provider: "", model: undefined } : splitAgentId(step.agent);
   const providerOptions = parseProviderOptions(step.providerOptions);
   return {
     provider: agent.provider,

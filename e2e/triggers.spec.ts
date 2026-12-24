@@ -49,6 +49,7 @@ test("requires daemon setup before trigger configuration", async ({ hub, page })
   await expect(page.locator("#triggers-title")).toBeFocused();
   await triggers.startNew();
   await triggers.expectWaitingForDaemon();
+  await triggers.peekAtBlankDraft();
   await triggers.exploreEventQualifiers();
   await expect(
     page.getByText("No daemon is connected to this organization yet", { exact: false }),

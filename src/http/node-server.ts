@@ -12,6 +12,7 @@ import {
   withReference,
 } from "../failures/index.js";
 import { INTERNAL_CLIENT_ADDRESS_HEADER } from "./client-address.js";
+import { createOriginGate } from "./origin-secret.js";
 import { takeResponseLifecycle, type ResponseLifecycle } from "./response-lifecycle.js";
 import { TRUSTED_REQUEST_ORIGIN_HEADER } from "./request-origin.js";
 import { HttpRequestDrain } from "./request-drain.js";
@@ -32,6 +33,11 @@ interface StreamingRequestInit extends RequestInit {
 
 interface FetchServerOptions {
   trustedClientIpHeader?: string;
+  /**
+   * When set, every request and WebSocket upgrade must carry it in `x-paseo-origin-secret`, so
+   * Hub can only be reached through the proxy that adds it. Unset or empty admits everything.
+   */
+  originSecret?: string;
   /** Explicit public URL whose origin is authoritative over proxy request metadata. */
   canonicalRequestOrigin?: string;
   /** Test and embedded adapters may terminate TLS directly; production normally uses its proxy. */
@@ -51,7 +57,13 @@ export function createFetchServer(
       : { canonicalRequestOrigin: parseHttpOrigin(options.canonicalRequestOrigin) }),
   };
   const drain = new HttpRequestDrain();
+  const admitsOrigin = createOriginGate(options.originSecret, options.logger ?? defaultLogger);
   const handler = (request: IncomingMessage, response: ServerResponse) => {
+    if (!admitsOrigin(request, { upgrade: false })) {
+      response.writeHead(403, { "content-type": "text/plain; charset=utf-8" });
+      response.end("Forbidden");
+      return;
+    }
     if (!drain.admit(response)) return;
     const forwarding = Object.hasOwn(FETCH_FORBIDDEN_METHODS, request.method ?? "")
       ? rejectTransportMethod(request, response, options.logger ?? defaultLogger)
@@ -68,6 +80,10 @@ export function createFetchServer(
   const handleUpgrade = options.handleUpgrade;
   if (handleUpgrade !== undefined) {
     server.on("upgrade", (request, socket, head) => {
+      if (!admitsOrigin(request, { upgrade: true })) {
+        socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        return;
+      }
       if (!drain.acceptsUpgrades()) {
         socket.end(
           "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",

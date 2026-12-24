@@ -401,6 +401,17 @@ export class OrganizationTriggers {
     await expect(this.yamlEditor()).toBeVisible();
   }
 
+  /** A blank form opens in YAML as a draft, and an untouched draft hands the form back. */
+  async peekAtBlankDraft() {
+    await this.switchToYaml();
+    await expect(this.yamlEditor()).toContainText("manual.run");
+    await expect(this.page.getByRole("alert")).toHaveCount(0);
+    await this.page.getByRole("radio", { name: "Form" }).click();
+    await expect(this.page.getByRole("heading", { name: "The event" })).toBeVisible();
+    await expect(this.page.getByRole("radio", { name: "Form" })).toBeChecked();
+    await expect(this.page.getByRole("alert")).toHaveCount(0);
+  }
+
   async switchToForm() {
     await this.page.getByRole("radio", { name: "Form" }).click();
     await expect(this.page.getByLabel("Agent", { exact: true }).first()).toBeVisible();

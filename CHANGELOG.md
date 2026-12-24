@@ -4,11 +4,13 @@
 
 ### Fixed
 
+- A new trigger's YAML view opens before the form is filled in, with the missing values left blank.
 - Hub's MCP endpoints speak protocol 2026-07-28, so Claude Code and other current clients connect without a rejected first handshake. Older clients are still served.
 - Saving a trigger checks its model against the daemon's catalog for the trigger's working directory, so a model configured only for that project is no longer rejected.
 
 ### Added
 
+- `PASEO_HUB_ORIGIN_SECRET` makes Hub refuse requests that did not come through your proxy, and malformed server function requests now get a plain 400 or 413.
 - The Activity list shows how long each run took, counting up while it runs, in place of the Provider column.
 - The Connections page counts connections and the ones that need attention, and lists each provider as a ruled row led by its state instead of a boxed card.
 - Replies an agent sends to Slack, Discord, GitHub or Linear end with an "Open in Paseo" link to its session. It opens a signed-in page in Hub that hands off to the Paseo app. Needs an HTTPS public URL.
