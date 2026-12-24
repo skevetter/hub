@@ -88,6 +88,13 @@ describe("home read model", () => {
           status: "failed",
           agent: { provider: "codex", model: "gpt-5.4" },
         },
+        {
+          triggerName: "manual-task",
+          provider: "manual",
+          source: "manual.run",
+          status: "succeeded",
+          agent: { provider: "codex", model: "gpt-5.4" },
+        },
       ],
     );
     assert.deepEqual(

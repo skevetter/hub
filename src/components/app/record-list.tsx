@@ -27,6 +27,7 @@ export function RecordRow({
   lead,
   status,
   actions,
+  time,
   busy,
 }: {
   /** The identity of the record, normally a `TwoLine`. */
@@ -37,6 +38,8 @@ export function RecordRow({
   status?: ReactNode;
   /** Its actions, always behind a `RowActions` kebab. */
   actions?: ReactNode;
+  /** When it happened, a `RelativeTime`, at the far end of the row. */
+  time?: ReactNode;
   busy?: boolean;
 }) {
   return (
@@ -44,14 +47,17 @@ export function RecordRow({
       data-slot="record-row"
       aria-busy={busy ? true : undefined}
       className={cn(
-        "flex min-w-0 items-center justify-between gap-3 py-3 first:pt-0 last:pb-0",
-        lead !== undefined && "max-md:flex-col max-md:items-start",
+        "relative flex min-w-0 items-center justify-between gap-3 py-3 first:pt-0 last:pb-0",
+        lead !== undefined && "max-md:flex-col max-md:items-start max-md:gap-1.5",
       )}
     >
       {lead}
       <div className={cn("min-w-0", lead !== undefined && "md:flex-1")}>{children}</div>
-      {lead !== undefined && status === undefined && actions === undefined ? null : (
+      {lead !== undefined && [status, actions, time].every((slot) => slot === undefined) ? null : (
         <div className="flex shrink-0 items-center gap-2">
+          {time === undefined ? null : (
+            <span className="text-xs text-muted-foreground tabular-nums">{time}</span>
+          )}
           {status}
           {actions}
         </div>
