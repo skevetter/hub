@@ -1,4 +1,5 @@
 import { decodeEntitlementDenialFailureReason } from "../entitlements/denial.js";
+import { REQUEST_INTERRUPTED_REASON } from "../workflows/request-step-reasons.js";
 
 const PHRASES = {
   idle_timeout: "the agent was idle too long",
@@ -13,13 +14,17 @@ const PHRASES = {
   script_timeout: "the script reached its time limit",
   script_interrupted: "the script was interrupted by a restart",
   script_unavailable: "this Hub cannot run scripts",
+  request_timeout: "the HTTP request reached its time limit",
+  request_interrupted: "the HTTP request was interrupted by a restart",
+  request_failed: "the HTTP request could not be sent",
   failed: "the run failed",
 } as const;
 
 type FixedFailureCode = keyof typeof PHRASES;
 export type TimelineFailurePhrase =
   | { code: FixedFailureCode; phrase: (typeof PHRASES)[FixedFailureCode] }
-  | { code: "script_failed"; phrase: `the script exited with code ${number}` };
+  | { code: "script_failed"; phrase: `the script exited with code ${number}` }
+  | { code: "request_rejected"; phrase: `the service answered HTTP ${number}` };
 
 const REASONS: Readonly<Record<string, FixedFailureCode>> = {
   step_idle_timeout: "idle_timeout",
@@ -41,7 +46,31 @@ const REASONS: Readonly<Record<string, FixedFailureCode>> = {
   workflow_condition_evaluation_failed: "configuration_error",
   "script interrupted: Hub restarted while it was running": "script_interrupted",
   "This Hub cannot run scripts: it has no daemon terminal channel.": "script_unavailable",
+  [REQUEST_INTERRUPTED_REASON]: "request_interrupted",
 };
+
+/** Reasons whose tail carries detail that is never shown. */
+const PREFIXES: readonly (readonly [string, FixedFailureCode])[] = [
+  ["script timed out", "script_timeout"],
+  ["request timed out", "request_timeout"],
+  ["request failed", "request_failed"],
+];
+
+/** A reason that ends in a number, which is the only part of it that is shown. */
+function numberedPhrase(reason: string): TimelineFailurePhrase | undefined {
+  const exit = /^script exited ([0-9]+)$/u.exec(reason);
+  if (exit !== null && exit[0] === reason) {
+    const code = Number(exit[1]);
+    if (code <= 255)
+      return { code: "script_failed", phrase: `the script exited with code ${code}` };
+  }
+  const rejected = /^request returned HTTP ([1-5][0-9]{2})$/u.exec(reason);
+  if (rejected !== null && rejected[0] === reason) {
+    const answered = Number(rejected[1]);
+    return { code: "request_rejected", phrase: `the service answered HTTP ${answered}` };
+  }
+  return undefined;
+}
 
 function fixed(code: FixedFailureCode): TimelineFailurePhrase {
   return { code, phrase: PHRASES[code] };
@@ -59,13 +88,10 @@ export function failurePhrase(
       throw new Error("timeline failures invariant: expected a code for an own reason");
     return fixed(code);
   }
-  const exit = /^script exited ([0-9]+)$/u.exec(reason);
-  if (exit !== null && exit[0] === reason) {
-    const code = Number(exit[1]);
-    if (code <= 255)
-      return { code: "script_failed", phrase: `the script exited with code ${code}` };
-  }
-  if (reason.startsWith("script timed out")) return fixed("script_timeout");
+  const numbered = numberedPhrase(reason);
+  if (numbered !== undefined) return numbered;
+  const prefixed = PREFIXES.find(([prefix]) => reason.startsWith(prefix));
+  if (prefixed !== undefined) return fixed(prefixed[1]);
   if (decodeEntitlementDenialFailureReason(reason) !== undefined) return fixed("limit_reached");
   return fixed("failed");
 }

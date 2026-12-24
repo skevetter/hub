@@ -13,6 +13,7 @@ import {
 import { recurrenceSummary } from "../schedule/recurrence.js";
 import { eventDefinition, isEditorEvent, type QualifierDefinition } from "./events.js";
 import {
+  isRequestStep,
   isScriptStep,
   TriggerDocumentSchema,
   type TriggerDocument,
@@ -163,6 +164,7 @@ function describeAction(
   path: readonly (string | number)[],
 ): string {
   if (isScriptStep(step)) return "a script";
+  if (isRequestStep(step)) return "an HTTP request";
   if ("choices" in step.agent || !literal([...path, "agent", "provider"])) {
     return "the selected agent";
   }

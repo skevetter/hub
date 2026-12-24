@@ -1,4 +1,4 @@
-import { isScriptStep, type CompiledStep } from "../config/compiler.js";
+import { isAgentStep, type CompiledStep } from "../config/compiler.js";
 
 interface ReplyTrigger {
   replyMessage?: boolean | undefined;
@@ -11,7 +11,7 @@ interface ReplyTrigger {
  */
 export function capturesReply(trigger: ReplyTrigger, step: CompiledStep): boolean {
   if (trigger.replyMessage !== true) return false;
-  const agentSteps = trigger.steps.filter((candidate) => !isScriptStep(candidate));
+  const agentSteps = trigger.steps.filter(isAgentStep);
   return agentSteps.at(-1)?.id === step.id;
 }
 
@@ -22,8 +22,8 @@ export function capturesReply(trigger: ReplyTrigger, step: CompiledStep): boolea
  * Watching a step posts nothing and grants no tool.
  */
 export function isReplyCaptureCandidate(trigger: ReplyTrigger, step: CompiledStep): boolean {
-  if (trigger.replyMessage !== true || isScriptStep(step)) return false;
-  const agentSteps = trigger.steps.filter((candidate) => !isScriptStep(candidate));
+  if (trigger.replyMessage !== true || !isAgentStep(step)) return false;
+  const agentSteps = trigger.steps.filter(isAgentStep);
   for (let index = agentSteps.length - 1; index >= 0; index--) {
     const candidate = agentSteps[index];
     if (candidate === undefined) break;

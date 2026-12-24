@@ -1,0 +1,86 @@
+# HTTP request step
+
+A request step calls an HTTPS API from Hub. It needs no agent and no script, so a workflow can hand
+an agent's answer to any service that accepts an HTTP request.
+
+Write it under `steps` in the trigger's YAML. The form editor does not edit request steps yet, and a
+single `run` cannot be a request.
+
+```yaml
+name: comment-summary
+on:
+  manual.run:
+    filters:
+      from_users: [your-user]
+inputs:
+  issue:
+    type: number
+    required: true
+target:
+  daemon: your-daemon
+  cwd: /workspace/webapp
+steps:
+  - id: summarize
+    agent:
+      provider: codex
+      mode: full-access
+    prompt: Summarize the open work in this repository.
+    output:
+      schema:
+        type: object
+        properties:
+          summary: { type: string }
+        required: [summary]
+  - id: comment
+    request:
+      method: POST
+      url: https://api.github.com/repos/acme/webapp/issues/${{ paseo.inputs.issue }}/comments
+      headers:
+        accept: application/vnd.github+json
+        authorization: Bearer ${{ paseo.connections.your-github.token }}
+      body:
+        body: ${{ steps.summarize.outputs.summary }}
+    max_runtime: 30s
+```
+
+| Field         | Meaning                                                                      |
+| ------------- | ---------------------------------------------------------------------------- |
+| `id`, `if`    | As on any step.                                                              |
+| `max_runtime` | How long the request may take. Defaults to `30s`, at most `5m`.              |
+| `method`      | `GET`, `POST`, `PUT`, `PATCH`, or `DELETE`. A `GET` has no body.             |
+| `url`         | An `https` URL. The host is literal. The path and query may use expressions. |
+| `headers`     | Literal values and `${{ paseo.connections.<slug>.<value> }}`.                |
+| `body`        | Text, sent as `text/plain`, or a YAML object or list, sent as JSON.          |
+
+`url` and `body` may read `paseo.prompt`, `paseo.inputs`, `values`, and `steps.<id>.outputs` of
+earlier steps. They cannot read `paseo.context`. In a URL each value is percent-encoded, so it stays
+in the path segment or query value it was written in. In a JSON body, a string that is one whole
+expression keeps the value's type, and Hub builds the JSON, so text from an event cannot change its
+shape.
+
+## Using the response
+
+The step records `status`, `body`, and `truncated`. A later step reads them as
+`steps.comment.outputs.status` or `steps.comment.outputs.body.id`. A JSON response is parsed. Hub
+keeps the first 64 KiB.
+
+A 2xx status succeeds. Any other status, including a redirect, fails the run. Organization owners
+and admins see the response in the run history. Other members do not.
+
+## What a request can reach
+
+- Only `https`, and only public addresses. Hub refuses loopback, private, link-local, and carrier
+  ranges, and its host's own addresses. It checks the address it actually connects to.
+- Redirects are not followed.
+- A request is sent once. If Hub restarts while sending, the step fails as interrupted and is not
+  repeated, because the service may already have received it.
+
+## Credentials
+
+Headers can carry a connection's token. Today only a GitHub connection has one, and Hub sends it only
+to `api.github.com` and `uploads.github.com`. Hub mints it for the request and revokes it afterward.
+It has the permissions of the GitHub App installation, so choose the URL and method accordingly.
+
+Hub does not store or log request headers or bodies, and replaces the token with `***` if a response
+repeats it. A literal header is part of the trigger's YAML and visible to people who manage triggers.
+Do not paste a secret there. Stored API keys for other services are not supported yet.
