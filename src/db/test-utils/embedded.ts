@@ -148,9 +148,7 @@ async function seed(
   { runtime }: DatabaseRuntimeBundle,
   options: TestDatabaseOptions,
 ): Promise<void> {
-  for (const organizationId of options.organizationIds ?? []) {
-    await insertOrganization(runtime, organizationId, organizationId, organizationId);
-  }
+  // Memberships first: they carry the organization's name and slug.
   for (const membership of options.memberships ?? []) {
     await insertOrganization(
       runtime,
@@ -163,6 +161,9 @@ async function seed(
       `insert into member (id, organization_id, user_id, role) values ($1, $2, $3, $4)`,
       [membership.membershipId, membership.organizationId, membership.userId, membership.role],
     );
+  }
+  for (const organizationId of options.organizationIds ?? []) {
+    await insertOrganization(runtime, organizationId, organizationId, organizationId);
   }
   await seedConnections(runtime, options);
 }

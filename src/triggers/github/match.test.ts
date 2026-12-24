@@ -251,6 +251,16 @@ describe("GitHub trigger matching", () => {
     );
   });
 
+  it("limits a trigger to the one pull request or issue it names", () => {
+    const payload = { action: "created", issue: issue({ number: 12 }), comment: comment() };
+    const matches = (number: number) =>
+      matchTriggers(configFor({ from_users: ["*"], number }), eventFor("issue_comment", payload))
+        .length;
+
+    assert.equal(matches(12), 1);
+    assert.equal(matches(13), 0);
+  });
+
   it("allows every actor only when the wildcard is explicit", () => {
     const config = configFor({ from_users: ["*"] });
     const event = createEvent({

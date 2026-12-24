@@ -124,10 +124,19 @@ function matchesFilter(
   }
 
   return (
-    matchesLabels(classified, filter) &&
+    matchesSubject(classified, filter) &&
     matchesWorkflowRun(filter, event) &&
     matchesReviewState(filter, event)
   );
+}
+
+/** Which pull request or issue it is about: the one named by number, carrying the labels. */
+function matchesSubject(
+  classified: ReturnType<typeof classifyGitHubEvent>,
+  filter: TriggerFilter,
+): boolean {
+  if (filter.number !== undefined && classified.item?.number !== filter.number) return false;
+  return matchesLabels(classified, filter);
 }
 
 function matchesReviewState(filter: TriggerFilter, event: NormalizedGitHubEvent): boolean {

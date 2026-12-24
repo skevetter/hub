@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import {
+  changeTriggerEvent,
   mergeTriggerForm,
   newStepFormValue,
   triggerFormErrors,
@@ -40,7 +41,14 @@ function templateNamed(id: string) {
 describe("trigger templates", () => {
   it.each(TRIGGER_TEMPLATES)("$id saves once its audience is named", (template) => {
     const form = applyTriggerTemplate(BLANK, template, CONTEXT);
-    const named = template.event === "schedule.tick" ? form : { ...form, allowedUsers: "octocat" };
+    const named =
+      template.event === "schedule.tick"
+        ? form
+        : {
+            ...form,
+            allowedUsers: "octocat",
+            qualifiers: { ...form.qualifiers, repo: "acme/app" },
+          };
 
     assert.deepEqual(triggerFormErrors(named), {});
     const result = mergeTriggerForm("", named);
@@ -72,6 +80,25 @@ describe("trigger templates", () => {
     const scheduled = applyTriggerTemplate(form, digest, CONTEXT);
     assert.equal(scheduled.connection, "");
     assert.equal(scheduled.recurrence?.timezone, "America/Chicago");
+  });
+
+  it("leaves the connection to the reader when there is more than one", () => {
+    const connections = [...CONTEXT.connections, { provider: "github", slug: "other-github" }];
+    const form = applyTriggerTemplate(BLANK, templateNamed("fix-failing-ci"), {
+      ...CONTEXT,
+      connections,
+    });
+
+    assert.equal(form.connection, "");
+    assert.ok(triggerFormErrors(form).connection);
+  });
+
+  it("will not save the CI fixer without a repository, until the event changes", () => {
+    const form = applyTriggerTemplate(BLANK, templateNamed("fix-failing-ci"), CONTEXT);
+    assert.ok(triggerFormErrors(form)["qualifiers.repo"]);
+
+    const other = changeTriggerEvent(form, "github.issue_created");
+    assert.equal(triggerFormErrors(other)["qualifiers.repo"], undefined);
   });
 
   it("says which connection a template still needs", () => {

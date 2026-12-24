@@ -1832,11 +1832,11 @@ function AccessCard({ form, errors, onChange }: TriggerFieldProps) {
 function TriggerAudienceFields({ form, errors, onChange }: TriggerFieldProps) {
   const script = hasScriptStep(form);
   const { audience } = eventDefinition(form.event);
-  const manual = form.event === "manual.run";
   const chooseAudience = !script && audience === "wildcard";
   const everyone = chooseAudience && form.allowedUsers.trim() === "*";
   const noCallers = isManualNoCallers(form);
   const sharedAudience = sharedYamlField(form, "allowedUsers");
+  const caller = callerCopy(form.event);
   return (
     <div className="grid min-w-0 gap-4 sm:grid-cols-2 [&>*]:min-w-0">
       {chooseAudience ? (
@@ -1860,12 +1860,8 @@ function TriggerAudienceFields({ form, errors, onChange }: TriggerFieldProps) {
       {everyone ? null : (
         <FormField
           id="trigger-allowed-users"
-          label={manual ? "Caller names" : "User IDs"}
-          description={
-            manual
-              ? "Comma-separated caller names. Use the actor bound to each webhook key or supplied by a manual caller."
-              : "Comma-separated provider user IDs."
-          }
+          label={caller.label}
+          description={caller.description}
           kind="text"
           name="allowedUsers"
           value={form.allowedUsers}
@@ -1877,6 +1873,24 @@ function TriggerAudienceFields({ form, errors, onChange }: TriggerFieldProps) {
       )}
     </div>
   );
+}
+
+/** What each provider matches a caller against, so the field asks for that. */
+function callerCopy(event: TriggerFormValue["event"]) {
+  if (event === "manual.run") {
+    return {
+      label: "Caller names",
+      description:
+        "Comma-separated caller names. Use the actor bound to each webhook key or supplied by a manual caller.",
+    };
+  }
+  if (eventDefinition(event).provider === "github") {
+    return {
+      label: "GitHub usernames",
+      description: "Comma-separated usernames without @, spelled as on GitHub.",
+    };
+  }
+  return { label: "User IDs", description: "Comma-separated provider user IDs." };
 }
 
 const AUDIENCE_OPTIONS: readonly SegmentedOption[] = [

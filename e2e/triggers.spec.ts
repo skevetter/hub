@@ -415,7 +415,7 @@ run:
 `);
   await triggers.save("alias-audience");
   await triggers.openTrigger("alias-audience");
-  const users = page.getByLabel("User IDs", { exact: true });
+  const users = page.getByLabel("GitHub usernames", { exact: true });
   const labels = page.getByLabel("Required labels", { exact: true });
   await expect(users).toHaveValue("alice");
   await expect(users).toBeDisabled();

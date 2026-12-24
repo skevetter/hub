@@ -36,13 +36,14 @@ new permission on the installation. Without the permission, deliveries are recor
 
 ## Filters
 
-| Filter                     | Meaning                                                   |
-| -------------------------- | --------------------------------------------------------- |
-| `conclusions`              | Required. Which results start a run.                      |
-| `branches`                 | Exact branch names. Omit for any branch.                  |
-| `workflows`                | Exact workflow names. Omit for any workflow.              |
-| `from_users`               | Required. GitHub logins of the sender who caused the run. |
-| `max_consecutive_failures` | Loop guard, 1 to 50. Defaults to 3.                       |
+| Filter                     | Meaning                                                                   |
+| -------------------------- | ------------------------------------------------------------------------- |
+| `conclusions`              | Required. Which results start a run.                                      |
+| `branches`                 | Exact branch names. Omit for any branch.                                  |
+| `workflows`                | Exact workflow names. Omit for any workflow.                              |
+| `from_users`               | Required. GitHub logins of the sender who caused the run.                 |
+| `max_consecutive_failures` | Loop guard, 1 to 50. Defaults to 3.                                       |
+| `number`                   | One pull request or issue number. Works on any GitHub event that has one. |
 
 A run from a fork's code never matches `"*"`. It matches only when `from_users` names its sender.
 

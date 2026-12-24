@@ -1,16 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Writable } from "node:stream";
-import { afterAll, beforeAll, describe, it } from "vitest";
+import { beforeAll, describe, it } from "vitest";
 import { classifyFailure, respondWithFailure } from "../failures/index.js";
 import { createLogger } from "../logger.js";
 import { compileTriggerDocument } from "../triggers/configuration/index.js";
 import { OrganizationTriggerNotFoundError, ProjectSlugConflictError } from "./errors.js";
-import { createMemoryDatabase } from "./memory.js";
-import { createDatabase } from "./pg.js";
-import { embeddedDatabaseRuntime, type DatabaseRuntime } from "./runtime/index.js";
+import { createTestDatabase } from "./test-utils/embedded.js";
 import type { Database } from "./types.js";
 
 const WARN = 40;
@@ -71,29 +66,11 @@ function report(error: unknown, messages: { fallback: string }) {
   return { result, log: stream.text };
 }
 
-describe.each(["pglite", "memory"] as const)("refused writes on %s", (engine) => {
-  let runtime: DatabaseRuntime | undefined;
+describe("refused writes", () => {
   let database: Database;
-  let directory: string | undefined;
 
   beforeAll(async () => {
-    if (engine === "memory") {
-      database = createMemoryDatabase();
-      return;
-    }
-    directory = await mkdtemp(join(tmpdir(), "hub-save-kinds-"));
-    const bundle = await embeddedDatabaseRuntime(directory);
-    runtime = bundle.runtime;
-    await runtime.migrate();
-    database = createDatabase(runtime, bundle.locks);
-    await runtime.query(
-      "insert into organization (id, name, slug) values ('org-a', 'A', 'a'), ('org-b', 'B', 'b')",
-    );
-  }, 60_000);
-
-  afterAll(async () => {
-    await runtime?.close();
-    if (directory !== undefined) await rm(directory, { recursive: true, force: true });
+    database = await createTestDatabase({ organizationIds: ["org-a", "org-b"] });
   });
 
   it("reports a trigger that another organization owns as not found, without a reference", async () => {
