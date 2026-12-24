@@ -4,6 +4,8 @@
 
 ### Added
 
+- A Slack-triggered agent's context says where the mention was posted and lists the files sent with it, under `slack.trigger_message`.
+- Slack shows the eyes reaction as soon as a run is accepted.
 - Home lists the latest runs with their state, trigger, source and agent, links each one to its page, and refreshes every 10 seconds.
 - Connections shows a connection that needs authorization in the attention colour, and a run with its timeline off no longer shows an empty timeline table under the notice.
 

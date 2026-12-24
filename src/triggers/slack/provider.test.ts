@@ -448,9 +448,7 @@ describe("Slack Phase 1 trigger provider", () => {
       providerEventReceiptId: "11111111-1111-4111-8111-111111111119",
       triggerContext: rootMatch.triggerContext,
     });
-    assert.deepEqual(rootContext, {
-      slack: { thread: { status: "not_applicable", messages: [] } },
-    });
+    assert.deepEqual(rootContext.slack.thread, { status: "not_applicable", messages: [] });
     assert.deepEqual(client.threadReads, ["1700000000.000001"]);
   });
 
@@ -519,30 +517,32 @@ describe("Slack Phase 1 trigger provider", () => {
     );
     assert.ok(attachment);
 
-    assert.deepEqual(context, {
-      slack: {
-        thread: {
-          status: "available",
-          messages: [
+    assert.deepEqual(context?.slack.trigger_message, {
+      ts: match.triggerContext.event.slack.trigger_message.ts,
+      channel: { id: "C1" },
+      thread: match.triggerContext.event.slack.trigger_message.thread,
+      attachments: [],
+    });
+    assert.deepEqual(context?.slack.thread, {
+      status: "available",
+      messages: [
+        {
+          ts: "1700000000.000000",
+          content: "earlier screenshot",
+          author: { id: "U2" },
+          channel: { id: "C1" },
+          created_at: "2023-11-14T22:13:19.000Z",
+          attachments: [
             {
-              ts: "1700000000.000000",
-              content: "earlier screenshot",
-              author: { id: "U2" },
-              channel: { id: "C1" },
-              created_at: "2023-11-14T22:13:19.000Z",
-              attachments: [
-                {
-                  id: attachment.id,
-                  filename: "screen.png",
-                  content_type: "image/png",
-                  size: 42,
-                  url: attachments.urlFor(attachment.id, "execution-slack-context"),
-                },
-              ],
+              id: attachment.id,
+              filename: "screen.png",
+              content_type: "image/png",
+              size: 42,
+              url: attachments.urlFor(attachment.id, "execution-slack-context"),
             },
           ],
         },
-      },
+      ],
     });
     const secondContext = await provider.materializeContext!({
       executionId: "execution-slack-context-2",
@@ -557,6 +557,53 @@ describe("Slack Phase 1 trigger provider", () => {
     assert.ok(secondUrl);
     assert.notEqual(firstUrl, secondUrl);
     assert.match(secondUrl, /execution-slack-context-2/u);
+  });
+
+  it("tells the agent where a root mention is and which files came with it", async () => {
+    const database = createMemoryDatabase();
+    const { project, revision, store } = await createActiveProjectConfiguration(
+      database,
+      configuration(),
+      { organizationId: "org-1" },
+    );
+    const attachments = createAttachmentCapabilityRegistry({
+      database,
+      publicBaseUrl: "https://hub.test",
+      authoritySecret: "hub-secret",
+      resolvers: {},
+      now: () => new Date("2026-12-01T00:00:00Z"),
+    });
+    const provider = createSlackTriggerProvider({
+      configurationStoreForProject: () => store,
+      botUserIdForWorkspace: () => Promise.resolve("UBOT"),
+      client: new RecordingSlackClient(),
+      attachments,
+    });
+    const match = (
+      await provider.match({
+        ...external(project.id, revision.id, {
+          threadTs: null,
+          attachments: [{ id: "F2", filename: "log.txt", contentType: "text/plain", size: 7 }],
+        }),
+        connectionId: "22222222-2222-4222-8222-222222222222",
+      })
+    )[0];
+    if (!isAcceptedTriggerProviderMatch(match)) throw new Error("expected accepted match");
+    const context = await provider.materializeContext?.({
+      executionId: "execution-slack-mention",
+      organizationId: "org-1",
+      projectId: project.id,
+      providerEventReceiptId: "11111111-1111-4111-8111-111111111119",
+      triggerContext: match.triggerContext,
+    });
+
+    assert.ok(context);
+    assert.equal(context.slack.trigger_message.thread, null);
+    assert.deepEqual(context.slack.trigger_message.channel, { id: "C1" });
+    assert.deepEqual(
+      context.slack.trigger_message.attachments.map((file) => file.filename),
+      ["log.txt"],
+    );
   });
 
   it("distinguishes an unavailable Slack thread from an empty hydrated thread", async () => {
@@ -585,9 +632,7 @@ describe("Slack Phase 1 trigger provider", () => {
       providerEventReceiptId: "11111111-1111-4111-8111-111111111119",
       triggerContext: emptyMatch.triggerContext,
     });
-    assert.deepEqual(emptyContext, {
-      slack: { thread: { status: "available", messages: [] } },
-    });
+    assert.deepEqual(emptyContext.slack.thread, { status: "available", messages: [] });
 
     const match = (await provider.match(external(project.id, revision.id)))[0];
     if (!isAcceptedTriggerProviderMatch(match)) throw new Error("expected accepted match");
@@ -604,9 +649,7 @@ describe("Slack Phase 1 trigger provider", () => {
       providerEventReceiptId: "11111111-1111-4111-8111-111111111119",
       triggerContext: match.triggerContext,
     });
-    assert.deepEqual(context, {
-      slack: { thread: { status: "unavailable", messages: [] } },
-    });
+    assert.deepEqual(context.slack.thread, { status: "unavailable", messages: [] });
   });
 
   it("marks partially traversed Slack history incomplete", async () => {
@@ -859,6 +902,7 @@ function external(
     messageTs?: string;
     content?: string;
     authorId?: string;
+    attachments?: { id: string; filename: string; contentType: string; size: number }[];
   } = {},
 ) {
   return {
@@ -882,7 +926,7 @@ function external(
       content: overrides.content ?? "<@UBOT> deploy now",
       author: { id: overrides.authorId ?? "U1" },
       createdAt: new Date(1_700_000_000_000).toISOString(),
-      attachments: [],
+      attachments: overrides.attachments ?? [],
     },
   };
 }

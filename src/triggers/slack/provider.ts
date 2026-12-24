@@ -80,8 +80,20 @@ interface SlackContextPayload {
   messages: SlackMergeMessage[];
 }
 
+/**
+ * Where the mention was posted, so an agent can address that message or its thread, and the files
+ * posted with it, which the thread's earlier messages never include.
+ */
+interface SlackMaterializedTriggerMessage {
+  ts: string;
+  channel: { id: string };
+  thread: { ts: string } | null;
+  attachments: AttachmentDescriptor[];
+}
+
 export interface SlackMaterializedContext {
   slack: {
+    trigger_message: SlackMaterializedTriggerMessage;
     thread: SlackContextPayload;
   };
 }
@@ -236,12 +248,46 @@ async function materializeSlackContext(
   options: SlackProviderOptions,
   launch: TriggerContextMaterialization<SlackTriggerContext>,
 ): Promise<SlackMaterializedContext> {
+  const event = launch.triggerContext.event.slack;
+  const { ts, channel, thread, attachments } = event.trigger_message;
+  return {
+    slack: {
+      trigger_message: {
+        ts,
+        channel: { id: channel.id },
+        thread: thread === null ? null : { ts: thread.ts },
+        attachments: await registerAttachments(
+          attachments.map(({ id, filename, content_type, size }) => ({
+            id,
+            filename,
+            contentType: content_type,
+            size,
+          })),
+          {
+            providerEventReceiptId: launch.providerEventReceiptId,
+            organizationId: launch.organizationId,
+            teamId: event.team.id,
+            connectionId: event.connection_id,
+            executionId: launch.executionId,
+            attachments: options.attachments,
+          },
+        ),
+      },
+      thread: await materializeSlackThread(options, launch),
+    },
+  };
+}
+
+async function materializeSlackThread(
+  options: SlackProviderOptions,
+  launch: TriggerContextMaterialization<SlackTriggerContext>,
+): Promise<SlackContextPayload> {
   const locator = launch.triggerContext.event.slack.trigger_thread_context;
   if (locator.status === "not_applicable") {
-    return { slack: { thread: { status: "not_applicable", messages: [] } } };
+    return { status: "not_applicable", messages: [] };
   }
   if (options.client.readThreadMessages === undefined) {
-    return { slack: { thread: { status: "unavailable", messages: [] } } };
+    return { status: "unavailable", messages: [] };
   }
   let history;
   try {
@@ -263,7 +309,7 @@ async function materializeSlackContext(
         },
       },
     );
-    return { slack: { thread: { status: "unavailable", messages: [] } } };
+    return { status: "unavailable", messages: [] };
   }
   const messages = await Promise.all(
     history.messages.map(async (message) => ({
@@ -282,14 +328,7 @@ async function materializeSlackContext(
       }),
     })),
   );
-  return {
-    slack: {
-      thread: {
-        status: history.complete ? "available" : "incomplete",
-        messages,
-      },
-    },
-  };
+  return { status: history.complete ? "available" : "incomplete", messages };
 }
 
 function slackReactionHooks(
