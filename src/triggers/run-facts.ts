@@ -1,4 +1,4 @@
-import { load } from "js-yaml";
+import { loadYaml } from "../config/yaml.js";
 import { z } from "zod";
 import { parseTriggerDocument } from "./configuration/document.js";
 import { triggerStepsView } from "./step-view.js";
@@ -36,7 +36,7 @@ export function triggerRunFacts(format: "single_run" | "legacy_multistep", yaml:
 
 function legacyRunFacts(yaml: string): TriggerRunFacts {
   try {
-    const parsed = LegacyWrapperSchema.safeParse(load(yaml));
+    const parsed = LegacyWrapperSchema.safeParse(loadYaml(yaml));
     if (!parsed.success) return NO_FACTS;
     const { on, filters, steps } = parsed.data.legacy_multistep.trigger;
     return {
