@@ -1,6 +1,6 @@
 import { parseTriggerDocument } from "../triggers/configuration/index.js";
 import {
-  isScriptStep as isAuthoredScriptStep,
+  isAgentStep as isAuthoredAgentStep,
   type TriggerStep,
 } from "../triggers/configuration/schema.js";
 import { normalizeSteps, stepContinuation } from "../triggers/configuration/steps.js";
@@ -8,7 +8,7 @@ import { dump, load } from "js-yaml";
 import { z } from "zod";
 import {
   compiledConfigurationHash,
-  isScriptStep,
+  isAgentStep,
   parseCompiledHubConfig,
   type CompiledAgent,
   type CompiledHubConfig,
@@ -333,7 +333,7 @@ function withAuthoredContinuation(
   step: CompiledStep,
   authored: TriggerStep | undefined,
 ): CompiledStep {
-  if (isScriptStep(step) || authored === undefined || isAuthoredScriptStep(authored)) return step;
+  if (!isAgentStep(step) || authored === undefined || !isAuthoredAgentStep(authored)) return step;
   return { ...step, continuation: step.continuation ?? stepContinuation(authored) };
 }
 

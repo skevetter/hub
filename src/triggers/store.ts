@@ -18,7 +18,7 @@ import {
   type TriggerDocumentErrorOptions,
   type TriggerDocumentIssue,
 } from "./configuration/index.js";
-import { documentAgents, isScriptStep, type TriggerAgentRun } from "./configuration/schema.js";
+import { documentAgents, isAgentStep, type TriggerAgentRun } from "./configuration/schema.js";
 import { normalizeSteps } from "./configuration/steps.js";
 import {
   supportsUnattendedRuns,
@@ -256,7 +256,7 @@ function runtimeChanged(previousYaml: string, compiled: CompiledTriggerDocument)
     const { target, steps } = normalizeSteps(document);
     return JSON.stringify({
       target,
-      agents: steps.flatMap((step) => (isScriptStep(step) ? [] : [step.agent])),
+      agents: steps.flatMap((step) => (isAgentStep(step) ? [step.agent] : [])),
     });
   };
   return runtime(previous) !== runtime(compiled.authored);

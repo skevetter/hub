@@ -32,7 +32,7 @@ import {
 } from "./functions.js";
 import type { Result } from "../contract/respond.js";
 import { DAEMON_MUTATION_KEY } from "../auth/tenant-mutation.js";
-import { ConnectAnotherDaemon, DaemonDevice, DaemonResults } from "./daemon-list.js";
+import { ConnectAnotherDaemon, DaemonDevice, DaemonFigures, DaemonResults } from "./daemon-list.js";
 import {
   deviceStatus,
   filterDaemons,
@@ -359,6 +359,7 @@ function DaemonsContent(props: DaemonsContentProps) {
   };
   return (
     <>
+      <DaemonFigures daemons={daemons} />
       {daemons.length === 0 ? null : (
         <DaemonFilters
           searchId={searchId}

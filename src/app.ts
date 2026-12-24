@@ -82,6 +82,8 @@ export interface HubRuntimeOptions {
   executionAuthority?: ExecutionAuthority;
   attachmentResolvers?: Partial<Record<AttachmentProvider, AttachmentResolver>>;
   connectionsForProject?: TriggerProviderResources["connectionsForProject"];
+  /** Ends a GitHub installation token minted for one request step. */
+  revokeGitHubToken?: ((token: string) => Promise<void>) | undefined;
   configurationRevisionId?: string;
   outputRegistry?: OutputExecutorRegistry;
   publicApi: PublicApiComposition;
@@ -319,6 +321,14 @@ function createAppDispatcher(
   return createDispatcherWithEngine({
     scriptRunner: createScriptStepRunner((id) => daemonConnections.connection(id)),
     scriptLimits: options.scriptLimits,
+    ...(options.connectionsForProject === undefined
+      ? {}
+      : {
+          requestCredentials: {
+            connectionsForProject: options.connectionsForProject,
+            revoke: options.revokeGitHubToken,
+          },
+        }),
     dispatchableDaemonIds: () => daemonConnections.dispatchableDaemonIds(),
     database: options.database,
     onProgressRequested: options.onProgressRequested,

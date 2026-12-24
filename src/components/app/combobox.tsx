@@ -105,7 +105,7 @@ export function Combobox<T extends ComboboxOption>(props: ComboboxProps<T>) {
       <PopoverContent className="w-(--radix-popper-anchor-width) p-0" align="start">
         <Command>
           <CommandInput placeholder={searchPlaceholder ?? `${placeholder}\u2026`} />
-          <CommandList id={listId}>
+          <ComboboxList id={listId}>
             <ComboboxOptions
               options={options}
               value={value}
@@ -114,10 +114,22 @@ export function Combobox<T extends ComboboxOption>(props: ComboboxProps<T>) {
               renderOption={renderOption}
               choose={choose}
             />
-          </CommandList>
+          </ComboboxList>
         </Command>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** The popover is fixed, so a list taller than the room beside it could not be reached. */
+function ComboboxList({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <CommandList
+      id={id}
+      className="max-h-[min(--spacing(75),calc(var(--radix-popover-content-available-height)-var(--spacing)*14))]"
+    >
+      {children}
+    </CommandList>
   );
 }
 
