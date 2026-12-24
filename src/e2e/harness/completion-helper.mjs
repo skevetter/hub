@@ -41,6 +41,8 @@ async function completeJob(file) {
   });
   process.stdout.write(`MCP finish ${file} status=${response.status}\n`);
   if (!response.ok) throw new Error(`Hub completion failed: ${response.status}`);
+  // The result streams back, so the call has only finished once the body ends.
+  await response.text();
   await rm(path, { force: true });
 }
 

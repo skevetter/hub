@@ -1,12 +1,6 @@
 import { executionLinkUrl } from "../agent-executions/link.js";
 import type { ErrorObject } from "ajv";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import {
-  type CallToolRequest,
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-} from "@modelcontextprotocol/sdk/types.js";
+import { type CallToolRequest, createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
   deriveAgentExecutionCompletionToken,
@@ -74,28 +68,33 @@ function createSessionHandler(
     ) {
       return Response.json({ error: "unauthorized" }, { status: 401 });
     }
-    const server = createCapabilityMcpServer("paseo-hub-session");
-    server.setRequestHandler(ListToolsRequestSchema, () => ({
-      tools: session.tools.map((tool) => ({
-        ...tool,
-        inputSchema: {
-          ...tool.inputSchema,
-          properties: {
-            ...tool.inputSchema.properties,
-            executionId: {
-              type: "string",
-              description: "Execution ID supplied with the request prompt.",
-            },
-          },
-          required: [...(tool.inputSchema.required ?? []), "executionId"],
-        },
-      })),
-    }));
-    server.setRequestHandler(CallToolRequestSchema, (call) =>
-      callSessionTool(options, session, call),
-    );
-    return serveMcp(request, sessionId, server);
+    return serveMcp(request, sessionId, () => createSessionMcpServer(options, session));
   };
+}
+
+function createSessionMcpServer(
+  options: ExecutionCapabilityOptions,
+  session: AgentSessionRecord,
+): McpServer["server"] {
+  const server = createCapabilityMcpServer("paseo-hub-session");
+  server.setRequestHandler("tools/list", () => ({
+    tools: session.tools.map((tool) => ({
+      ...tool,
+      inputSchema: {
+        ...tool.inputSchema,
+        properties: {
+          ...tool.inputSchema.properties,
+          executionId: {
+            type: "string",
+            description: "Execution ID supplied with the request prompt.",
+          },
+        },
+        required: [...(tool.inputSchema.required ?? []), "executionId"],
+      },
+    })),
+  }));
+  server.setRequestHandler("tools/call", (call) => callSessionTool(options, session, call));
+  return server;
 }
 
 async function callSessionTool(
@@ -174,29 +173,28 @@ function createExecutionHandler(
       );
     }
 
-    const server = createMcpServer(options, execution, token, materializedOutputs);
-    return serveMcp(request, executionId, server);
+    return serveMcp(request, executionId, () =>
+      createMcpServer(options, execution, token, materializedOutputs),
+    );
   };
 }
 
+/**
+ * Serves one MCP HTTP exchange. The handler answers both protocol eras from a fresh server per
+ * request: 2026-07-28 requests carry their protocol version in an envelope, and 2025-era clients
+ * that open with `initialize` go through the SDK's stateless fallback. Both callers authenticate
+ * the request before this runs.
+ */
 async function serveMcp(
   request: Request,
   executionId: string,
-  server: McpServer["server"],
+  createServer: () => McpServer["server"],
 ): Promise<Response> {
-  const transport = new WebStandardStreamableHTTPServerTransport({
-    // Omitting sessionIdGenerator is the SDK's stateless-mode setting. DNS rebinding protection
-    // stays at the SDK default (off): both callers authenticate the request before this runs.
-    enableJsonResponse: true,
-  });
+  const handler = createMcpHandler(createServer, { legacy: "stateless" });
   let responseLifecycleRegistered = false;
-  const closeMcp = async (): Promise<void> => {
-    await closeCapabilityResource("mcp_server", executionId, () => server.close());
-    await closeCapabilityResource("mcp_transport", executionId, () => transport.close());
-  };
+  const closeMcp = () => closeCapabilityResource("mcp_handler", executionId, () => handler.close());
   try {
-    await server.connect(transport);
-    const response = await transport.handleRequest(request);
+    const response = await handler.fetch(request);
     responseLifecycleRegistered = true;
     return registerResponseLifecycle(response, {
       // HTTP finish only proves that Node flushed the MCP response. The
@@ -251,8 +249,8 @@ function createMcpServer(
 ): McpServer["server"] {
   const server = createCapabilityMcpServer("paseo-hub-execution");
   const tools = executionToolDefinitions(execution.launchIntent?.outputSchema, materializedOutputs);
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
-  server.setRequestHandler(CallToolRequestSchema, (request) =>
+  server.setRequestHandler("tools/list", () => ({ tools: [...tools] }));
+  server.setRequestHandler("tools/call", (request) =>
     callExecutionTool({
       options,
       execution,

@@ -25,6 +25,7 @@ import {
 import { createDatabase, testDatabaseRuntime } from "../../db/test-utils/runtime.js";
 import { clonedPostgresDatabase } from "../../db/test-utils/isolated-postgres.js";
 import type { ApiKeyScope } from "../../auth/api-key-contract.js";
+import { readMcpMessage } from "../../test-utils/mcp-response.js";
 import type { OperationAuthenticator } from "../../auth/operation-auth.js";
 import type { AgentSessionRecord } from "../../agent-sessions/index.js";
 import type {
@@ -1436,7 +1437,7 @@ export class HubHarness {
       }),
     });
     assert.equal(response.status, 200);
-    const body: unknown = await response.json();
+    const body = await readMcpMessage(response);
     assert.ok(isRecord(body));
     return body;
   }
@@ -1475,7 +1476,7 @@ export class HubHarness {
       }),
     });
     assert.equal(response.status, 200);
-    const body: unknown = await response.json();
+    const body = await readMcpMessage(response);
     assert.ok(isRecord(body));
     return body;
   }
@@ -1512,7 +1513,7 @@ export class HubHarness {
           ),
         }),
       })
-      .parse(await response.json()).result.tools;
+      .parse(await readMcpMessage(response)).result.tools;
   }
 
   async restartApp(): Promise<void> {
