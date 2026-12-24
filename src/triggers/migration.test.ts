@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { compileHubBundle, type HubBundleFile } from "../config/bundle.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { Database, ProjectRecord, ProjectTriggerRoute } from "../db/types.js";
 import { migrateLegacyProjectTriggers } from "./migration.js";
 
@@ -12,14 +12,14 @@ agents:
   codex: { provider: codex, model: gpt-5.6-sol }
 `;
 
+const SLACK_A = "00000000-0000-4000-8000-00000000000a";
+const SLACK_B = "00000000-0000-4000-8000-00000000000b";
+
 describe("startup project trigger migration", () => {
   it("migrates mixed projects once and preserves the legacy execution lane across restart", async () => {
-    const database = createMemoryDatabase({
+    const database = await createTestDatabase({
       organizationIds: ["org"],
-      slackConnections: [
-        slackConnection("slack-a", "team-a"),
-        slackConnection("slack-b", "team-b"),
-      ],
+      slackConnections: [slackConnection(SLACK_A, "team-a"), slackConnection(SLACK_B, "team-b")],
     });
     await activeProject(
       database,
@@ -29,8 +29,8 @@ describe("startup project trigger migration", () => {
         workflow("route", "manual.run", twoSteps()),
       ],
       [
-        { provider: "slack", connectionId: "slack-a", resourceId: null, triggerName: "slack" },
-        { provider: "slack", connectionId: "slack-b", resourceId: null, triggerName: "slack" },
+        { provider: "slack", connectionId: SLACK_A, resourceId: null, triggerName: "slack" },
+        { provider: "slack", connectionId: SLACK_B, resourceId: null, triggerName: "slack" },
       ],
     );
 
@@ -72,7 +72,7 @@ describe("startup project trigger migration", () => {
   });
 
   it("deterministically disambiguates duplicate trigger names when projects collapse", async () => {
-    const database = createMemoryDatabase({ organizationIds: ["org"] });
+    const database = await createTestDatabase({ organizationIds: ["org"] });
     await activeProject(database, "hub", [workflow("request", "manual.run", oneStep())]);
     await activeProject(database, "paseo", [workflow("request", "manual.run", oneStep())]);
 
@@ -84,7 +84,7 @@ describe("startup project trigger migration", () => {
   });
 
   it("does not mark a project migrated when source evidence is missing", async () => {
-    const database = createMemoryDatabase({ organizationIds: ["org"] });
+    const database = await createTestDatabase({ organizationIds: ["org"] });
     const project = await database.createProject({
       organizationId: "org",
       name: "Broken",
@@ -106,7 +106,7 @@ describe("startup project trigger migration", () => {
   });
 
   it("keeps the old project active when a persisted route cannot be assigned", async () => {
-    const database = createMemoryDatabase({ organizationIds: ["org"] });
+    const database = await createTestDatabase({ organizationIds: ["org"] });
     await activeProject(
       database,
       "mismatched-route",
@@ -114,7 +114,7 @@ describe("startup project trigger migration", () => {
       [
         {
           provider: "slack",
-          connectionId: "slack-a",
+          connectionId: SLACK_A,
           resourceId: null,
           triggerName: "missing-workflow",
         },
@@ -130,7 +130,7 @@ describe("startup project trigger migration", () => {
   });
 
   it("does not partially mutate the in-memory store when any candidate is invalid", async () => {
-    const database = createMemoryDatabase({ organizationIds: ["org"] });
+    const database = await createTestDatabase({ organizationIds: ["org"] });
     const project = await activeProject(database, "atomic", [
       workflow("valid", "manual.run", oneStep()),
     ]);

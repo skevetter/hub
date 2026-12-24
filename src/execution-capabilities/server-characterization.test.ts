@@ -10,6 +10,7 @@ import { takeResponseLifecycle } from "../http/response-lifecycle.js";
 import { FinishCallRegistry } from "./finish-calls.js";
 import { OutputExecutorRegistry, replyOutputTool } from "./outputs.js";
 import { createExecutionCapabilityServer } from "./server.js";
+import { readMcpMessage } from "../test-utils/mcp-response.js";
 
 const executionId = "11111111-1111-4111-8111-111111111111";
 const sessionId = "22222222-2222-4222-8222-222222222222";
@@ -245,7 +246,10 @@ export async function runCapabilityProbe(
         const response = await (probe.session
           ? server.handleSession(request, routeId)
           : server.handle(request, routeId));
-        const body = await response.text();
+        const streamed = response.headers.get("content-type")?.startsWith("text/event-stream");
+        const body = streamed
+          ? JSON.stringify(await readMcpMessage(response))
+          : await response.text();
         const lifecycle = takeResponseLifecycle(response);
         if (probe.abort) await lifecycle?.onAbort?.();
         else await lifecycle?.onFinish();

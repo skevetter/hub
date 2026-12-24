@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { AuthServer } from "../auth/server.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { compileHubBundle } from "../config/bundle.js";
 import { ProjectCommandError } from "../projects/command-error.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
@@ -201,8 +201,8 @@ const MEMBERSHIPS = (["owner", "admin", "member"] as const).map((role) => ({
 
 const request = () => new Request("https://hub.test");
 
-describe("trigger views by role", () => {
-  const database = createMemoryDatabase({
+describe("trigger views by role", async () => {
+  const database = await createTestDatabase({
     memberships: MEMBERSHIPS,
     slackConnections: [
       {
@@ -481,8 +481,8 @@ const legacyStep = (id: string, prompt: string) => `  - id: ${id}
     prompt: [{ text: ${prompt} }]
 `;
 
-describe("a migrated multi-step trigger by role", () => {
-  const database = createMemoryDatabase({
+describe("a migrated multi-step trigger by role", async () => {
+  const database = await createTestDatabase({
     memberships: MEMBERSHIPS,
     organizationIds: ["org-1"],
   });
