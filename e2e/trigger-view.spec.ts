@@ -553,3 +553,23 @@ async function captureThemes(
     });
   }
 }
+
+test("deletes a trigger and keeps its run in Activity", async ({ hub, page }) => {
+  await createManualTrigger(hub, page);
+  await page.getByRole("button", { name: "Run now" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Run started." })).toBeVisible();
+
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  const dialog = page.getByRole("alertdialog", { name: `Delete ${NAME}?` });
+  await expect(dialog).toBeVisible();
+  await page.screenshot({ path: join(SHOTS, "delete-dialog.png") });
+  await dialog.getByRole("button", { name: "Delete trigger" }).click();
+
+  await expect(page).toHaveURL(/\/triggers$/u);
+  await expect(page.getByText("Trigger deleted")).toBeVisible();
+  await expect(page.getByRole("link", { name: NAME })).toHaveCount(0);
+  await page.screenshot({ path: join(SHOTS, "deleted-list.png") });
+  await page.goto(page.url().replace(/triggers$/u, "activity"));
+  await expect(page.getByRole("link", { name: NAME }).first()).toBeVisible();
+  await page.screenshot({ path: join(SHOTS, "deleted-activity.png") });
+});

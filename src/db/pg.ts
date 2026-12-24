@@ -52,6 +52,7 @@ import { ExecutionAuthorityRepository } from "../execution-authority/index.js";
 import { postgresStopInterrupts } from "./stop-interrupt.js";
 import { temporaryCredentialFact } from "../agent-sessions/credentials.js";
 import { ScheduleRepository } from "../triggers/schedule/index.js";
+import { deleteTrigger, listDeletedTriggers } from "./trigger-deletion.js";
 import { GitHubNotificationRepository } from "../triggers/github-notifications/index.js";
 import {
   acceptWorkflowRun,
@@ -3779,6 +3780,18 @@ class PgDatabase implements Database {
       : toOrganizationTriggerRevisionRecord(rows.rows[0]);
   }
 
+  async deleteOrganizationTrigger(organizationId: string, triggerId: string): Promise<void> {
+    await this.pool.transaction(async (client) => {
+      await this.locks.withTxLock(client, linearTriggerRoutesLock(organizationId));
+      await deleteTrigger(client, organizationId, triggerId);
+    });
+    ScheduleRepository.noteChange();
+  }
+
+  listDeletedOrganizationTriggers(organizationId: string) {
+    return listDeletedTriggers(this.pool, organizationId);
+  }
+
   async saveOrganizationTrigger(
     input: SaveOrganizationTriggerInput,
   ): Promise<OrganizationTriggerRecord> {
@@ -4564,7 +4577,8 @@ class PgDatabase implements Database {
   ): Promise<OrganizationRunRecord[]> {
     const rows = await query<OrganizationRunRow>(
       this.pool,
-      `select runs.id, coalesce(triggers.name, runs.configured_trigger_name) as trigger_name,
+      `select runs.id,
+              coalesce(triggers.deleted_name, triggers.name, runs.configured_trigger_name) as trigger_name,
               runs.status, receipts.provider, receipts.source, receipts.received_at, runs.payload_expired_at,
               (select case when runs.payload_expiry_state is null then executions.launch_intent -> 'agent'
                            when steps.payload_summary ->> 'provider' is not null then steps.payload_summary
@@ -5736,7 +5750,7 @@ async function upsertSavedTrigger(
   const updated = await client.query<OrganizationTriggerRow>(
     `update organization_triggers
            set name = $3, enabled = $4, format = $5, updated_at = clock_timestamp()
-           where id = $1 and organization_id = $2 returning *`,
+           where id = $1 and organization_id = $2 and deleted_at is null returning *`,
     [input.triggerId, input.organizationId, input.name, input.enabled, input.format],
   );
   if (updated.rows[0] === undefined) throw new OrganizationTriggerNotFoundError();

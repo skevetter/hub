@@ -6,6 +6,7 @@ import type {
   ActivityRunKey,
   Database,
   OrganizationConnectionUsage,
+  DeletedOrganizationTriggerRecord,
   OrganizationTriggerRecord,
   ProjectActivityRunListRecord,
   TriggerRunRecord,
@@ -544,7 +545,7 @@ export class TriggerDashboard {
     });
   }
 
-  private async triggerScopes(trigger: OrganizationTriggerRecord) {
+  private async triggerScopes(trigger: ActivityOwner) {
     const migrationRevision = await this.database.findOrganizationTriggerMigrationRevision(
       trigger.id,
     );
@@ -624,11 +625,13 @@ export class TriggerDashboard {
       organizationSlug,
     });
     const limit = Math.min(input.limit ?? DEFAULT_PAGE_SIZE, PAGE_SIZES[3]);
-    const triggers = await new OrganizationTriggerStore(
+    const store = new OrganizationTriggerStore(
       this.database,
       tenant.organization.id,
       this.agentValidator,
-    ).list();
+    );
+    const [existing, deleted] = await Promise.all([store.list(), store.listDeleted()]);
+    const triggers = [...existing, ...deleted];
     const scoped = await this.scopedTriggers(triggers, input.trigger);
     const scopes = scoped.flatMap(activityRunScopes);
     const { status, provider, range } = input;
@@ -660,13 +663,16 @@ export class TriggerDashboard {
     return {
       organization: tenant.organization,
       activity: rows,
-      triggers: triggers.map(({ id, name }) => ({ id, name })),
+      triggers: [
+        ...existing.map(({ id, name }) => ({ id, name })),
+        ...deleted.map(({ id, name }) => ({ id, name: `${name} (deleted)` })),
+      ],
       limit,
       ...activityPageCursors(page, { scope: cursorScope, requested, limit, rowCount: rows.length }),
     };
   }
 
-  private scopedTriggers(triggers: readonly OrganizationTriggerRecord[], triggerId?: string) {
+  private scopedTriggers(triggers: readonly ActivityOwner[], triggerId?: string) {
     return Promise.all(
       triggers
         .filter(({ id }) => triggerId === undefined || id === triggerId)
@@ -689,6 +695,20 @@ export class TriggerDashboard {
     );
     if (connection === undefined) return null;
     return this.slackPicker.choices(connection);
+  }
+
+  async delete(request: Request, organizationSlug: string, triggerId: string) {
+    const { tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+      organizationSlug,
+    });
+    if (!capabilitiesFor(tenant.membership.role).manageResources) {
+      throw new ProjectCommandError("forbidden");
+    }
+    await new OrganizationTriggerStore(
+      this.database,
+      tenant.organization.id,
+      this.agentValidator,
+    ).delete(triggerId);
   }
 
   async save(
@@ -819,7 +839,7 @@ function activityRunScopes({
   legacyProjectId,
   legacyTriggerName,
 }: {
-  trigger: OrganizationTriggerRecord;
+  trigger: ActivityOwner;
   legacyProjectId: string | undefined;
   legacyTriggerName: string | undefined;
 }) {
@@ -857,7 +877,7 @@ function activityPageCursors(
 }
 
 function activityRow(
-  trigger: OrganizationTriggerRecord,
+  trigger: ActivityOwner,
   { run, receipt, webhookActor }: ProjectActivityRunListRecord,
 ) {
   return Object.assign(
@@ -885,6 +905,9 @@ function activityRow(
       : {},
   );
 }
+
+/** A trigger that runs can belong to, whether or not it still exists. */
+type ActivityOwner = DeletedOrganizationTriggerRecord;
 
 interface TriggerViewInput {
   store: OrganizationTriggerStore;

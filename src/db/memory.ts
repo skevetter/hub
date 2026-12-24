@@ -6338,6 +6338,14 @@ class MemoryDatabase implements Database {
       .sort((left, right) => left.version - right.version)[0];
   }
 
+  deleteOrganizationTrigger(): Promise<never> {
+    return Promise.reject(new Error("Trigger deletion needs a real database."));
+  }
+
+  listDeletedOrganizationTriggers(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
+
   async saveOrganizationTrigger(
     input: SaveOrganizationTriggerInput,
   ): Promise<OrganizationTriggerRecord> {

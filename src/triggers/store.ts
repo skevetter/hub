@@ -1,6 +1,7 @@
 import { OrganizationTriggerNotFoundError } from "../db/errors.js";
 import type {
   Database,
+  DeletedOrganizationTriggerRecord,
   OrganizationTriggerRecord,
   OrganizationTriggerRevisionRecord,
 } from "../db/types.js";
@@ -50,6 +51,14 @@ export class OrganizationTriggerStore {
 
   list(): Promise<OrganizationTriggerRecord[]> {
     return this.database.listOrganizationTriggers(this.organizationId);
+  }
+
+  listDeleted(): Promise<DeletedOrganizationTriggerRecord[]> {
+    return this.database.listDeletedOrganizationTriggers(this.organizationId);
+  }
+
+  delete(triggerId: string): Promise<void> {
+    return this.database.deleteOrganizationTrigger(this.organizationId, triggerId);
   }
 
   find(triggerId: string): Promise<OrganizationTriggerRecord | undefined> {

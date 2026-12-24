@@ -318,6 +318,22 @@ export const saveTrigger = createServerFn({ method: "POST" })
     }
   });
 
+export const deleteTrigger = createServerFn({ method: "POST" })
+  .validator(scopeSchema.extend({ triggerId: z.uuid() }))
+  .handler(async ({ data }): Promise<Result<{ state: "complete" }>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      await dashboard.delete(getRequest(), data.organizationSlug, data.triggerId);
+      return respondOk({ state: "complete" });
+    } catch (error) {
+      return respondRefusing(error, triggerContext("trigger.delete", data.organizationSlug), {
+        fallback: "Hub couldn't delete this trigger.",
+        forbidden: "You don't have permission to manage triggers.",
+      });
+    }
+  });
+
 export type TriggerSnapshot = Awaited<ReturnType<TriggerDashboard["snapshot"]>>;
 export type TriggerListPage = Awaited<ReturnType<TriggerDashboard["triggerPage"]>>;
 export type DroppedActivityPage = Awaited<ReturnType<TriggerDashboard["droppedActivityPage"]>>;
