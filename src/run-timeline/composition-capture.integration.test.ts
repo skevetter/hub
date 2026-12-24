@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, it, vi } from "vitest";
 import { createApplicationRuntime } from "../application-runtime.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { Database } from "../db/types.js";
 import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
 import {
@@ -182,7 +182,7 @@ describe("optional capture application composition", () => {
   ] as const)(
     "completes and stops a real workflow with capture=%s and stalled persistence=%s",
     async (enabled, stalled) => {
-      const database = createMemoryDatabase({ organizationIds: [ORGANIZATION] });
+      const database = await createTestDatabase({ organizationIds: [ORGANIZATION] });
       await enrollTestDaemon(database, ORGANIZATION);
       const { project, revision } = await createActiveProjectConfiguration(
         database,

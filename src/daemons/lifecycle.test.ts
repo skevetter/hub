@@ -6,7 +6,8 @@ import type { AgentConnection } from "./agents/index.js";
 import assert from "node:assert/strict";
 import { z } from "zod";
 import { describe, it, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { manualReceipt, seedProject, seedRun } from "../db/test-utils/seed-run.js";
 import type { DaemonEvent, DaemonConnection } from "./protocol.js";
 import {
   createDaemonDispatchLifecycle,
@@ -19,8 +20,8 @@ import {
 } from "./lifecycle.js";
 import { createDurableWorkflowHandler } from "../workflows/engine.js";
 import type { TriggerProvider } from "../triggers/index.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
-import type { DaemonRecord } from "../db/types.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
+import type { Database, DaemonRecord } from "../db/types.js";
 import { createLogger, serializeError } from "../logger.js";
 import { MAX_EXPLICIT_AGENT_TITLE_CHARS } from "@getpaseo/protocol/agent-title-limits";
 import { assertOneFailure, FailureLogStream } from "../test-utils/failure-logs.js";
@@ -33,7 +34,8 @@ import { createGitHubTriggerProvider } from "../triggers/github/provider.js";
 import type { GitHubCommentClient } from "../triggers/github/reply.js";
 import { IDLE_TIMEOUT_MS, turnEndFixture } from "./test-utils/turn-end-fixture.js";
 
-const DAEMON_ID = "daemon-ack-test";
+const SESSION_ID = "0b8e5f27-3d9a-4a61-9c1e-7f4a2b6d8e05";
+const DAEMON_ID = "7d0f3c2a-9a51-4c8e-8f2d-1b6a4f0e9c31";
 const AGENT_ID = "agent-ack-test";
 const EXECUTION_ID = "00000000-0000-4000-8000-000000000001";
 const PEER_ID = "00000000-0000-4000-8000-000000000002";
@@ -46,13 +48,15 @@ describe("stop interrupt recovery", () => {
     { outcome: "coalesced", status: "active", expired: false, sessionOutcome: "coalesced" },
     { outcome: "confirmed", status: "active", expired: false, sessionOutcome: [PEER_ID] },
   ] as const)("completes as $outcome and releases the claim once", async (scenario) => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     await seedStopExecution(database);
     vi.spyOn(database, "findDaemonById").mockResolvedValue({
       ...daemonRecord(),
       status: scenario.status,
     });
     const store = database.stopInterrupts;
+    // PgDatabase builds a store per read; pin one so the spies see the lifecycle's calls.
+    vi.spyOn(database, "stopInterrupts", "get").mockReturnValue(store);
     const claimOriginal = store.claim.bind(store);
     const claim = vi.spyOn(store, "claim").mockImplementation(async (id, token, generation) => {
       const acquired = await claimOriginal(id, token, generation);
@@ -100,15 +104,14 @@ describe("stop interrupt recovery", () => {
   });
 });
 
-async function seedStopExecution(database: ReturnType<typeof createMemoryDatabase>): Promise<void> {
+async function seedStopExecution(database: Database): Promise<void> {
   const input = {
     organizationId: "org-stop-test",
-    projectId: "project-stop-test",
+    ...(await seedExecutionTarget(database, "org-stop-test")),
     machineId: null,
     daemonId: DAEMON_ID,
     triggerContext: {},
     outputContext: {},
-    configurationRevisionId: "revision-stop-test",
   };
   await database.insertAgentExecution({ ...input, id: EXECUTION_ID });
   await database.insertAgentExecution({ ...input, id: PEER_ID });
@@ -152,7 +155,7 @@ describe("execution workspace title", () => {
 
 it("re-arms the idle deadline when a concurrent refresh wins over expiry", async () => {
   const organizationId = "org-deadline-rearm";
-  const database = createMemoryDatabase({ organizationIds: [organizationId] });
+  const database = await createTestDatabase({ organizationIds: [organizationId] });
   const fixture = await turnEndFixture({ database, organizationId });
   try {
     const { execution } = await fixture.dispatch();
@@ -208,13 +211,15 @@ describe("durable Hub action acknowledgement state", () => {
   it.each(["spawning", "running"] as const)(
     "recovers %s delivery and observation when reconnects overlap after creation",
     async (status) => {
-      const database = createMemoryDatabase();
+      const database = await createTestDatabase();
       const daemon = daemonRecord();
+      await enrollTestDaemon(database, "org-reconnect", daemon.id);
+      const seeded = await seedRun(database, "org-reconnect");
       const intent: LaunchMachineIntent = {
         kind: "launch_machine",
         organizationId: "org-reconnect",
-        projectId: "project-reconnect",
-        triggerRunId: "run-reconnect",
+        projectId: seeded.projectId,
+        triggerRunId: seeded.runId,
         triggerName: "reconnect",
         environmentName: "runner",
         environment: {
@@ -230,7 +235,7 @@ describe("durable Hub action acknowledgement state", () => {
         background: false,
         triggerContext: {},
         outputContext: {},
-        configurationRevisionId: "revision-reconnect",
+        configurationRevisionId: seeded.revisionId,
       };
       await database.insertAgentExecution({
         id: EXECUTION_ID,
@@ -323,18 +328,18 @@ describe("durable Hub action acknowledgement state", () => {
 
   it("logs a daemon execution recovery failure exactly once", async () => {
     const canary = "daemon-lifecycle-secret-4c09";
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const daemon = daemonRecord();
     const executionId = "00000000-0000-4000-8000-0000000000f1";
+    const target = await seedExecutionTarget(database, "organization-lifecycle-log");
     await database.insertAgentExecution({
+      ...target,
       id: executionId,
       organizationId: "organization-lifecycle-log",
-      projectId: "project-lifecycle-log",
       machineId: null,
       daemonId: daemon.id,
       triggerContext: {},
       outputContext: {},
-      configurationRevisionId: "revision-lifecycle-log",
     });
     vi.spyOn(database, "findAgentExecutionById").mockRejectedValueOnce(new Error(canary));
     const stream = new FailureLogStream();
@@ -367,18 +372,18 @@ describe("durable Hub action acknowledgement state", () => {
     { name: "never when a connected socket is replaced", presence: "connected", waitMs: 3_600_000 },
     { name: "once per outage across repeated recovery", presence: "offline", waitMs: 3_600_000 },
   ] as const)("warns on reconnect $name", async (input) => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const daemon = daemonRecord();
     const executionId = "00000000-0000-4000-8000-0000000000f2";
+    const target = await seedExecutionTarget(database, "organization-lifecycle-wait");
     await database.insertAgentExecution({
+      ...target,
       id: executionId,
       organizationId: "organization-lifecycle-wait",
-      projectId: "project-lifecycle-wait",
       machineId: null,
       daemonId: daemon.id,
       triggerContext: {},
       outputContext: {},
-      configurationRevisionId: "revision-lifecycle-wait",
     });
     const lines: string[] = [];
     const disconnectedAt = new Date("2026-01-01T00:00:00.000Z");
@@ -426,7 +431,7 @@ describe("durable Hub action acknowledgement state", () => {
   });
 
   it("defers workflow-owned terminal provider failure notification to the outbox", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     let failureHooks = 0;
     const provider: TriggerProvider = {
       name: "test",
@@ -441,12 +446,16 @@ describe("durable Hub action acknowledgement state", () => {
       connectionForDaemon: () => undefined,
       providers: [provider],
     });
+    const target = await seedExecutionTarget(database, "org-workflow-terminal");
     const run = (
       await database.createAcceptedTriggerRun({
         organizationId: "org-workflow-terminal",
-        projectId: "project-workflow-terminal",
-        configurationRevisionId: "revision-workflow-terminal",
-        providerEventReceiptId: "receipt-workflow-terminal",
+        ...target,
+        providerEventReceiptId: await manualReceipt(
+          database,
+          "org-workflow-terminal",
+          target.projectId,
+        ),
         configuredTriggerName: "terminal",
         prompt: "raw",
         inputs: {},
@@ -487,7 +496,7 @@ describe("durable Hub action acknowledgement state", () => {
 
     const engine = createDurableWorkflowHandler({
       database,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(database),
       providers: [],
       onWorkflowRunTerminal: (terminalRun) => lifecycle.notifyWorkflowRunTerminal(terminalRun),
     }).engine;
@@ -531,15 +540,15 @@ describe("durable Hub action acknowledgement state", () => {
   });
 
   it.each([
-    { description: "ordinary finish", reads: 3, records: true },
-    { description: "OpenCode finish", name: "hub_finish_execution", reads: 3, records: true },
+    { description: "ordinary finish", reads: 4, records: true },
+    { description: "OpenCode finish", name: "hub_finish_execution", reads: 4, records: true },
     { description: "continued finish", continuationKey: "continued", reads: 3, records: false },
     { description: "unrelated tool", name: "shell", reads: 2, records: false },
     { description: "unrecognised status", status: "unknown", reads: 2, records: false },
     { description: "missing call ID", missingCallId: true, reads: 2, records: false },
   ])("checks acknowledgement reads and writes for $description", async (scenario) => {
     const organizationId = "org-finish-ack";
-    const database = createMemoryDatabase({ organizationIds: [organizationId] });
+    const database = await createTestDatabase({ organizationIds: [organizationId] });
     const { continuationKey } = scenario;
     const fixture = await turnEndFixture({
       database,
@@ -594,7 +603,7 @@ describe("durable Hub action acknowledgement state", () => {
     "hub_finish_execution",
   ])("a %s call alone records the acknowledgement and completes nothing", async (name) => {
     const organizationId = "org-finish-name";
-    const database = createMemoryDatabase({ organizationIds: [organizationId] });
+    const database = await createTestDatabase({ organizationIds: [organizationId] });
     const fixture = await turnEndFixture({ database, organizationId });
     try {
       const { execution } = await fixture.dispatch();
@@ -727,9 +736,7 @@ describe("durable Hub action acknowledgement state", () => {
   });
 });
 
-async function recordDurableArchiveAcknowledgements(
-  database: Awaited<ReturnType<typeof createMemoryDatabase>>,
-): Promise<void> {
+async function recordDurableArchiveAcknowledgements(database: Database): Promise<void> {
   const observedAt = ACKNOWLEDGED_AT;
   await database.recordAgentExecutionHubAcknowledgement(EXECUTION_ID, {
     kind: "finish_execution",
@@ -745,21 +752,21 @@ async function recordDurableArchiveAcknowledgements(
 }
 
 async function acknowledgementFixture() {
-  const database = createMemoryDatabase({ now: () => new Date("2026-01-01T00:00:00.000Z") });
+  const database = await createTestDatabase();
+  const target = await seedExecutionTarget(database, "org-ack-test");
   await database.insertAgentExecution({
+    ...target,
     id: EXECUTION_ID,
     organizationId: "org-ack-test",
-    projectId: "project-ack-test",
     machineId: null,
     daemonId: DAEMON_ID,
     triggerContext: {},
     outputContext: {},
-    configurationRevisionId: "revision-ack-test",
   });
   await database.saveAgentSession({
-    id: "session",
+    id: SESSION_ID,
     organizationId: "org-ack-test",
-    projectId: "project-ack-test",
+    projectId: target.projectId,
     continuationKey: null,
     daemonId: DAEMON_ID,
     agentId: AGENT_ID,
@@ -774,7 +781,7 @@ async function acknowledgementFixture() {
       toolPolicy: { preapproved: [] },
     },
   });
-  await database.attachExecutionToSession(EXECUTION_ID, "session");
+  await database.attachExecutionToSession(EXECUTION_ID, SESSION_ID);
   await database.attachAgentToExecution(EXECUTION_ID, DAEMON_ID, AGENT_ID);
   await database.transitionAgentExecution(EXECUTION_ID, "succeeded", {
     completedByAgent: true,
@@ -788,8 +795,14 @@ async function acknowledgementFixture() {
   };
 }
 
+async function seedExecutionTarget(database: Database, organizationId: string) {
+  const target = await seedProject(database, organizationId);
+  await enrollTestDaemon(database, organizationId, DAEMON_ID);
+  return target;
+}
+
 function createLifecycle(
-  database: Awaited<ReturnType<typeof createMemoryDatabase>>,
+  database: Database,
   connection: AcknowledgementConnection,
 ): DaemonDispatchLifecycle {
   return createDaemonDispatchLifecycle({
@@ -890,7 +903,7 @@ describe("dispatch retries transient failures", () => {
   const poolTimeout = () => new Error("timeout exceeded when trying to connect");
 
   async function dispatchFixture(overrides: { deadlineClock?: ExecutionDeadlineClock } = {}) {
-    const database = createMemoryDatabase({ organizationIds: ["org-1"] });
+    const database = await createTestDatabase({ organizationIds: ["org-1"] });
     await enrollTestDaemon(database, "org-1");
     const project = await database.createProject({
       organizationId: "org-1",
@@ -906,12 +919,13 @@ describe("dispatch retries transient failures", () => {
       contentHash: "dispatch-test",
       createdByUserId: "user-1",
     });
+    await database.activateProjectConfigurationRevision(project.id, revision.id, []);
     const run = (
       await database.createAcceptedTriggerRun({
         organizationId: "org-1",
         projectId: project.id,
         configurationRevisionId: revision.id,
-        providerEventReceiptId: "receipt-dispatch",
+        providerEventReceiptId: await manualReceipt(database, "org-1", project.id),
         configuredTriggerName: "dispatch",
         prompt: "raw",
         inputs: {},

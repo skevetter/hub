@@ -13,7 +13,8 @@ import {
   hashPromptPartialContent,
   type ResolvedPromptPartials,
 } from "../config/prompt-partials.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
+import { manualReceipt, seedProject } from "../db/test-utils/seed-run.js";
 import type {
   Database,
   DurableProviderEvent,
@@ -49,7 +50,7 @@ import { createWebhookSource } from "../triggers/github/webhook.js";
 import { createFetchServer } from "../http/node-server.js";
 import { createServerShutdown } from "../server-shutdown.js";
 import { createDaemonDispatchLifecycle } from "../daemons/lifecycle.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import {
   GITHUB_BILLING_DENIAL,
   githubBillingTriggerContext,
@@ -902,9 +903,8 @@ run:
     "abandons an over-cap GitHub %s reaction once the client's single retry also fails",
     async (method) => {
       const now = new Date();
-      const database = createMemoryDatabase({
+      const database = await createTestDatabase({
         organizationIds: [TERMINAL_TEST_ORG],
-        now: () => now,
       });
       const id = await seedTerminalNotification(database, now);
       const reports = new FailureLogStream();
@@ -924,7 +924,7 @@ run:
       };
       const { engine } = createDurableWorkflowHandler({
         database,
-        entitlements: createUnlimitedEntitlementsService(),
+        entitlements: unlimitedEntitlementsFor(database),
         providers: [],
         now: () => now,
         logger: createLogger(reports),
@@ -948,7 +948,7 @@ run:
 
   it("does not repost a GitHub billing notice after recording delivery fails", async () => {
     let now = new Date("2026-08-06T12:00:00.000Z");
-    const database = createMemoryDatabase({ now: () => now });
+    const database = await createTestDatabase();
     const notices: string[] = [];
     const findIssueCommentByMarker = vi.fn(async ({ marker }: { marker: string }) => {
       for (const body of notices) if (body.includes(marker)) return 1;
@@ -976,7 +976,7 @@ run:
     });
     const { engine } = createDurableWorkflowHandler({
       database,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(database),
       providers: [],
       now: () => now,
       logger: createLogger(new FailureLogStream()),
@@ -1007,14 +1007,16 @@ run:
 
   it("retries a failed workflow terminal outbox delivery", async () => {
     const fixture = await workflowFixture({ rawConfiguration: deadlineConfiguration() });
-    let now = new Date("2026-08-06T12:00:00.000Z");
+    // Runs on real time: the database stamps wakeups and outbox rows with its own clock.
+    let skippedMs = 0;
+    const now = () => new Date(Date.now() + skippedMs);
     const delivered: string[] = [];
     let failFirst = true;
     const { handler, engine } = createDurableWorkflowHandler({
       database: fixture.database,
       entitlements: fixture.entitlements,
       providers: [providerMatch(fixture.configuration, fixture.revisionId)],
-      now: () => now,
+      now,
       leaseMs: 1_000,
       dispatchLaunchMachineIntent: async (intent) => {
         const execution = await fixture.database.findAgentExecutionByWorkflowStepRunId(
@@ -1045,9 +1047,9 @@ run:
       executionStatus: "succeeded",
       stepStatus: "succeeded",
       result: { status: "succeeded" },
-      observedAt: now,
+      observedAt: now(),
     });
-    await fixture.database.wakeWorkflowRun(run.id, now);
+    await fixture.database.wakeWorkflowRun(run.id, now());
     await engine.processAvailable();
     const secondStep = (await fixture.database.listWorkflowStepRunsForTriggerRun(run.id))[1]!;
     const second = await fixture.database.findAgentExecutionByWorkflowStepRunId(secondStep.id);
@@ -1057,12 +1059,13 @@ run:
       executionStatus: "succeeded",
       stepStatus: "succeeded",
       result: { status: "succeeded" },
-      observedAt: now,
+      observedAt: now(),
     });
-    await fixture.database.wakeWorkflowRun(run.id, now);
+    await fixture.database.wakeWorkflowRun(run.id, now());
 
     await engine.processAvailable();
-    assert.deepEqual(delivered, [run.id]);
+    // The delivery pass runs alongside the wakeups, so it may finish after this returns.
+    await vi.waitFor(() => assert.deepEqual(delivered, [run.id]));
     const failedDelivery = await fixture.database.findTriggerRunById(run.id);
     assert.equal(
       failedDelivery?.outcome === "accepted"
@@ -1071,20 +1074,18 @@ run:
       null,
     );
 
-    now = new Date("2026-08-06T12:00:01.001Z");
+    skippedMs = 1_001;
     await engine.processAvailable();
     assert.deepEqual(delivered, [run.id]);
 
-    now = new Date("2026-08-06T12:00:15.001Z");
+    skippedMs = 15_001;
     await engine.processAvailable();
-    assert.deepEqual(delivered, [run.id, run.id]);
-    const completedDelivery = await fixture.database.findTriggerRunById(run.id);
-    assert.equal(
-      completedDelivery?.outcome === "accepted"
-        ? completedDelivery.terminalNotificationDeliveredAt !== null
-        : false,
-      true,
-    );
+    await vi.waitFor(async () => {
+      assert.deepEqual(delivered, [run.id, run.id]);
+      const completed = await fixture.database.findTriggerRunById(run.id);
+      assert.ok(completed?.outcome === "accepted");
+      assert.ok(completed.terminalNotificationDeliveredAt !== null);
+    });
   });
 
   it("waits for Slack's Retry-After on a terminal notification and abandons once the attempt cap is reached", async () => {
@@ -1360,7 +1361,7 @@ run:
       fixture.providerEventReceiptId,
     );
     assert.ok(receipt);
-    setAcceptedRoutes(fixture.database, {
+    await setAcceptedRoutes(fixture.database, {
       ...receipt,
       acceptedRoutes: [
         {
@@ -2561,11 +2562,11 @@ interface Fixture {
 
 async function seedGitHubBillingFailure(database: Database, now: Date) {
   const context = githubBillingTriggerContext();
+  const target = await seedProject(database, context.organizationId);
   const { run } = await database.createAcceptedTriggerRun({
     organizationId: context.organizationId,
-    projectId: "billing-project",
-    configurationRevisionId: "billing-revision",
-    providerEventReceiptId: "billing-receipt",
+    ...target,
+    providerEventReceiptId: await manualReceipt(database, context.organizationId, target.projectId),
     configuredTriggerName: "billing",
     prompt: "raw",
     inputs: {},
@@ -2589,7 +2590,7 @@ async function workflowFixture(
     daemonId?: string;
   } = {},
 ): Promise<Fixture> {
-  const database = createMemoryDatabase({ organizationIds: ["org-1"] });
+  const database = await createTestDatabase({ organizationIds: ["org-1"] });
   // A real EntitlementsService over the SAME database the engine uses — not an auto-unlimited
   // proxy over a separate store. Metering the engine performs is therefore observable here, and
   // a per-execution regression actually fails these tests. Stamped unlimited by default; tests
@@ -2670,10 +2671,15 @@ async function workflowFixture(
   };
 }
 
-function setAcceptedRoutes(database: Database, receipt: ProviderEventReceiptRecord): void {
-  const receipts: unknown = Reflect.get(database, "providerEventReceipts");
-  if (!(receipts instanceof Map)) throw new Error("memory receipt store unavailable");
-  receipts.set(receipt.id, receipt);
+/** Fan-out to a second project, which no public write produces for a manual event. */
+async function setAcceptedRoutes(
+  database: Database,
+  receipt: ProviderEventReceiptRecord,
+): Promise<void> {
+  await testDatabaseRuntime(database).query(
+    "update provider_event_receipts set accepted_routes = $2::jsonb where id = $1",
+    [receipt.id, JSON.stringify(receipt.acceptedRoutes)],
+  );
 }
 
 function partialRuntimeConfiguration(): Record<string, unknown> {
@@ -3300,7 +3306,7 @@ async function slackTerminalDelivery(
   options: { connected?: boolean; now?: Date } = {},
 ) {
   let now = options.now ?? new Date();
-  const database = createMemoryDatabase({ organizationIds: [TERMINAL_TEST_ORG], now: () => now });
+  const database = await createTestDatabase({ organizationIds: [TERMINAL_TEST_ORG] });
   const id = await seedTerminalNotification(database, now);
   const logs = new FailureLogStream();
   let checkmarkCalls = 0;
@@ -3328,10 +3334,10 @@ async function slackTerminalDelivery(
     threadTs: "1.000001",
     messageTs: "1.000001",
   };
-  const start = () =>
+  const start = async () =>
     createDurableWorkflowHandler({
       database,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(database),
       providers: [],
       now: () => now,
       leaseMs: 1_000,
@@ -3345,7 +3351,7 @@ async function slackTerminalDelivery(
         }),
     });
   const drain = async () => {
-    const { engine } = start();
+    const { engine } = await start();
     try {
       await engine.processAvailable();
     } finally {

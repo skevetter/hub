@@ -70,6 +70,7 @@ function compileTestDaemonReferences(rawConfiguration: unknown): CompiledProject
 export async function enrollTestDaemon(
   database: Database,
   organizationId = "org_1",
+  daemonId = TEST_DAEMON_ID,
 ): Promise<void> {
   const tokenVerifier = `token-verifier-${randomUUID()}`;
   await database.issueEnrollmentToken({
@@ -81,7 +82,7 @@ export async function enrollTestDaemon(
   });
   await database.enrollDaemon({
     tokenVerifier,
-    daemonId: TEST_DAEMON_ID,
+    daemonId,
     idempotencyKey: `runner-idempotency-${organizationId}`,
     serverId: "server-1",
     daemonPublicKey: "public-key",
