@@ -1,4 +1,5 @@
 import { DataCell, DataRow, DataTable } from "../components/app/data-table.js";
+import { Duration } from "../components/app/duration.js";
 import { RelativeTime } from "../components/app/relative-time.js";
 import { PHONE_LINK } from "../components/app/phone-link.js";
 import { StateBlock } from "../components/app/state-block.js";
@@ -12,8 +13,8 @@ import type { ComponentProps } from "react";
 export const ACTIVITY_COLUMNS = [
   { header: "Status", lead: true },
   { header: "Trigger", fill: true },
-  { header: "Provider", className: "hidden sm:table-cell" },
   { header: "Source", fill: true, className: "hidden sm:table-cell" },
+  { header: "Took" },
   { header: "Received" },
 ];
 const EMPTY_ACTIVITY = { title: "No activity" };
@@ -48,7 +49,6 @@ export function TriggerActivityTable({
             </a>
             {run.repo === null ? null : <div className="text-muted-foreground">{run.repo}</div>}
           </DataCell>
-          <DataCell>{run.provider}</DataCell>
           <DataCell>
             <div className="flex items-center gap-2">
               <ProviderGlyph provider={run.provider} source={run.source} />
@@ -64,11 +64,28 @@ export function TriggerActivityTable({
               />
             </div>
           </DataCell>
+          <DataCell>
+            <RunDuration run={run} />
+          </DataCell>
           <DataCell muted>
             <RelativeTime value={run.receivedAt} />
           </DataCell>
         </DataRow>
       ))}
     </DataTable>
+  );
+}
+
+/** A running run counts up. One that ended without a recorded time says nothing. */
+function RunDuration({ run }: { run: TriggerActivityPage["activity"][number] }) {
+  const running = run.status === "running";
+  if (!running && run.completedAt === null) return <span className="text-muted-foreground">-</span>;
+  return (
+    <Duration
+      startedAt={run.startedAt}
+      completedAt={run.completedAt}
+      durationMs={null}
+      running={running}
+    />
   );
 }
