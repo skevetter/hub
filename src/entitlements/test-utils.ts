@@ -1,5 +1,5 @@
 import { createMemoryDatabase } from "../db/memory.js";
-import type { OrganizationEntitlementsRecord } from "../db/types.js";
+import type { Database, OrganizationEntitlementsRecord } from "../db/types.js";
 import { hashTemplate, UNLIMITED_TEMPLATE } from "./catalog.js";
 import { EntitlementsService } from "./service.js";
 
@@ -12,7 +12,11 @@ import { EntitlementsService } from "./service.js";
  * caller needing to know about entitlements.
  */
 export function createUnlimitedEntitlementsService(): EntitlementsService {
-  const database = createMemoryDatabase();
+  return unlimitedEntitlementsFor(createMemoryDatabase());
+}
+
+/** The same service over the test's own database, where its organizations exist. */
+export function unlimitedEntitlementsFor(database: Database): EntitlementsService {
   const autoStamping = new Proxy(database, {
     get(target, property, receiver): unknown {
       if (property !== "getOrganizationEntitlements")

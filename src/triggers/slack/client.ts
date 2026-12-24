@@ -118,7 +118,8 @@ export interface SlackBotClient {
     organizationId: string;
     teamId: string;
     channelId: string;
-    threadTs: string;
+    /** Absent posts to the channel itself. */
+    threadTs?: string | undefined;
     content: string;
   }): Promise<void>;
   addReaction(input: {
@@ -172,7 +173,7 @@ export function createSlackBotClient(options: SlackBotClientOptions): SlackBotCl
     sendMessage: (input) =>
       call(input.organizationId, input.teamId, "chat.postMessage", {
         channel: input.channelId,
-        thread_ts: input.threadTs,
+        ...(input.threadTs === undefined ? {} : { thread_ts: input.threadTs }),
         text: input.content,
       }),
     addReaction: (input) =>

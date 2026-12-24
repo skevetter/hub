@@ -224,7 +224,11 @@ it("two independent Hub workers leave queued work for the process with the daemo
   const dispatches: { worker: string; prompt: string }[] = [];
   let connected = false;
   let time = new Date();
-  const worker = (database: typeof peerDatabase, name: string, ownsConnection: () => boolean) =>
+  const worker = async (
+    database: typeof peerDatabase,
+    name: string,
+    ownsConnection: () => boolean,
+  ) =>
     new DurableWorkflowEngine({
       database,
       entitlements: createUnlimitedEntitlementsService(),
@@ -241,8 +245,8 @@ it("two independent Hub workers leave queued work for the process with the daemo
         return { execution: await database.findAgentExecutionById(execution!.id) };
       },
     });
-  const first = worker(fixture.database, "without-connection", () => false);
-  const second = worker(peerDatabase, "connection-owner", () => connected);
+  const first = await worker(fixture.database, "without-connection", () => false);
+  const second = await worker(peerDatabase, "connection-owner", () => connected);
   try {
     await fixture.store.save({ yaml: scheduleYaml, userId: null });
     time = await fixture.due();

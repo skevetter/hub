@@ -1,3 +1,4 @@
+import { escapeSlack } from "../../alerts/send.js";
 import type { AuthServer } from "../../auth/server.js";
 import {
   CONNECTION_ATTEMPT_LIFETIME_MINUTES,
@@ -15,7 +16,7 @@ import {
 } from "../../connections/shared.js";
 import { DatabaseUnavailableError } from "../../db/errors.js";
 import type { BindSlackConnectionInput, Database, SlackConnectionRecord } from "../../db/types.js";
-import { reportFailure } from "../../failures/index.js";
+import { reportFailure, UpstreamFailure } from "../../failures/index.js";
 import { createSlackBotClient, type SlackBotClient } from "../../triggers/slack/client.js";
 import { createSlackTriggerProvider } from "../../triggers/slack/provider.js";
 import { organizationBillingUrl } from "../../triggers/failure-notice.js";
@@ -25,6 +26,7 @@ import { outputContextProvider, replyOutputTool } from "../../execution-capabili
 import { createSlackEventSource } from "../../triggers/slack/source/index.js";
 import type { SlackSocketSourceOptions } from "../../triggers/slack/source/internal/socket.js";
 import type {
+  ProviderAlertSender,
   ProviderConnectionRegistration,
   ProviderRegistration,
   ProviderRequestCredential,
@@ -216,6 +218,7 @@ function configuredSlackRegistration(input: {
       events.request === undefined ? [] : [{ name: "slack.events", handle: events.request }],
     attachment: { provider: "slack", resolve: createSlackAttachmentResolver(bot) },
     requestCredential: slackRequestCredential(database),
+    alertSender: slackAlertSender(database, bot),
     slackDelivery: configuration.transport === "socket" ? events : undefined,
   };
 }
@@ -263,6 +266,26 @@ function slackSocketOptions(
   options: Pick<CreateSlackRegistrationOptions, "socket">,
 ): Pick<Parameters<typeof createSlackEventSource>[0], "socket"> {
   return options.socket === undefined ? {} : { socket: options.socket };
+}
+
+function slackAlertSender(database: Database, bot: SlackBotClient): ProviderAlertSender {
+  return {
+    async send({ organizationId, connectionId, channelId, text }) {
+      const usage = await database.organizationConnectionUsage(organizationId);
+      const connection = usage.slack.find(
+        (candidate) => candidate.organizationId === organizationId && candidate.id === connectionId,
+      );
+      if (connection === undefined) {
+        throw new UpstreamFailure("That Slack connection is no longer there", "validation");
+      }
+      await bot.sendMessage({
+        organizationId,
+        teamId: connection.teamId,
+        channelId,
+        content: escapeSlack(text),
+      });
+    },
+  };
 }
 
 async function findSlackBindingForOrganization(

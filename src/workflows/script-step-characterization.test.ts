@@ -5,7 +5,8 @@ import {
   type ScriptRunInput,
   type ScriptStepRunner,
 } from "../daemons/terminals/script.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { manualReceipt, seedProject } from "../db/test-utils/seed-run.js";
 import { scriptTerminalName } from "./script-output.js";
 import {
   MAX_EVENT_JSON_BYTES,
@@ -16,8 +17,9 @@ import {
 } from "./script-step.js";
 
 const now = new Date("2026-01-01T00:00:00Z");
+const RUN_ID = "3c6e2b1a-8f4d-4a7e-b5c9-0d1e2f3a4b5c";
 const wakeup = {
-  triggerRunId: "run",
+  triggerRunId: RUN_ID,
   availableAt: now,
   leaseExpiresAt: null,
   leasedBeforeClaim: false,
@@ -25,18 +27,18 @@ const wakeup = {
 };
 
 async function fixture(triggerContext: unknown = { provider: "manual", event: { name: "demo" } }) {
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase();
+  const target = await seedProject(database, "org_1");
   const { run } = await database.createAcceptedTriggerRun({
-    id: "run",
     organizationId: "org_1",
-    projectId: "project",
-    configurationRevisionId: "revision",
-    providerEventReceiptId: "receipt",
+    ...target,
+    id: RUN_ID,
+    providerEventReceiptId: await manualReceipt(database, "org_1", target.projectId),
     configuredTriggerName: "demo",
     prompt: "",
     inputs: {},
     triggerContext,
-    outputContext: null,
+    outputContext: {},
     deadlineAt: new Date(now.getTime() + 2_000),
     stepIds: ["script"],
     createdAt: now,
@@ -86,7 +88,7 @@ describe("script step runtime characterization", () => {
   it("fails an unavailable runner without using the wakeup", async () => {
     const { launch, options, failures } = await fixture();
     expect(await new ScriptStepRuntime(options).start(launch, wakeup)).toBe(undefined);
-    expect(failures).toEqual([["run", SCRIPT_RUNNER_UNAVAILABLE_REASON, "script"]]);
+    expect(failures).toEqual([[RUN_ID, SCRIPT_RUNNER_UNAVAILABLE_REASON, "script"]]);
   });
 
   it("defers a disconnected start and orphan recovery with the claimed lease", async () => {
@@ -108,8 +110,8 @@ describe("script step runtime characterization", () => {
       retryAt: new Date(now.getTime() + 30_000),
     };
     expect(releases).toEqual([
-      ["run", null, deferral],
-      ["run", null, deferral],
+      [RUN_ID, null, deferral],
+      [RUN_ID, null, deferral],
     ]);
   });
 
@@ -120,7 +122,7 @@ describe("script step runtime characterization", () => {
     });
     const runtime = new ScriptStepRuntime(options);
     expect(await runtime.start(launch, wakeup)).toBe(undefined);
-    expect(failures).toEqual([["run", "trigger_context_materializer_unavailable", "script"]]);
+    expect(failures).toEqual([[RUN_ID, "trigger_context_materializer_unavailable", "script"]]);
   });
 
   it("rejects event JSON beyond the byte limit", async () => {
@@ -134,7 +136,7 @@ describe("script step runtime characterization", () => {
     expect(await new ScriptStepRuntime(options).start(launch, wakeup)).toBe(undefined);
     expect(failures).toEqual([
       [
-        "run",
+        RUN_ID,
         `The event data is larger than ${MAX_EVENT_JSON_BYTES} bytes, which is too large to pass to a script.`,
         "script",
       ],

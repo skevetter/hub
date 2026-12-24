@@ -5,8 +5,8 @@ import { z } from "zod";
 import { deriveAgentExecutionCompletionToken } from "../agent-executions/completion-token.js";
 import { compiledConfigurationHash, parseCompiledHubConfig } from "../config/compiler.js";
 import { DaemonAgents } from "../daemons/agents/index.js";
-import { ProjectConfigurationStore } from "../configuration/store.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { manualReceipt } from "../db/test-utils/seed-run.js";
 import type {
   AcceptedTriggerRunRecord,
   Database,
@@ -17,7 +17,7 @@ import {
   type DaemonDispatchLifecycle,
 } from "../daemons/lifecycle.js";
 import type { DaemonConnection } from "../daemons/protocol.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import {
   createActiveProjectConfiguration,
   TEST_DAEMON_ID,
@@ -169,7 +169,7 @@ describe("workflow-owned provider reactions", () => {
       onAgentExecutionFailed,
     };
     const lifecycle = createDaemonDispatchLifecycle({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       connectionForDaemon: () => undefined,
       providers: [provider],
     });
@@ -230,8 +230,9 @@ describe("workflow-owned provider reactions", () => {
 function createDiscordReactionFixture() {
   const bot = new RecordingDiscordBot();
   const provider = createDiscordTriggerProvider({
-    configurationStoreForProject: () =>
-      new ProjectConfigurationStore(createMemoryDatabase(), "unused"),
+    configurationStoreForProject: () => {
+      throw new Error("not used");
+    },
     bot,
   });
   return {
@@ -265,8 +266,9 @@ function createDiscordReactionFixture() {
 function createSlackReactionFixture() {
   const client = new RecordingSlackClient();
   const provider = createSlackTriggerProvider({
-    configurationStoreForProject: () =>
-      new ProjectConfigurationStore(createMemoryDatabase(), "unused"),
+    configurationStoreForProject: () => {
+      throw new Error("not used");
+    },
     botUserIdForWorkspace: async () => "bot-1",
     client,
   });
@@ -300,8 +302,9 @@ function createSlackReactionFixture() {
 function createGitHubReactionFixture() {
   const reactions = new RecordingGitHubReactions();
   const provider = createGitHubTriggerProvider({
-    configurationStoreForProject: () =>
-      new ProjectConfigurationStore(createMemoryDatabase(), "unused"),
+    configurationStoreForProject: () => {
+      throw new Error("not used");
+    },
     reactions,
   });
   return {
@@ -312,7 +315,7 @@ function createGitHubReactionFixture() {
       event: {},
       reactionSubject: { kind: "issue_comment" as const, commentId: 123 },
     },
-    outputContext: undefined,
+    outputContext: {},
     visible: () => visibleGitHubReactions(reactions),
     calls: () => ({
       created: reactions.created.map((reaction) => reaction.content),
@@ -348,7 +351,7 @@ async function runTwoStepWorkflow<
 ) {
   let now = new Date();
   const organizationId = `org-reactions-${randomUUID()}`;
-  const database = createMemoryDatabase({ organizationIds: [organizationId], now: () => now });
+  const database = await createTestDatabase({ organizationIds: [organizationId] });
   const tokenVerifier = `verifier-${randomUUID()}`;
   await database.issueEnrollmentToken({
     id: randomUUID(),
@@ -410,12 +413,12 @@ async function runTwoStepWorkflow<
   );
   const revisionId =
     options.shared === true ? await enableSharedContinuation(database, revision) : revision.id;
-  const createRun = () =>
+  const createRun = async () =>
     database.createAcceptedTriggerRun({
       organizationId,
       projectId: project.id,
       configurationRevisionId: revisionId,
-      providerEventReceiptId: randomUUID(),
+      providerEventReceiptId: await manualReceipt(database, organizationId, project.id),
       configuredTriggerName: "multi",
       prompt: "run",
       inputs: {},
@@ -475,10 +478,10 @@ async function runTwoStepWorkflow<
       completionTokenSecret: "reaction-secret",
     });
   const lifecycle = createLifecycle();
-  const createEngine = () =>
+  const createEngine = async () =>
     createDurableWorkflowHandler({
       database,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(database),
       providers: [input.provider],
       now: () => now,
       leaseMs: 1_000,
@@ -489,7 +492,7 @@ async function runTwoStepWorkflow<
       onWorkflowRunStarted: (started) => lifecycle.notifyWorkflowRunStarted(started),
       onWorkflowRunTerminal: (terminal) => lifecycle.notifyWorkflowRunTerminal(terminal),
     }).engine;
-  const engine = createEngine();
+  const engine = await createEngine();
 
   async function settleScenario(): Promise<void> {
     if (options.retry !== undefined) {
@@ -784,8 +787,11 @@ async function exerciseParallelRecovery({
   const competitor = createLifecycle();
   const reachedClaim = Promise.withResolvers<void>();
   const resumeClaim = Promise.withResolvers<void>();
-  const claim = database.stopInterrupts.claim.bind(database.stopInterrupts);
-  const claims = vi.spyOn(database.stopInterrupts, "claim").mockImplementation(async (...args) => {
+  const store = database.stopInterrupts;
+  // PgDatabase builds a store per read; pin one so the spy sees both lifecycles' claims.
+  const pinned = vi.spyOn(database, "stopInterrupts", "get").mockReturnValue(store);
+  const claim = store.claim.bind(store);
+  const claims = vi.spyOn(store, "claim").mockImplementation(async (...args) => {
     if (claims.mock.calls.length === 2) {
       reachedClaim.resolve();
       await resumeClaim.promise;
@@ -803,6 +809,7 @@ async function exerciseParallelRecovery({
   await second;
   await competitor.stop();
   claims.mockRestore();
+  pinned.mockRestore();
   assert.deepEqual(controls, ["interrupt"]);
   if (loseAck) {
     assert.deepEqual(await database.findPendingHubActions(TEST_DAEMON_ID), []);
@@ -955,7 +962,9 @@ async function completeStep(
 }
 
 async function waitFor<T>(read: () => Promise<T | undefined>): Promise<T> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+  // Every read is a real query, so bound the wait by time and not by event loop turns.
+  const giveUpAt = performance.now() + 5_000;
+  while (performance.now() < giveUpAt) {
     const value = await read();
     if (value !== undefined) return value;
     await new Promise<void>((resolve) => setImmediate(resolve));

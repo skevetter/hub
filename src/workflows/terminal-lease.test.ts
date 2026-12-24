@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import {
   seedTerminalNotification,
   TERMINAL_LEASE_MS,
@@ -20,7 +20,7 @@ type FixtureOptions = Pick<DurableWorkflowEngineOptions, "terminalNotificationHo
 
 async function fixture({ reconcile = false, ...options }: FixtureOptions = {}) {
   const now = () => new Date();
-  const database = createMemoryDatabase({ organizationIds: [TERMINAL_TEST_ORG], now });
+  const database = await createTestDatabase({ organizationIds: [TERMINAL_TEST_ORG] });
   const runId = await seedTerminalNotification(database, now());
   const logger = {
     error: vi.fn<(record: unknown, message?: unknown) => void>(),
@@ -42,6 +42,8 @@ async function fixture({ reconcile = false, ...options }: FixtureOptions = {}) {
     ...(reconcile ? { timelineReconciler: createReconciler(database) } : {}),
   });
   return {
+    // PGlite keeps a timer of its own; a leaked lease timer would show up on top of it.
+    idleTimers: vi.getTimerCount(),
     engine,
     handler,
     logger,
@@ -55,7 +57,7 @@ async function fixture({ reconcile = false, ...options }: FixtureOptions = {}) {
   };
 }
 
-function createReconciler(database: ReturnType<typeof createMemoryDatabase>) {
+function createReconciler(database: Awaited<ReturnType<typeof createTestDatabase>>) {
   const options = {
     bus: new RunTimelineBus(),
     scrub: createTimelineScrubber(),
@@ -108,7 +110,7 @@ describe("terminal notification lease", () => {
     expect(await work.claim()).toBeUndefined();
     work.handler.resolve();
     await vi.advanceTimersByTimeAsync(0);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(work.idleTimers);
     expect(work.mark).toHaveBeenCalledExactlyOnceWith(work.runId, 1, new Date(), null);
     expect(await work.readRun()).toMatchObject({ terminalNotificationDeliveredAt: new Date() });
     expect(work.onWorkflowRunTerminal).toHaveBeenCalledTimes(1);
@@ -133,7 +135,7 @@ describe("terminal notification lease", () => {
     work.handler.resolve();
     await vi.advanceTimersByTimeAsync(0);
     expect(work.mark).toHaveBeenCalledTimes(1);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(work.idleTimers);
     await work.engine.stop();
   });
 
@@ -148,7 +150,7 @@ describe("terminal notification lease", () => {
     work.handler.resolve();
     await vi.advanceTimersByTimeAsync(0);
     expect(work.mark).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(work.idleTimers);
     await work.engine.stop();
   });
 
@@ -165,7 +167,7 @@ describe("terminal notification lease", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(work.mark).not.toHaveBeenCalled();
     expectReport(work, "workflow.notification.terminal.lease_lost");
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(work.idleTimers);
     await work.engine.stop();
   });
 
@@ -176,7 +178,7 @@ describe("terminal notification lease", () => {
     expect(await work.claim()).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
     expectReport(work, "workflow.notification.terminal.hold_cap");
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(work.idleTimers);
     if (replay) {
       expect(await work.claim()).toMatchObject({
         id: work.runId,
@@ -199,7 +201,7 @@ describe("terminal notification lease", () => {
     await start(work);
     await vi.advanceTimersByTimeAsync(HOLD_CAP_MS);
     expectReport(work, "workflow.notification.terminal.hold_cap");
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(work.idleTimers);
     renewal.resolve(true);
     work.handler.resolve();
     await vi.advanceTimersByTimeAsync(0);
@@ -213,7 +215,7 @@ describe("terminal notification lease", () => {
     await start(work);
     await vi.advanceTimersByTimeAsync(10_000);
     const stopping = work.engine.stop();
-    expect(vi.getTimerCount()).toBe(1);
+    expect(vi.getTimerCount()).toBe(work.idleTimers + 1);
     await vi.advanceTimersByTimeAsync(TERMINAL_LEASE_MS - 1);
     expect(await work.claim()).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
@@ -223,7 +225,7 @@ describe("terminal notification lease", () => {
     work.handler.resolve();
     await stopping;
     await vi.advanceTimersByTimeAsync(0);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(work.idleTimers);
   });
 
   it("retries a thrown renewal and still marks the successful handler result", async () => {
@@ -237,7 +239,7 @@ describe("terminal notification lease", () => {
     work.handler.resolve();
     await vi.advanceTimersByTimeAsync(0);
     expect(work.mark).toHaveBeenCalledTimes(1);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(work.idleTimers);
     await work.engine.stop();
   });
 
@@ -255,7 +257,7 @@ describe("terminal notification lease", () => {
     expect(await work.readRun()).toMatchObject({ terminalNotificationDeliveredAt: new Date() });
     expect(await work.claim()).toBeUndefined();
     expect(work.onWorkflowRunTerminal).toHaveBeenCalledTimes(1);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(work.idleTimers);
     await work.engine.stop();
   });
 
@@ -279,7 +281,7 @@ describe("terminal notification lease", () => {
     expect(work.onWorkflowRunTerminal).toHaveBeenCalledTimes(1);
     expect(work.mark).toHaveBeenCalledExactlyOnceWith(work.runId, 1, new Date(), null);
     expect(await work.claim()).toBeUndefined();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(work.idleTimers);
     await work.engine.stop();
   });
 
@@ -290,7 +292,7 @@ describe("terminal notification lease", () => {
     await vi.advanceTimersByTimeAsync(0);
     expectReport(work, "workflow.notification.terminal.deliver");
     expect(work.mark).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(work.idleTimers);
     await work.engine.stop();
   });
 });
