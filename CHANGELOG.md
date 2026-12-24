@@ -8,6 +8,7 @@
 
 ### Added
 
+- The Daemons page starts with how many machines are connected and how many need a check, and lists each daemon as a ruled row led by its state instead of a boxed card.
 - A Slack-triggered agent's context says where the mention was posted and lists the files sent with it, under `slack.trigger_message`.
 - Slack shows the eyes reaction as soon as a run is accepted.
 - A run page leads with how long the run has taken over its state, and shows its facts beside the prompt and result on a wide screen.

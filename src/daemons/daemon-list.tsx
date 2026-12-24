@@ -9,11 +9,12 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { Card } from "../components/app/card.js";
 import { CopyField } from "../components/app/copy-field.js";
 import { DeviceCard } from "../components/app/device-card.js";
 import { EmptyState } from "../components/app/empty-state.js";
+import { Figure, Figures } from "../components/app/figure.js";
 import { NewTabHint } from "../components/app/new-tab-hint.js";
+import { Section } from "../components/app/section.js";
 import type { SummaryRow } from "../components/app/summary-panel.js";
 import { Button } from "../components/ui/button.js";
 import { deviceStatus, type DeviceProfileName } from "./device-details.js";
@@ -62,7 +63,11 @@ export function DaemonResults({
     );
 
   return (
-    <ul role="list" aria-label="Daemons" className="grid min-w-0 gap-3">
+    <ul
+      role="list"
+      aria-label="Daemons"
+      className="grid min-w-0 divide-y divide-border border-t-2 border-foreground"
+    >
       {children}
     </ul>
   );
@@ -89,14 +94,40 @@ function ConnectDaemonHint() {
 /** The way to add a machine stays on the page after the first one has connected. */
 export function ConnectAnotherDaemon() {
   return (
-    <Card
+    <Section
       title="Connect another daemon"
       description="Run this on the machine you want to add, then approve it in the browser."
     >
       <div className="grid max-w-sm gap-3">
         <ConnectDaemonHint />
       </div>
-    </Card>
+    </Section>
+  );
+}
+
+/** What the page is opened for: how many machines are up, and how many need a person. */
+export function DaemonFigures({ daemons }: { daemons: readonly BrowserDaemon[] }) {
+  const active = daemons.filter(({ status }) => status === "active");
+  if (active.length === 0) return null;
+  const offline = active.filter(({ presence }) => presence === "offline").length;
+  const connected = active.length - offline;
+  const cannotRun = active.filter(
+    ({ presence, permissions }) => presence === "connected" && !permissions.includes("hub.execute"),
+  ).length;
+  const toCheck = offline + cannotRun;
+  const problems = [
+    offline > 0 ? `${String(offline)} offline` : null,
+    cannotRun > 0 ? `${String(cannotRun)} connected but cannot run agents` : null,
+  ].filter((problem) => problem !== null);
+  return (
+    <Figures label="Daemon summary">
+      <Figure value={String(connected)} unit="connected">
+        {`Of ${String(active.length)} enrolled.`}
+      </Figure>
+      <Figure value={String(toCheck)} unit="to check" tone={toCheck > 0 ? "attention" : undefined}>
+        {toCheck === 0 ? "All daemons ready." : `${problems.join(", ")}.`}
+      </Figure>
+    </Figures>
   );
 }
 
