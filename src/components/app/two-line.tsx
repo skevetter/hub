@@ -16,6 +16,7 @@ export function TwoLine({
   mono = false,
   path = false,
   heading = false,
+  prose = false,
 }: {
   primary: ReactNode;
   secondary?: ReactNode;
@@ -28,6 +29,8 @@ export function TwoLine({
   path?: boolean;
   /** Give a card a heading and let its identity wrap on a narrow screen. */
   heading?: boolean;
+  /** The secondary line is a sentence the reader needs whole, so it wraps. */
+  prose?: boolean;
 }) {
   const { Frame, Primary, overflow } = lineElements(heading);
   return (
@@ -45,26 +48,44 @@ export function TwoLine({
         {primary}
       </Primary>
       {secondary === undefined ? null : (
-        <span
-          className={cn(
-            // In a filling table cell the primary line sets the record's width and the secondary
-            // line takes whatever that leaves: a model under a name, a path under a daemon, a
-            // connection under an event. Otherwise one long path would claim the width a
-            // neighbouring column needs for the fact a reader is scanning for.
-            overflow,
-            "text-xs text-muted-foreground in-data-[slot=fill-cell]:w-0 in-data-[slot=fill-cell]:min-w-full",
-            monoClass(mono, path),
-            path && "text-left",
-          )}
-          title={titleOf(secondary)}
-          // Right-to-left puts the overflow, and the ellipsis, at the start of the line; the
-          // isolate inside keeps the path itself reading left to right.
-          {...(path ? { dir: "rtl" } : {})}
-        >
-          {path ? <bdi dir="ltr">{secondary}</bdi> : secondary}
-        </span>
+        <SecondaryLine mono={mono} path={path} wrap={prose ? "text-pretty" : overflow}>
+          {secondary}
+        </SecondaryLine>
       )}
     </Frame>
+  );
+}
+
+function SecondaryLine({
+  children,
+  mono,
+  path,
+  wrap,
+}: {
+  children: ReactNode;
+  mono: boolean;
+  path: boolean;
+  wrap: string;
+}) {
+  return (
+    <span
+      className={cn(
+        // In a filling table cell the primary line sets the record's width and the secondary
+        // line takes whatever that leaves: a model under a name, a path under a daemon, a
+        // connection under an event. Otherwise one long path would claim the width a
+        // neighbouring column needs for the fact a reader is scanning for.
+        wrap,
+        "text-xs text-muted-foreground in-data-[slot=fill-cell]:w-0 in-data-[slot=fill-cell]:min-w-full",
+        monoClass(mono, path),
+        path && "text-left",
+      )}
+      title={wrap === "text-pretty" ? undefined : titleOf(children)}
+      // Right-to-left puts the overflow, and the ellipsis, at the start of the line; the
+      // isolate inside keeps the path itself reading left to right.
+      {...(path ? { dir: "rtl" } : {})}
+    >
+      {path ? <bdi dir="ltr">{children}</bdi> : children}
+    </span>
   );
 }
 
