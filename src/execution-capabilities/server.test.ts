@@ -17,7 +17,9 @@ import { describe, it, vi } from "vitest";
 import { z } from "zod";
 import { hashAgentExecutionCompletionToken } from "../agent-executions/completion-token.js";
 import type { JsonValue } from "../config/compiler.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { seedRun } from "../db/test-utils/seed-run.js";
+import { enrollTestDaemon, TEST_DAEMON_ID } from "../test-utils/project-configuration.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import { createFetchServer } from "../http/node-server.js";
 import { registerResponseLifecycle, takeResponseLifecycle } from "../http/response-lifecycle.js";
@@ -778,7 +780,8 @@ describe("execution capability MCP boundary", () => {
 
     assert.equal(ToolResultSchema.parse((await reply()).result).isError, undefined);
     assert.equal(fixture.outbound[0]?.openInPaseoUrl, undefined);
-    await fixture.database.attachAgentToExecution(fixture.executionId, randomUUID(), "agent");
+    await enrollTestDaemon(fixture.database, "org-1");
+    await fixture.database.attachAgentToExecution(fixture.executionId, TEST_DAEMON_ID, "agent");
     assert.equal(ToolResultSchema.parse((await reply()).result).isError, undefined);
     assert.equal(
       fixture.outbound[1]?.openInPaseoUrl,
@@ -875,21 +878,25 @@ async function capabilityFixture({
   additionalCapabilities?: readonly OutputCapability[];
   finishCalls?: FinishCallRegistry;
 } = {}) {
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase();
+  const seeded = await seedRun(database, "org-1");
   const executionId = randomUUID();
   const token = "token";
   const intent = {
     ...launchIntent(maxReplies, outputSchema, autoArchive, requiredOutputTypes),
+    projectId: seeded.projectId,
+    triggerRunId: seeded.runId,
+    configurationRevisionId: seeded.revisionId,
     ...intentOverrides,
   };
   await database.insertAgentExecution({
     id: executionId,
     organizationId: "org-1",
-    projectId: "project-1",
+    projectId: seeded.projectId,
     machineId: null,
     triggerContext: { provider: "slack" },
     outputContext: slackOutputContext,
-    configurationRevisionId: randomUUID(),
+    configurationRevisionId: seeded.revisionId,
     completionTokenHash: hashAgentExecutionCompletionToken(token),
     launchIntent: intent,
   });
