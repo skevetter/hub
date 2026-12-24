@@ -321,3 +321,38 @@ describe("tools that read a document with steps", () => {
     expect(steps[0] !== undefined && isScriptStep(steps[0])).toBe(true);
   });
 });
+
+describe("per-step MCP servers", () => {
+  const WITH_SERVERS = `${SHORTHAND}  mcp_servers:
+    tracker:
+      type: http
+      url: https://mcp.linear.app/mcp
+      allow_tools: [list_issues]
+`;
+
+  it("compiles them onto the agent step and keeps them through the stored contract", () => {
+    const compiled = compileTriggerDocument(WITH_SERVERS);
+    const step = compiled.events[0]?.steps[0];
+    expect(step !== undefined && isAgentStep(step) && step.mcpServers).toEqual({
+      tracker: {
+        type: "http",
+        url: "https://mcp.linear.app/mcp",
+        allow_tools: ["list_issues"],
+      },
+    });
+  });
+
+  it("names the field when a server is refused", () => {
+    const pasted = WITH_SERVERS.replace(
+      "      allow_tools",
+      "      headers: { Authorization: Bearer pasted }\n      allow_tools",
+    );
+    expect(() => compileTriggerDocument(pasted)).toThrow(/looks like a credential/u);
+  });
+
+  it("are refused on a script", () => {
+    expect(() =>
+      compileTriggerDocument(MIXED.replace("    max_runtime: 15m\n", "$&    mcp_servers: {}\n")),
+    ).toThrow(/mcp_servers does not apply to a script/u);
+  });
+});

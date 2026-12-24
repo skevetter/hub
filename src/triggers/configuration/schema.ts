@@ -13,6 +13,7 @@ import {
   replyMessageError,
 } from "./events.js";
 import { AuthoredGitHubAuthoritySchema } from "../../config/github-authority.js";
+import { McpServersSchema } from "../../config/mcp-servers.js";
 import { DEFAULT_REQUEST_MAX_RUNTIME, HttpRequestSchema } from "../../config/request-step.js";
 
 type JsonPrimitive = string | number | boolean | null;
@@ -141,6 +142,8 @@ export const TriggerAgentRunSchema = z
     startup_timeout: z.string().min(1).optional(),
     env: z.record(z.string().min(1), z.string()).optional(),
     github: AuthoredGitHubAuthoritySchema.optional(),
+    /** Other MCP servers the agent is launched with, beside Hub's own tools. */
+    mcp_servers: McpServersSchema.optional(),
     output: z
       .object({ schema: z.record(z.string(), z.unknown()) })
       .strict()
@@ -235,6 +238,7 @@ const SCRIPT_REJECTED_OPTIONS: Readonly<Record<string, string>> = {
   outputs: "outputs does not apply to a script. Hub records the exit code and the output tail.",
   github:
     "github does not apply to a script. Hub mints no token for it; the script runs as the daemon's user.",
+  mcp_servers: "mcp_servers does not apply to a script. It starts no agent.",
   env: "env does not apply to a script. It inherits the daemon's environment and reads the event from HUB_EVENT_JSON. Set other variables inside the script.",
   idle_timeout: "idle_timeout does not apply to a script. Use max_runtime.",
   startup_timeout: "startup_timeout does not apply to a script. Use max_runtime.",
