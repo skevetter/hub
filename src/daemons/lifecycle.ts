@@ -2696,7 +2696,7 @@ async function buildCreateAgentOptions(
       ? {}
       : { providerOptions: structuredClone(intent.agent.options) }),
     cwd: intent.environment.cwd,
-    env: buildAgentEnv(intent, materializedEnv),
+    env: { ...materializedEnv },
     mcpServers: {
       hub: buildExecutionCapabilityMcpServer(hubExecutionEnv),
     },
@@ -2735,18 +2735,6 @@ export function executionWorkspaceTitle(
   const title =
     authored.length > 0 ? authored : `Hub · ${intent.triggerName} · ${executionId.slice(0, 8)}`;
   return title.slice(0, MAX_EXPLICIT_AGENT_TITLE_CHARS).trim();
-}
-
-function buildAgentEnv(
-  intent: LaunchMachineIntent,
-  materializedEnv: Readonly<Record<string, string>>,
-): Record<string, string> {
-  return {
-    ...materializedEnv,
-    PASEO_AGENT_PROVIDER: intent.agent.provider,
-    ...(intent.agent.mode === undefined ? {} : { PASEO_AGENT_MODE: intent.agent.mode }),
-    PASEO_HUB_CONFIG_JSON: JSON.stringify(intent.hubConfig),
-  };
 }
 
 function optionalDeliveryId(triggerContext: unknown): { deliveryId?: string } {

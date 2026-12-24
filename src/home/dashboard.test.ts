@@ -702,7 +702,6 @@ async function recordExecution(
         background: false,
         triggerContext: {},
         outputContext: {},
-        hubConfig: {},
       }),
     },
   });

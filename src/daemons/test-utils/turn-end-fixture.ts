@@ -329,7 +329,6 @@ function launchIntent(
     triggerContext: options.triggerContext ?? {},
     outputContext: options.outputContext ?? {},
     configurationRevisionId: revision.id,
-    hubConfig: {},
   };
 }
 

@@ -1686,7 +1686,7 @@ function buildAgentLaunchIntent(
   environment: StepEnvironment,
   agent: StepAgent,
 ) {
-  const { run, triggerName, step, executionId, context, trigger, configuration } = options;
+  const { run, triggerName, step, executionId, context, trigger } = options;
   return buildLaunchMachineIntent({
     organizationId: run.organizationId,
     projectId: run.projectId,
@@ -1725,7 +1725,6 @@ function buildAgentLaunchIntent(
     triggerContext: run.triggerContext,
     outputContext: run.outputContext,
     configurationRevisionId: run.configurationRevisionId,
-    hubConfig: configuration,
   });
 }
 

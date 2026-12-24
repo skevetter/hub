@@ -33,7 +33,6 @@ const intent: LaunchMachineIntent = {
   triggerContext: {},
   outputContext: {},
   configurationRevisionId: "revision",
-  hubConfig: {},
 };
 
 const agent: AgentSnapshot = { id: "agent", workspaceId: "workspace", status: "idle" };

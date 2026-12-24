@@ -231,7 +231,6 @@ describe("durable Hub action acknowledgement state", () => {
         triggerContext: {},
         outputContext: {},
         configurationRevisionId: "revision-reconnect",
-        hubConfig: {},
       };
       await database.insertAgentExecution({
         id: EXECUTION_ID,
@@ -941,7 +940,6 @@ describe("dispatch retries transient failures", () => {
       triggerContext: {},
       outputContext: {},
       configurationRevisionId: revision.id,
-      hubConfig: {},
     };
     const calls = { creates: [] as string[], sends: [] as string[] };
     const agent = { id: AGENT_ID, workspaceId: "workspace-dispatch", status: "idle" as const };
