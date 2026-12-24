@@ -110,7 +110,7 @@ export function migrateLegacyBundle(input: {
 function serializeLegacyTrigger(snapshot: SelfContainedLegacyTrigger): string {
   return dump(
     { name: snapshot.trigger.name, legacy_multistep: snapshot },
-    { noRefs: true, lineWidth: -1, sortKeys: false },
+    { noRefs: true, lineWidth: -1 },
   );
 }
 
@@ -429,7 +429,7 @@ export function serializeTriggerDocument(trigger: TriggerDocument): string {
   const exported = { ...trigger };
   if (exported.progress_message !== true) delete exported.progress_message;
   if (exported.reply_message !== true) delete exported.reply_message;
-  return dump(exported, { noRefs: true, lineWidth: -1, sortKeys: false });
+  return dump(exported, { noRefs: true, lineWidth: -1 });
 }
 
 function internalEventName(name: string, index: number, named: number): string {

@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { load } from "js-yaml";
+import { loadYaml } from "../yaml.js";
 import { compileHubConfig } from "../compiler.js";
 import type { ConfigStrategy, ResolvedHubConfig } from "../resolver.js";
 import { ConfigInvalid, ConfigNotFound, ConfigRefUnsupported } from "../resolver.js";
@@ -14,7 +14,7 @@ export function createLocalConfigStrategy(): ConfigStrategy {
 
       try {
         const rawConfig = await readFile(ref.path, "utf8");
-        const parsed = load(rawConfig);
+        const parsed = loadYaml(rawConfig);
         const config = compileHubConfig(parsed);
 
         return {
