@@ -9,6 +9,7 @@
 
 ### Added
 
+- `PASEO_HUB_ORIGIN_SECRET` makes Hub refuse requests that did not come through your proxy, and malformed server function requests now get a plain 400 or 413.
 - The Activity list shows how long each run took, counting up while it runs, in place of the Provider column.
 - The Connections page counts connections and the ones that need attention, and lists each provider as a ruled row led by its state instead of a boxed card.
 - Replies an agent sends to Slack, Discord, GitHub or Linear end with an "Open in Paseo" link to its session. It opens a signed-in page in Hub that hands off to the Paseo app. Needs an HTTPS public URL.

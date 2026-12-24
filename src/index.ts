@@ -455,8 +455,10 @@ async function initializeDatabaseRuntime(
 function loadRuntimeConfig(): RuntimeConfig {
   const trustedClientIpHeader = process.env["PASEO_HUB_TRUSTED_CLIENT_IP_HEADER"];
   if (trustedClientIpHeader !== undefined) validateHeaderName(trustedClientIpHeader);
+  const originSecret = nonEmptyEnvironment(process.env["PASEO_HUB_ORIGIN_SECRET"]);
   return {
     bind: process.env["PASEO_HUB_BIND"] ?? "0.0.0.0",
+    ...(originSecret === undefined ? {} : { originSecret }),
     ...(trustedClientIpHeader === undefined ? {} : { trustedClientIpHeader }),
     authPolicy: readInstanceAuthPolicy(process.env),
   };
@@ -506,6 +508,7 @@ async function main(): Promise<void> {
     ...(config.trustedClientIpHeader === undefined
       ? {}
       : { trustedClientIpHeader: config.trustedClientIpHeader }),
+    ...(config.originSecret === undefined ? {} : { originSecret: config.originSecret }),
     ...(canonicalRequestOrigin === undefined ? {} : { canonicalRequestOrigin }),
     handleUpgrade: (request, socket, head) => {
       void handleDaemonUpgradeRequest({
