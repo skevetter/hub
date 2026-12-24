@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, it, vi } from "vitest";
-import { ConnectAnotherDaemon, DaemonDevice, DaemonResults } from "./daemon-list.js";
+import { ConnectAnotherDaemon, DaemonDevice, DaemonFigures, DaemonResults } from "./daemon-list.js";
 import type { BrowserDaemon } from "./functions.js";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -30,6 +30,9 @@ const profiles = { names: [{ id: "one", name: "Review" }], message: null };
 const offline: BrowserDaemon = { ...daemon, presence: "offline" };
 const revoked: BrowserDaemon = { ...daemon, status: "revoked" };
 const connectedOnly: BrowserDaemon = { ...daemon, permissions: [] };
+
+const fleet = [daemon, offline, connectedOnly, revoked];
+const onlyRevoked = [revoked];
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -121,4 +124,13 @@ it("offers to clear filters when no daemons match", () => {
   assert.match(markup, /No daemons match/u);
   assert.match(markup, /<button[^>]*>Clear filters<\/button>/u);
   assert.doesNotMatch(markup, /No daemons connected/u);
+});
+
+it("counts connected daemons and the ones that need a check, leaving revoked ones out", () => {
+  const markup = renderToStaticMarkup(<DaemonFigures daemons={fleet} />);
+  assert.match(markup, />2<\/span><span[^>]*>connected</u);
+  assert.match(markup, />2<\/span><span[^>]*>to check</u);
+  assert.match(markup, /1 offline, 1 connected but cannot run agents/u);
+  assert.match(markup, /Of 3 enrolled/u);
+  assert.equal(renderToStaticMarkup(<DaemonFigures daemons={onlyRevoked} />), "");
 });
