@@ -67,6 +67,10 @@ vi.mock("./read-runs.js", () => ({
   TriggerReadRuns: () => null,
   triggerReadRunsKey: () => [],
 }));
+vi.mock("./delete-trigger.js", () => ({
+  useDeleteTrigger: () => ({ failure: null }),
+  DeleteTriggerButton: () => null,
+}));
 vi.mock("./read-steps.js", () => ({ TriggerReadSteps: () => null }));
 vi.mock("./read-invocation.js", () => ({ TriggerInvocation: () => null }));
 vi.mock("./configuration/describe.js", () => ({
