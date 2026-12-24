@@ -1,3 +1,4 @@
+import type { Database } from "../db/types.js";
 import { agentStep, parseCompiledHubConfig } from "../config/compiler.js";
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
@@ -5,7 +6,7 @@ import {
   hashPromptPartialContent,
   type PromptPartialReadResult,
 } from "../config/prompt-partials.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import {
   createActiveProjectConfiguration,
   enrollTestDaemon,
@@ -50,9 +51,35 @@ function bundle(partial = "Safety instructions") {
   };
 }
 
+const CONNECTION_ID = "2f1d8e4b-6c9a-4d3f-8b27-7e5a3c9d1b22";
+const githubConnection = {
+  id: CONNECTION_ID,
+  organizationId: "org_1",
+  slug: "acme",
+  installationId: 42,
+  accountId: "1",
+  accountLogin: "acme",
+  accountType: "Organization" as const,
+  status: "active" as const,
+  providerApplicationId: null,
+};
+
+const githubRepository = {
+  id: "repository",
+  organizationId: "org_1",
+  connectionId: CONNECTION_ID,
+  repositoryId: 9001,
+  fullName: "acme/repo",
+  defaultBranch: "main",
+};
+
 describe("exact-commit GitHub configuration bundle sync", () => {
   it("discovers, compiles, and stores the complete bundle at one commit", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase({
+      organizationIds: ["org_1"],
+      githubConnections: [githubConnection],
+      githubRepositories: [githubRepository],
+    });
     const { project } = await createActiveProjectConfiguration(database, INITIAL);
     await enrollTestDaemon(database);
     const client = new GitHubBundleFake({ sha: bundle() });
@@ -79,7 +106,11 @@ describe("exact-commit GitHub configuration bundle sync", () => {
   });
 
   it("preserves the active revision when a later bundle is invalid", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase({
+      organizationIds: ["org_1"],
+      githubConnections: [githubConnection],
+      githubRepositories: [githubRepository],
+    });
     const { project, revision: initial } = await createActiveProjectConfiguration(
       database,
       INITIAL,
@@ -105,7 +136,11 @@ describe("exact-commit GitHub configuration bundle sync", () => {
   });
 
   it("creates a distinct deterministic revision when only partial content changes", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase({
+      organizationIds: ["org_1"],
+      githubConnections: [githubConnection],
+      githubRepositories: [githubRepository],
+    });
     const { project } = await createActiveProjectConfiguration(database, INITIAL);
     await enrollTestDaemon(database);
     const client = new GitHubBundleFake({ one: bundle("First"), two: bundle("Second") });
@@ -119,7 +154,11 @@ describe("exact-commit GitHub configuration bundle sync", () => {
   });
 
   it("rejects a symlink entry without reading through it", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase({
+      organizationIds: ["org_1"],
+      githubConnections: [githubConnection],
+      githubRepositories: [githubRepository],
+    });
     const { project, revision } = await createActiveProjectConfiguration(database, INITIAL);
     await enrollTestDaemon(database);
     const client = new GitHubBundleFake(
@@ -135,11 +174,15 @@ describe("exact-commit GitHub configuration bundle sync", () => {
   });
 
   it("records listing failures and superseded push commits without moving the pointer", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase({
+      organizationIds: ["org_1"],
+      githubConnections: [githubConnection],
+      githubRepositories: [githubRepository],
+    });
     const { project, revision } = await createActiveProjectConfiguration(database, INITIAL);
     await database.setProjectGitHubConfigurationSource({
       projectId: project.id,
-      githubConnectionId: "github-connection-1",
+      githubConnectionId: CONNECTION_ID,
       githubRepositoryId: 9001,
       githubRepositoryFullName: "acme/repo",
       githubDefaultBranch: "main",
@@ -157,7 +200,7 @@ describe("exact-commit GitHub configuration bundle sync", () => {
         id: "repository-1",
         organizationId: project.organizationId,
         projectId: project.id,
-        connectionId: "github-connection-1",
+        connectionId: CONNECTION_ID,
         installationId: 42,
         repositoryId: 9001,
         fullName: "acme/repo",
@@ -214,7 +257,7 @@ class GitHubBundleFake implements GitHubConfigurationProvider {
 }
 
 function sync(
-  database: ReturnType<typeof createMemoryDatabase>,
+  database: Database,
   client: GitHubConfigurationProvider,
   projectId: string,
   commitSha: string,
@@ -223,7 +266,7 @@ function sync(
     database,
     client,
     projectId,
-    githubConnectionId: "github-connection-1",
+    githubConnectionId: CONNECTION_ID,
     githubRepositoryId: 9001,
     githubRepositoryFullName: "acme/repo",
     githubDefaultBranch: "main",

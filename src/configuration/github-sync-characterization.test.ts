@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { Database } from "../db/types.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 import {
@@ -8,6 +8,8 @@ import {
   type GitHubConfigurationProvider,
 } from "./github-sync.js";
 import { ProjectConfigurationStore } from "./store.js";
+
+const CONNECTION_ID = "3a2e9f5c-7d0b-4e41-9c36-8f6b4d0e2c33";
 
 const hub = ".paseo/hub.yml";
 const workflow = ".paseo/workflows/a.yml";
@@ -37,7 +39,7 @@ function configurationTarget(projectId: string, organizationId = "org") {
     id: "target",
     organizationId,
     projectId,
-    connectionId: "connection",
+    connectionId: CONNECTION_ID,
     installationId: 3,
     repositoryId: 5,
     fullName: "owner/repo",
@@ -46,10 +48,10 @@ function configurationTarget(projectId: string, organizationId = "org") {
   };
 }
 
-function databaseFixture() {
+async function databaseFixture() {
   const attempts: unknown[] = [];
   const revisions: unknown[] = [];
-  const database = Object.assign(createMemoryDatabase(), {
+  const database = Object.assign(await createTestDatabase(), {
     findGitHubConfigurationTarget: async () => configurationTarget("project"),
     recordConfigurationSyncAttempt: async (attempt) => {
       attempts.push(attempt);
@@ -68,7 +70,7 @@ function projectInput(database: Database, client: GitHubConfigurationProvider) {
     database,
     client,
     projectId: "project",
-    githubConnectionId: "connection",
+    githubConnectionId: CONNECTION_ID,
     githubRepositoryId: 5,
     githubRepositoryFullName: "owner/repo",
     githubDefaultBranch: "main",
@@ -90,7 +92,7 @@ async function rejection(operation: Promise<unknown>) {
 
 describe("GitHub configuration sync characterization", () => {
   it("records a superseded branch head with the expected commit and does not list files", async () => {
-    const { database, attempts } = databaseFixture();
+    const { database, attempts } = await databaseFixture();
     const calls: unknown[] = [];
     const input = projectInput(database, provider([], calls));
     expect(
@@ -99,7 +101,7 @@ describe("GitHub configuration sync characterization", () => {
     expect(attempts).toEqual([
       {
         projectId: "project",
-        githubConnectionId: "connection",
+        githubConnectionId: CONNECTION_ID,
         githubRepositoryId: 5,
         webhookDeliveryId: null,
         commitSha: "expected",
@@ -111,14 +113,14 @@ describe("GitHub configuration sync characterization", () => {
   });
 
   it("checks for missing resource before checking kinds", async () => {
-    const { database, attempts, revisions } = databaseFixture();
+    const { database, attempts, revisions } = await databaseFixture();
     const calls: unknown[] = [];
     const input = projectInput(database, provider([{ path: workflow, kind: "symlink" }], calls));
     expect(await rejection(synchronizeGitHubProjectConfiguration(input))).toBe("attempt sentinel");
     expect(attempts).toEqual([
       {
         projectId: "project",
-        githubConnectionId: "connection",
+        githubConnectionId: CONNECTION_ID,
         githubRepositoryId: 5,
         webhookDeliveryId: null,
         commitSha: "expected",
@@ -133,7 +135,7 @@ describe("GitHub configuration sync characterization", () => {
   });
 
   it("captures invalid kinds before reading and compiles after reading a complete bundle", async () => {
-    const { database, attempts, revisions } = databaseFixture();
+    const { database, attempts, revisions } = await databaseFixture();
     const calls: unknown[] = [];
     const link = projectInput(database, provider([{ path: hub, kind: "symlink" }], calls));
     const file = projectInput(database, provider([{ path: hub, kind: "file" }], calls));
@@ -169,7 +171,22 @@ describe("GitHub default branch activation", () => {
   it.each(["default store", "supplied store"] as const)(
     "activates the exact revision using the %s",
     async (selection) => {
-      const database = createMemoryDatabase();
+      const database = await createTestDatabase({
+        organizationIds: ["org_1"],
+        githubConnections: [
+          {
+            id: CONNECTION_ID,
+            organizationId: "org_1",
+            slug: "owner",
+            installationId: 3,
+            accountId: "1",
+            accountLogin: "owner",
+            accountType: "Organization",
+            status: "active",
+            providerApplicationId: null,
+          },
+        ],
+      });
       const project = await database.createProject({
         organizationId: "org_1",
         name: "Test",
