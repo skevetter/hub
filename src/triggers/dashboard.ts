@@ -856,6 +856,11 @@ function activityPageCursors(
   };
 }
 
+/** Only an accepted run records when it ended. */
+function completionTime(run: ProjectActivityRunListRecord["run"]): string | null {
+  return "completedAt" in run ? (run.completedAt?.toISOString() ?? null) : null;
+}
+
 function activityRow(
   trigger: OrganizationTriggerRecord,
   { run, receipt, webhookActor }: ProjectActivityRunListRecord,
@@ -871,6 +876,8 @@ function activityRow(
       payloadExpiredAt: run.payloadExpiredAt?.toISOString() ?? null,
       status: run.status,
       receivedAt: receipt.receivedAt.toISOString(),
+      startedAt: run.createdAt.toISOString(),
+      completedAt: completionTime(run),
     },
     run.payloadExpiredAt == null &&
       receipt.payloadExpiryState == null &&
