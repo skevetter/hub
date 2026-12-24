@@ -24,7 +24,11 @@ import { createSlackReplyExecutor } from "../../triggers/slack/reply.js";
 import { outputContextProvider, replyOutputTool } from "../../execution-capabilities/outputs.js";
 import { createSlackEventSource } from "../../triggers/slack/source/index.js";
 import type { SlackSocketSourceOptions } from "../../triggers/slack/source/internal/socket.js";
-import type { ProviderConnectionRegistration, ProviderRegistration } from "../registration.js";
+import type {
+  ProviderConnectionRegistration,
+  ProviderRegistration,
+  ProviderRequestCredential,
+} from "../registration.js";
 import {
   createSlackConnectionClient,
   hasRequiredSlackScopes,
@@ -211,7 +215,23 @@ function configuredSlackRegistration(input: {
     requests:
       events.request === undefined ? [] : [{ name: "slack.events", handle: events.request }],
     attachment: { provider: "slack", resolve: createSlackAttachmentResolver(bot) },
+    requestCredential: slackRequestCredential(database),
     slackDelivery: configuration.transport === "socket" ? events : undefined,
+  };
+}
+
+/** The workspace's bot token, for Slack's own API. */
+function slackRequestCredential(database: Database): ProviderRequestCredential {
+  return {
+    hosts: ["slack.com"],
+    async issue(organizationId, slug) {
+      const usage = await database.organizationConnectionUsage(organizationId);
+      const connection = usage.slack.find(
+        (candidate) => candidate.organizationId === organizationId && candidate.slug === slug,
+      );
+      if (connection === undefined) throw new Error(`slack connection is unavailable: ${slug}`);
+      return { token: connection.botAccessToken };
+    },
   };
 }
 

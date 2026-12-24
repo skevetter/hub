@@ -12,6 +12,7 @@ import type {
   ProviderConnectionRegistration,
   ProviderIntegrationRegistration,
   ProviderRegistration,
+  ProviderRequestCredential,
   TriggerProviderFactory,
 } from "../registration.js";
 import {
@@ -195,6 +196,7 @@ function assembleGitHubRegistration(
           ),
         }),
     integration: createGitHubIntegration(database, appAuth, configuration),
+    requestCredential: githubRequestCredential(database, appAuth),
     triggerProviders: [triggerProvider],
     sources: [
       {
@@ -338,6 +340,27 @@ function createGitHubProgress(
     },
     ...(input.fetch === undefined ? {} : { fetch: input.fetch }),
   });
+}
+
+/** An installation token minted for one request and revoked after it. */
+function githubRequestCredential(
+  database: Database,
+  appAuth: GitHubAuth,
+): ProviderRequestCredential {
+  return {
+    hosts: ["api.github.com", "uploads.github.com"],
+    async issue(organizationId, slug) {
+      const usage = await database.organizationConnectionUsage(organizationId);
+      const connection = usage.github.find(
+        (candidate) => candidate.organizationId === organizationId && candidate.slug === slug,
+      );
+      if (connection === undefined || connection.status !== "active") {
+        throw new Error(`github connection is unavailable: ${slug}`);
+      }
+      const { token } = await appAuth.mintInstallationToken(connection.installationId);
+      return { token, release: () => appAuth.revokeInstallationToken(token) };
+    },
+  };
 }
 
 function createGitHubIntegration(

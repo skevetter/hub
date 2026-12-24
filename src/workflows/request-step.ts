@@ -10,7 +10,11 @@ import type {
 import type { RunTimeline } from "../run-timeline/index.js";
 import type { ExpressionContext } from "./expression.js";
 import type { OutboundResponse, SendRequest } from "./http-request.js";
-import { resolveRequestHeaders, type RequestCredentials } from "./request-credentials.js";
+import {
+  resolveRequestHeaders,
+  type RequestCredentials,
+  type ResolvedHeaders,
+} from "./request-credentials.js";
 import { renderRequest, type RenderedRequest } from "./request-render.js";
 import { REQUEST_INTERRUPTED_REASON } from "./request-step-reasons.js";
 
@@ -193,21 +197,14 @@ export class RequestStepRuntime {
       const resolved = await resolveRequestHeaders({
         credentials: this.options.credentials,
         projectId: run.projectId,
-        host: rendered.url.host,
+        target: { method: step.request.method, url: rendered.url, body: rendered.body },
         headers: step.request.headers ?? {},
       });
       try {
-        const declaresType = Object.keys(resolved.headers).some(
-          (name) => name.toLowerCase() === "content-type",
-        );
         const response = await this.options.send({
           method: step.request.method,
           url: rendered.url,
-          headers:
-            rendered.contentType === undefined || declaresType
-              ? resolved.headers
-              : { ...resolved.headers, "content-type": rendered.contentType },
-          body: rendered.body,
+          ...outboundContent(rendered, resolved),
           signal: AbortSignal.any([stopped, deadline]),
         });
         return responseOutcome(response, resolved.secrets);
@@ -243,6 +240,24 @@ export class RequestStepRuntime {
       { policy: FINISH_BACKOFF, ...this.options.retry },
     );
   }
+}
+
+/** A body a connection's provider checked goes out as the JSON it was checked as. */
+function outboundContent(rendered: RenderedRequest, resolved: ResolvedHeaders) {
+  const { jsonBody } = resolved;
+  const entries = Object.entries(resolved.headers);
+  const contentType =
+    jsonBody === undefined ? rendered.contentType : "application/json; charset=utf-8";
+  const declared =
+    jsonBody === undefined && entries.some(([name]) => name.toLowerCase() === "content-type");
+  const headers =
+    contentType === undefined || declared
+      ? resolved.headers
+      : {
+          ...Object.fromEntries(entries.filter(([name]) => name.toLowerCase() !== "content-type")),
+          "content-type": contentType,
+        };
+  return { headers, body: jsonBody ?? rendered.body };
 }
 
 function responseOutcome(response: OutboundResponse, secrets: readonly string[]): Outcome {

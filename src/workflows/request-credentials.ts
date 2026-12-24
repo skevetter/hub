@@ -2,42 +2,66 @@ import {
   parseConnectionTemplate,
   resolveConnectionTemplate,
 } from "../config/connection-template.js";
-import type { ConnectionResolver } from "../config/connections.js";
 
-export interface RequestCredentials {
-  connectionsForProject: (projectId: string) => ConnectionResolver;
-  /** Ends a token minted for one request. */
-  revoke?: ((token: string) => Promise<void>) | undefined;
+/** The request a connection's token is about to be put on. */
+export interface RequestTarget {
+  method: string;
+  url: URL;
+  body: string | undefined;
 }
 
-/** The only hosts each provider's token is ever sent to. */
-const PROVIDER_HOSTS: Readonly<Record<string, readonly string[]>> = {
-  github: ["api.github.com", "uploads.github.com"],
-};
+export interface RequestToken {
+  token: string;
+  /** A JSON body to send in place of the rendered one, when the provider had to check it. */
+  jsonBody?: string | undefined;
+  /** Ends a token minted for this one request. */
+  release?: (() => Promise<void>) | undefined;
+}
+
+export interface RequestCredentials {
+  /** Refuses, by throwing, any target the connection's token may not be sent to. */
+  token: (
+    projectId: string,
+    slug: string,
+    value: string,
+    target: RequestTarget,
+  ) => Promise<RequestToken>;
+}
 
 export interface ResolvedHeaders {
   headers: Record<string, string>;
+  jsonBody: string | undefined;
   /** Values to remove from anything the request brings back. */
   secrets: readonly string[];
   release: () => Promise<void>;
 }
 
-/**
- * Fills the connection references in the headers. A connection's token goes only to its own
- * provider, so a trigger cannot send it anywhere else. A value from a provider with no listed
- * host is refused.
- */
+/** Fills the connection references in the headers for one request. */
 export async function resolveRequestHeaders(input: {
   credentials: RequestCredentials | undefined;
   projectId: string;
-  host: string;
+  target: RequestTarget;
   headers: Readonly<Record<string, string>>;
 }): Promise<ResolvedHeaders> {
-  const { credentials, projectId, host } = input;
+  const { credentials, projectId } = input;
+  const issued = new Map<string, Promise<RequestToken>>();
   const secrets: string[] = [];
+  const releases: (() => Promise<void>)[] = [];
+  let { body } = input.target;
+  let jsonBody: string | undefined;
   const release = async () => {
-    const revoke = credentials?.revoke;
-    if (revoke !== undefined) await Promise.all(secrets.map((secret) => revoke(secret)));
+    await Promise.all(releases.map((end) => end()));
+  };
+  const issue = async (slug: string, value: string) => {
+    if (credentials === undefined) throw new Error("this Hub cannot resolve connections");
+    const result = await credentials.token(projectId, slug, value, { ...input.target, body });
+    secrets.push(result.token);
+    if (result.release !== undefined) releases.push(result.release);
+    if (result.jsonBody !== undefined) {
+      body = result.jsonBody;
+      jsonBody = result.jsonBody;
+    }
+    return result;
   };
   try {
     const headers: Record<string, string> = {};
@@ -46,30 +70,19 @@ export async function resolveRequestHeaders(input: {
         headers[name] = template;
         continue;
       }
-      if (credentials === undefined) throw new Error("this Hub cannot resolve connections");
-      const resolver = credentials.connectionsForProject(projectId);
       headers[name] = await resolveConnectionTemplate(
         template,
         async (slug, value) => {
-          let provider: string | undefined;
-          const secret = await resolver(slug, value, {
-            registerToken: (lease) => {
-              provider = lease.provider;
-            },
-          });
-          secrets.push(secret);
-          if (provider === undefined || !PROVIDER_HOSTS[provider]?.includes(host)) {
-            throw new Error(
-              `connection ${slug} cannot be used with ${host}: a connection's token is only sent to its own service`,
-            );
-          }
-          return secret;
+          const key = `${slug}.${value}`;
+          const pending = issued.get(key) ?? issue(slug, value);
+          issued.set(key, pending);
+          return (await pending).token;
         },
         {},
         `request header ${name}`,
       );
     }
-    return { headers, secrets, release };
+    return { headers, jsonBody, secrets, release };
   } catch (error) {
     await release();
     throw error;

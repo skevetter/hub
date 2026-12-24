@@ -28,6 +28,7 @@ import {
   type DiscordConnectionClient,
   type DiscordGuildIdentity,
 } from "./client.js";
+import { discordRequestCredential } from "./request-credential.js";
 
 export interface DiscordRegistrationConfiguration {
   botToken: string;
@@ -108,6 +109,18 @@ export function createDiscordRegistration(
       },
     ],
     requests: [],
+    ...discordTokenUses(options, database, configuration.botToken),
+  };
+}
+
+/** What the bot token is used for besides replying: request steps and attachment downloads. */
+function discordTokenUses(
+  options: CreateDiscordRegistrationOptions,
+  database: Database,
+  botToken: string,
+): Pick<ProviderRegistration, "requestCredential" | "attachment"> {
+  return {
+    requestCredential: discordRequestCredential({ database, botToken, fetch: options.fetch }),
     attachment: {
       provider: "discord",
       resolve: createDiscordAttachmentResolver(
