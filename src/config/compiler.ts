@@ -40,6 +40,7 @@ import {
 import { REVIEW_STATES } from "../triggers/github/review-states.js";
 import { WORKFLOW_CONCLUSIONS } from "../triggers/github/workflow-conclusions.js";
 import { validateConnectionTemplate } from "./connection-template.js";
+import { McpServersSchema, validateMcpServers, type AuthoredMcpServers } from "./mcp-servers.js";
 import {
   HttpRequestSchema,
   MAX_REQUEST_RUNTIME_MS,
@@ -212,6 +213,7 @@ const AgentStepSchema = z
     prompt: z.array(PromptBlockSchema).min(1),
     env: z.record(z.string().min(1), z.string()).optional(),
     github: AuthoredGitHubAuthoritySchema.optional(),
+    mcp_servers: McpServersSchema.optional(),
     if: z.string().min(1).optional(),
     output: z.object({ schema: JsonSchemaSchema }).strict().optional(),
     allow_outputs: z.array(AllowOutputSchema).optional(),
@@ -356,6 +358,7 @@ export interface CompiledAgentStep {
   prompt: readonly CompiledPromptBlock[];
   env?: Readonly<Record<string, string>> | undefined;
   github?: CompiledGitHubAuthority | undefined;
+  mcpServers?: AuthoredMcpServers | undefined;
   condition?: Expression | undefined;
   output?: { schema: JsonValue } | undefined;
   allowOutputs: readonly { type: string; max?: number | undefined; required: boolean }[];
@@ -556,6 +559,7 @@ const CompiledAgentStepSchema = z
     prompt: z.array(CompiledPromptBlockSchema).min(1),
     env: z.record(z.string(), z.string()).optional(),
     github: CompiledGitHubAuthoritySchema.optional(),
+    mcpServers: McpServersSchema.optional(),
     condition: z.custom<Expression>(isExpression).optional(),
     output: z.object({ schema: CompiledJsonSchemaSchema }).strict().optional(),
     allowOutputs: z.array(
@@ -899,6 +903,7 @@ function compileAgentStep(
     }),
   );
   const { env, github } = compileAgentEnvironment(trigger, step);
+  const mcpServers = compileMcpServers(step, stepPath);
   const agent = compileAt([...stepPath, "agent"], () =>
     compileAgentSelection(trigger.name, step.id, step.agent, namedAgents),
   );
@@ -923,6 +928,7 @@ function compileAgentStep(
     prompt: compilePromptBlocks(trigger.name, step.id, step.prompt, resolvedPromptPartials),
     ...(env === undefined ? {} : { env }),
     ...(github === undefined ? {} : { github }),
+    ...(mcpServers === undefined ? {} : { mcpServers }),
     ...(condition === undefined ? {} : { condition }),
     ...(outputDeclaration === undefined ? {} : { output: outputDeclaration }),
     ...compileAgentOutputOptions(step),
@@ -957,6 +963,15 @@ function compileAgentEnvironment(trigger: AuthoredTrigger, step: AuthoredAgentSt
       : compileGitHubAuthority(step.github, `trigger ${trigger.name} step ${step.id} github`);
   validateStepEnvironmentContract(trigger, step.id, { env, github });
   return { env, github };
+}
+
+function compileMcpServers(step: AuthoredAgentStep, stepPath: readonly string[]) {
+  const servers = step.mcp_servers;
+  if (servers === undefined) return undefined;
+  compileAt([...stepPath, "mcp_servers"], () => {
+    validateMcpServers(servers, `step ${step.id} mcp_servers`);
+  });
+  return structuredClone(servers);
 }
 
 function compileAgentOutputOptions(step: AuthoredAgentStep) {
@@ -1717,6 +1732,8 @@ function validateCompiledSteps(
 
 function validateCompiledAgentStep(trigger: CompiledTrigger, step: CompiledAgentStep): void {
   validateStepEnvironmentContract(trigger, step.id, step);
+  if (step.mcpServers !== undefined)
+    validateMcpServers(step.mcpServers, `step ${step.id} mcp_servers`);
   if (step.idleTimeoutMs > step.maxRuntimeMs) {
     throw new Error(`step ${step.id} idle_timeout must not exceed max_runtime`);
   }

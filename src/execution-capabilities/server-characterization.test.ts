@@ -1,9 +1,11 @@
+import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import { describe, expect, it } from "vitest";
 import {
   deriveAgentExecutionCompletionToken,
   hashAgentExecutionCompletionToken,
 } from "../agent-executions/completion-token.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { seedRun } from "../db/test-utils/seed-run.js";
 import type { AgentExecutionRecord, Database } from "../db/types.js";
 import { runWithFailureTracking } from "../failures/index.js";
 import { takeResponseLifecycle } from "../http/response-lifecycle.js";
@@ -61,46 +63,58 @@ interface Probe {
 }
 
 async function fixtureExecution(probe: Probe): Promise<AgentExecutionRecord> {
-  const execution = await createMemoryDatabase().insertAgentExecution({
-    id: executionId,
+  const launchIntent: LaunchMachineIntent = {
+    kind: "launch_machine",
     organizationId: "org",
     projectId: "project",
-    machineId: null,
     configurationRevisionId: executionId,
+    triggerRunId: sessionId,
+    triggerName: "test",
+    environmentName: "test",
+    environment: { kind: "daemon", daemonId: "daemon", authoredSlug: "test", cwd: "/test" },
+    prompt: "test",
+    agent: { provider: "codex" },
+    allowOutputs: [{ type: "test.reply", max: 2, required: probe.required ?? false }],
+    autoArchive: false,
+    background: false,
+    triggerContext: {},
+    outputContext: {},
+    ...(probe.structured ? { outputSchema: { type: "object", additionalProperties: false } } : {}),
+  };
+  const database = await createTestDatabase();
+  const seeded = await seedRun(database, "org");
+  const execution = await database.insertAgentExecution({
+    id: executionId,
+    organizationId: "org",
+    projectId: seeded.projectId,
+    machineId: null,
+    configurationRevisionId: seeded.revisionId,
     completionTokenHash: hashAgentExecutionCompletionToken(token),
     triggerContext: {},
     outputContext: { destination: "test" },
     launchIntent: {
-      kind: "launch_machine",
-      organizationId: "org",
-      projectId: "project",
-      configurationRevisionId: executionId,
-      triggerRunId: sessionId,
-      triggerName: "test",
-      environmentName: "test",
-      environment: { kind: "daemon", daemonId: "daemon", authoredSlug: "test", cwd: "/test" },
-      prompt: "test",
-      agent: { provider: "codex" },
-      allowOutputs: [{ type: "test.reply", max: 2, required: probe.required ?? false }],
-      autoArchive: false,
-      background: false,
-      triggerContext: {},
-      outputContext: {},
-      ...(probe.structured
-        ? { outputSchema: { type: "object", additionalProperties: false } }
-        : {}),
+      ...launchIntent,
+      projectId: seeded.projectId,
+      configurationRevisionId: seeded.revisionId,
+      triggerRunId: seeded.runId,
     },
+  });
+  // The probes compare traces by fixed ids, so put those back on the stored record.
+  Object.assign(execution, {
+    projectId: "project",
+    configurationRevisionId: executionId,
+    launchIntent,
   });
   execution.status = probe.status ?? "running";
   execution.agentSessionId = probe.attached === false ? null : sessionId;
   return execution;
 }
 
-function fixtureDatabase(
+async function fixtureDatabase(
   probe: Probe,
   execution: AgentExecutionRecord,
   trace: unknown[],
-): Database {
+): Promise<Database> {
   const plainTool = { ...replyOutputTool, name: "plain", inputSchema: { type: "object" } } as const;
   const session = {
     id: sessionId,
@@ -117,7 +131,7 @@ function fixtureDatabase(
     tools: probe.plainSessionToolOnly ? [plainTool] : [replyOutputTool, plainTool],
   } satisfies NonNullable<Awaited<ReturnType<Database["findAgentSession"]>>>;
   let reads = 0;
-  return Object.assign(createMemoryDatabase(), {
+  return Object.assign(await createTestDatabase(), {
     async findAgentSession(id: string) {
       trace.push(["session", id]);
       return probe.missing ? undefined : session;
@@ -154,13 +168,13 @@ function fixtureDatabase(
   } satisfies Partial<Database>);
 }
 
-function fixtureServer(
+async function fixtureServer(
   probe: Probe,
   execution: AgentExecutionRecord,
   trace: unknown[],
   factory: typeof createExecutionCapabilityServer,
 ) {
-  const database = fixtureDatabase(probe, execution, trace);
+  const database = await fixtureDatabase(probe, execution, trace);
   const finishCalls = new FinishCallRegistry();
   const outputs = new OutputExecutorRegistry();
   const completionToken = { completionTokenSecret: secret };
@@ -230,7 +244,7 @@ export async function runCapabilityProbe(
 ) {
   const trace: unknown[] = [];
   const execution = await fixtureExecution(probe);
-  const { server, finishCalls } = fixtureServer(probe, execution, trace, factory);
+  const { server, finishCalls } = await fixtureServer(probe, execution, trace, factory);
   const routeId = probeRouteId(probe);
   const request = requestFor(probe, routeId);
   const log = (record: unknown, message?: unknown) => {

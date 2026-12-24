@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, it, vi } from "vitest";
+import { expect, afterAll, afterEach, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { DaemonDispatchFailure } from "./index.js";
 import { DaemonDispatchLifecycle } from "./lifecycle.js";
 import { DaemonResponseLostError } from "./protocol.js";
@@ -203,6 +203,40 @@ describe("daemon enrollment and execution", () => {
         url: `${hub.originUrl()}/agent-executions/${result.execution.id}/mcp`,
         headers: { Authorization: "Bearer <private>" },
       },
+    });
+  });
+
+  it("launches a step's MCP servers beside Hub's and preapproves only the named tools", async () => {
+    await hub.connectDaemon();
+    const servers = [
+      "        mcp_servers:",
+      "          docs:",
+      "            type: http",
+      "            url: https://docs.example.test/mcp",
+      "            allow_tools: [search]",
+      "          files:",
+      "            type: stdio",
+      "            command: serve-files",
+      "",
+    ].join("\n");
+    await hub.installConfiguration({
+      yaml: hub
+        .manualConfigurationYaml()
+        .replace("        agent:\n", () => `${servers}        agent:\n`),
+    });
+    await hub.runManual({ actor: "alice", trigger: "deploy" });
+
+    const agent = await hub.waitForCreatedAgentLaunch();
+    expect(agent.mcpServers).toMatchObject({
+      docs: { type: "http", url: "https://docs.example.test/mcp" },
+      files: { type: "stdio", command: "serve-files" },
+      hub: { type: "http" },
+    });
+    expect(agent.toolPolicy).toEqual({
+      preapproved: [
+        { kind: "mcp", server: "hub", tool: "finish_execution" },
+        { kind: "mcp", server: "docs", tool: "search" },
+      ],
     });
   });
 

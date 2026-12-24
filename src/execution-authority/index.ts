@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Logger } from "pino";
 import { TOKEN_REVOKE_WATCHDOG_MS } from "../auth/revocation-budget.js";
 import type { CompiledGitHubAuthority } from "../config/github-authority.js";
+import type { McpSecretTemplate } from "../config/mcp-servers.js";
 import {
   parseConnectionTemplate,
   resolveConnectionTemplate,
@@ -46,8 +47,19 @@ export interface ExecutionAuthorityMaterialization {
 export interface MaterializedExecutionAuthority {
   env: Record<string, string>;
 }
+export interface ExecutionSecretMaterialization {
+  executionId: string;
+  projectId: string;
+  triggerContext: unknown;
+  secrets: readonly McpSecretTemplate[];
+}
 export interface ExecutionAuthority {
   materialize(input: ExecutionAuthorityMaterialization): Promise<MaterializedExecutionAuthority>;
+  /**
+   * Fills connection references without storing what they resolve to; only the token leases are
+   * kept, so they are revoked with the execution. Returns one value for each template, in order.
+   */
+  resolveSecrets(input: ExecutionSecretMaterialization): Promise<string[]>;
   canResume(input: ExecutionAuthorityMaterialization): Promise<boolean>;
   recover(): Promise<void>;
   onExecutionTerminal(executionId: string): Promise<void>;
@@ -102,6 +114,7 @@ export function createExecutionAuthority(
   };
   return {
     materialize: (input) => materialize(authority, input),
+    resolveSecrets: (input) => resolveSecrets(authority, input),
     canResume: (input) => canResume(authority, input),
     recover: () => recover(authority),
     onExecutionTerminal: (executionId) => onExecutionTerminal(authority, executionId),
@@ -174,9 +187,88 @@ async function materialize(
   }
 }
 
+/** The only hosts each provider's token is sent to in an MCP server header. */
+const MCP_PROVIDER_HOSTS: Readonly<Record<string, readonly string[]>> = {
+  github: ["api.githubcopilot.com"],
+};
+
+async function resolveSecrets(
+  authority: AuthorityState,
+  input: ExecutionSecretMaterialization,
+): Promise<string[]> {
+  const { options, pending } = authority;
+  if (authority.stopped) throw authorityStoppedError();
+  const state = pending.get(input.executionId) ?? { count: 0, terminal: false };
+  state.count++;
+  pending.set(input.executionId, state);
+  const ownedLeases: string[] = [];
+  try {
+    await assertActive(authority, input, state);
+    const registration = { authority, input, state, ownedLeases };
+    const resolve = options.connectionsForProject(input.projectId);
+    const resolved = new Map<string, Promise<{ value: string; provider?: string | undefined }>>();
+    const values: string[] = [];
+    for (const secret of input.secrets) {
+      values.push(
+        await resolveConnectionTemplate(
+          secret.template,
+          async (slug, name) => {
+            const key = `${slug}:${name}`;
+            let found = resolved.get(key);
+            if (found === undefined) {
+              found = resolveWithProvider(resolve, registration, slug, name);
+              resolved.set(key, found);
+            }
+            const { value, provider } = await found;
+            const hosts = provider === undefined ? undefined : MCP_PROVIDER_HOSTS[provider];
+            if (secret.host !== undefined && !hosts?.includes(secret.host)) {
+              throw authorityError(
+                "mcp_connection_host_refused",
+                `connection ${slug} cannot be used with ${secret.host}: a connection's token is only sent to its own service`,
+              );
+            }
+            return value;
+          },
+          { executionId: input.executionId },
+          secret.path,
+        ),
+      );
+    }
+    await assertActive(authority, input, state);
+    return values;
+  } catch (error) {
+    if (state.terminal || !(await options.isExecutionActive(input.executionId))) {
+      await onExecutionTerminal(authority, input.executionId);
+    } else {
+      await releaseOwned(authority, input.executionId, ownedLeases);
+    }
+    throw error;
+  } finally {
+    state.count--;
+    if (state.count === 0) pending.delete(input.executionId);
+  }
+}
+
+async function resolveWithProvider(
+  resolve: ConnectionResolver,
+  registration: LeaseRegistration,
+  slug: string,
+  name: string,
+): Promise<{ value: string; provider?: string | undefined }> {
+  let provider: string | undefined;
+  const value = await resolve(slug, name, {
+    executionId: registration.input.executionId,
+    registerToken: async (lease) => {
+      provider = lease.provider;
+      await registerToken(registration, lease);
+    },
+  });
+  return { value, provider };
+}
+
 async function assertActive(
   authority: AuthorityState,
-  input: ExecutionAuthorityMaterialization,
+  input: { executionId: string },
   state: PendingMaterialization,
 ): Promise<void> {
   if (authority.stopped) throw authorityStoppedError();
@@ -192,7 +284,7 @@ async function assertActive(
 
 interface LeaseRegistration {
   authority: AuthorityState;
-  input: ExecutionAuthorityMaterialization;
+  input: { executionId: string };
   state: PendingMaterialization;
   ownedLeases: string[];
 }

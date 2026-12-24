@@ -23,13 +23,14 @@ export interface DaemonCreateAgentOptions {
   toolPolicy?: ToolPolicy;
   cwd: string;
   env: Record<string, string>;
-  mcpServers?: Record<string, McpHttpServerConfig>;
+  /** Hub serves its own tools over HTTP; a trigger may add other servers beside it. */
+  mcpServers?: Record<string, McpServerConfig> & { hub?: McpHttpServerConfig };
   worktree?: WorktreeTarget;
 }
 
 export interface McpToolRef {
   kind: "mcp";
-  server: "hub";
+  server: string;
   tool: string;
 }
 
@@ -42,6 +43,11 @@ export interface McpHttpServerConfig {
   url: string;
   headers?: Record<string, string>;
 }
+
+export type McpServerConfig =
+  | McpHttpServerConfig
+  | { type: "sse"; url: string; headers?: Record<string, string> }
+  | { type: "stdio"; command: string; args?: string[]; env?: Record<string, string> };
 
 export type DaemonTimelineItem = Extract<
   HubExecutionAgentStreamEvent,

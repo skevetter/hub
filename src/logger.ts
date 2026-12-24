@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import pino from "pino";
 
 const REDACTED = "[Redacted]";
@@ -93,7 +94,8 @@ export function createLogger(destination?: pino.DestinationStream): pino.Logger 
     return pino({
       ...options,
       transport: {
-        target: "pino-pretty",
+        // Resolved here: pino cannot find the caller's file when Vite's dev server runs this module.
+        target: createRequire(import.meta.url).resolve("pino-pretty"),
         options: {
           colorize: true,
           translateTime: "SYS:standard",

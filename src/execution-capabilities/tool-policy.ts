@@ -1,4 +1,5 @@
 import type { JsonValue } from "../config/compiler.js";
+import { HUB_MCP_SERVER, type AuthoredMcpServers } from "../config/mcp-servers.js";
 import type { ToolPolicy } from "../daemons/protocol.js";
 import {
   executionToolDefinitions,
@@ -6,23 +7,22 @@ import {
   type OutputExecutorRegistry,
 } from "./outputs.js";
 
-const HUB_MCP_SERVER = "hub";
-
 export function executionToolPolicy(input: {
   allowOutputs: readonly AllowedOutput[];
   outputContext: unknown;
   outputSchema?: JsonValue;
   capabilities: OutputExecutorRegistry;
+  mcpServers?: AuthoredMcpServers;
 }): ToolPolicy {
   const materializedOutputs = input.capabilities.materialize(
     input.allowOutputs,
     input.outputContext,
   );
-  return {
-    preapproved: executionToolDefinitions(input.outputSchema, materializedOutputs).map((tool) => ({
-      kind: "mcp" as const,
-      server: HUB_MCP_SERVER,
-      tool: tool.name,
-    })),
-  };
+  const hubTools = executionToolDefinitions(input.outputSchema, materializedOutputs).map(
+    (tool) => ({ kind: "mcp" as const, server: HUB_MCP_SERVER, tool: tool.name }),
+  );
+  const authored = Object.entries(input.mcpServers ?? {}).flatMap(([server, definition]) =>
+    (definition.allow_tools ?? []).map((tool) => ({ kind: "mcp" as const, server, tool })),
+  );
+  return { preapproved: [...hubTools, ...authored] };
 }
