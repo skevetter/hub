@@ -4,7 +4,7 @@ import type { NormalizedGitHubEvent } from "../../auth/github-events.js";
 import { agentRun, TriggerDocumentSchema } from "./schema.js";
 import { EDITOR_EVENTS, eventDefinition } from "./events.js";
 import { describe, expect, test } from "vitest";
-import { parseDocument } from "yaml";
+import { parseDocument, parse } from "yaml";
 import {
   changeTriggerEvent,
   createTriggerYaml,
@@ -384,6 +384,15 @@ ${ADVANCED}`;
 });
 
 describe("what the form still needs", () => {
+  test("writes an unfinished form as a draft with its blanks left blank", () => {
+    const blank = { ...manualForm("new-trigger", { agent: "", mode: "" }), daemon: "", cwd: "" };
+    const draft = createTriggerYaml(blank, { unfinished: true });
+    expect(parse(draft)).toMatchObject({
+      run: { target: { daemon: "", cwd: "" }, agent: { provider: "", mode: "" } },
+    });
+    expect(() => createTriggerYaml(blank)).toThrow("Daemon is required.");
+  });
+
   function editable() {
     const projection = projectTriggerForm(ADVANCED);
     if (projection.status !== "editable") throw new Error(projection.reason);

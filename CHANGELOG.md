@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- A new trigger's YAML view opens before the form is filled in, with the missing values left blank.
 - Hub's MCP endpoints speak protocol 2026-07-28, so Claude Code and other current clients connect without a rejected first handshake. Older clients are still served.
 - Saving a trigger checks its model against the daemon's catalog for the trigger's working directory, so a model configured only for that project is no longer rejected.
 
