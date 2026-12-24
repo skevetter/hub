@@ -484,6 +484,12 @@ export interface OrganizationTriggerRecord {
   updatedAt: Date;
 }
 
+/** What is left of a deleted trigger: enough to name its past runs. */
+export type DeletedOrganizationTriggerRecord = Pick<
+  OrganizationTriggerRecord,
+  "id" | "organizationId" | "name" | "runtimeProjectId"
+>;
+
 export interface OrganizationTriggerRevisionRecord {
   id: string;
   triggerId: string;
@@ -1947,6 +1953,10 @@ export interface Database
     triggerId: string,
   ): Promise<OrganizationTriggerRevisionRecord | undefined>;
   saveOrganizationTrigger(input: SaveOrganizationTriggerInput): Promise<OrganizationTriggerRecord>;
+  deleteOrganizationTrigger(organizationId: string, triggerId: string): Promise<void>;
+  listDeletedOrganizationTriggers(
+    organizationId: string,
+  ): Promise<DeletedOrganizationTriggerRecord[]>;
   listProjectsForOrganization(organizationId: string): Promise<ProjectRecord[]>;
   findProjectForOrganization(
     organizationId: string,
