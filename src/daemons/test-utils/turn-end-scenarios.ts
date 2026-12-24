@@ -85,6 +85,8 @@ function registerOptionAndCompletion(open: OpenFixture, workflow: boolean): void
       assert.deepEqual(failed.result, {
         status: "failed",
         reason: workflow ? "step_idle_timeout" : "idle_timeout",
+        // A step's deadline is settled by the database, which keeps only the reason.
+        ...(workflow ? {} : { report: "ok" }),
       });
       if (step !== undefined) {
         const stepRun = await fixture.database.findWorkflowStepRunById(step.id);
@@ -274,7 +276,11 @@ function registerFailedTurns(open: OpenFixture, workflow: boolean): void {
 
       const failed = await fixture.execution(execution.id);
       assert.equal(failed.status, "failed");
-      assert.deepEqual(failed.result, { status: "failed", reason: "agent_interrupted" });
+      assert.deepEqual(failed.result, {
+        status: "failed",
+        reason: "agent_interrupted",
+        report: "ok",
+      });
     } finally {
       await fixture.lifecycle.stop();
     }

@@ -21,10 +21,15 @@ const CHECKOUT_LIMITS: Readonly<Record<string, CheckoutLimit>> = {
         allowUnsandboxedCommands: false,
         network: { strictAllowlist: true },
       },
+      // Claude still asks about some commands, such as ones with `$?`, inside its sandbox.
+      // The sandbox is what holds them, so no command needs an approval.
+      allowedTools: ["Bash"],
       disallowedTools: ["AskUserQuestion", "WebFetch", "WebSearch"],
+      // The checkout's own settings can add hooks, which run outside the sandbox.
+      extraArgs: { "setting-sources": "user" },
     },
     explanation:
-      "Claude edits the checkout and runs commands in its sandbox: no network, and no writes outside the checkout and temporary files. It can still read other files on the daemon host. A Linux host needs bubblewrap and socat.",
+      "Claude edits the checkout and runs any command in its sandbox: no network, and no writes outside the checkout and temporary files. It can still read other files on the daemon host. It does not load the checkout's .claude settings or CLAUDE.md. A Linux host needs bubblewrap and socat.",
   },
   codex: {
     mode: "auto",

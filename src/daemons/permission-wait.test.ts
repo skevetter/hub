@@ -116,3 +116,30 @@ describe("what a permission failure shows", () => {
     );
   });
 });
+
+describe.each([
+  { owner: "workflow step", workflow: true },
+  { owner: "single execution", workflow: false },
+])("a failed $owner", ({ workflow }) => {
+  it("keeps what the agent had said", async () => {
+    const fixture = await open(workflow);
+    try {
+      const { execution } = await fixture.dispatch();
+      await fixture.deliver(fixture.events.text("The test expects 3, ", "message-1"));
+      await fixture.deliver(fixture.events.text("and add() returns 2.", "message-1"));
+      await fixture.deliver(fixture.events.toolCall("Bash", "completed"));
+      await fixture.deliver(fixture.events.text("Checking the fix.", "message-2"));
+      await fixture.deliver(requested(fixture, gitRequest));
+
+      await fixture.clock.advance(PERMISSION_WAIT_MS);
+
+      assert.deepEqual((await fixture.execution(execution.id)).result, {
+        status: "failed",
+        reason: "permission required: Bash(git config:*)",
+        report: "The test expects 3, and add() returns 2.\n\nChecking the fix.",
+      });
+    } finally {
+      await fixture.lifecycle.stop();
+    }
+  });
+});

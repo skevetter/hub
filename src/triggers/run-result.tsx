@@ -10,7 +10,7 @@ type Step = RunDetailSnapshot["steps"][number];
 export type RunResultView =
   | { kind: "hidden" }
   | { kind: "running" }
-  | { kind: "failed"; reason: string }
+  | { kind: "failed"; reason: string; report?: string }
   | { kind: "expired" }
   | { kind: "stopped" }
   | { kind: "empty" }
@@ -36,6 +36,17 @@ function cutAtLimit(text: string): string {
   return text.slice(0, splitsPair ? RESULT_LIMIT - 1 : RESULT_LIMIT);
 }
 
+/** A stopped run keeps what its agent had said, which is often what it found. */
+function failedResult(reason: string, output: Step["output"]): RunResultView {
+  const report =
+    typeof output === "object" && output !== null && !Array.isArray(output)
+      ? output["report"]
+      : undefined;
+  return typeof report === "string"
+    ? { kind: "failed", reason, report }
+    : { kind: "failed", reason };
+}
+
 /**
  * The result is what the last agent step that actually ran produced, never the posted reply.
  * It waits for the run snapshot itself to finish: the live timeline can end before the steps in
@@ -46,7 +57,7 @@ export function runResult(detail: RunDetailSnapshot): RunResultView {
   if (step === undefined) return { kind: "hidden" };
   const { run } = detail;
   if (run.status === "running") return { kind: "running" };
-  if (run.failureReason !== null) return { kind: "failed", reason: run.failureReason };
+  if (run.failureReason !== null) return failedResult(run.failureReason, step.output);
   if (step.outputExpired === true) return { kind: "expired" };
   if (step.status === "canceled") return { kind: "stopped" };
   const text = outputText(step);
@@ -72,6 +83,15 @@ export function RunResultSection({ view }: { view: RunResultView }) {
 
 function ResultBody({ view }: { view: Exclude<RunResultView, { kind: "hidden" }> }) {
   if (view.kind === "text") return <ResultText text={view.text} truncated={view.truncated} />;
+  if (view.kind === "failed" && view.report !== undefined) {
+    return (
+      <div className="grid min-w-0 gap-2 text-sm text-muted-foreground">
+        <p>{view.reason}</p>
+        <p>What the agent had said before the run failed:</p>
+        <ResultText text={view.report} truncated={false} />
+      </div>
+    );
+  }
   const note = view.kind === "failed" ? view.reason : NOTES[view.kind];
   return <p className="text-sm text-muted-foreground">{note}</p>;
 }

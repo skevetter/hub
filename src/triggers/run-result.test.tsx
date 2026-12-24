@@ -117,6 +117,16 @@ describe("run result", () => {
     assert.equal(text(view), "second");
   });
 
+  it("shows what a failed run's agent had said", () => {
+    const view = runResult(
+      detail([step(0, { output: { status: "failed", reason: "x", report: "add() is wrong" } })], {
+        status: "failed",
+        failureReason: "x",
+      }),
+    );
+    assert.deepEqual(view, { kind: "failed", reason: "x", report: "add() is wrong" });
+  });
+
   it("keeps a finished agent's output when Stop only interrupted a later script", () => {
     const view = runResult(
       detail(

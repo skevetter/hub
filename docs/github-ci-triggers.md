@@ -85,8 +85,15 @@ options:
     autoAllowBashIfSandboxed: true
     allowUnsandboxedCommands: false
     network: { strictAllowlist: true }
+  allowedTools: [Bash]
   disallowedTools: [AskUserQuestion, WebFetch, WebSearch]
+  extraArgs: { setting-sources: user }
 ```
+
+`allowedTools: [Bash]` is needed because Claude Code asks about some commands, such as ones with
+`$?`, even inside its sandbox. Keep it only together with the `sandbox` block: without the sandbox
+it lets every command run on the host. A trigger saved with these settings before `allowedTools`
+was added needs **Limit to the checkout** pressed again.
 
 For Codex it writes `mode: auto` with `approval_policy: never`.
 
@@ -96,5 +103,10 @@ only if the run needs it, and remember what it reads: CI logs and branch code ca
 other people.
 
 The sandbox limits writes, not reads. Other files on the daemon host stay readable, so run these
-agents on a host, or as a user, that holds nothing they should not see. Claude also loads the
-checkout's own `.claude/settings.json`, which can allow more than you chose here.
+agents on a host, or as a user, that holds nothing they should not see.
+
+`setting-sources: user` stops Claude loading the checkout's `.claude` settings, `CLAUDE.md` and
+`.mcp.json`. A branch could otherwise add hooks there, and hooks run outside the sandbox.
+
+A run stopped on a permission request keeps what the agent had said, and the run page shows it
+under **Result**. A run that reaches a time limit does not. Hub does not post it to GitHub.
