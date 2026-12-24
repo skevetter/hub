@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it, expect } from "vitest";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import type { ProviderRegistration } from "../../providers/registration.js";
 import { DynamicProviderRuntime } from "./runtime-owner.js";
 
@@ -36,14 +36,14 @@ function registration(
   };
 }
 
-function runtime(
+async function runtime(
   registrationFactory: NonNullable<
     ConstructorParameters<typeof DynamicProviderRuntime>[0]["registrationFactory"]
   >,
 ) {
   const unused = () => Promise.reject(new Error("unused"));
   return new DynamicProviderRuntime({
-    database: createMemoryDatabase(),
+    database: await createTestDatabase(),
     auth: {
       handle: unused,
       resources: unused,
@@ -67,7 +67,7 @@ describe("dynamic provider runtime", () => {
       return inflight.promise;
     };
     const startSecond = () => Promise.resolve(Response.json({ url: "https://slack.test/v2" }));
-    const owner = runtime(({ configurationVersion }) =>
+    const owner = await runtime(({ configurationVersion }) =>
       registration(
         String(configurationVersion),
         trace,
@@ -121,7 +121,7 @@ describe("dynamic provider runtime", () => {
       () => Promise.resolve(Response.json(null)),
     ];
     for (const start of cases) {
-      const owner = runtime(() => registration("1", [], start));
+      const owner = await runtime(() => registration("1", [], start));
       const candidate = await owner.prepare({
         provider: "slack",
         configuration,

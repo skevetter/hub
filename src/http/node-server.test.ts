@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Writable } from "node:stream";
 import { describe, it } from "vitest";
 import { z } from "zod";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { CliAuthorizations } from "../cli-authorizations/index.js";
 import { createLogger } from "../logger.js";
 import { createPublicApi } from "../public-api/index.js";
@@ -418,7 +418,7 @@ class CliAuthorizationServer {
   ) {}
 
   static async start(trustedClientIpHeader?: string): Promise<CliAuthorizationServer> {
-    const database = createMemoryDatabase({ organizationIds: ["acme"] });
+    const database = await createTestDatabase({ organizationIds: ["acme"] });
     const authorizations = new CliAuthorizations(database, undefined, "https://hub.paseo.test");
     const server = createFetchServer(
       (request) => authorizations.start(request),

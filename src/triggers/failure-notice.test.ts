@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "vitest";
 import { agentFailureNotice, organizationBillingUrl } from "./failure-notice.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 
 it("links to the organization's billing route", async () => {
-  const database = createMemoryDatabase({
+  const database = await createTestDatabase({
     memberships: [
       {
         userId: "user-1",

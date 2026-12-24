@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AuthServer } from "../../auth/server.js";
 import { stateHash } from "../../connections/shared.js";
 import { ConnectionAttemptUnavailableError } from "../../db/errors.js";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import type { ConnectionAttemptRecord } from "../../db/types.js";
 import { createDiscordRegistration } from "./index.js";
 
@@ -30,8 +30,8 @@ function fixtureAuth(): AuthServer {
   };
 }
 
-function callbackDatabase(mode: Mode) {
-  const database = createMemoryDatabase();
+async function callbackDatabase(mode: Mode) {
+  const database = await createTestDatabase();
   const calls: unknown[] = [];
   const attempt: ConnectionAttemptRecord = {
     id: "attempt",
@@ -71,8 +71,8 @@ function callbackDatabase(mode: Mode) {
 
 const identity = { guildId: "901", guildName: "Fixture" };
 
-function register(mode: Mode) {
-  const { database, calls } = callbackDatabase(mode);
+async function register(mode: Mode) {
+  const { database, calls } = await callbackDatabase(mode);
   const registration = createDiscordRegistration({
     database,
     auth: fixtureAuth(),
@@ -132,7 +132,7 @@ function expectedLocation(mode: Mode) {
 
 function testCallback(mode: Mode, state: string, code: string) {
   it(`handles ${mode} callback with state ${state} and code ${code}`, async () => {
-    const { registration, calls } = register(mode);
+    const { registration, calls } = await register(mode);
     const callback = registration.connection.actions["callback"];
     if (callback === undefined) throw new Error("callback unavailable");
     const result = await callback(
@@ -175,11 +175,11 @@ function testSlice(
   databaseAvailable: boolean,
   originAvailable: boolean,
 ) {
-  it(`registers config ${configurationAvailable}, storage ${databaseAvailable}, and origin ${originAvailable}`, () => {
+  it(`registers config ${configurationAvailable}, storage ${databaseAvailable}, and origin ${originAvailable}`, async () => {
     const configured = configurationAvailable && originAvailable;
     const active = configured && databaseAvailable;
     const registration = createDiscordRegistration({
-      database: databaseAvailable ? createMemoryDatabase() : null,
+      database: databaseAvailable ? await createTestDatabase() : null,
       auth: null,
       applicationBaseUrl,
       ...(originAvailable ? { publicBaseUrl } : {}),
@@ -211,7 +211,7 @@ describe("Discord registration and authorization", () => {
 
   for (const name of ["start", "disconnect"]) {
     it(`rejects ${name} before reading access when cookie mutation is rejected`, async () => {
-      const { registration, calls } = register("accepted");
+      const { registration, calls } = await register("accepted");
       const action = registration.connection.actions[name];
       if (action === undefined) throw new Error(`${name} unavailable`);
       const response = await action(

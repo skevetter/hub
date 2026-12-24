@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { DeploymentProjects } from "./index.js";
 
 describe("deployment projects when another writer takes the slug first", () => {
   it("resolves to the project that won instead of failing", async () => {
-    const database = createMemoryDatabase({ organizationIds: ["org"] });
+    const database = await createTestDatabase({ organizationIds: ["org"] });
     const winner = await database.createProject({
       organizationId: "org",
       name: "default",

@@ -33,6 +33,15 @@ export const GITHUB_TRIGGER_SOURCE_NAMES = [
   "github.push",
 ] as const;
 
+/**
+ * The webhook sources a GitHub provider takes. Workflow runs arrive under their raw name but are
+ * only offered to triggers as the semantic event, so they are not a trigger source name.
+ */
+export const GITHUB_RECEIVED_EVENT_NAMES = [
+  ...GITHUB_TRIGGER_SOURCE_NAMES,
+  "github.workflow_run",
+] as const;
+
 export interface GitHubClassifiedEvent {
   readonly semanticEvent: GitHubSemanticEvent | undefined;
   readonly pullRequest: { readonly draft: boolean | null; readonly headSha: string | null } | null;

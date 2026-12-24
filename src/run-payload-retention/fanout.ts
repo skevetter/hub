@@ -2,7 +2,7 @@ import { z } from "zod";
 import { NormalizedGitHubEventSchema, type NormalizedGitHubEvent } from "../auth/github-events.js";
 import { parseCompiledHubConfig, type CompiledHubConfig } from "../config/compiler.js";
 import type { ProviderEventReceiptRecord } from "../db/types.js";
-import { GITHUB_TRIGGER_SOURCE_NAMES } from "../triggers/github/classification.js";
+import { GITHUB_RECEIVED_EVENT_NAMES } from "../triggers/github/classification.js";
 import { matchGitHubInvocations } from "../triggers/github/match.js";
 import {
   NormalizedLinearEventSchema,
@@ -128,7 +128,7 @@ export function readPinnedProviderEvent(receipt: FanoutReceipt): PinnedProviderE
     const event = parsed.data;
     if (
       receipt.source !== `github.${event.type}` ||
-      !GITHUB_TRIGGER_SOURCE_NAMES.some((source) => source === receipt.source)
+      !GITHUB_RECEIVED_EVENT_NAMES.some((source) => source === receipt.source)
     )
       return undefined;
     return { provider: "github", event };

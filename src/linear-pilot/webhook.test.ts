@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
 import { describe, it } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { createLinearRegistration } from "../providers/linear/index.js";
 import {
   createLinearWebhookSource,
@@ -56,7 +56,7 @@ function source(offer: NonNullable<LinearWebhookSourceOptions["offerVerifiedLine
 
 describe("registered Linear pilot handoff", () => {
   it("routes signed events through the registered pilot handler with no legacy or provider work", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const offers: unknown[] = [];
     const drops: Parameters<typeof database.acceptLinearEvent>[0][] = [];
     let pilotAccepted = false;

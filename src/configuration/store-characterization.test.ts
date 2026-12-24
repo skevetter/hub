@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { dump } from "js-yaml";
 import { describe, it } from "vitest";
 import { compiledConfigurationHash, parseCompiledHubConfig } from "../config/compiler.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { ProjectTriggerRoute } from "../db/types.js";
 import { configurationBundleFixture } from "../test-utils/configuration-bundle.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
@@ -65,7 +65,7 @@ const repository = {
 };
 
 async function setup() {
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase();
   await enrollTestDaemon(database);
   const project = await database.createProject({
     organizationId,

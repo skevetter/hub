@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import type { AuthServer } from "../../auth/server.js";
 import { readConnectionReturn } from "../../connections/result-contract.js";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import type { ConnectionAttemptRecord } from "../../db/types.js";
 import type { LinearConnectionClient } from "./client.js";
 import { createLinearRegistration } from "./index.js";
@@ -64,8 +64,8 @@ function authFixture(): AuthServer {
   };
 }
 
-function oauthFixture(activateConfiguration: boolean) {
-  const database = createMemoryDatabase();
+async function oauthFixture(activateConfiguration: boolean) {
+  const database = await createTestDatabase();
   const consume = vi.fn<typeof database.consumeConnectionAttempt>().mockResolvedValue(undefined);
   const bind = vi.fn<typeof database.bindLinearConnection>().mockResolvedValue(undefined);
   const exchangeCode = vi
@@ -123,7 +123,7 @@ describe("registered Linear connection", () => {
   });
 
   it("consumes a cancelled attempt without exchanging a code or binding", async () => {
-    const { trace, ...deps } = oauthFixture(false);
+    const { trace, ...deps } = await oauthFixture(false);
     const registration = createLinearRegistration({ ...options, ...deps, auth: authFixture() });
     const url = redirect(
       await action(registration, "callback", address + "?state=state&error=access_denied"),
@@ -137,7 +137,7 @@ describe("registered Linear connection", () => {
 
   it("binds an ordinary installation and sends activation to the verified handler", async () => {
     for (const activate of [false, true]) {
-      const { trace, ...deps } = oauthFixture(activate);
+      const { trace, ...deps } = await oauthFixture(activate);
       const verified = vi.fn().mockResolvedValue(undefined);
       const registration = createLinearRegistration({
         ...options,
@@ -167,7 +167,7 @@ describe("registered Linear connection", () => {
   });
 
   it("does not silently bind activation when no verified handler is configured", async () => {
-    const { trace, ...deps } = oauthFixture(true);
+    const { trace, ...deps } = await oauthFixture(true);
     const registration = createLinearRegistration({ ...options, ...deps, auth: authFixture() });
     const url = redirect(
       await action(registration, "callback", address + "?state=state&code=code"),
@@ -178,7 +178,7 @@ describe("registered Linear connection", () => {
   });
 
   it("keeps cookie denials unchanged on start and disconnect", async () => {
-    const { trace, ...deps } = oauthFixture(false);
+    const { trace, ...deps } = await oauthFixture(false);
     const registration = createLinearRegistration({ ...options, ...deps, auth: authFixture() });
     for (const name of ["start", "disconnect"]) {
       const response = await action(registration, name, address);

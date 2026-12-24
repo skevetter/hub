@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { AuthServer } from "../auth/server.js";
 import { DaemonAgentError, type AgentHistory } from "../daemons/agents/index.js";
 import type { QueryHandle } from "../db/runtime/index.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { SessionEventBus } from "./bus.js";
 import { InteractiveSessionService } from "./service.js";
 
@@ -37,8 +37,8 @@ function request(userId: string, origin?: string) {
   });
 }
 
-describe("interactive session service", () => {
-  const database = createMemoryDatabase({
+describe("interactive session service", async () => {
+  const database = await createTestDatabase({
     memberships: users.map((user) => ({
       ...user,
       organizationId,

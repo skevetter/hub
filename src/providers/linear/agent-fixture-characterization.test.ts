@@ -13,7 +13,10 @@ function viewerRequest(accessToken: string) {
 
 describe("Linear agent transport fixture", () => {
   it("records GraphQL calls, returns configured viewers and delegates other operations", async () => {
-    const fixture = linearAgentFixture((operation, call) => ({ operation, vars: call.variables }));
+    const fixture = linearAgentFixture((operation, call) => ({
+      operation,
+      vars: call.variables,
+    }));
     const { fetch } = fixture.options;
     const request = viewerRequest(fixture.a.accessToken);
     const viewer = appViewer(fixture.a);

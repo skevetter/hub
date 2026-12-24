@@ -3,7 +3,6 @@ import { createHmac, randomUUID } from "node:crypto";
 import { testPostgresContainer } from "../../test-utils/postgres-container.js";
 import { describe, it, vi } from "vitest";
 import { ProjectConfigurationStore } from "../../configuration/store.js";
-import { createMemoryDatabase } from "../../db/memory.js";
 import { createPostgresTestRuntime } from "../../db/test-utils/runtime.js";
 import type {
   ConnectionStartAuthority,
@@ -41,134 +40,137 @@ const authority: ConnectionStartAuthority = {
   returnRoute: "/",
 };
 
-describe.each([
-  ["memory", memoryFixture],
-  ["PostgreSQL", postgresFixture],
-] as const)("Linear connection routes in %s", (_store, createFixture) => {
-  it("routes signed deliveries across connect, reauthorize, and disconnect", async () => {
-    const fixture = await createFixture();
-    const { database } = fixture;
-    try {
-      await enrollTestDaemon(database, organizationId);
-      const store = new OrganizationTriggerStore(
-        database,
-        organizationId,
-        acceptingAgentValidator(),
-      );
-      const trigger = await store.save({ yaml: triggerYaml("late"), userId: null });
-      await store.save({ yaml: triggerYaml("disabled", false), userId: null });
-      const revision = await store.activeRevision(trigger);
-      await database.saveOrganizationTrigger({
-        organizationId: otherOrganizationId,
-        name: "other-trigger",
-        enabled: true,
-        format: "single_run",
-        yaml: revision.yaml,
-        normalizedConfiguration: revision.normalizedConfiguration,
-        contentHash: revision.contentHash,
-        sourceKind: "manual",
-        sourceEvidence: {},
-        createdByUserId: null,
-        routes: [],
-      });
-
-      const first = await fixture.connect("workspace-one");
-      await assertRouted(database, first, [trigger.runtimeProjectId]);
-      await fixture.assertRouteCounts?.(first, 1);
-
-      const pinned = await store.save({
-        yaml: triggerYaml("pinned", true, ", project: project-1"),
-        userId: null,
-      });
-      const second = await fixture.connect("workspace-two");
-      await assertRouted(database, second, [trigger.runtimeProjectId]);
-      await assertRouted(database, first, [trigger.runtimeProjectId, pinned.runtimeProjectId]);
-      await fixture.assertRouteCounts?.(first, 2);
-      await fixture.assertRouteCounts?.(second, 1);
-
-      const provider = createLinearTriggerProvider({
-        configurationStoreForProject: (id) => new ProjectConfigurationStore(database, id),
-      });
-      const rejected = await deliver(database, first.linearOrganizationId, "another-sender");
-      assert.equal(rejected.events.length, 2);
-      for (const event of rejected.events) {
-        assert.equal(await provider.match(event), "trigger_filters_rejected");
-      }
-
-      assert.equal((await fixture.connect(first.linearOrganizationId, ["read"])).id, first.id);
-      const revoked = await deliver(database, first.linearOrganizationId);
-      assert.equal(revoked.acceptance?.status, "dropped");
-      assert.equal(revoked.acceptance.reason, "configuration_unavailable");
-      assert.equal((await fixture.connect(first.linearOrganizationId)).id, first.id);
-      await assertRouted(database, first, [trigger.runtimeProjectId, pinned.runtimeProjectId]);
-      await fixture.assertRouteCounts?.(first, 2);
-
-      await fixture.disconnect(first.id);
-      assert.equal(await database.findLinearConnection(first.linearOrganizationId), undefined);
-      await fixture.assertRouteCounts?.(first, 0);
-      const disconnected = await deliver(database, first.linearOrganizationId);
-      assert.equal(disconnected.acceptance?.status, "dropped");
-      assert.equal(disconnected.acceptance.reason, "linear_unbound");
-      assert.deepEqual(disconnected.events, []);
-      await assertRouted(database, second, [trigger.runtimeProjectId]);
-
-      const replacement = await fixture.connect(first.linearOrganizationId);
-      assert.notEqual(replacement.id, first.id);
-      await assertRouted(database, replacement, [trigger.runtimeProjectId]);
-      await fixture.assertRouteCounts?.(replacement, 1);
-
-      const savedAfter = await store.save({ yaml: triggerYaml("saved-after"), userId: null });
-      await assertRouted(database, second, [trigger.runtimeProjectId, savedAfter.runtimeProjectId]);
-      await assertRouted(database, replacement, [
-        trigger.runtimeProjectId,
-        savedAfter.runtimeProjectId,
-      ]);
-    } finally {
-      await fixture.close();
-    }
-  }, 120_000);
-
-  it("uses current connections when the binding commits after validation and before persistence", async () => {
-    const fixture = await createFixture();
-    const { database } = fixture;
-    const continueSave = Promise.withResolvers<void>();
-    try {
-      await enrollTestDaemon(database, organizationId);
-      const store = new OrganizationTriggerStore(
-        database,
-        organizationId,
-        acceptingAgentValidator(),
-      );
-      const reachedWrite =
-        Promise.withResolvers<Parameters<Database["saveOrganizationTrigger"]>[0]>();
-      const persist = database.saveOrganizationTrigger.bind(database);
-      vi.spyOn(database, "saveOrganizationTrigger").mockImplementationOnce(async (input) => {
-        reachedWrite.resolve(input);
-        await continueSave.promise;
-        return persist(input);
-      });
-      const save = store.save({ yaml: triggerYaml("concurrent-save"), userId: null });
+describe.each([["PostgreSQL", postgresFixture]] as const)(
+  "Linear connection routes in %s",
+  (_store, createFixture) => {
+    it("routes signed deliveries across connect, reauthorize, and disconnect", async () => {
+      const fixture = await createFixture();
+      const { database } = fixture;
       try {
-        const ready = await Promise.race([
-          reachedWrite.promise,
-          save.then(() => assert.fail("save did not reach the persistence boundary")),
+        await enrollTestDaemon(database, organizationId);
+        const store = new OrganizationTriggerStore(
+          database,
+          organizationId,
+          acceptingAgentValidator(),
+        );
+        const trigger = await store.save({ yaml: triggerYaml("late"), userId: null });
+        await store.save({ yaml: triggerYaml("disabled", false), userId: null });
+        const revision = await store.activeRevision(trigger);
+        await database.saveOrganizationTrigger({
+          organizationId: otherOrganizationId,
+          name: "other-trigger",
+          enabled: true,
+          format: "single_run",
+          yaml: revision.yaml,
+          normalizedConfiguration: revision.normalizedConfiguration,
+          contentHash: revision.contentHash,
+          sourceKind: "manual",
+          sourceEvidence: {},
+          createdByUserId: null,
+          routes: [],
+        });
+
+        const first = await fixture.connect("workspace-one");
+        await assertRouted(database, first, [trigger.runtimeProjectId]);
+        await fixture.assertRouteCounts?.(first, 1);
+
+        const pinned = await store.save({
+          yaml: triggerYaml("pinned", true, ", project: project-1"),
+          userId: null,
+        });
+        const second = await fixture.connect("workspace-two");
+        await assertRouted(database, second, [trigger.runtimeProjectId]);
+        await assertRouted(database, first, [trigger.runtimeProjectId, pinned.runtimeProjectId]);
+        await fixture.assertRouteCounts?.(first, 2);
+        await fixture.assertRouteCounts?.(second, 1);
+
+        const provider = createLinearTriggerProvider({
+          configurationStoreForProject: (id) => new ProjectConfigurationStore(database, id),
+        });
+        const rejected = await deliver(database, first.linearOrganizationId, "another-sender");
+        assert.equal(rejected.events.length, 2);
+        for (const event of rejected.events) {
+          assert.equal(await provider.match(event), "trigger_filters_rejected");
+        }
+
+        assert.equal((await fixture.connect(first.linearOrganizationId, ["read"])).id, first.id);
+        const revoked = await deliver(database, first.linearOrganizationId);
+        assert.equal(revoked.acceptance?.status, "dropped");
+        assert.equal(revoked.acceptance.reason, "configuration_unavailable");
+        assert.equal((await fixture.connect(first.linearOrganizationId)).id, first.id);
+        await assertRouted(database, first, [trigger.runtimeProjectId, pinned.runtimeProjectId]);
+        await fixture.assertRouteCounts?.(first, 2);
+
+        await fixture.disconnect(first.id);
+        assert.equal(await database.findLinearConnection(first.linearOrganizationId), undefined);
+        await fixture.assertRouteCounts?.(first, 0);
+        const disconnected = await deliver(database, first.linearOrganizationId);
+        assert.equal(disconnected.acceptance?.status, "dropped");
+        assert.equal(disconnected.acceptance.reason, "linear_unbound");
+        assert.deepEqual(disconnected.events, []);
+        await assertRouted(database, second, [trigger.runtimeProjectId]);
+
+        const replacement = await fixture.connect(first.linearOrganizationId);
+        assert.notEqual(replacement.id, first.id);
+        await assertRouted(database, replacement, [trigger.runtimeProjectId]);
+        await fixture.assertRouteCounts?.(replacement, 1);
+
+        const savedAfter = await store.save({ yaml: triggerYaml("saved-after"), userId: null });
+        await assertRouted(database, second, [
+          trigger.runtimeProjectId,
+          savedAfter.runtimeProjectId,
         ]);
-        assert.deepEqual(ready.routes, []);
-        const connection = await fixture.connect("workspace-one");
-        assert.deepEqual(await store.list(), []);
-        continueSave.resolve();
-        const trigger = await save;
-        await assertRouted(database, connection, [trigger.runtimeProjectId]);
-        await fixture.assertRouteCounts?.(connection, 1);
+        await assertRouted(database, replacement, [
+          trigger.runtimeProjectId,
+          savedAfter.runtimeProjectId,
+        ]);
       } finally {
-        continueSave.resolve();
-        await Promise.allSettled([save]);
+        await fixture.close();
       }
-    } finally {
-      await fixture.close();
-    }
-  }, 120_000);
-});
+    }, 120_000);
+
+    it("uses current connections when the binding commits after validation and before persistence", async () => {
+      const fixture = await createFixture();
+      const { database } = fixture;
+      const continueSave = Promise.withResolvers<void>();
+      try {
+        await enrollTestDaemon(database, organizationId);
+        const store = new OrganizationTriggerStore(
+          database,
+          organizationId,
+          acceptingAgentValidator(),
+        );
+        const reachedWrite =
+          Promise.withResolvers<Parameters<Database["saveOrganizationTrigger"]>[0]>();
+        const persist = database.saveOrganizationTrigger.bind(database);
+        vi.spyOn(database, "saveOrganizationTrigger").mockImplementationOnce(async (input) => {
+          reachedWrite.resolve(input);
+          await continueSave.promise;
+          return persist(input);
+        });
+        const save = store.save({ yaml: triggerYaml("concurrent-save"), userId: null });
+        try {
+          const ready = await Promise.race([
+            reachedWrite.promise,
+            save.then(() => assert.fail("save did not reach the persistence boundary")),
+          ]);
+          assert.deepEqual(ready.routes, []);
+          const connection = await fixture.connect("workspace-one");
+          assert.deepEqual(await store.list(), []);
+          continueSave.resolve();
+          const trigger = await save;
+          await assertRouted(database, connection, [trigger.runtimeProjectId]);
+          await fixture.assertRouteCounts?.(connection, 1);
+        } finally {
+          continueSave.resolve();
+          await Promise.allSettled([save]);
+        }
+      } finally {
+        await fixture.close();
+      }
+    }, 120_000);
+  },
+);
 
 async function assertRouted(
   database: Database,
@@ -246,33 +248,6 @@ async function deliver(database: Database, workspace: string, actorId = "sender"
   await source.stop();
   assert.equal(response.status, 200);
   return { acceptance, events };
-}
-
-async function memoryFixture(): Promise<Fixture> {
-  const database = createMemoryDatabase({ organizationIds: [organizationId, otherOrganizationId] });
-  return {
-    database,
-    close: () => database.close(),
-    disconnect: (id: string) => database.removeLinearConnection(organizationId, id),
-    async connect(workspace: string, scopes = [...LINEAR_REQUIRED_SCOPES]) {
-      const existing = await database.findLinearConnection(workspace);
-      const connection: LinearConnectionRecord = {
-        id: existing?.id ?? randomUUID(),
-        organizationId,
-        slug: workspace,
-        providerApplicationId: applicationId,
-        linearOrganizationId: workspace,
-        linearOrganizationName: workspace,
-        appUserId: "app-user",
-        accessToken: "fixture-token",
-        refreshToken: null,
-        accessTokenExpiresAt: null,
-        scopes,
-      };
-      await database.setLinearConnection(connection);
-      return connection;
-    },
-  };
 }
 
 async function postgresFixture(): Promise<Fixture> {

@@ -61,7 +61,10 @@ import {
   createExecutionAuthority,
   type ExecutionAuthority,
 } from "../../execution-authority/index.js";
-import type { GitHubAuthorityRegistration } from "../../providers/registration.js";
+import type {
+  GitHubAuthorityRegistration,
+  ProviderRegistration,
+} from "../../providers/registration.js";
 import { configurationBundleFixture } from "../../test-utils/configuration-bundle.js";
 import type { HubBundleFile } from "../../config/bundle.js";
 import { RunStream } from "../../run-stream/index.js";
@@ -233,6 +236,7 @@ function isTerminalRequest(request: FakeAgentRequest): request is TerminalReques
 }
 
 export interface HubHarnessStartOptions {
+  registrations?: (database: Database) => Promise<readonly ProviderRegistration[]>;
   scriptLimits?: ScriptLimits;
 }
 
@@ -315,12 +319,17 @@ export class HubHarness {
   private authorityMintPermanentlyUnresolved = false;
   private executionAuthority!: ExecutionAuthority;
 
+  /** Real provider registrations, run beside the harness stubs as the application would. */
+  private registrations: readonly ProviderRegistration[] = [];
+  private createRegistrations: HubHarnessStartOptions["registrations"];
+
   static async start(
     postgres?: StartedPostgreSqlContainer,
     options: HubHarnessStartOptions = {},
   ): Promise<HubHarness> {
     const harness = new HubHarness();
     harness.scriptLimits = options.scriptLimits;
+    harness.createRegistrations = options.registrations;
     try {
       await harness.startResources(postgres);
       return harness;
@@ -2022,8 +2031,9 @@ export class HubHarness {
   private async startApp(): Promise<void> {
     await this.startServer();
     this.executionAuthority = this.createExecutionAuthority();
+    this.registrations = (await this.createRegistrations?.(this.requireDatabase())) ?? [];
     const application = this.createApplication();
-    await application.hub.start();
+    await application.hub.start(this.registrations.flatMap((registration) => registration.sources));
     await this.registerApplication(application);
     this.hub = application.hub;
   }
@@ -2074,6 +2084,7 @@ export class HubHarness {
       entitlements: this.entitlements,
       providers: [this.recordingProvider()],
       providerFactories: [
+        ...this.registrations.flatMap((registration) => registration.triggerProviders),
         ({ configurationStoreForProject, attachments }) =>
           createSlackTriggerProvider({
             configurationStoreForProject,

@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { appendFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { createLinearWebhookSource } from "../triggers/linear/webhook.js";
-import { createMemoryDatabase } from "./memory.js";
+import { createTestDatabase } from "./test-utils/embedded.js";
 import {
   createTimelinePostgresHarness,
   TIMELINE_ORGANIZATION as organization,
@@ -110,7 +110,7 @@ async function checkRateLimit(database: Database, reopen: () => Promise<Database
 }
 
 it("limits unsupported Linear writes by organization and never reopens a past window in memory", async () => {
-  const database = createMemoryDatabase({
+  const database = await createTestDatabase({
     organizationIds: [organization, other],
     linearConnections: [mainConnection, otherConnection],
     unsupportedLinearReceiptsPerHour: 2,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { AcceptedTriggerRunRecord } from "../db/types.js";
 import { RunTimelineBus } from "../run-timeline/bus.js";
 import { CredentialBackoff } from "./backoff.js";
@@ -172,7 +172,7 @@ describe("run progress characterization", () => {
   });
 
   it("reports receipt lookup errors without inserting a progress message", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const events: unknown[] = [];
     database.findProviderEventReceiptById = async (receiptId, mode) => {
       events.push([receiptId, mode]);
