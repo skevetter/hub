@@ -54,6 +54,7 @@ import { temporaryCredentialFact } from "../agent-sessions/credentials.js";
 import { ScheduleRepository } from "../triggers/schedule/index.js";
 import { deleteTrigger, listDeletedTriggers } from "./trigger-deletion.js";
 import { GitHubNotificationRepository } from "../triggers/github-notifications/index.js";
+import { AlertRepository } from "../alerts/store.js";
 import {
   acceptWorkflowRun,
   lockProviderReceipt,
@@ -652,6 +653,7 @@ class PgDatabase implements Database {
 
   readonly schedules;
   readonly githubNotifications;
+  readonly alerts;
   readonly executionAuthority;
   private readonly connections;
   private readonly triggerAcceptance;
@@ -761,6 +763,7 @@ class PgDatabase implements Database {
       reserveOrganizationUsageOnClient,
     );
     this.githubNotifications = new GitHubNotificationRepository(this.pool, locks);
+    this.alerts = new AlertRepository(this.pool);
     this.executionAuthority = new ExecutionAuthorityRepository(this.pool);
     this.connections = new ConnectionRepository(this.pool, locks);
     this.triggerAcceptance = new ProviderEventAcceptanceRepository(

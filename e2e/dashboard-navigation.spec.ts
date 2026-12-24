@@ -90,6 +90,7 @@ test("groups organization administration under one Settings entry", async ({ hub
     // Billing is absent: this instance is not billing-configured.
     await expect(settingsNav.getByRole("link")).toHaveText([
       "Team",
+      "Alerts",
       "API keys",
       "Usage",
       "Profile",

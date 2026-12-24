@@ -1,3 +1,4 @@
+import type { AlertStore } from "../alerts/store.js";
 import { wakeupDaemonUuid } from "./workflow-wakeups.js";
 import { chartDayKey } from "../home/runs-per-day.js";
 import {
@@ -1986,6 +1987,25 @@ class MemoryDatabase implements Database {
         },
       }
     );
+  }
+  // Alerts need real SQL. The notifier's tick is all that reaches this double.
+  get alerts(): AlertStore {
+    const unsupported = () => Promise.reject(new Error("alerts need an SQL database"));
+    return {
+      readDestination: unsupported,
+      saveDestination: unsupported,
+      readTriggerSetting: unsupported,
+      saveTriggerSetting: unsupported,
+      lastFailure: unsupported,
+      async enqueue() {},
+      async claim() {
+        return undefined;
+      },
+      markDelivered: unsupported,
+      markRetry: unsupported,
+      markAbandoned: unsupported,
+      async prune() {},
+    };
   }
   // Like schedules, polling needs real SQL; tests of it use the embedded runtime. This double
   // keeps only the status the Triggers page reads, and no cursor, so it never polls GitHub.

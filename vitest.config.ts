@@ -12,6 +12,8 @@ export default defineConfig({
     }),
     environment: "node",
     testTimeout: 30_000,
+    // The first PGlite database in a worker is migrated inside a hook, which a busy runner does slowly.
+    hookTimeout: 30_000,
     setupFiles: [
       "./src/test-utils/real-timers.ts",
       "./src/test-utils/reset-modules.ts",

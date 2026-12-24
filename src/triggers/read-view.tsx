@@ -1,3 +1,4 @@
+import { TriggerAlerts } from "../alerts/trigger-alerts.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef } from "react";
@@ -124,6 +125,7 @@ function TriggerReadView({
               reason,
             })}
           />
+          {canManage ? <TriggerAlerts {...scope} /> : null}
         </div>
         <TriggerFacts trigger={trigger} />
       </div>
