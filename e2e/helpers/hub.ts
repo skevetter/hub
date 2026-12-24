@@ -9,9 +9,7 @@ import {
   type Request,
 } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
-import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { Client as McpClient, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { WebSocket, type RawData } from "ws";
 import { z } from "zod";
 import { dump } from "js-yaml";
@@ -2765,11 +2763,9 @@ export class PaseoHub {
   private async completeExecution(executionId: string, daemon: ContractDaemon): Promise<void> {
     const capability = await daemon.executionCapability(executionId);
     const client = new McpClient({ name: "paseo-hub-browser-contract", version: "1.0.0" });
-    // The SDK getter returns string | undefined, unlike the exact optional Transport field.
-    const transport: Omit<Transport, "sessionId"> = new StreamableHTTPClientTransport(
-      new URL(capability.url),
-      { requestInit: { headers: capability.headers } },
-    );
+    const transport = new StreamableHTTPClientTransport(new URL(capability.url), {
+      requestInit: { headers: capability.headers },
+    });
     try {
       await client.connect(transport);
       const result = await client.callTool({ name: "finish_execution", arguments: {} });

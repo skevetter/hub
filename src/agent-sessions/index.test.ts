@@ -6,6 +6,7 @@ import type { AgentExecutionRecord } from "../db/types.js";
 import { OutputExecutorRegistry, replyOutputTool } from "../execution-capabilities/outputs.js";
 import { FinishCallRegistry } from "../execution-capabilities/finish-calls.js";
 import { createExecutionCapabilityServer } from "../execution-capabilities/server.js";
+import { readMcpMessage } from "../test-utils/mcp-response.js";
 import { TestAgents } from "./test-utils.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import { RunPayloadRetention } from "../run-payload-retention/index.js";
@@ -143,8 +144,7 @@ async function fixture(
       }),
       session.id,
     );
-    const result: unknown = await response.json();
-    return result;
+    return readMcpMessage(response);
   }
   return { database, connection, sessions, replies, arrival, execution, call };
 }
