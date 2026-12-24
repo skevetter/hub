@@ -13,6 +13,7 @@ import {
   replyMessageError,
 } from "./events.js";
 import { AuthoredGitHubAuthoritySchema } from "../../config/github-authority.js";
+import { DEFAULT_REQUEST_MAX_RUNTIME, HttpRequestSchema } from "../../config/request-step.js";
 
 type JsonPrimitive = string | number | boolean | null;
 type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
@@ -179,6 +180,14 @@ export const TriggerScriptStepSchema = TriggerScriptRunSchema.omit({ target: tru
   StepIdentitySchema,
 );
 
+export const TriggerRequestStepSchema = z
+  .object({
+    ...StepIdentitySchema,
+    request: HttpRequestSchema,
+    max_runtime: z.string().min(1).default(DEFAULT_REQUEST_MAX_RUNTIME),
+  })
+  .strict();
+
 /** The most steps one trigger may have. It bounds a run's size and its step table. */
 export const MAX_TRIGGER_STEPS = 20;
 
@@ -187,11 +196,20 @@ export type TriggerScriptRun = z.infer<typeof TriggerScriptRunSchema>;
 export type TriggerRun = TriggerAgentRun | TriggerScriptRun;
 export type TriggerAgentStep = z.infer<typeof TriggerAgentStepSchema>;
 export type TriggerScriptStep = z.infer<typeof TriggerScriptStepSchema>;
-export type TriggerStep = TriggerAgentStep | TriggerScriptStep;
+export type TriggerRequestStep = z.infer<typeof TriggerRequestStepSchema>;
+export type TriggerStep = TriggerAgentStep | TriggerScriptStep | TriggerRequestStep;
 export type TriggerTarget = z.infer<typeof TriggerTargetSchema>;
 
 export function isScriptStep(step: TriggerStep): step is TriggerScriptStep {
   return "script" in step;
+}
+
+export function isRequestStep(step: TriggerStep): step is TriggerRequestStep {
+  return "request" in step;
+}
+
+export function isAgentStep(step: TriggerStep): step is TriggerAgentStep {
+  return !isScriptStep(step) && !isRequestStep(step);
 }
 
 export function isScriptRun(run: TriggerRun): run is TriggerScriptRun {
@@ -234,6 +252,10 @@ export const TriggerRunSchema = z.unknown().transform((value, context): TriggerR
     context.addIssue({ code: "custom", path, message });
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     issue([], "run must be an object with a target and an action: agent and prompt, or script.");
+    return z.NEVER;
+  }
+  if ("request" in value) {
+    issue(["request"], "A request is a step. Write it under steps, with a top-level target.");
     return z.NEVER;
   }
   return "script" in value ? parseScriptRun(value, issue) : parseAgentRun(value, issue);
@@ -285,6 +307,9 @@ export const TriggerStepSchema = z.unknown().transform((value, context): Trigger
   if ("target" in value) {
     issue(["target"], STEP_TARGET_MESSAGE);
     return z.NEVER;
+  }
+  if ("request" in value) {
+    return readRunResult(TriggerRequestStepSchema.safeParse(value), issue);
   }
   if ("script" in value) {
     if (refuseAgentOptions(value, issue)) return z.NEVER;
@@ -386,7 +411,7 @@ export function documentAgents(
   }
   const found: { path: (string | number)[]; agent: AgentSelection }[] = [];
   for (const [index, step] of (document.steps ?? []).entries()) {
-    if (!isScriptStep(step)) found.push({ path: ["steps", index, "agent"], agent: step.agent });
+    if (isAgentStep(step)) found.push({ path: ["steps", index, "agent"], agent: step.agent });
   }
   return found;
 }
@@ -444,7 +469,7 @@ function stepsIssues(
 function choicesIssues(steps: readonly TriggerStep[], issue: IssueAdder): void {
   let first: { choices: string } | undefined;
   for (const [index, step] of steps.entries()) {
-    if (isScriptStep(step) || !("choices" in step.agent)) continue;
+    if (!isAgentStep(step) || !("choices" in step.agent)) continue;
     const choices = canonicalJson(step.agent.choices);
     if (first === undefined) first = { choices };
     else if (first.choices !== choices) {

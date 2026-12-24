@@ -25,9 +25,11 @@ import type {
 } from "../db/types.js";
 import type { AgentExecutionStatus } from "../db/schema.js";
 import {
+  isRequestStep,
   isScriptStep,
   parseCompiledHubConfig,
   type CompiledAgentStep,
+  type CompiledRequestStep,
   type CompiledScriptStep,
   type JsonPrimitive,
   type JsonValue,
@@ -73,6 +75,9 @@ import type { WorktreeTarget } from "../config/index.js";
 import type { Logger } from "pino";
 import type { ScriptStepRunner } from "../daemons/terminals/script.js";
 import { ScriptStepRuntime, type ScriptStepLaunch } from "./script-step.js";
+import { createRequestSender, type SendRequest } from "./http-request.js";
+import type { RequestCredentials } from "./request-credentials.js";
+import { RequestStepRuntime } from "./request-step.js";
 import { canStopRun, type RunStopActor, type StopRunResult } from "../triggers/run-stop.js";
 import { DEFAULT_SCRIPT_LIMITS, type ScriptLimits } from "./script-limits.js";
 import {
@@ -154,6 +159,10 @@ export interface DurableWorkflowEngineOptions {
   scriptRunner?: ScriptStepRunner;
   /** How many script steps may run at once. Defaults to 5 per daemon and 3 per trigger. */
   scriptLimits?: ScriptLimits | undefined;
+  /** Resolves and ends the connection tokens a request step's headers name. */
+  requestCredentials?: RequestCredentials | undefined;
+  /** Replaces the HTTPS sender in tests. */
+  sendRequest?: SendRequest | undefined;
   configurationRevisionId?: string;
   leaseMs?: number;
   terminalNotificationHoldMs?: number;
@@ -191,6 +200,7 @@ export class DurableWorkflowEngine {
   private readonly cadence: WorkerCadence;
   private readonly now: () => Date;
   private readonly scripts: ScriptStepRuntime | undefined;
+  private readonly requests: RequestStepRuntime | undefined;
   private readonly background = new Set<Promise<void>>();
   private readonly reactions = new ReactionQueue();
   private workerTimer: NodeJS.Timeout | undefined;
@@ -215,8 +225,37 @@ export class DurableWorkflowEngine {
         options.terminalRecoveryIntervalMs ?? DEFAULT_TERMINAL_RECOVERY_INTERVAL_MS,
     });
     this.now = options.now ?? (() => new Date());
-    this.scripts =
-      options.database === null ? undefined : this.createScriptRuntime(options.database);
+    const runtimes = this.createStepRuntimes(options.database);
+    this.scripts = runtimes.scripts;
+    this.requests = runtimes.requests;
+  }
+
+  private createStepRuntimes(database: Database | null) {
+    if (database === null) return { scripts: undefined, requests: undefined };
+    return {
+      scripts: this.createScriptRuntime(database),
+      requests: this.createRequestRuntime(database),
+    };
+  }
+
+  private createRequestRuntime(database: Database): RequestStepRuntime {
+    return new RequestStepRuntime({
+      database,
+      send: this.options.sendRequest ?? createRequestSender(),
+      credentials: this.options.requestCredentials,
+      now: () => this.now(),
+      report: (error, operation, diagnostic) => this.report(error, operation, diagnostic),
+      failRun: async (triggerRunId, reason, stepId) => {
+        const failed = await database.failWorkflowRun(triggerRunId, "failed", reason, stepId);
+        if (failed?.transitioned === true) await this.notifyWorkflowRunTerminal(failed.run);
+      },
+      notifyStarted: async (triggerRunId) => {
+        const started = await database.findTriggerRunById(triggerRunId);
+        if (started?.outcome === "accepted") await this.deliverWorkflowRunStarted(started);
+      },
+      retry: this.options.retry,
+      timeline: this.options.timeline,
+    });
   }
 
   private requireScriptRuntime(): ScriptStepRuntime {
@@ -272,6 +311,7 @@ export class DurableWorkflowEngine {
     this.workerTimer = undefined;
     await this.processing;
     await this.scripts?.stop();
+    await this.requests?.stop();
     await Promise.all(this.background);
     await this.awaitTerminalNotificationsOnStop();
   }
@@ -374,6 +414,10 @@ export class DurableWorkflowEngine {
       this.runInBackground(
         this.scripts?.stopRun(runId) ?? Promise.resolve(),
         "workflow.script.stop",
+      ),
+      this.runInBackground(
+        this.requests?.stopRun(runId) ?? Promise.resolve(),
+        "workflow.request.stop",
       ),
       this.runInBackground(
         this.options.onWorkflowExecutionsTerminal?.(cancellation.executionIds) ?? Promise.resolve(),
@@ -592,7 +636,10 @@ export class DurableWorkflowEngine {
     if (work.terminalRecovery) this.kickTerminalNotificationRecovery();
     this.scripts?.sweepIfDue();
     if (work.maintenance) {
-      await database.recoverWorkflowWakeups(this.now(), this.scripts?.activeRunIds());
+      await database.recoverWorkflowWakeups(this.now(), [
+        ...(this.scripts?.activeRunIds() ?? []),
+        ...(this.requests?.activeRunIds() ?? []),
+      ]);
     }
   }
 
@@ -649,6 +696,7 @@ export class DurableWorkflowEngine {
       return;
     }
     if (isScriptStep(step)) return this.startScriptStep(prepared, step, wakeup);
+    if (isRequestStep(step)) return this.startRequestStep(prepared, step, wakeup);
     return this.processAgentStep(database, wakeup, {
       run,
       configuration,
@@ -904,6 +952,26 @@ export class DurableWorkflowEngine {
     return this.requireScriptRuntime().start(launch, wakeup);
   }
 
+  private async startRequestStep(
+    prepared: PreparedWorkflowWakeup,
+    step: CompiledRequestStep,
+    wakeup: WorkflowWakeupRecord,
+  ): Promise<"deferred" | undefined> {
+    if (this.requests === undefined) {
+      throw new Error("workflow engine invariant: request runtime is not configured");
+    }
+    return this.requests.start(
+      {
+        run: prepared.run,
+        step,
+        stepRun: prepared.next,
+        context: prepared.context,
+        runAlreadyStarted: prepared.steps.some((candidate) => candidate.startedAt !== null),
+      },
+      wakeup,
+    );
+  }
+
   /** The daemon and directory a script step runs in, or the run failed when they are unavailable. */
   private async scriptLaunch(
     prepared: Pick<PreparedWorkflowWakeup, "run" | "configuration" | "context" | "steps">,
@@ -956,7 +1024,11 @@ export class DurableWorkflowEngine {
   ): Promise<"deferred" | "handled" | undefined> {
     for (const stepRun of prepared.steps) {
       const step = trigger.steps[stepRun.ordinal];
-      if (stepRun.status !== "running" || step === undefined || !isScriptStep(step)) continue;
+      if (stepRun.status !== "running" || step === undefined) continue;
+      if (isRequestStep(step)) {
+        return (await this.requests?.recoverOrphan(stepRun, wakeup)) ?? "handled";
+      }
+      if (!isScriptStep(step)) continue;
       const launch = await this.scriptLaunch(prepared, step, stepRun);
       if (launch === undefined) return "handled";
       return (await this.requireScriptRuntime().recoverOrphan(launch, wakeup)) ?? "handled";
@@ -971,6 +1043,10 @@ export class DurableWorkflowEngine {
     const scripts = this.scripts;
     if (scripts?.isActive(wakeup.triggerRunId) === true) {
       await scripts.releaseForActiveWatcher(wakeup);
+      return "deferred";
+    }
+    if (this.requests?.isActive(wakeup.triggerRunId) === true) {
+      await this.requests.releaseForActiveRequest(wakeup);
       return "deferred";
     }
     return this.prepareWorkflowWakeup(wakeup);

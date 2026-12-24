@@ -157,6 +157,7 @@ async function createOwnedApplicationRuntime(
     entitlements: options.entitlements,
     ...hubProviderOptions(registrations, executionAuthority),
     connectionsForProject,
+    revokeGitHubToken: githubTokenRevoker(integrations),
     ...hubApplicationSettings(options, outputRegistry),
   });
   ownership.own(() => application.hub.stop(), "composition.hub");
@@ -1056,6 +1057,11 @@ function createConnectionsForProject(
     }
     return integration.resolve(projectId, connectionSlug, value, context);
   };
+}
+
+function githubTokenRevoker(integrations: ReadonlyMap<string, ProviderIntegrationRegistration>) {
+  const authority = integrations.get("github")?.githubAuthority;
+  return authority === undefined ? undefined : (token: string) => authority.revoke(token);
 }
 
 function createRuntimeExecutionAuthority(

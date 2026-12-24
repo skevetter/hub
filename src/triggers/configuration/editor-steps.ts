@@ -25,9 +25,11 @@ import {
 import {
   DEFAULT_SCRIPT_MAX_RUNTIME,
   IDENTIFIER,
+  isRequestStep,
   isScriptStep,
   MAX_TRIGGER_STEPS,
   type TriggerAgentStep,
+  type TriggerScriptStep,
   type TriggerStep,
 } from "./schema.js";
 import { SHORTHAND_STEP_ID, stepContinuation } from "./steps.js";
@@ -117,6 +119,8 @@ export function newStepFormValue(
 export function projectSteps(steps: readonly TriggerStep[]): TriggerStepFormValue[] | undefined {
   const projected: TriggerStepFormValue[] = [];
   for (const [origin, step] of steps.entries()) {
+    // The form has no fields for a request yet, so such a document is edited as YAML.
+    if (isRequestStep(step)) return undefined;
     const value = projectStep(step, origin);
     if (value === undefined) return undefined;
     projected.push(value);
@@ -124,7 +128,10 @@ export function projectSteps(steps: readonly TriggerStep[]): TriggerStepFormValu
   return projected;
 }
 
-function projectStep(step: TriggerStep, origin: number): TriggerStepFormValue | undefined {
+function projectStep(
+  step: TriggerAgentStep | TriggerScriptStep,
+  origin: number,
+): TriggerStepFormValue | undefined {
   const common = { origin, id: step.id, runIf: step.if ?? "" };
   if (isScriptStep(step)) {
     return newStepFormValue({

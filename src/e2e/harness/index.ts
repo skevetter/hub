@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isScriptStep, parseCompiledHubConfig } from "../../config/compiler.js";
+import { isAgentStep, parseCompiledHubConfig } from "../../config/compiler.js";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
@@ -922,7 +922,7 @@ export class HubE2E {
       (item) => item.name === (realAgent ? "finalize" : "e2e-discord"),
     )!;
     for (const step of trigger.steps) {
-      if (isScriptStep(step)) continue;
+      if (!isAgentStep(step)) continue;
       step.continuation = realAgent
         ? { mode: "key", key: "real-agent-continuation" }
         : { mode: "conversation" };

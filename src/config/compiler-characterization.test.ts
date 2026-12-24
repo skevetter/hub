@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { z } from "zod";
-import { compileHubConfig, parseCompiledHubConfig } from "./compiler.js";
+import { agentStep, compileHubConfig, parseCompiledHubConfig } from "./compiler.js";
 
 function configuration(trigger: Record<string, unknown> = {}, step: Record<string, unknown> = {}) {
   return {
@@ -129,7 +129,7 @@ describe("compiler characterization", () => {
     );
     const environment = '${{ paseo.inputs.target ?? "runner" }}';
     const compiled = compileHubConfig(configuration(trigger, { environment }));
-    assert.equal(compiled.triggers[0]?.steps[0]?.environment, environment);
+    assert.equal(agentStep(compiled.triggers[0]?.steps[0]).environment, environment);
     assert.deepEqual(parseCompiledHubConfig(compiled), compiled);
   });
 
@@ -366,7 +366,7 @@ describe("finite authority expressions", () => {
   ])("accepts the finite result of %s", (expression) => {
     const environment = expressionTemplate(expression);
     const compiled = compileHubConfig(configuration({}, { environment }));
-    assert.equal(compiled.triggers[0]?.steps[0]?.environment, environment);
+    assert.equal(agentStep(compiled.triggers[0]?.steps[0]).environment, environment);
     assert.deepEqual(parseCompiledHubConfig(compiled), compiled);
   });
 
@@ -392,7 +392,7 @@ describe("finite authority expressions", () => {
         { environment },
       ),
     );
-    assert.equal(compiled.triggers[0]?.steps[0]?.environment, environment);
+    assert.equal(agentStep(compiled.triggers[0]?.steps[0]).environment, environment);
     assert.deepEqual(parseCompiledHubConfig(compiled), compiled);
   });
 
@@ -406,7 +406,7 @@ describe("finite authority expressions", () => {
       { environment },
     );
     const compiled = compileHubConfig(configuration({ steps }));
-    assert.equal(compiled.triggers[0]?.steps[1]?.environment, environment);
+    assert.equal(agentStep(compiled.triggers[0]?.steps[1]).environment, environment);
     assert.deepEqual(parseCompiledHubConfig(compiled), compiled);
   });
 });
