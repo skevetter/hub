@@ -25,8 +25,8 @@ import { stoppedTriggers } from "./trigger-matches.js";
 
 /** How far back the overview looks. One week is long enough to hold a first run. */
 const HOME_WINDOW_DAYS = 7;
-/** Setup only asks whether a run happened, and which one was last. */
-const LATEST_RUNS = 1;
+/** Home lists these; setup only asks whether one happened. */
+const LATEST_RUNS = 8;
 const DAY_MS = 86_400_000;
 
 export interface HomeSnapshot {
@@ -77,7 +77,7 @@ export interface HomeSnapshot {
    * app still sent events, most earlier matches first. Empty when read only for setup.
    */
   stoppedTriggers: readonly { id: string; name: string; previousMatches: number }[];
-  /** The newest runs in the window; setup only asks whether one happened. */
+  /** The newest runs in the window, newest first. */
   runs: readonly (Omit<OrganizationRunRecord, "receivedAt"> & { receivedAt: string })[];
   /** Whether the reader started or joined a session. Null means Sessions is off. */
   sessionStarted: boolean | null;

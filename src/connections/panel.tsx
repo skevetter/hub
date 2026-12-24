@@ -729,7 +729,7 @@ function ConnectionRow({
   return (
     <RecordRow actions={actions} busy={removing}>
       <TwoLine primary={name} secondary={externalId} mono />
-      {detail === undefined ? null : <p className="mt-1 text-xs text-muted-foreground">{detail}</p>}
+      <ConnectionDetail detail={detail} removing={removing} />
       {grantedAccess !== undefined && grantedAccess.length > 0 ? (
         <p className="mt-1 text-xs text-muted-foreground">
           Granted permission to {ACCESS_FORMAT.format(grantedAccess)}.
@@ -737,6 +737,13 @@ function ConnectionRow({
       ) : null}
     </RecordRow>
   );
+}
+
+/** Why a connection needs a person, in the attention ink, or that it is on its way out. */
+function ConnectionDetail({ detail, removing }: { detail: string | undefined; removing: boolean }) {
+  if (detail === undefined) return null;
+  const tone = removing ? "text-muted-foreground" : "text-attention-text";
+  return <p className={`mt-1 text-xs ${tone}`}>{detail}</p>;
 }
 
 function connectionRows(

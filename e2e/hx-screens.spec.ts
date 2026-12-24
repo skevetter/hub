@@ -39,6 +39,8 @@ test.describe.configure({ timeout: 240_000 });
 async function capture(page: Page, name: string) {
   if (SHOTS === undefined) return;
   await mkdir(SHOTS, { recursive: true });
+  // A capture taken while a read is still pending shows placeholders, not the screen.
+  await expect(page.locator("[data-slot=skeleton]")).toHaveCount(0);
   for (const [label, width, height] of [
     ["1280", 1280, 800],
     ["390", 390, 844],
@@ -46,6 +48,10 @@ async function capture(page: Page, name: string) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: join(SHOTS, `${name}-${label}.png`), fullPage: true });
+    // Reduced motion, or the dark capture catches the colour transition half way.
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    await page.screenshot({ path: join(SHOTS, `${name}-${label}-dark.png`), fullPage: true });
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
 }
@@ -103,6 +109,9 @@ test("captures the organization screens", async ({ hub, page }) => {
   await capture(page, "triggers");
   await open("activity", "Activity");
   await capture(page, "activity");
+  await page.getByRole("link", { name: "deploy" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await capture(page, "run");
   await open("sessions", "Sessions");
   await capture(page, "sessions");
   await page.goto(`${base}/settings`);
