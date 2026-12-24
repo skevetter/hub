@@ -1186,6 +1186,7 @@ describe("dispatch retries transient failures", () => {
       executionAuthority: {
         canResume,
         materialize: async () => ({ env: {} }),
+        resolveSecrets: async () => [],
         recover: async () => {},
         onExecutionTerminal: async () => {},
         resourceCounts: () => ({ executionStates: 0, leases: 0, pendingMaterializations: 0 }),

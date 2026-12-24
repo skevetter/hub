@@ -8,6 +8,7 @@ import { FinishCallRegistry } from "../execution-capabilities/finish-calls.js";
 import { createExecutionCapabilityServer } from "../execution-capabilities/server.js";
 import { readMcpMessage } from "../test-utils/mcp-response.js";
 import { TestAgents } from "./test-utils.js";
+import { mcpServerConfigs, type AuthoredMcpServers } from "../config/mcp-servers.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import { RunPayloadRetention } from "../run-payload-retention/index.js";
 import {
@@ -108,6 +109,14 @@ async function fixture(
             cwd: "/repo",
             env: intent.github === undefined ? {} : { GH_TOKEN: "scoped-github-token" },
             toolPolicy: { preapproved: [] },
+            ...(intent.mcpServers === undefined
+              ? {}
+              : {
+                  mcpServers: mcpServerConfigs(
+                    intent.mcpServers,
+                    new Map([["mcp_servers.tracker.headers.Authorization", "resolved-secret"]]),
+                  ),
+                }),
           }),
         }),
     };
@@ -540,4 +549,39 @@ test("a session finish call is recorded against the execution named in its argum
   const rejected = await f.call(second.executionId, "finish_execution", { unexpected: true });
   expect(rejected).toMatchObject({ result: { isError: true } });
   expect(finishCalls.ownsOutcome(second.executionId)).toBe(false);
+});
+
+const TRACKER: AuthoredMcpServers = {
+  tracker: {
+    type: "http",
+    url: "https://api.githubcopilot.com/mcp/",
+    headers: { Authorization: "${{ paseo.connections.github.token }}" },
+  },
+};
+
+test("a trigger's MCP servers reach the agent and their secrets are not stored", async () => {
+  const f = await fixture();
+  for (const key of [false, "conversation"] as const) {
+    const request = await f.arrival(key, { overrides: { mcpServers: TRACKER } });
+    await request.dispatch();
+    expect(f.connection.creates.at(-1)?.mcpServers).toMatchObject({
+      tracker: { headers: { Authorization: "resolved-secret" } },
+    });
+    const { agentSessionId } = await f.execution(request.executionId);
+    const session = await f.database.findAgentSession(agentSessionId ?? "");
+    expect(session).toBeDefined();
+    expect(JSON.stringify(session)).not.toContain("resolved-secret");
+  }
+});
+
+test("a retry of a failed agent creation resolves the MCP secrets again", async () => {
+  const f = await fixture();
+  const request = await f.arrival("conversation", { overrides: { mcpServers: TRACKER } });
+  vi.spyOn(f.connection, "create").mockRejectedValueOnce(new Error("creation failed"));
+  await expect(request.dispatch()).rejects.toThrow("creation failed");
+  await request.dispatch();
+  expect(f.connection.creates.at(-1)?.mcpServers).toMatchObject({
+    tracker: { headers: { Authorization: "resolved-secret" } },
+    hub: { type: "http" },
+  });
 });

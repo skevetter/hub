@@ -817,6 +817,7 @@ const AGENT_ONLY_KEYS = [
   "startup_timeout",
   "github",
   "env",
+  "mcp_servers",
   "title",
   "output",
   "outputs",

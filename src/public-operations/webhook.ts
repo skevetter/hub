@@ -1,7 +1,7 @@
 import { bearerWebhookDeliveryId, signedWebhookDeliveryId } from "../webhooks/delivery-id.js";
 import type { CompiledTrigger } from "../config/compiler.js";
 import type { ManualReceiptReplayTarget, ProviderEventReplayMetadata } from "../db/types.js";
-import { formatInvocationRejection } from "../triggers/invocation.js";
+import { formatInvocationRejection, inputPath } from "../triggers/invocation.js";
 import { parseManualInvocation, type ManualRunPayload } from "../triggers/manual/provider.js";
 import {
   authorizeMarkedManualReplay,
@@ -106,7 +106,7 @@ async function receiptResult(
       configuredTriggerName: run.configuredTriggerName,
       issues: [
         {
-          path: ["input", run.rejection.inputName],
+          path: inputPath(run.rejection),
           message: formatInvocationRejection(run.rejection),
         },
       ],
@@ -156,7 +156,9 @@ interface WebhookDelivery {
   deliveryId: string;
 }
 
-type WebhookReplayTarget = ManualReceiptReplayTarget & { source: "webhook.received" };
+type WebhookReplayTarget = ManualReceiptReplayTarget & {
+  source: "webhook.received";
+};
 
 function webhookReplayTarget(
   input: ReceiveWebhookInput,
@@ -232,7 +234,7 @@ async function validateNewDelivery(
       status: "invalid_input",
       issues: [
         {
-          path: ["input", invocation.rejection.inputName],
+          path: inputPath(invocation.rejection),
           message: formatInvocationRejection(invocation.rejection),
         },
       ],

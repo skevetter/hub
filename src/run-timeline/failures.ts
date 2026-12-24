@@ -1,3 +1,4 @@
+import { PERMISSION_REQUIRED_PREFIX } from "../daemons/permission-wait.js";
 import { decodeEntitlementDenialFailureReason } from "../entitlements/denial.js";
 import { REQUEST_INTERRUPTED_REASON } from "../workflows/request-step-reasons.js";
 
@@ -11,6 +12,7 @@ const PHRASES = {
   credentials_unavailable: "access for the run was not available",
   configuration_error: "the trigger configuration could not be applied",
   limit_reached: "the organization's run limit was reached",
+  permission_required: "the agent needed a permission nobody could grant",
   script_timeout: "the script reached its time limit",
   script_interrupted: "the script was interrupted by a restart",
   script_unavailable: "this Hub cannot run scripts",
@@ -40,6 +42,7 @@ const REASONS: Readonly<Record<string, FixedFailureCode>> = {
   workflow_environment_unavailable: "launch_failed",
   execution_credentials_unavailable: "credentials_unavailable",
   execution_authority_stopped: "credentials_unavailable",
+  mcp_connection_host_refused: "credentials_unavailable",
   tenant_authority_mismatch: "credentials_unavailable",
   workflow_configuration_revision_required: "configuration_error",
   workflow_value_evaluation_failed: "configuration_error",
@@ -54,6 +57,7 @@ const PREFIXES: readonly (readonly [string, FixedFailureCode])[] = [
   ["script timed out", "script_timeout"],
   ["request timed out", "request_timeout"],
   ["request failed", "request_failed"],
+  [PERMISSION_REQUIRED_PREFIX, "permission_required"],
 ];
 
 /** A reason that ends in a number, which is the only part of it that is shown. */

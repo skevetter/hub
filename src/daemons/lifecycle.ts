@@ -31,6 +31,7 @@ import {
   DEFAULT_STARTUP_TIMEOUT_MS,
   type LaunchMachineIntent,
 } from "../dispatcher/launch-machine-intent.js";
+import { mcpSecretTemplates, mcpServerConfigs } from "../config/mcp-servers.js";
 import { logger as defaultLogger } from "../logger.js";
 import { isTransientDatabaseError } from "../db/errors.js";
 import {
@@ -62,12 +63,14 @@ import {
   type DaemonConnection,
   type DaemonCreateAgentOptions,
   type DaemonEvent,
+  type McpServerConfig,
 } from "./protocol.js";
 import type { JsonValue } from "../config/compiler.js";
 import { compileJsonSchema, formatJsonSchemaErrors } from "../workflows/json-schema.js";
 import type { Logger } from "pino";
 import { isHubFinishExecutionToolName } from "../hub/protocol.js";
 import { inferredTurnEndResult, TURN_END_SETTLE_MS, TurnEndTracker } from "./turn-end.js";
+import { PermissionWaits } from "./permission-wait.js";
 import { RunReplyCapture, type OnRunReplyAnswer } from "./reply-capture.js";
 import { DisconnectSweep } from "./disconnect-sweep.js";
 
@@ -222,6 +225,10 @@ export class DaemonDispatchLifecycle {
   private readonly turnEnds = new Map<string, TurnEndTracker>();
   private readonly turnEndTimers = new Map<string, () => void>();
   private readonly turnEndRuns = new Set<Promise<void>>();
+  private readonly permissionWaits = new PermissionWaits(
+    (callback, delayMs) => this.scheduleDeadline(callback, delayMs),
+    (executionId, reason) => this.failAwaitingPermission(executionId, reason),
+  );
   private readonly replyCapture: RunReplyCapture | undefined;
   private disconnectSweep: DisconnectSweep | undefined;
   private stopping = false;
@@ -311,6 +318,7 @@ export class DaemonDispatchLifecycle {
     for (const clear of this.turnEndTimers.values()) clear();
     this.turnEndTimers.clear();
     this.turnEnds.clear();
+    this.permissionWaits.clearAll();
     this.replyCapture?.stop();
     this.startedExecutions.clear();
     await Promise.allSettled([
@@ -713,7 +721,35 @@ export class DaemonDispatchLifecycle {
       materialized.intent,
       hubExecutionEnv,
       this.executionCapabilities,
-      materialized.env,
+      {
+        env: materialized.env,
+        mcpServers: await this.materializeMcpServers(
+          materialized.intent,
+          hubExecutionEnv.executionId,
+        ),
+      },
+    );
+  }
+
+  private async materializeMcpServers(
+    intent: LaunchMachineIntent,
+    executionId: string,
+  ): Promise<Record<string, McpServerConfig>> {
+    const authored = intent.mcpServers ?? {};
+    const secrets = mcpSecretTemplates(authored);
+    if (secrets.length === 0) return mcpServerConfigs(authored, new Map());
+    if (this.options.executionAuthority === undefined) {
+      throw new Error("MCP server connections are unavailable");
+    }
+    const values = await this.options.executionAuthority.resolveSecrets({
+      executionId,
+      projectId: intent.projectId,
+      triggerContext: intent.triggerContext,
+      secrets,
+    });
+    return mcpServerConfigs(
+      authored,
+      new Map(secrets.map((secret, index) => [secret.path, values[index] ?? ""])),
     );
   }
 
@@ -1793,6 +1829,7 @@ export class DaemonDispatchLifecycle {
 
   private observeSessionEvent(executionId: string, daemonId: string, event: AgentEvent): void {
     this.replyCapture?.observe(executionId, event);
+    this.permissionWaits.observe(executionId, event);
     const turnEnd = this.turnEnds.get(executionId);
     if (turnEnd !== undefined) this.observeTurnEnd(executionId, turnEnd, event);
     const normalized =
@@ -1919,6 +1956,15 @@ export class DaemonDispatchLifecycle {
         ? "agent dispatch lost a daemon response and will be repeated"
         : "agent dispatch hit a transient database error and will be retried",
     );
+  }
+
+  private async failAwaitingPermission(executionId: string, reason: string): Promise<void> {
+    await this.waitForPendingStreamHandlers(executionId);
+    const execution = await this.options.database.findAgentExecutionById(executionId);
+    if (!isActiveExecution(execution)) return;
+    await this.failAgentExecution(executionId, reason).catch((error: unknown) => {
+      this.report(error, "daemon.execution.permission-wait", { executionId });
+    });
   }
 
   /** Starts following turn ends for an opted-in execution; events before this are not counted. */
@@ -2097,6 +2143,7 @@ export class DaemonDispatchLifecycle {
     }
     if (this.replyCapture?.release(executionId) !== false) this.unsubscribeExecution(executionId);
     this.clearTurnEnd(executionId);
+    this.permissionWaits.clear(executionId);
     this.finishCalls.release(executionId);
   }
 
@@ -2665,6 +2712,7 @@ const DISPATCH_PREPARATION_FAILURE_CODES = new Set([
   "github_authority_unavailable",
   "github_integration_unavailable",
   "github_trigger_unavailable",
+  "mcp_connection_host_refused",
   "slack_trigger_unavailable",
 ]);
 
@@ -2680,7 +2728,10 @@ async function buildCreateAgentOptions(
     publicBaseUrl: string;
   },
   capabilities: OutputExecutorRegistry,
-  materializedEnv: Readonly<Record<string, string>>,
+  materialized: {
+    env: Readonly<Record<string, string>>;
+    mcpServers: Readonly<Record<string, McpServerConfig>>;
+  },
 ): Promise<DaemonCreateAgentOptions> {
   return {
     provider: intent.agent.provider,
@@ -2696,8 +2747,9 @@ async function buildCreateAgentOptions(
       ? {}
       : { providerOptions: structuredClone(intent.agent.options) }),
     cwd: intent.environment.cwd,
-    env: { ...materializedEnv },
+    env: { ...materialized.env },
     mcpServers: {
+      ...materialized.mcpServers,
       hub: buildExecutionCapabilityMcpServer(hubExecutionEnv),
     },
     ...(sendsToolPolicy(intent.agent.provider)
@@ -2707,6 +2759,7 @@ async function buildCreateAgentOptions(
             outputContext: intent.outputContext,
             ...(intent.outputSchema === undefined ? {} : { outputSchema: intent.outputSchema }),
             capabilities,
+            ...(intent.mcpServers === undefined ? {} : { mcpServers: intent.mcpServers }),
           }),
         }
       : {}),

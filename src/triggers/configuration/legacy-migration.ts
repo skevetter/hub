@@ -191,6 +191,24 @@ function singleRunDocument(
   };
 }
 
+function stepGrants(step: CompiledAgentStep) {
+  return {
+    ...(step.github === undefined
+      ? {}
+      : {
+          github: {
+            connection: step.github.connection,
+            ...(step.github.repositories === undefined
+              ? {}
+              : { repositories: [...step.github.repositories] }),
+            permissions: { ...step.github.permissions },
+            duration: duration(step.github.durationMs),
+          },
+        }),
+    ...(step.mcpServers === undefined ? {} : { mcp_servers: structuredClone(step.mcpServers) }),
+  };
+}
+
 function singleAgentRun(
   step: CompiledAgentStep,
   environment: Extract<CompiledEnvironment, { kind: "daemon" }>,
@@ -214,18 +232,7 @@ function singleAgentRun(
       ? {}
       : { startup_timeout: duration(step.startupTimeoutMs) }),
     ...(step.env === undefined ? {} : { env: { ...step.env } }),
-    ...(step.github === undefined
-      ? {}
-      : {
-          github: {
-            connection: step.github.connection,
-            ...(step.github.repositories === undefined
-              ? {}
-              : { repositories: [...step.github.repositories] }),
-            permissions: { ...step.github.permissions },
-            duration: duration(step.github.durationMs),
-          },
-        }),
+    ...stepGrants(step),
     ...(step.output === undefined
       ? {}
       : { output: { schema: structuredClone(asJsonObject(step.output.schema)) } }),
