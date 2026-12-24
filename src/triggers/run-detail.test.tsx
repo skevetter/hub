@@ -262,8 +262,8 @@ describe("run timeline UI", () => {
     assert.match(markup, />Tool finished</u);
     assert.match(markup, />Tool running</u);
     const { facts, technical } = splitTechnicalDetails(markup);
-    for (const label of ["Status", "Started", "Duration"])
-      assert.ok(facts.includes(`>${label}</dt>`));
+    assert.ok(facts.includes(">Started</dt>"));
+    assert.match(facts, /data-slot="figure"[\s\S]*>duration<[\s\S]*data-slot="state-block"/u);
     for (const label of ["Source", "Run ID", "Activity", "Progress message"]) {
       assert.ok(technical.includes(`>${label}</dt>`));
       assert.ok(!facts.includes(`>${label}</dt>`));

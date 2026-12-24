@@ -23,7 +23,8 @@ export function Figure({
   children,
   tone,
 }: {
-  value: string;
+  /** A count, or a ticking duration. */
+  value: ReactNode;
   unit: string;
   /** The caption line. */
   children?: ReactNode;

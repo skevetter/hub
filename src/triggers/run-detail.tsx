@@ -7,10 +7,12 @@ import { PageAlert } from "../components/app/page-alert.js";
 import { ConfirmAction } from "../components/app/confirm-action.js";
 import { FollowBottom } from "../components/app/follow-bottom.js";
 import { Duration } from "../components/app/duration.js";
+import { Figure, Figures, type FigureTone } from "../components/app/figure.js";
+import { StateBlock } from "../components/app/state-block.js";
 import { PageHeader } from "../components/app/page.js";
 import { formatAbsolute, RelativeTime } from "../components/app/relative-time.js";
 import { Section } from "../components/app/section.js";
-import { pillTone, runListState, runState } from "../components/app/state-label.js";
+import { runListState, runState, type StateTone } from "../components/app/state-label.js";
 import { StatusPill } from "../components/app/status-pill.js";
 import { SummaryPanel } from "../components/app/summary-panel.js";
 import { useRouteTenant } from "../projects/context.js";
@@ -228,8 +230,8 @@ export function RunDetailView({
   const timing = useMemo(() => runTiming(detail, timeline), [detail, timeline]);
   const result = useMemo(() => runResult(detail), [detail]);
   const summary = useMemo(
-    () => runSummaryRows({ detail, timeline, connection, timing, result }),
-    [detail, timeline, connection, timing, result],
+    () => runSummaryRows({ detail, timing, result }),
+    [detail, timing, result],
   );
   return (
     <>
@@ -248,15 +250,35 @@ export function RunDetailView({
         </PageHeader>
       </div>
       <RunNotices detail={detail} timeline={timeline} stopError={stopError} />
-      <RunPromptSection run={run} />
-      <RunResultSection view={result} />
-      <Section>
-        <SummaryPanel label="Run" rows={summary} />
-      </Section>
+      <RunHeadline status={timeline.status} timing={timing} connection={connection} />
+      <RunOverview run={run} result={result} summary={summary} />
       {renderRunTimeline(timeline, events, rows)}
       <RunSteps steps={detail.steps} events={events} terminal={terminal} />
       <RunTechnicalDetails detail={detail} rows={rows} />
     </>
+  );
+}
+
+/** The facts sit beside what was asked and answered, and follow it on a narrow screen. */
+function RunOverview({
+  run,
+  result,
+  summary,
+}: {
+  run: RunDetailSnapshot["run"];
+  result: ReturnType<typeof runResult>;
+  summary: ReturnType<typeof runSummaryRows>;
+}) {
+  return (
+    <div className="mb-8 grid gap-x-6 gap-y-8 lg:grid-cols-12">
+      <div className="min-w-0 lg:col-span-8">
+        <RunPromptSection run={run} />
+        <RunResultSection view={result} />
+      </div>
+      <div className="min-w-0 lg:col-span-4">
+        <SummaryPanel label="Run" inline rows={summary} />
+      </div>
+    </div>
   );
 }
 
@@ -502,59 +524,56 @@ function CanceledRunNotice({ details }: { details: RunDetailSnapshot["stopDetail
   );
 }
 
-/** The list's word for the run, then the exact status when the list folds it into another word. */
-function RunStatus({ status }: { status: string }) {
+/** How long it has taken, over how it stands: the two facts a run page is opened for. */
+function RunHeadline({
+  status,
+  timing,
+  connection,
+}: {
+  status: RunEventPage["status"];
+  timing: ReturnType<typeof runTiming>;
+  connection: RunConnection;
+}) {
   const listed = runListState(status);
   const exact = runState(status).label;
-  return (
-    <>
-      <StatusPill tone={pillTone(listed.tone)}>{listed.label}</StatusPill>
-      {exact === listed.label ? null : <span className="text-muted-foreground">{exact}</span>}
-    </>
+  const elapsed = useMemo(
+    () => <Duration {...timing} running={status === "running"} />,
+    [status, timing],
   );
+  return (
+    <Figures label="Run">
+      <Figure value={elapsed} unit="duration" tone={figureTone(listed.tone)}>
+        <span className="flex flex-wrap items-center gap-2 pt-1">
+          <StateBlock state={listed} />
+          {/* The exact status, when the list folds it into another word. */}
+          {exact === listed.label ? null : <span>{exact}</span>}
+          <ConnectionPill connection={connection} />
+        </span>
+      </Figure>
+    </Figures>
+  );
+}
+
+function figureTone(tone: StateTone): FigureTone | undefined {
+  return tone === "attention" || tone === "live" ? tone : undefined;
 }
 
 function runSummaryRows({
   detail,
-  timeline,
-  connection,
   timing,
   result,
 }: {
   detail: RunDetailSnapshot;
-  timeline: RunEventPage;
-  connection: RunConnection;
   timing: ReturnType<typeof runTiming>;
   result: ReturnType<typeof runResult>;
 }) {
   const { run } = detail;
-  const status = timeline.status;
-  const { startedAt, completedAt, durationMs } = timing;
+  const { startedAt, completedAt } = timing;
   return [
-    {
-      label: "Status",
-      value: (
-        <span className="flex flex-wrap items-center gap-2">
-          <RunStatus status={status} />
-          <ConnectionPill connection={connection} />
-        </span>
-      ),
-    },
     ...(run.webhookSummary?.headline === undefined
       ? []
       : [{ label: "Event", value: run.webhookSummary.headline }]),
     { label: "Started", value: <RelativeTime value={startedAt} /> },
-    {
-      label: "Duration",
-      value: (
-        <Duration
-          startedAt={startedAt}
-          completedAt={completedAt}
-          durationMs={durationMs}
-          running={status === "running"}
-        />
-      ),
-    },
     ...runProviderRows(detail),
     ...(run.repo ? [{ label: "Repository", value: run.repo }] : []),
     ...(Math.abs(Date.parse(startedAt) - Date.parse(run.receivedAt)) > 1000
