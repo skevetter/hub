@@ -13,6 +13,8 @@ Hub exposes organization-scoped operator operations under `/api/v1`:
 | Install and activate configuration          | `configuration:install`  | `POST /api/v1/configurations/install`    |
 | Dispatch a durable manual run               | `runs:dispatch`          | `POST /api/v1/manual-runs`               |
 | Send an authenticated webhook event         | `events:send`            | `POST /api/v1/hooks/{trigger}`           |
+| List runs                                   | `runs:read`              | `GET /api/v1/runs`                       |
+| Read one run with its steps and outputs     | `runs:read`              | `GET /api/v1/runs/{id}`                  |
 | Issue a short-lived daemon enrollment token | `daemons:enroll`         | `POST /api/v1/daemons/enrollment-tokens` |
 
 Create a scoped API key in the Hub dashboard or approve `paseo hub login` in the browser, then send the resulting organization credential as `Authorization: Bearer <credential>`. CLI credentials carry all current operator scopes, are stored server-side only as verifiers, and can be revoked under Settings, API keys, CLI logins. They are not daemon credentials and cannot call the hooks endpoint.
@@ -28,7 +30,9 @@ HMAC-only signing key can call `POST /api/v1/hooks/{trigger}/signers/{keyId}`. I
 exact JSON bytes, is bound to one trigger, and deduplicates the same body permanently per key.
 See [authenticated webhook triggers](webhooks.md) for setup, examples, rotation and limitations.
 
-`runs:read` permits authenticated run timeline reads. It does not grant dispatch access.
+`runs:read` permits listing runs, reading a run, and reading its timeline. It does not grant
+dispatch access. A key with allowed triggers reads only runs of triggers with those names; other
+runs return `404 run_not_found`. See [Reading runs](#reading-runs).
 Timeline capture and streaming are off by default. Set `PASEO_HUB_RUN_TIMELINE=true` and
 `PASEO_HUB_RUN_STREAM=true` to enable streams.
 CLI credentials also include this scope. Before rolling back to a build without it, revoke keys
@@ -45,6 +49,32 @@ Every canonical `/api/v1` response, including unknown paths and wrong methods, u
 Configuration YAML may include an optional top-level `name` slug as deployment metadata. An explicit request `projectSlug` (including the CLI's `--project`/`-p` option) is authoritative. Otherwise Hub resolves or creates the named project in the authenticated organization; without either field, it resolves or restores that organization's `default` project. Changing `name` targets a different project and leaves the old project's history intact.
 
 Configuration validation and installation accept the same YAML, optional `projectSlug`, and prompt-partial bundle. Both use the same parser, compiler, project selection, daemon/provider resolution, and business validation. Validation returns the resolved `projectSlug` and `wouldCreateProject` without creating a project, recording a revision, or changing active configuration. Installation silently creates a missing bundle-named or default project, then records and activates the revision.
+
+## Reading runs
+
+`GET /api/v1/runs` returns the organization's runs newest first.
+
+| Query parameter | Meaning                                                                        |
+| --------------- | ------------------------------------------------------------------------------ |
+| `trigger`       | Exact trigger name.                                                            |
+| `status`        | `running`, `succeeded`, `failed`, `timed_out`, `canceled` or `rejected`.       |
+| `since`         | Runs created at or after this ISO 8601 time.                                   |
+| `until`         | Runs created before this ISO 8601 time.                                        |
+| `limit`         | Page size, 1 to 100. The default is 25.                                        |
+| `cursor`        | `nextCursor` from the previous page. Keep the other parameters while you page. |
+
+```sh
+curl -sS -H "Authorization: Bearer $PASEO_HUB_KEY" \
+  "$PASEO_HUB_URL/api/v1/runs?trigger=deploy&status=failed&limit=10"
+```
+
+`nextCursor` is `null` on the last page. `GET /api/v1/runs/{id}` adds the run's `prompt`,
+`failureReason` and `steps`, each with its `status`, `output` and `failureReason`. A webhook run's
+`prompt` is `null`. After payload retention removes a run's content, `payloadExpiredAt` is set,
+`prompt` and step outputs are `null`, and each step that had output has `outputExpired: true`.
+
+Outputs and failure text can repeat what the trigger, its scripts or the event contained. Give a
+`runs:read` key only to a reader you would let see them.
 
 ## Run timeline capture
 

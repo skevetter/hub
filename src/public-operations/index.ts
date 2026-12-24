@@ -47,6 +47,8 @@ export function createPublicOperations(
     validateConfiguration: validateConfiguration.bind(undefined, context),
     installConfiguration: installConfiguration.bind(undefined, context),
     stopRun: stopRun.bind(undefined, context),
+    listRuns: listRuns.bind(undefined, context),
+    getRun: getRun.bind(undefined, context),
     dispatchManualRun: dispatchManualRun.bind(undefined, context),
     receiveWebhook: receiveWebhook.bind(undefined, context),
     issueEnrollmentToken: issueEnrollmentToken.bind(undefined, context),
@@ -269,6 +271,32 @@ async function stopRun(
       },
       runId,
     );
+  } catch (error) {
+    return storageUnavailableOrThrow(error);
+  }
+}
+
+async function listRuns(
+  { capabilities }: OperationContext,
+  authorization: PublicAuthorization,
+  query: Parameters<Operation<"listRuns">>[1],
+): ReturnType<Operation<"listRuns">> {
+  if (capabilities.runReads === undefined) return { status: "infrastructure_unavailable" };
+  try {
+    return await capabilities.runReads.list(authorization, query);
+  } catch (error) {
+    return storageUnavailableOrThrow(error);
+  }
+}
+
+async function getRun(
+  { capabilities }: OperationContext,
+  authorization: PublicAuthorization,
+  runId: Parameters<Operation<"getRun">>[1],
+): ReturnType<Operation<"getRun">> {
+  if (capabilities.runReads === undefined) return { status: "infrastructure_unavailable" };
+  try {
+    return await capabilities.runReads.read(authorization, runId);
   } catch (error) {
     return storageUnavailableOrThrow(error);
   }

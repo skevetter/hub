@@ -2713,24 +2713,18 @@ class PgDatabase implements Database {
 
   async listOrganizationActivityPage(
     organizationId: string,
-    scopes: readonly ActivityRunScope[],
+    scopes: readonly ActivityRunScope[] | "all",
     request: ActivityRunPageRequest,
   ): Promise<ActivityRunPageRecord> {
     if (scopes.length === 0) return { records: [], older: null, newer: null };
-    const scopeParams: unknown[] = [
-      organizationId,
-      scopes.map(({ projectId }) => projectId),
-      scopes.map(({ triggerName }) => triggerName ?? null),
-    ];
+    const scopeParams: unknown[] = [organizationId];
+    const scopeSql = activityRunScopeSql(scopes, scopeParams);
     const scoped = `from trigger_runs runs
        join provider_event_receipts receipts
          on receipts.id = runs.provider_event_receipt_id
         and receipts.organization_id = runs.organization_id
        where runs.organization_id = $1
-         and exists (
-           select 1 from unnest($2::uuid[], $3::text[]) as scope(project_id, trigger_name)
-           where scope.project_id = runs.project_id
-             and (scope.trigger_name is null or scope.trigger_name = runs.configured_trigger_name))
+       ${scopeSql}
        ${activityRunFilterSql(request, scopeParams)}`;
     const boundary = `($${scopeParams.length + 1}::timestamptz, $${scopeParams.length + 2}::uuid)`;
     // The null ordering matches the index; both columns are not null, so it changes no row order.
@@ -5984,6 +5978,19 @@ function organizationTriggerHasEventSql(comparison: string): string {
       and revision.trigger_id = t.id and ${comparison})`;
 }
 
+function activityRunScopeSql(
+  scopes: readonly ActivityRunScope[] | "all",
+  params: unknown[],
+): string {
+  if (scopes === "all") return "";
+  const projects = params.push(scopes.map(({ projectId }) => projectId));
+  const names = params.push(scopes.map(({ triggerName }) => triggerName ?? null));
+  return `and exists (
+           select 1 from unnest($${projects}::uuid[], $${names}::text[]) as scope(project_id, trigger_name)
+           where scope.project_id = runs.project_id
+             and (scope.trigger_name is null or scope.trigger_name = runs.configured_trigger_name))`;
+}
+
 function activityRunFilterSql(request: ActivityRunPageRequest, params: unknown[]): string {
   const filters: string[] = [];
   if (request.status !== undefined) {
@@ -5994,6 +6001,16 @@ function activityRunFilterSql(request: ActivityRunPageRequest, params: unknown[]
   if (request.createdSince !== undefined) {
     filters.push(
       `and runs.created_at >= $${params.push(request.createdSince.toISOString())}::timestamptz`,
+    );
+  }
+  if (request.createdBefore !== undefined) {
+    filters.push(
+      `and runs.created_at < $${params.push(request.createdBefore.toISOString())}::timestamptz`,
+    );
+  }
+  if (request.triggerNames !== undefined) {
+    filters.push(
+      `and runs.configured_trigger_name = any($${params.push([...request.triggerNames])}::text[])`,
     );
   }
   if (request.provider === "webhook") {
