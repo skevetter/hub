@@ -86,6 +86,10 @@ const REMOTE_GIT = `remote_git() {
 /** What a push step prints when the agent committed nothing, so a later step can be skipped. */
 const NOTHING_PUSHED = "nothing to push";
 
+/** Git cannot push from a shallow clone, and says so only in a warning above an unrelated error. */
+const SHALLOW_REFUSAL =
+  "refused: this checkout is a shallow clone, and a push needs a full one. In it, run: git fetch --unshallow";
+
 /**
  * Pushes the agent's commit to a new branch with the step's short-lived token, from a new
  * repository so that no hook or setting in the checkout runs with it. It refuses changes to
@@ -106,6 +110,8 @@ clean=$(mktemp -d)
 trap 'rm -rf "$clean"' EXIT
 git init -q --bare "$clean"
 ${REMOTE_GIT}
+[ "$(git rev-parse --is-shallow-repository)" = false ] ||
+  { echo "${SHALLOW_REFUSAL}"; exit 1; }
 git -C "$clean" fetch -q --no-tags "$PWD" HEAD
 head=$(git -C "$clean" rev-parse FETCH_HEAD)
 ${before}
@@ -138,6 +144,8 @@ marker=$(g rev-parse --absolute-git-dir)/paseo-hub-checkout
   echo "changes and its untracked and ignored files. If that is safe, run: touch '$marker'"
   exit 1
 }
+[ "$(g rev-parse --is-shallow-repository)" = false ] ||
+  { echo "${SHALLOW_REFUSAL}"; exit 1; }
 clean=$(mktemp -d)
 trap 'rm -rf "$clean"' EXIT
 git init -q --bare "$clean"
@@ -182,7 +190,7 @@ export const NEEDS = {
   claude: "A Claude agent on the daemon, and bubblewrap and socat on its host for the sandbox",
   checkout: "A checkout of the repository that only this trigger uses, with nothing uncommitted",
   marked:
-    'A checkout only this trigger uses: runs delete uncommitted, untracked and ignored files. No run starts until you run touch "$(git rev-parse --git-dir)/paseo-hub-checkout" in it',
+    'A full (not shallow) clone only this trigger uses: runs delete uncommitted, untracked and ignored files. No run starts until you run touch "$(git rev-parse --git-dir)/paseo-hub-checkout" in it',
   install: "Node on the daemon host, and whatever your install command uses",
   gh: "git and the GitHub CLI (gh) on the daemon host",
   scripts: "The daemon's permission for Hub to run scripts (workspace.read and workspace.write)",
