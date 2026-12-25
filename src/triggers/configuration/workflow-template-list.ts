@@ -485,6 +485,26 @@ from=$(git -C "$clean" rev-parse FETCH_HEAD)`),
 `,
 };
 
+/** The same steps, with the check and the fix repeated while CI fails. */
+const fixUntilGreen: WorkflowTemplate = {
+  id: "fix-until-green",
+  title: "Push and fix until CI passes",
+  description:
+    "Like Push, wait for CI, fix once, but it checks CI up to three times. If the third check still fails, it pushes one last fix and the run does not finish.",
+  needs: pushWaitFix.needs,
+  yaml: `${pushWaitFix.yaml.replace("name: push-wait-fix", "name: fix-until-green").replace(
+    ONE_AT_A_TIME,
+    `${ONE_AT_A_TIME}
+# Checked before each step: a run which has spent this much stops there.
+limits:
+  run_cost_usd: 5`,
+  )}    repeat:
+      from: ci
+      while: "\${{ steps.ci.outputs.conclusion == 'failure' }}"
+      max: 3
+`,
+};
+
 const sentryIssue: WorkflowTemplate = {
   id: "sentry-issue",
   title: "Look into a Sentry issue",
@@ -669,6 +689,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   commentRequest,
   planApproveApply,
   pushWaitFix,
+  fixUntilGreen,
   weeklyDependencies,
   weeklySummary,
   sentryIssue,

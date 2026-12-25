@@ -242,6 +242,7 @@ const GALLERY_ORDER = [
   "comment-request",
   "plan-approve-apply",
   "push-wait-fix",
+  "fix-until-green",
   "triage-issue",
   "daily-digest",
   "weekly-dependency-update",

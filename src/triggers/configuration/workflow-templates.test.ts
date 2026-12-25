@@ -95,6 +95,6 @@ describe("workflow templates", () => {
       "comment-request",
       "plan-approve-apply",
     ]);
-    assert.equal(TEMPLATE_GALLERY.length, 13);
+    assert.equal(TEMPLATE_GALLERY.length, 14);
   });
 });
