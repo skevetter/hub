@@ -49,6 +49,7 @@ function waitStep(step: TriggerWaitStep): AuthoredStep {
     wait: step.wait,
     max_runtime: stepMaxRuntime(step),
     ...(step.if === undefined ? {} : { if: step.if }),
+    ...repeatOf(step),
   };
 }
 
@@ -58,6 +59,7 @@ function requestStep(step: TriggerRequestStep): AuthoredStep {
     max_runtime: step.max_runtime,
     request: step.request,
     ...(step.if === undefined ? {} : { if: step.if }),
+    ...repeatOf(step),
   };
 }
 
@@ -68,8 +70,26 @@ function requestStep(step: TriggerRequestStep): AuthoredStep {
 export function defaultRunDeadline(steps: readonly TriggerStep[]): string {
   const [only] = steps;
   if (steps.length === 1 && only !== undefined && !isDelay(only)) return stepMaxRuntime(only);
-  const total = steps.reduce((sum, step) => sum + stepRuntimeMs(step), 0);
+  const passes = repeatPasses(steps);
+  const total = steps.reduce(
+    (sum, step, ordinal) => sum + stepRuntimeMs(step) * (passes[ordinal] ?? 1),
+    0,
+  );
   return `${String(Math.min(total, MAX_DURATION_MS))}ms`;
+}
+
+/** How often each step may run. A range which makes no sense counts once; the compiler refuses it. */
+function repeatPasses(steps: readonly TriggerStep[]): number[] {
+  const passes = steps.map(() => 1);
+  for (const [to, step] of steps.entries()) {
+    const from = steps.findIndex(({ id }) => id === step.repeat?.from);
+    if (step.repeat !== undefined && from >= 0) passes.fill(step.repeat.max, from, to + 1);
+  }
+  return passes;
+}
+
+function repeatOf({ repeat }: TriggerStep) {
+  return repeat === undefined ? {} : { repeat };
 }
 
 function stepRuntimeMs(step: TriggerStep): number {
@@ -251,6 +271,7 @@ function scriptStep(step: TriggerScriptStep): AuthoredStep {
     max_runtime: step.max_runtime,
     script: step.script,
     ...(step.if === undefined ? {} : { if: step.if }),
+    ...repeatOf(step),
   };
 }
 
@@ -276,6 +297,7 @@ function agentStep(step: TriggerAgentStep): AuthoredAgentStep {
     ...(step.env === undefined ? {} : { env: step.env }),
     ...stepGrants(step),
     ...(step.if === undefined ? {} : { if: step.if }),
+    ...repeatOf(step),
     ...(step.output === undefined ? {} : { output: step.output }),
     ...(allowOutputs.length === 0 ? {} : { allow_outputs: allowOutputs }),
     auto_archive: step.auto_archive,

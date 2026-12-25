@@ -61,6 +61,8 @@ import { TimedOutReportRepository } from "../daemons/report-store.js";
 import { AgentUsageRepository } from "../usage/store.js";
 import { queuedFlag, TRIGGER_CANCEL_REASONS } from "../triggers/run-queue.js";
 import { ConcurrencyRepository } from "../workflows/concurrency-store.js";
+import { RepeatRepository } from "../workflows/repeat-store.js";
+import { toWorkflowStepRunRecord, type WorkflowStepRunRow } from "./workflow-step-row.js";
 import { LimitsRepository } from "../limits/store.js";
 import { StoredKeyRepository } from "../stored-keys/store.js";
 import {
@@ -227,6 +229,7 @@ import type {
 } from "./types.js";
 
 const STEP_PAYLOAD_PROJECTION = `step.id, step.trigger_run_id, step.step_id, step.ordinal, step.status,
+  step.iteration, step.attempt, step.repeat_decided,
   step.agent_execution_id, step.deadline_kind, step.deadline_at, step.idle_deadline_at,
   step.started_at, step.completed_at, step.payload_summary,
   run.payload_expiry_state is not null as payload_hidden,
@@ -674,6 +677,7 @@ class PgDatabase implements Database {
   readonly reruns;
   readonly concurrency;
   readonly limits;
+  readonly repeats;
   readonly timedOutReports;
   readonly executionAuthority;
   private readonly connections;
@@ -791,6 +795,7 @@ class PgDatabase implements Database {
     this.reruns = new RerunRepository(this.pool);
     this.concurrency = new ConcurrencyRepository(this.pool);
     this.limits = new LimitsRepository(this.pool);
+    this.repeats = new RepeatRepository(this.pool);
     this.timedOutReports = new TimedOutReportRepository(this.pool);
     this.executionAuthority = new ExecutionAuthorityRepository(this.pool);
     this.connections = new ConnectionRepository(this.pool, locks);
@@ -1218,7 +1223,8 @@ class PgDatabase implements Database {
     const rows = await query<WorkflowStepRunRow>(
       this.pool,
       `select ${STEP_PAYLOAD_PROJECTION} from workflow_step_runs step
-       join trigger_runs run on run.id = step.trigger_run_id where step.trigger_run_id = $1 order by step.ordinal limit 1`,
+       join trigger_runs run on run.id = step.trigger_run_id where step.trigger_run_id = $1
+       order by step.ordinal, step.iteration desc, step.attempt desc limit 1`,
       [triggerRunId],
     );
     return rows.rows[0] === undefined ? undefined : toWorkflowStepRunRecord(rows.rows[0]);
@@ -1227,8 +1233,9 @@ class PgDatabase implements Database {
   async listWorkflowStepRunsForTriggerRun(triggerRunId: string) {
     const rows = await query<WorkflowStepRunRow>(
       this.pool,
-      `select ${STEP_PAYLOAD_PROJECTION} from workflow_step_runs step
-       join trigger_runs run on run.id = step.trigger_run_id where step.trigger_run_id = $1 order by step.ordinal`,
+      `select distinct on (step.ordinal) ${STEP_PAYLOAD_PROJECTION} from workflow_step_runs step
+       join trigger_runs run on run.id = step.trigger_run_id where step.trigger_run_id = $1
+       order by step.ordinal, step.iteration desc, step.attempt desc`,
       [triggerRunId],
     );
     return rows.rows.map(toWorkflowStepRunRecord);
@@ -1462,7 +1469,8 @@ class PgDatabase implements Database {
         const run = runRows.rows[0];
         if (run?.payload_expiry_state != null) return undefined;
         const stepRows = await client.query<WorkflowStepRunRow>(
-          `select * from workflow_step_runs where trigger_run_id = $1 and step_id = $2 for update`,
+          `select * from workflow_step_runs where trigger_run_id = $1 and step_id = $2
+           order by iteration desc, attempt desc limit 1 for update`,
           [triggerRunId, stepId],
         );
         const step = stepRows.rows[0];
@@ -1647,7 +1655,7 @@ class PgDatabase implements Database {
         const stepRows = await client.query<WorkflowStepRunRow>(
           `select * from workflow_step_runs
          where trigger_run_id = $1 and ($2::text is null or step_id = $2)
-         order by ordinal limit 1 for update`,
+         order by ordinal, iteration desc, attempt desc limit 1 for update`,
           [triggerRunId, stepId ?? null],
         );
         const step = stepRows.rows[0];
@@ -5421,25 +5429,6 @@ interface ProjectActivityRunListRow extends TriggerRunRow {
   receipt_payload_expiry_state: ProviderEventReceiptRow["payload_expiry_state"];
 }
 
-interface WorkflowStepRunRow extends QueryRow {
-  payload_summary?: WorkflowStepRunRecord["payloadSummary"];
-  payload_hidden?: boolean;
-  id: string;
-  trigger_run_id: string;
-  step_id: string;
-  ordinal: number;
-  status: WorkflowStepRunRecord["status"];
-  agent_execution_id: string | null;
-  output: unknown;
-  failure_reason: string | null;
-  deadline_kind: WorkflowDeadlineKind | null;
-  deadline_at: Date | null;
-  idle_deadline_at: Date | null;
-  started_at: Date | null;
-  completed_at: Date | null;
-  dispatch_intent: LaunchMachineIntent | null;
-}
-
 interface WorkflowWakeupRow extends QueryRow {
   trigger_run_id: string;
   available_at: Date;
@@ -6234,28 +6223,6 @@ function toRunEvidence(row: TriggerRunRow, expired: boolean) {
   };
 }
 
-export function toWorkflowStepRunRecord(row: WorkflowStepRunRow): WorkflowStepRunRecord {
-  return {
-    payloadSummary: row.payload_summary ?? null,
-    id: row.id,
-    triggerRunId: row.trigger_run_id,
-    stepId: row.step_id,
-    ordinal: row.ordinal,
-    status: row.status,
-    agentExecutionId: row.agent_execution_id,
-    output: row.payload_hidden ? null : row.output,
-    failureReason: row.payload_hidden
-      ? (row.payload_summary?.failureCode ?? null)
-      : row.failure_reason,
-    deadlineKind: row.deadline_kind,
-    deadlineAt: row.deadline_at,
-    idleDeadlineAt: row.idle_deadline_at,
-    startedAt: row.started_at,
-    completedAt: row.completed_at,
-    dispatchIntent: row.payload_hidden ? null : row.dispatch_intent,
-  };
-}
-
 function toWorkflowWakeupRecord(
   row: WorkflowWakeupRow,
   leasedBeforeClaim = false,
@@ -6884,7 +6851,8 @@ async function findWorkflowStepForExecution(
   input: WorkflowStepExecutionInput,
 ) {
   const stepRows = await client.query<WorkflowStepRunRow>(
-    `select * from workflow_step_runs where trigger_run_id = $1 and step_id = $2 and ordinal = $3`,
+    `select * from workflow_step_runs where trigger_run_id = $1 and step_id = $2 and ordinal = $3
+     order by iteration desc, attempt desc limit 1`,
     [input.triggerRunId, input.stepId, input.ordinal],
   );
   const step = stepRows.rows[0];
@@ -6908,7 +6876,8 @@ async function startWorkflowStepExecutionOnClient(
     ),
   );
   const selected = await client.query<WorkflowStepRunRow>(
-    `select * from workflow_step_runs where trigger_run_id = $1 and step_id = $2 and ordinal = $3 for update`,
+    `select * from workflow_step_runs where trigger_run_id = $1 and step_id = $2 and ordinal = $3
+     order by iteration desc, attempt desc limit 1 for update`,
     [input.triggerRunId, input.stepId, input.ordinal],
   );
   const step = selected.rows[0];
