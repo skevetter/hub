@@ -46,6 +46,7 @@ export type TurnEndVerdict =
 export class TurnEndTracker {
   private finished = false;
   private generation = 0;
+  private streamed = false;
   private messageId: string | undefined;
   private text = "";
 
@@ -55,6 +56,7 @@ export class TurnEndTracker {
     // Snapshots describe state from before the prompt. Status updates are not trusted either way:
     // Hub asks the daemon for the agent's status when the settle timer fires.
     if (event.type !== "agent_stream") return "none";
+    this.streamed = true;
     return this.observeStream(event.event);
   }
 
@@ -92,6 +94,19 @@ export class TurnEndTracker {
     }
     // Reasoning sits beside the answer. Anything else is work, so earlier text is not final.
     return this.interrupt(item.type !== "reasoning");
+  }
+
+  /**
+   * Stands in for a `turn_completed` that was sent while Hub was not listening, with the closing
+   * text read from the timeline. Refused once any live event has arrived, because the stream then
+   * holds newer word than the timeline read.
+   */
+  assumeFinished(output: string | undefined): boolean {
+    if (this.streamed) return false;
+    this.text = this.captureOutput ? (output ?? "") : "";
+    this.finished = true;
+    this.generation += 1;
+    return true;
   }
 
   /** Whether the turn end seen at `generation` is still the latest word from the agent. */

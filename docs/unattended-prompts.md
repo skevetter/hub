@@ -90,7 +90,12 @@ These cases do not complete, and fail or time out as before:
 - A turn shared by several queued prompts of one continuation. One turn cannot be matched to one
   execution, so those runs use the idle timeout.
 
-A turn that ended while Hub was down is not seen, so that run uses the idle timeout.
+A turn that ended while Hub was down is found when the daemon reconnects. Hub reads the newest
+page of the agent's timeline, and completes the step if the daemon recorded a normal end of the
+turn that answered this step's prompt. A reply keeps the text the agent said before the restart.
+If Hub cannot tell, the run uses the idle timeout: the agent is not idle, a permission is pending,
+the turn failed or was canceled, the page no longer reaches the prompt, or the daemon does not
+record turn metrics.
 Keep `idle_timeout` above 2 seconds.
 
 ### Explicit finish wins
