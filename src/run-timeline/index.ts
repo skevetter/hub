@@ -30,6 +30,8 @@ interface ExecutionCapture {
   dropped: number;
   seen: Set<string>;
   disabled: boolean;
+  /** Hub stopped listening for a while, so a call can finish whose start was never sent to it. */
+  resumed: boolean;
 }
 
 export interface RunTimelineOptions {
@@ -85,6 +87,7 @@ export class RunTimeline implements TimelineQueue {
       dropped: 0,
       seen: new Set(),
       disabled: false,
+      resumed: false,
     };
     this.executions.set(executionId, capture);
     this.bindings.add(binding);
@@ -111,6 +114,16 @@ export class RunTimeline implements TimelineQueue {
         this.report(error, "run.timeline.capture", capture.scope);
       })
       .finally(() => this.bindings.delete(binding));
+  }
+
+  /**
+   * Captures an execution that was already running while Hub was not listening. The daemon does
+   * not send those events again, so a call that finishes without a stored start is given one.
+   */
+  resume(executionId: string, scope?: TimelineRunScope): void {
+    this.begin(executionId, scope);
+    const capture = this.executions.get(executionId);
+    if (capture !== undefined) capture.resumed = true;
   }
 
   release(executionId: string): void {
@@ -145,12 +158,30 @@ export class RunTimeline implements TimelineQueue {
       if (projected === undefined) return;
       const key = timelineDedupeKey(projected.kind, "", projected.data);
       if (key !== undefined && capture.seen.has(key)) return;
+      if (capture.resumed) this.restoreToolStart(capture, projected, observedAt);
       const item = { event: projected, at: observedAt, key };
       if (!this.queueAgentEvent(capture, item)) return;
       if (key !== undefined) capture.seen.add(key);
     } catch (error) {
       this.report(error, "run.timeline.capture", capture.scope);
     }
+  }
+
+  /**
+   * Queued ahead of its finish, and stored only when no start is: the database keeps one of each
+   * per call. The time it began is unknown, so it takes the time of the finish.
+   */
+  private restoreToolStart(
+    capture: ExecutionCapture,
+    finished: ProjectedTimelineEvent,
+    at: Date,
+  ): void {
+    if (finished.kind !== "tool_finished") return;
+    const { status: _status, ...data } = finished.data;
+    const key = timelineDedupeKey("tool_started", "", data);
+    if (key === undefined || capture.seen.has(key)) return;
+    const item = { event: { kind: "tool_started" as const, data }, at, key };
+    if (this.queueAgentEvent(capture, item)) capture.seen.add(key);
   }
 
   private queueAgentEvent(capture: ExecutionCapture, item: PendingAgentEvent): boolean {

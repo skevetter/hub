@@ -358,7 +358,11 @@ describe("daemon capture through persisted workflow transitions", () => {
     );
     assert.deepEqual(after.slice(0, before.length), before);
     assert.equal(after.filter((row) => row.kind === "agent_started").length, 1);
-    assert.equal(after.filter((row) => row.data["callId"] === "old-call").length, 1);
+    // The finish is kept once. Its start, never recorded, is filled in after the restart.
+    assert.deepEqual(
+      after.filter((row) => row.data["callId"] === "old-call").map((row) => row.kind),
+      ["tool_finished", "tool_started"],
+    );
     assert.equal(after.at(-1)?.data["callId"], "new-call");
   });
 
