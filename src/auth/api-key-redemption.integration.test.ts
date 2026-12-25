@@ -77,7 +77,7 @@ describe("enrollment token redemption against API-key revocation", () => {
   }
 
   function enrolledId(result: Awaited<ReturnType<typeof redeem>>): string {
-    if (result === undefined || result.status === "slug_conflict") {
+    if (result === undefined || !("id" in result)) {
       throw new Error("expected an enrolled daemon");
     }
     return result.id;

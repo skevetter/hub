@@ -115,7 +115,7 @@ async function main(): Promise<void> {
       permissions: ["hub.execute"],
       now: new Date(),
     });
-    daemon = enrollment?.status === "slug_conflict" ? undefined : enrollment;
+    daemon = enrollment !== undefined && "id" in enrollment ? enrollment : undefined;
   }
   if (daemon === undefined) throw new Error("Hub E2E seed daemon enrollment failed");
   const config = await configuration.insertManualBundleRevision({
