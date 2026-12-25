@@ -54,8 +54,23 @@ export interface ScriptRunResult {
   truncated: boolean;
   /** Set unless the script exited 0. */
   failureReason?: string;
+  /** What Hub saw of a terminal that ended without an exit code, for the log. */
+  lostTerminal?: TerminalHistory;
   /** Set when the daemon never confirmed the terminal stopped, so a sweep has to finish the job. */
   cleanup?: ScriptCleanupTarget;
+}
+
+/** Counts and ages only: nothing the script printed, and no token. */
+export interface TerminalHistory {
+  secondsRunning: number;
+  captures: number;
+  failedCaptures: number;
+  /** The error's class, such as a lost response. */
+  lastCaptureError?: string;
+  /** Since the last capture the daemon answered. */
+  secondsSinceCapture?: number;
+  /** The most lines of the script's own output any capture showed. */
+  linesSeen: number;
 }
 
 export interface ScriptCleanupTarget {
@@ -435,11 +450,13 @@ async function poll({
     lastLivenessCheck = clock.now();
     return !(await stillListed(terminals, terminalId, scope));
   };
+  const history = new CaptureHistory(clock);
   const ended = (): ScriptRunResult => ({
     ...tailOf(last.lines, last.total),
     status: "failed",
     exitCode: null,
     failureReason: TERMINAL_ENDED_MESSAGE,
+    lostTerminal: history.summary(startedAt, last.total),
   });
   for (;;) {
     if (isAborted(input.signal)) throw new ScriptRunAborted();
@@ -459,11 +476,44 @@ async function poll({
       .capture(terminalId, -CAPTURE_LINES)
       .then(view)
       .catch((error: unknown) => error);
+    history.record(capture);
     const decision = inspectCapture(capture, exit, last, input);
     if (decision === "has-output") continue;
     if (decision !== undefined) return decision;
     // Empty or lost captures do not say whether the terminal still exists.
     if (await hasEnded()) return ended();
+  }
+}
+
+class CaptureHistory {
+  private captures = 0;
+  private failed = 0;
+  private lastError: string | undefined;
+  private answeredAt: number | undefined;
+
+  constructor(private readonly clock: ScriptRunnerClock) {}
+
+  record(capture: unknown): void {
+    if (isCapture(capture)) {
+      this.captures += 1;
+      this.answeredAt = this.clock.now();
+      return;
+    }
+    this.failed += 1;
+    this.lastError = capture instanceof Error ? capture.name : typeof capture;
+  }
+
+  summary(startedAt: number, linesSeen: number): TerminalHistory {
+    const now = this.clock.now();
+    const seconds = (since: number) => Math.round((now - since) / 1_000);
+    return {
+      secondsRunning: seconds(startedAt),
+      captures: this.captures,
+      failedCaptures: this.failed,
+      ...(this.lastError === undefined ? {} : { lastCaptureError: this.lastError }),
+      ...(this.answeredAt === undefined ? {} : { secondsSinceCapture: seconds(this.answeredAt) }),
+      linesSeen,
+    };
   }
 }
 
