@@ -1,6 +1,7 @@
 import { CodeBlock, CopyButton } from "../components/app/copy-field.js";
 import { Section } from "../components/app/section.js";
 import type { RunDetailSnapshot } from "./run-events.js";
+import { runFailureReason } from "./run-failure.js";
 import { unwrappedOutput } from "./run-steps.js";
 
 const RESULT_LIMIT = 64 * 1024;
@@ -57,7 +58,9 @@ export function runResult(detail: RunDetailSnapshot): RunResultView {
   if (step === undefined) return { kind: "hidden" };
   const { run } = detail;
   if (run.status === "running") return { kind: "running" };
-  if (run.failureReason !== null) return failedResult(run.failureReason, step.output);
+  if (run.failureReason !== null) {
+    return failedResult(runFailureReason(run.failureReason, detail.steps), step.output);
+  }
   if (step.outputExpired === true) return { kind: "expired" };
   if (step.status === "canceled") return { kind: "stopped" };
   const text = outputText(step);

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- A failed run says why right under its status, and a failed script shows its last line next to the exit code.
+
 ### Fixed
 
 - An embedded-mode Hub starts again after a crash, an OOM kill or a restore from backup, instead of refusing its own leftover lock. A second Hub on the same data directory is still refused. Stop the old Hub before starting the new one on the same directory.
