@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TOKEN_REVOKE_WATCHDOG_MS } from "../auth/revocation-budget.js";
-import { createMemoryDatabase } from "../db/memory.js";
 import { createExecutionAuthority, type ExecutionAuthorityClock } from "./index.js";
+import { executionDatabase, executionUuid } from "./test-utils.js";
+
+const EXECUTIONS = ["watchdog"];
 
 // A different test-only deadline exposes a hardcoded 10 s watchdog.
 vi.mock("../auth/revocation-budget.js", () => ({ TOKEN_REVOKE_WATCHDOG_MS: 12_000 }));
@@ -18,9 +20,9 @@ class TestClock implements ExecutionAuthorityClock {
 }
 
 async function startRevocation() {
-  const executionId = "watchdog";
+  const executionId = executionUuid("watchdog");
   const clock = new TestClock();
-  const database = createMemoryDatabase();
+  const database = await executionDatabase(EXECUTIONS);
   const store = database.executionAuthority;
   const logger = { error: vi.fn(), warn: vi.fn() };
   const provider = Promise.withResolvers<void>();

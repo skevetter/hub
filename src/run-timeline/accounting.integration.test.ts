@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, it, vi } from "vitest";
 import { createHubApplication } from "../app.js";
 import { createTestDatabase } from "../db/test-utils/embedded.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import { RunTimelineBus } from "./bus.js";
 import { RunTimeline } from "./index.js";
 import { createTimelineScrubber } from "./scrub.js";
@@ -74,7 +74,7 @@ it.each([false, true])(
     });
     const application = createHubApplication({
       database,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(database),
       runTimeline: timeline,
       publicApi: { status: "unavailable" },
     });

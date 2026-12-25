@@ -50,7 +50,7 @@ import {
 } from "../../execution-capabilities/outputs.js";
 import type { DaemonClock } from "../registry.js";
 import { ENROLLMENT_LIFETIME_MS } from "../registration.js";
-import { createUnlimitedEntitlementsService } from "../../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../../entitlements/test-utils.js";
 import type { TriggerProvider } from "../../triggers/index.js";
 import type { StopRunResult } from "../../triggers/run-stop.js";
 import { ProjectConfigurationStore } from "../../configuration/store.js";
@@ -246,7 +246,6 @@ export class HubHarness {
   private postgres: StartedPostgreSqlContainer | undefined;
   private isolatedDatabase: Awaited<ReturnType<typeof clonedPostgresDatabase>> | undefined;
   private database: Database | undefined;
-  private readonly entitlements = createUnlimitedEntitlementsService();
   private server: Server | undefined;
   private shutdownServer: (() => Promise<boolean>) | undefined;
   private hub: HubRuntime | undefined;
@@ -2102,7 +2101,7 @@ export class HubHarness {
     });
     return createHubApplication({
       database: this.databaseForApplication(),
-      entitlements: this.entitlements,
+      entitlements: unlimitedEntitlementsFor(this.databaseForApplication()),
       providers: [this.recordingProvider()],
       providerFactories: [
         ...this.registrations.flatMap((registration) => registration.triggerProviders),

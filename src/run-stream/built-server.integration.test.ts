@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { setImmediate } from "node:timers/promises";
 import { afterAll, afterEach, beforeAll, describe, it } from "vitest";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import { createFetchServer } from "../http/node-server.js";
 import type { BuiltStartServer } from "../server/build.js";
 import type { ApplicationRuntime } from "../server/runtime.js";
@@ -68,7 +68,7 @@ describe("built run event route and documented clients", () => {
       compiled.createApplicationRuntime({
         database: harness.database,
         auth: harness.auth,
-        entitlements: createUnlimitedEntitlementsService(),
+        entitlements: unlimitedEntitlementsFor(harness.database),
         billing: null,
         runProgress: settings,
         close: async () => undefined,

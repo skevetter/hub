@@ -5,7 +5,7 @@ import { z } from "zod";
 import { ProblemSchema } from "../public-api/contracts.js";
 import { createHubApplication } from "../app.js";
 import { createTestDatabase } from "../db/test-utils/embedded.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import { createActiveProjectConfiguration } from "../test-utils/project-configuration.js";
 import type { PublicAuthorization } from "./types.js";
 
@@ -59,7 +59,7 @@ async function harness(access = authorization) {
   );
   const application = createHubApplication({
     database,
-    entitlements: createUnlimitedEntitlementsService(),
+    entitlements: unlimitedEntitlementsFor(database),
     publicApi: {
       status: "enabled",
       authenticator: {

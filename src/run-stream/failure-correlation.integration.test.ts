@@ -4,7 +4,7 @@ import type { Server } from "node:http";
 import { setImmediate } from "node:timers/promises";
 import { afterAll, afterEach, beforeAll, describe, it, vi } from "vitest";
 import { createApplicationRuntime } from "../application-runtime.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import { beginHttpShutdown, createFetchServer } from "../http/node-server.js";
 import { createLogger } from "../logger.js";
 import { ProblemSchema } from "../public-api/contracts.js";
@@ -23,7 +23,7 @@ beforeAll(async () => {
   application = await createApplicationRuntime({
     database: harness.database,
     auth: harness.auth,
-    entitlements: createUnlimitedEntitlementsService(),
+    entitlements: unlimitedEntitlementsFor(harness.database),
     billing: null,
     runProgress: settings,
     close: async () => undefined,

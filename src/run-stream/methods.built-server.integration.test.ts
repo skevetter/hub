@@ -3,7 +3,7 @@ import { once } from "node:events";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { setImmediate } from "node:timers/promises";
 import { afterAll, afterEach, beforeAll, describe, it } from "vitest";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import { createFetchServer } from "../http/node-server.js";
 import { ProblemSchema } from "../public-api/contracts.js";
 import type { ApplicationRuntime } from "../server/runtime.js";
@@ -52,7 +52,7 @@ for (const enabled of [true, false]) {
         compiled.createApplicationRuntime({
           database: harness.database,
           auth: harness.auth,
-          entitlements: createUnlimitedEntitlementsService(),
+          entitlements: unlimitedEntitlementsFor(harness.database),
           billing: null,
           runProgress: { ...settings, runStreamEnabled: enabled },
           close: async () => undefined,

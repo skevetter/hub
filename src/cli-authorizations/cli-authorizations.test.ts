@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { z } from "zod";
 import type { BrowserOrganizationAccess } from "../auth/browser-organization-access.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import { cliCredentialParts } from "../auth/cli-credentials.js";
 import { CliAuthorizations, normalizeUserCode } from "./index.js";
 
@@ -26,7 +26,7 @@ describe("CLI authorizations", () => {
   });
 
   it("approves one organization credential and discloses it exactly once", async () => {
-    const database = createMemoryDatabase();
+    const database = await signedInDatabase();
     const authorizations = new CliAuthorizations(database, browserAccess(), "https://hub.test");
     const started = startSchema.parse(
       await json(await authorizations.start(post("/api/v1/cli-authorizations", {}))),
@@ -80,7 +80,7 @@ describe("CLI authorizations", () => {
   });
 
   it("rejects organization substitution and preserves denial as terminal", async () => {
-    const database = createMemoryDatabase();
+    const database = await signedInDatabase();
     const authorizations = new CliAuthorizations(database, browserAccess());
     const started = startSchema.parse(
       await json(await authorizations.start(post("/api/v1/cli-authorizations", {}))),
@@ -108,7 +108,7 @@ describe("CLI authorizations", () => {
   });
 
   it("rejects a browser decision when the existing CSRF boundary rejects the request", async () => {
-    const database = createMemoryDatabase();
+    const database = await signedInDatabase();
     const access = browserAccess(() => Response.json({ error: "invalid_origin" }, { status: 403 }));
     const authorizations = new CliAuthorizations(database, access);
     const started = startSchema.parse(
@@ -132,6 +132,25 @@ describe("CLI authorizations", () => {
     );
   });
 });
+
+const OWNER = {
+  membershipId: "member-owner",
+  organizationId: "org-acme",
+  organizationName: "Acme",
+  organizationSlug: "acme",
+  userId: "user-owner",
+  role: "owner" as const,
+};
+
+async function signedInDatabase() {
+  const database = await createTestDatabase({ memberships: [OWNER] });
+  await testDatabaseRuntime(database).query(
+    `insert into session (id, token, user_id, active_organization_id, expires_at)
+     values ('session-owner', 'session-token', $1, $2, now() + interval '1 hour')`,
+    [OWNER.userId, OWNER.organizationId],
+  );
+  return database;
+}
 
 function browserAccess(
   rejectCookieMutation: () => Response | undefined = () => undefined,

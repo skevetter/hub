@@ -3,13 +3,14 @@ import { randomUUID } from "node:crypto";
 import { describe, it } from "vitest";
 import { createHubApplication } from "./app.js";
 import { createTestDatabase } from "./db/test-utils/embedded.js";
-import { createUnlimitedEntitlementsService } from "./entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "./entitlements/test-utils.js";
 
 describe("Hub application", () => {
   it("serves execution completion capabilities without reply executors", async () => {
+    const database = await createTestDatabase();
     const application = createHubApplication({
-      database: await createTestDatabase(),
-      entitlements: createUnlimitedEntitlementsService(),
+      database,
+      entitlements: unlimitedEntitlementsFor(database),
       publicApi: { status: "unavailable" },
     });
 

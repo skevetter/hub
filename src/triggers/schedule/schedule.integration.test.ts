@@ -16,7 +16,7 @@ import { createDatabase } from "../../db/pg.js";
 import { OrganizationTriggerStore } from "../store.js";
 import { acceptingAgentValidator } from "../../test-utils/agent-validator.js";
 import { DurableWorkflowEngine } from "../../workflows/engine.js";
-import { createUnlimitedEntitlementsService } from "../../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../../entitlements/test-utils.js";
 import { scheduleYaml } from "./test-fixture.js";
 import { createScheduleProvider } from "./index.js";
 import { DispatchedManualRunSchema } from "../../public-api/contracts.js";
@@ -184,7 +184,7 @@ describe.each(["embedded", "postgres"] as const)("schedule on %s", (kind) => {
     let time = new Date();
     const runtime = createHubRuntime({
       database: fixture.database,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(fixture.database),
       publicApi: { status: "unavailable" },
       publicBaseUrl: "http://schedule.test",
       completionTokenSecret: "schedule-test-secret",
@@ -231,7 +231,7 @@ it("two independent Hub workers leave queued work for the process with the daemo
   ) =>
     new DurableWorkflowEngine({
       database,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(database),
       providers: [createScheduleProvider()],
       now: () => time,
       dispatchableDaemonIds: () => (ownsConnection() ? [fixture.daemonId] : []),
@@ -283,7 +283,7 @@ it("parks offline work until retry and dispatches on the tick after reconnect", 
   let connected = false;
   const runtime = createHubRuntime({
     database: fixture.database,
-    entitlements: createUnlimitedEntitlementsService(),
+    entitlements: unlimitedEntitlementsFor(fixture.database),
     publicApi: { status: "unavailable" },
     publicBaseUrl: "http://schedule.test",
     completionTokenSecret: "schedule-test-secret",
@@ -322,7 +322,7 @@ it("times out a run parked for an offline daemon at its deadline", async () => {
   let time = new Date();
   const engine = new DurableWorkflowEngine({
     database: fixture.database,
-    entitlements: createUnlimitedEntitlementsService(),
+    entitlements: unlimitedEntitlementsFor(fixture.database),
     providers: [createScheduleProvider()],
     now: () => time,
     dispatchableDaemonIds: () => [],
@@ -360,7 +360,7 @@ it("Hub runtime dispatches through the peer daemon port and completes ordinary s
   let time = new Date();
   let connected = false;
   const options = {
-    entitlements: createUnlimitedEntitlementsService(),
+    entitlements: unlimitedEntitlementsFor(fixture.database),
     publicApi: { status: "unavailable" as const },
     publicBaseUrl: "http://schedule.test",
     completionTokenSecret: "schedule-test-secret",
@@ -450,7 +450,7 @@ it("validates, installs, exports and edits scheduled YAML through the existing p
   const fixture = await setup("embedded");
   const application = createHubApplication({
     database: fixture.database,
-    entitlements: createUnlimitedEntitlementsService(),
+    entitlements: unlimitedEntitlementsFor(fixture.database),
     // Installing asks the daemon about the agent, so the fixture daemon answers for it.
     daemonConnections: scheduleTestDaemonConnections(
       fixture.daemonId,
@@ -506,7 +506,7 @@ it("runs one trigger from its schedule and from a manual dispatch by the trigger
   const fixture = await setup("embedded");
   const application = createHubApplication({
     database: fixture.database,
-    entitlements: createUnlimitedEntitlementsService(),
+    entitlements: unlimitedEntitlementsFor(fixture.database),
     daemonConnections: scheduleTestDaemonConnections(
       fixture.daemonId,
       () => new ScheduleTestDaemon(),

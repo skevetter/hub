@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { PAGE_SIZES } from "../components/app/page-size.js";
+import { testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import { dashboardWithRuns } from "../test-utils/activity-dashboard.js";
 import {
   activityCursorScope,
@@ -336,10 +337,16 @@ describe("trigger activity pages", () => {
   });
 
   it("orders a cursor against runs by microseconds, not milliseconds", async () => {
-    const { dashboard, request } = await dashboardWithRuns(TOTAL);
+    const { database, dashboard, request } = await dashboardWithRuns(TOTAL);
     const first = await dashboard.activityPage(request, "acme", { limit: 1 });
     const ms = decodeActivityCursor(first.nextCursor!, scope(1))!.key;
-    const justAfter = { createdAt: ms.createdAt.replace("Z", "500Z"), id: ms.id };
+    const { rows } = await testDatabaseRuntime(database).query<{ later: string }>(
+      "select ($1::timestamptz + interval '500 microseconds')::text as later",
+      [ms.createdAt],
+    );
+    const [row] = rows;
+    assert.ok(row);
+    const justAfter = { createdAt: row.later, id: ms.id };
     // A key 500 microseconds after the run's millisecond is newer than that run.
     const older = await dashboard.activityPage(request, "acme", {
       limit: TOTAL,

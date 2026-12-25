@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { describe, it } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { Database } from "../db/types.js";
 import { normalizeStoredEntitlements } from "../entitlements/catalog.js";
 import { composeBilling, type BillingRuntime } from "./index.js";
@@ -179,7 +179,7 @@ async function setup(): Promise<{
   billing: BillingRuntime;
   seats: { count: number };
 }> {
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase({ organizationIds: ["org_1"] });
   const billingClient = new FakeBillingClient();
   const seats = { count: 1 };
   const billing = composeBilling({

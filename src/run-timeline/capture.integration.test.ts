@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import type { TriggerProvider } from "../triggers/index.js";
 import { afterEach, describe, it, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { enrollTestDaemon, TEST_DAEMON_ID } from "../test-utils/project-configuration.js";
+import { createPostgresTestRuntime } from "../db/test-utils/runtime.js";
+import { testPostgresContainer } from "../test-utils/postgres-container.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { Database } from "../db/types.js";
 import { createLogger } from "../logger.js";
 import { reportFailure } from "../failures/index.js";
@@ -10,9 +13,8 @@ import { turnEndFixture } from "../daemons/test-utils/turn-end-fixture.js";
 import { TURN_END_SETTLE_MS } from "../daemons/turn-end.js";
 import { deriveAgentExecutionCompletionToken } from "../agent-executions/completion-token.js";
 import { createDaemonDispatchLifecycle } from "../daemons/lifecycle.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import { DurableWorkflowEngine } from "../workflows/engine.js";
-import { TEST_DAEMON_ID } from "../test-utils/project-configuration.js";
 import { RunTimeline } from "./index.js";
 import { RunTimelineBus } from "./bus.js";
 import { RunTimelineReconciler } from "./reconcile.js";
@@ -42,10 +44,24 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-function pipeline(
-  database: Database = createMemoryDatabase({ organizationIds: [ORGANIZATION] }),
-  scrubValues: readonly string[] = [SECRET],
-) {
+/** 60,000 events are more than the in-process database can take in the time budget. */
+async function postgresDatabase(): Promise<Database> {
+  const container = await testPostgresContainer().start();
+  const { runtime, database } = await createPostgresTestRuntime(container.getConnectionUri(), {
+    max: 40,
+  });
+  cleanup.push(async () => {
+    await runtime.close();
+    await container.stop();
+  });
+  await runtime.query("insert into organization (id, name, slug) values ($1, $1, $1)", [
+    ORGANIZATION,
+  ]);
+  return database;
+}
+
+async function pipeline(database?: Database, scrubValues: readonly string[] = [SECRET]) {
+  database ??= await createTestDatabase({ organizationIds: [ORGANIZATION] });
   const logs = new FailureLogStream();
   const logger = createLogger(logs);
   const bus = new RunTimelineBus();
@@ -94,7 +110,7 @@ function assertNoSecret(text: string): void {
 
 describe("daemon capture through persisted workflow transitions", () => {
   it("records ordered live events through the lifecycle and seals only persisted ends without copying private daemon fields", async () => {
-    const runtime = pipeline();
+    const runtime = await pipeline();
     const fixture = await turnEndFixture({
       database: runtime.observed,
       organizationId: ORGANIZATION,
@@ -236,7 +252,7 @@ describe("daemon capture through persisted workflow transitions", () => {
   });
 
   it("records inferred completion but not its closing answer, and new activity cancels the first settle", async () => {
-    const runtime = pipeline();
+    const runtime = await pipeline();
     const fixture = await turnEndFixture({
       database: runtime.observed,
       organizationId: ORGANIZATION,
@@ -272,7 +288,7 @@ describe("daemon capture through persisted workflow transitions", () => {
   });
 
   it("begins capture when the lifecycle subscribes to a recovered execution and preserves durable old-call dedupe", async () => {
-    const runtime = pipeline();
+    const runtime = await pipeline();
     const fixture = await turnEndFixture({
       database: runtime.observed,
       organizationId: ORGANIZATION,
@@ -348,7 +364,7 @@ describe("daemon capture through persisted workflow transitions", () => {
 
   it("scrubs a startup-known credential from multiline terminal reconciliation errors through the real engine", async () => {
     const credential = ["fixture-known-", "qwertyuioplkjhgf"].join("");
-    const runtime = pipeline(
+    const runtime = await pipeline(
       undefined,
       readTimelineScrubValues({ PASEO_HUB_AUTH_SECRET: credential }),
     );
@@ -374,7 +390,7 @@ describe("daemon capture through persisted workflow transitions", () => {
     const notified: string[] = [];
     const engine = new DurableWorkflowEngine({
       database: runtime.database,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(runtime.database),
       timelineReconciler: runtime.reconciler,
       logger: runtime.logger,
       onWorkflowRunTerminal: async (run) => {
@@ -396,7 +412,7 @@ describe("daemon capture through persisted workflow transitions", () => {
   });
 
   it("seals terminal rows before the durable notification callback can observe the ended run", async () => {
-    const runtime = pipeline();
+    const runtime = await pipeline();
     const fixture = await turnEndFixture({
       database: runtime.observed,
       organizationId: ORGANIZATION,
@@ -420,7 +436,7 @@ describe("daemon capture through persisted workflow transitions", () => {
     const observed: string[] = [];
     const engine = new DurableWorkflowEngine({
       database: runtime.database,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(runtime.database),
       timelineReconciler: runtime.reconciler,
       onWorkflowRunTerminal: async (run) => {
         const state = await runtime.database.readRunTimelineState(ORGANIZATION, run.id);
@@ -442,7 +458,7 @@ describe("daemon capture through persisted workflow transitions", () => {
   });
 
   it("keeps completion and one delivered notification when every append fails, then the sweep repairs the swallowed failure", async () => {
-    const runtime = pipeline();
+    const runtime = await pipeline();
     const fixture = await turnEndFixture({
       database: runtime.observed,
       organizationId: ORGANIZATION,
@@ -466,7 +482,7 @@ describe("daemon capture through persisted workflow transitions", () => {
     const notified: string[] = [];
     const engine = new DurableWorkflowEngine({
       database: runtime.observed,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(runtime.observed),
       timelineReconciler: runtime.reconciler,
       logger: runtime.logger,
       onWorkflowRunTerminal: async (run) => {
@@ -504,7 +520,7 @@ describe("daemon capture through persisted workflow transitions", () => {
 
   it("preserves provider start and final reactions when timeline writes all fail", async () => {
     async function scenario(capture: boolean) {
-      const runtime = pipeline();
+      const runtime = await pipeline();
       const calls: string[] = [];
       const provider: TriggerProvider = {
         name: "capture",
@@ -542,7 +558,7 @@ describe("daemon capture through persisted workflow transitions", () => {
       await database.succeedTriggerRun(step.triggerRunId);
       const engine = new DurableWorkflowEngine({
         database,
-        entitlements: createUnlimitedEntitlementsService(),
+        entitlements: unlimitedEntitlementsFor(database),
         logger: runtime.logger,
         ...(capture ? { timelineReconciler: runtime.reconciler } : {}),
         onWorkflowRunTerminal: (terminal) => fixture.lifecycle.notifyWorkflowRunTerminal(terminal),
@@ -561,7 +577,9 @@ describe("daemon capture through persisted workflow transitions", () => {
   });
 
   it("keeps 100 simultaneous runs within all budgets and loses no terminal row or seal", async () => {
-    const runtime = pipeline();
+    const runtime = await pipeline(await postgresDatabase());
+    // Enrolled once up front: the fixtures below start together.
+    await enrollTestDaemon(runtime.database, ORGANIZATION);
     const fixtures = await Promise.all(
       Array.from({ length: 100 }, () =>
         turnEndFixture({
@@ -575,14 +593,14 @@ describe("daemon capture through persisted workflow transitions", () => {
     cleanup.push(async () => {
       for (const fixture of fixtures) await fixture.lifecycle.stop();
     });
-    const runs = await Promise.all(
-      fixtures.map(async (fixture) => {
-        const { execution, step } = await fixture.dispatch();
-        assert.ok(step);
-        await runtime.observed.linkWorkflowStepRunExecution(step.id, execution.id);
-        return { fixture, execution, step };
-      }),
-    );
+    // Dispatch holds a lock connection, so the runs start one at a time and emit together.
+    const runs = [];
+    for (const fixture of fixtures) {
+      const { execution, step } = await fixture.dispatch();
+      assert.ok(step);
+      await runtime.observed.linkWorkflowStepRunExecution(step.id, execution.id);
+      runs.push({ fixture, execution, step });
+    }
     await Promise.all(
       runs.map(async ({ fixture, execution, step }) => {
         for (let index = 0; index < 600; index += 1)
@@ -613,5 +631,5 @@ describe("daemon capture through persisted workflow transitions", () => {
     }
     assert.equal(runtime.timeline.depth(), 0);
     assert.equal(runtime.timeline.activeExecutionCount(), 0);
-  }, 120000);
+  }, 300_000);
 });

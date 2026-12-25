@@ -16,10 +16,9 @@ import {
   readWebhookSigningSettings,
   type WebhookSigningSettings,
 } from "../../auth/webhook-signatures.js";
-import { createMemoryDatabase } from "../../db/memory.js";
 import { createDatabase } from "../../db/pg.js";
 import { embeddedDatabaseRuntime, type DatabaseRuntimeBundle } from "../../db/runtime/index.js";
-import { createUnlimitedEntitlementsService } from "../../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../../entitlements/test-utils.js";
 import { createFetchServer } from "../../http/node-server.js";
 import { acceptingAgentValidator } from "../../test-utils/agent-validator.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../../test-utils/project-configuration.js";
@@ -43,7 +42,6 @@ export function testSigningSettings(overrides: Partial<WebhookSigningSettings> =
 
 interface FixtureOptions {
   signing?: WebhookSigningSettings;
-  memory?: boolean;
   bundle?: DatabaseRuntimeBundle;
 }
 
@@ -97,12 +95,7 @@ function triggerYaml(name: string, options: SaveOptions): string {
   return `name: ${name}\nenabled: ${String(options.enabled ?? true)}\non:\n${eventYaml}inputs:\n  status: { type: string, choices: [passed, failed], default: failed }\n  count: { type: number }\nrun:\n  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }\n${runYaml}`;
 }
 
-function saveTriggerWith(context: {
-  store: OrganizationTriggerStore;
-  postgres: ReturnType<typeof createDatabase>;
-  memory: boolean;
-  mirroredTargets: Map<string, string>;
-}) {
+function saveTriggerWith(context: { store: OrganizationTriggerStore }) {
   return async (name = "build-finished", options: SaveOptions = {}) => {
     const yaml = triggerYaml(name, options);
     const trigger = await context.store.save({
@@ -110,37 +103,16 @@ function saveTriggerWith(context: {
       userId: "webhook-owner",
       ...(options.triggerId === undefined ? {} : { triggerId: options.triggerId }),
     });
-    if (context.memory) {
-      const mirroredId =
-        options.triggerId === undefined
-          ? undefined
-          : context.mirroredTargets.get(options.triggerId);
-      const mirrored = await new OrganizationTriggerStore(
-        context.postgres,
-        "webhook-a",
-        acceptingAgentValidator(),
-      ).save({
-        yaml,
-        userId: "webhook-owner",
-        ...(mirroredId === undefined ? {} : { triggerId: mirroredId }),
-      });
-      context.mirroredTargets.set(trigger.id, mirrored.id);
-    }
     return trigger;
   };
 }
 
-function createSignerWith(context: {
-  runtime: FixtureRuntime;
-  keys: OrganizationApiKeys;
-  memory: boolean;
-  mirroredTargets: Map<string, string>;
-}) {
+function createSignerWith(context: { runtime: FixtureRuntime; keys: OrganizationApiKeys }) {
   return async (targetTriggerId: string, actor = "sender") => {
     const authentication = {
       mode: "hmac",
       profile: "github_sha256",
-      targetTriggerId: context.mirroredTargets.get(targetTriggerId) ?? targetTriggerId,
+      targetTriggerId,
     } as const;
     const input = apiKeyCreateSchema.parse({
       name: "Test signer",
@@ -156,14 +128,6 @@ function createSignerWith(context: {
         input,
         authentication,
       });
-      if (context.memory) {
-        // Memory dispatch has its own identifiers; credential persistence stays in SQL.
-        await client.query(
-          "update organization_api_keys set webhook_target_trigger_id = $1 where id = $2",
-          [targetTriggerId, issued.summary.id],
-        );
-        issued.summary.authentication.targetTriggerId = targetTriggerId;
-      }
       return issued;
     });
   };
@@ -239,11 +203,8 @@ export async function webhookFixture(
   const { runtime, locks } = bundle;
   await runtime.migrate();
   await seedWebhookRows(runtime);
-  const memory = fixtureOptions.memory === true;
-  const postgres = createDatabase(runtime, locks);
-  const database = memory ? createMemoryDatabase() : postgres;
+  const database = createDatabase(runtime, locks);
   await enrollTestDaemon(database, "webhook-a");
-  if (memory) await enrollTestDaemon(postgres, "webhook-a");
   const keys = new OrganizationApiKeys(runtime, locks, fixtureOptions.signing);
   const authenticator = new PublicCredentialAuthenticator(
     keys,
@@ -251,7 +212,7 @@ export async function webhookFixture(
   );
   const application = createHubApplication({
     database,
-    entitlements: createUnlimitedEntitlementsService(),
+    entitlements: unlimitedEntitlementsFor(database),
     publicApi: { status: "enabled", authenticator, webhookKeys: keys },
     webhookOptions: { ...DEFAULT_WEBHOOK_OPTIONS, burst: 1000, ...overrides },
   });
@@ -259,7 +220,6 @@ export async function webhookFixture(
   const createKey = keyFactory(keys);
   const key = await createKey();
   await application.hub.start();
-  const mirroredTargets = new Map<string, string>();
   const servers = testServers(application);
   return {
     directory,
@@ -270,8 +230,8 @@ export async function webhookFixture(
     keys,
     key,
     createKey,
-    createSigner: createSignerWith({ runtime, keys, memory, mirroredTargets }),
-    save: saveTriggerWith({ store, postgres, memory, mirroredTargets }),
+    createSigner: createSignerWith({ runtime, keys }),
+    save: saveTriggerWith({ store }),
     send: sendWith(application, key),
     cliCredential: () => insertCliCredential(runtime),
     listen: () => servers.listen(),
