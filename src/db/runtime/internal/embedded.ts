@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { drizzle } from "drizzle-orm/pglite";
-import * as schema from "../../schema.js";
+import * as schema from "../../feature-schemas.js";
 import type {
   DatabaseRuntime,
   DatabaseRuntimeBundle,
@@ -18,6 +18,11 @@ import type { EmbeddedLockLifecycle } from "../locks/index.js";
 import { acquireDataDirectoryLock, type DataDirectoryLock } from "./data-directory-lock.js";
 import { reportFailure } from "../../../failures/index.js";
 import { runtimeFile } from "../../../runtime-files.js";
+import {
+  APPLIED_MIGRATIONS_QUERY,
+  assertNoSkippedMigrations,
+  type AppliedMigration,
+} from "./migration-guard.js";
 import { TransactionRollback } from "./transaction-rollback.js";
 
 const MIGRATIONS_FOLDER = runtimeFile("drizzle");
@@ -149,6 +154,8 @@ class EmbeddedRuntime implements DatabaseRuntime {
         );
       }
     });
+    const recorded = await this.client.query<AppliedMigration>(APPLIED_MIGRATIONS_QUERY);
+    assertNoSkippedMigrations(migrations, recorded.rows);
   }
 
   async close(): Promise<void> {
