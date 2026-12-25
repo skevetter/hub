@@ -1,6 +1,6 @@
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { PgQueryResultHKT } from "drizzle-orm/pg-core/session";
-import type * as schema from "../schema.js";
+import type * as schema from "../feature-schemas.js";
 import type { Locks } from "./locks/index.js";
 import { createEmbeddedRuntime } from "./internal/embedded.js";
 import { createPostgresRuntime } from "./internal/postgres.js";

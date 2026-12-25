@@ -120,8 +120,9 @@ describe("failed jobs", () => {
   it("returns failing jobs with their failing steps", async () => {
     const { client, request } = clientReturning({
       jobs: [
-        { name: "lint", conclusion: "success", html_url: null },
+        { id: 1, name: "lint", conclusion: "success", html_url: null },
         {
+          id: 2,
           name: "test",
           conclusion: "failure",
           html_url: "https://github.com/acme/app/actions/runs/10/job/1",
@@ -132,7 +133,7 @@ describe("failed jobs", () => {
         },
       ],
     });
-    await expect(client.listFailedJobs(workflowTarget())).resolves.toEqual([
+    await expect(client.listFailedJobs({ ...workflowTarget(), logs: false })).resolves.toEqual([
       {
         name: "test",
         conclusion: "failure",
@@ -140,6 +141,39 @@ describe("failed jobs", () => {
         failed_steps: ["vitest"],
       },
     ]);
+    expect(request).toHaveBeenCalledOnce();
+  });
+});
+
+describe("failed job logs", () => {
+  const failing = (id: number) => ({
+    id,
+    name: `job-${id}`,
+    conclusion: "failure",
+    html_url: null,
+  });
+  const jobs = { jobs: [1, 2, 3, 4].map(failing) };
+
+  it("adds the log of the first three failed jobs, and none for a log GitHub lost", async () => {
+    const { client, request } = clientReturning(jobs);
+    request.mockImplementation((route: string, parameters: { job_id?: number }) => {
+      if (!route.endsWith("/logs")) return Promise.resolve({ data: jobs });
+      if (parameters.job_id === 2) {
+        return Promise.reject(Object.assign(new Error("Not Found"), { status: 404 }));
+      }
+      return Promise.resolve({ data: `boom ${parameters.job_id}\n` });
+    });
+
+    const failed = await client.listFailedJobs({ ...workflowTarget(), logs: true });
+
+    expect(failed.map((job) => job.log_tail)).toEqual(["boom 1", undefined, "boom 3", undefined]);
+    expect(request).toHaveBeenCalledTimes(4);
+  });
+
+  it("reads no log when no trigger asked", async () => {
+    const { client, request } = clientReturning(jobs);
+    const failed = await client.listFailedJobs({ ...workflowTarget(), logs: false });
+    expect(failed.every((job) => !("log_tail" in job))).toBe(true);
     expect(request).toHaveBeenCalledOnce();
   });
 });

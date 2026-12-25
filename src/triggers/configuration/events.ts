@@ -66,6 +66,7 @@ export type QualifierKey =
   | "branches"
   | "workflows"
   | "max_consecutive_failures"
+  | "include_failed_logs"
   | "number"
   | "review_states"
   | "project"
@@ -83,7 +84,7 @@ export type QualifierValues = Partial<Record<QualifierKey, string>>;
 
 export interface QualifierDefinition {
   key: QualifierKey;
-  kind: "text" | "list" | "inputs" | "count" | "number";
+  kind: "text" | "list" | "inputs" | "count" | "number" | "flag";
   label: string;
   description: string;
   required: boolean;
@@ -301,6 +302,14 @@ const EVENTS = {
         label: "Failures in a row",
         description:
           "Stop starting runs once a branch fails this many times running. Blank means 3.",
+        required: false,
+      },
+      {
+        key: "include_failed_logs",
+        kind: "flag",
+        label: "Include failed job logs",
+        description:
+          "Add the last 200 log lines of up to 3 failed jobs to the event. Anyone who can change the code or the workflow can write those lines.",
         required: false,
       },
       INPUTS,

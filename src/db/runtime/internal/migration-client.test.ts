@@ -36,6 +36,7 @@ vi.mock("pg", async (importOriginal) => ({
 }));
 vi.mock("drizzle-orm/node-postgres", () => ({ drizzle: mocks.drizzle }));
 vi.mock("drizzle-orm/node-postgres/migrator", () => ({ migrate: mocks.migrate }));
+vi.mock("drizzle-orm/migrator", () => ({ readMigrationFiles: () => [] }));
 
 const connectionString = "postgresql://user:pass@localhost/db?query_timeout=10&sslmode=require";
 const options = { connectionString, migrationsFolder: "/migrations" };
@@ -106,6 +107,7 @@ describe("runPostgresMigrations", () => {
       [timeoutQuery, [`${lockWait}ms`]],
       [lockQuery, [MIGRATION_LOCK_KEY]],
       [timeoutQuery, [`${statementWait}ms`]],
+      ["select created_at from drizzle.__drizzle_migrations"],
     ]);
     assert.deepEqual(mocks.migrate.mock.calls, [["database", { migrationsFolder: "/migrations" }]]);
     const connect = mocks.connect.mock.invocationCallOrder[0];
@@ -143,7 +145,7 @@ describe("runPostgresMigrations", () => {
       assert.deepEqual(mocks.query.mock.calls, [["set statement_timeout = 0"]]);
       resolveQuery();
       await run;
-      assert.equal(mocks.query.mock.calls.length, 4);
+      assert.equal(mocks.query.mock.calls.length, 5);
     } finally {
       resolveConnect();
       resolveQuery();

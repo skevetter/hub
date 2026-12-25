@@ -16,10 +16,10 @@ This guide covers repository operations for maintainers. Product usage belongs i
    the comparison base's. A fix that leaves the baseline higher passes and is reported, and the
    unused allowance stays until the baseline is lowered. Lower the baseline in its own change, and move the paths of
    a rename or move, with `npm run lint:ratchet -- --update`, which never raises a count.
-2. On pull requests, UI paths also trigger five browser shards, Hub integration paths
+2. On pull requests, UI paths also trigger six browser shards, Hub integration paths
    trigger Hub E2E, and workflow paths trigger workflow and shell lint. The required check
    checks the results for the jobs that apply.
-3. [Nightly](.github/workflows/nightly.yml) runs all five browser shards and Hub E2E
+3. [Nightly](.github/workflows/nightly.yml) runs all six browser shards and Hub E2E
    regardless of changed paths. It skips static checks, Docker smoke, unit shards, and
    workflow lint.
 
@@ -48,10 +48,25 @@ The Node build and typechecks call `typescript-native`'s TypeScript 7 launcher d
 the `tsc` on npm's PATH can point to TypeScript 6. Scripts and tests that import `typescript` use
 the TypeScript 6 JavaScript API.
 
+## Adding a table
+
+1. Put a feature's tables in `src/<feature>/db-schema.ts` and its queries in `src/<feature>/store.ts`,
+   as `alerts` and `stored_keys` do. Nothing new goes on `Database` or `PgDatabase`: expose the store
+   as one property such as `database.alerts`, raise the number in `scripts/database-members.json`
+   for it, and say so in the pull request.
+2. `npm run db:generate` writes the migration and `src/db/feature-schemas.ts`. `npm run db:check`
+   verifies both, and that the journal is in order.
+3. When another migration reaches `main` first, merge `main` and run
+   `npm run db:rebase-migration`. It works in the middle of a conflicted merge: resolve the other
+   conflicts first, and it replaces `drizzle/` itself. Never edit a migration that is on `main`.
+
 ## Publish a release
 
-[Main](.github/workflows/main.yml) checks the pushed commit and packs that exact commit in a
-scratch checkout. The version comes from Conventional Commits. The checkout's version stays
+[Main checks](.github/workflows/main-check.yml) runs CI on every pushed commit, outside the
+release lock, so the checks of one merge run while the previous release packs and deploys.
+[Main](.github/workflows/main.yml) waits for that run's required check, then packs that exact
+commit in a scratch checkout. If the check failed on a flake, re-run the failed jobs of the Main
+checks run first, then the failed job of the Main run. The version comes from Conventional Commits. The checkout's version stays
 unchanged. The package job extracts the tarball, runs `npm ci --omit=dev --legacy-peer-deps`,
 and checks the production tree against the bundled shrinkwrap before
 it can be published. The build branch produces a workflow artifact. Only `main` creates a tag and

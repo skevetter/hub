@@ -58,7 +58,7 @@ if (verb === "release" && action === "create") {
   if (command.includes("/releases?")) body = JSON.parse(env.RELEASES);
   if (command.includes("/actions/workflows/")) {
     if (!command.includes("head_sha=" + env.DEPLOY_SHA + "&")) process.exit(99);
-    body = { workflow_runs: [{ id: 100 }] };
+    body = { workflow_runs: JSON.parse(env.RUNS || '[{"id":100,"status":"completed"}]') };
   }
   const filter = args[args.indexOf("--jq") + 1];
   const result = spawnSync("jq", ["-r", filter], { input: JSON.stringify(body) });
@@ -372,6 +372,66 @@ test("main alerts on a timed out check but not when a person cancels the run", (
   assert.match(notify, /needs\.check\.result == 'cancelled' && 'check-cancelled'/u);
   const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
   assert.match(ci, /- name: Run unit shard\n {8}timeout-minutes: 12\n/u);
+});
+
+test("main waits for the checks that run outside the release lock", (t) => {
+  const main = readFileSync(join(root, ".github/workflows/main.yml"), "utf8");
+  const check = main.slice(main.indexOf("\n  check:"), main.indexOf("\n  package:"));
+  assert.doesNotMatch(check, /uses: \.\/\.github\/workflows\/ci\.yml/u);
+  assert.match(check, /actions: read\n/u);
+  assert.match(check, /run: bash scripts\/cd\/checks\.sh await\n/u);
+  const checks = readFileSync(join(root, ".github/workflows/main-check.yml"), "utf8");
+  assert.doesNotMatch(checks, /^concurrency:/mu);
+  assert.match(checks, /^ {4}branches: \[main, build39\/base\]$/mu);
+  assert.match(
+    checks,
+    /uses: \.\/\.github\/workflows\/ci\.yml\n {4}with:\n {6}base: \$\{\{ github\.event\.before \}\}\n {6}release-base: true\n/u,
+  );
+
+  const { run, push, dir } = fixture(t);
+  push("await");
+  const fast = { GITHUB_REF_NAME: "main", CHECK_POLL_SECONDS: "0" };
+  const wait = (overrides) => run("checks", ["await"], { ...fast, ...overrides });
+  const passed = wait({});
+  assert.equal(passed.status, 0, passed.stderr);
+  const calls = readFileSync(join(dir, "gh-calls"), "utf8");
+  assert.match(
+    calls,
+    /\/actions\/workflows\/main-check\.yml\/runs\?head_sha=[0-9a-f]{40}&event=push&branch=main&/u,
+  );
+  assert.doesNotMatch(calls, /\/actions\/workflows\/main\.yml\//u);
+
+  const failed = wait({ JOBS: JSON.stringify(jobs("check / required", "failure")) });
+  assert.equal(failed.status, 1);
+  assert.match(failed.stdout, /Required checks did not pass/u);
+  const skipped = wait({ JOBS: JSON.stringify(jobs("check / static", "success")) });
+  assert.equal(skipped.status, 1);
+
+  const running = JSON.stringify([{ id: 100, status: "in_progress" }]);
+  const slow = wait({ RUNS: running, CHECK_WAIT_SECONDS: "0" });
+  assert.equal(slow.status, 1);
+  assert.match(slow.stdout, /Timed out waiting/u);
+  const absent = wait({ RUNS: "[]", CHECK_START_SECONDS: "0" });
+  assert.equal(absent.status, 1);
+  assert.match(absent.stdout, /No Main checks run started/u);
+  const late = wait({ RUNS: "[]", CHECK_WAIT_SECONDS: "0" });
+  assert.match(late.stdout, /Timed out waiting/u);
+
+  const rerun = JSON.stringify([
+    { id: 100, status: "completed" },
+    { id: 101, status: "queued" },
+  ]);
+  const state = (overrides) =>
+    run("checks", ["state", "a".repeat(40), "main", "main-check.yml"], {
+      DEPLOY_SHA: "a".repeat(40),
+      ...overrides,
+    }).stdout.trim();
+  assert.equal(state({}), "success");
+  assert.equal(
+    state({ RUNS: rerun, JOBS: JSON.stringify(jobs("check / required", "failure")) }),
+    "pending",
+  );
+  assert.equal(state({ RUNS: "[]" }), "missing");
 });
 
 test("dispatch requires a main ancestor, one tag, green CI, and a matching bot release", (t) => {

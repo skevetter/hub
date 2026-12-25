@@ -338,17 +338,22 @@ async function matchTrigger(
   if (typeof matches === "string") return matches;
   const guarded = await guardWorkflowRun(options, event, stored.configuration.triggers, matches);
   if (typeof guarded === "string") return guarded;
-  const data = buildGitHubMergeData(event);
-  if (guarded.workflowRun !== undefined) data.github.workflow_run = guarded.workflowRun;
-  const triggerContext: GitHubTriggerContext = {
-    provider: "github",
-    organizationId: externalTrigger.organizationId,
-    target: { installationId: event.installationId, repository: event.repo },
-    event: data,
-    reactionSubject: reactionSubjectForEvent(event),
-  };
   return guarded.matches.map(
     ({ triggerName, invocation }): TriggerProviderMatch<GitHubTriggerContext> => {
+      const data = buildGitHubMergeData(event);
+      const workflowRun = guarded.workflowRun;
+      if (workflowRun !== undefined) {
+        data.github.workflow_run = wantsLogs(stored.configuration.triggers, triggerName)
+          ? workflowRun
+          : withoutLogs(workflowRun);
+      }
+      const triggerContext: GitHubTriggerContext = {
+        provider: "github",
+        organizationId: externalTrigger.organizationId,
+        target: { installationId: event.installationId, repository: event.repo },
+        event: data,
+        reactionSubject: reactionSubjectForEvent(event),
+      };
       const match = {
         conversation: githubConversation(event),
         triggerName,
@@ -395,8 +400,9 @@ async function guardWorkflowRun<
           limit: Math.max(...matches.map(limitFor)),
         })
       : 0;
-    const allowed = matches.some((match) => failures <= limitFor(match));
-    const failedJobs = allowed ? await client.listFailedJobs(target) : [];
+    const allowed = matches.filter((match) => failures <= limitFor(match));
+    const logs = allowed.some(({ triggerName }) => wantsLogs(triggers, triggerName));
+    const failedJobs = allowed.length > 0 ? await client.listFailedJobs({ ...target, logs }) : [];
     return {
       // A match over its limit still becomes a run, a rejected one, so activity says why.
       matches: matches.map((match) =>
@@ -413,6 +419,17 @@ async function guardWorkflowRun<
     });
     return "configuration_unavailable" as const;
   }
+}
+
+function wantsLogs(triggers: readonly CompiledTriggerConfig[], triggerName: string): boolean {
+  return (
+    triggers.find((trigger) => trigger.name === triggerName)?.filters?.include_failed_logs === true
+  );
+}
+
+/** A trigger that did not ask for logs gets none, though another trigger on the event did. */
+function withoutLogs(run: GitHubWorkflowRunData): GitHubWorkflowRunData {
+  return { ...run, failed_jobs: run.failed_jobs.map(({ log_tail: _log, ...job }) => job) };
 }
 
 function overFailureLimit<Match extends { invocation: InvocationParseResult }>(
