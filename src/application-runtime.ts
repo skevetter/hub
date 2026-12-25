@@ -1,4 +1,7 @@
 import { AlertDashboard } from "./alerts/dashboard.js";
+import { createKeyCipher } from "./stored-keys/cipher.js";
+import { StoredKeyDashboard } from "./stored-keys/dashboard.js";
+import { createStoredKeys, type StoredKeys } from "./stored-keys/keys.js";
 import { AlertNotifier } from "./alerts/notifier.js";
 import { createAlertSender, type SendAlert } from "./alerts/send.js";
 import { RunPayloadRetention } from "./run-payload-retention/index.js";
@@ -21,6 +24,7 @@ import { createTimelineScrubber } from "./run-timeline/scrub.js";
 import { createObservedDatabase } from "./run-timeline/observed-database.js";
 import type { TimelineRunScope } from "./run-timeline/capture-types.js";
 import type { GitHubNotificationsOptions } from "./triggers/github-notifications/index.js";
+import type { IntegrationToolHandlers } from "./integration-tools/index.js";
 import type { AuthServer } from "./auth/server.js";
 import type { BillingRuntime } from "./billing/index.js";
 import type { ConnectionResolver } from "./config/connections.js";
@@ -97,6 +101,8 @@ export interface ApplicationCompositionOptions {
   providerApplications?: ProviderApplications;
   publicBaseUrl?: string;
   completionTokenSecret?: string;
+  /** Encrypts stored keys. Without it none can be saved or used. */
+  secretsKey?: string;
   disconnectGraceMs?: number | undefined;
   testTriggerRoutes?: boolean;
   daemonConnections?: DaemonConnections;
@@ -140,10 +146,12 @@ async function createOwnedApplicationRuntime(
   const registrations = options.registrations ?? [];
   const { connections, integrations } = collectProviderConnections(registrations);
   const connectionsForProject = createConnectionsForProject(options.database, integrations);
+  const storedKeys = storedKeysFor(options);
   const executionAuthority = createRuntimeExecutionAuthority(
     options.database,
     connectionsForProject,
     integrations,
+    storedKeys,
   );
   const outputRegistry = createOutputRegistry(registrations);
 
@@ -161,8 +169,9 @@ async function createOwnedApplicationRuntime(
     entitlements: options.entitlements,
     ...hubProviderOptions(registrations, executionAuthority),
     connectionsForProject,
-    requestCredentials: createRequestCredentials(options.database, registrations),
+    requestCredentials: createRequestCredentials(options.database, registrations, storedKeys),
     ...hubApplicationSettings(options, outputRegistry),
+    integrationTools: createIntegrationTools(registrations),
   });
   ownership.own(() => application.hub.stop(), "composition.hub");
   interactiveSessions?.ownStream(ownership);
@@ -183,6 +192,7 @@ async function createOwnedApplicationRuntime(
     registrations,
     connections,
     sendAlert,
+    storedKeys,
   });
 }
 
@@ -194,6 +204,16 @@ function createOutputRegistry(
     outputRegistry.register(output);
   }
   return outputRegistry;
+}
+
+function createIntegrationTools(
+  registrations: readonly ProviderRegistration[],
+): IntegrationToolHandlers {
+  const integrationTools: IntegrationToolHandlers = {};
+  for (const registration of registrations) {
+    Object.assign(integrationTools, registration.integrationTools);
+  }
+  return integrationTools;
 }
 
 function hubProviderOptions(
@@ -265,6 +285,7 @@ interface ApplicationSurfaceOptions {
   registrations: readonly ProviderRegistration[];
   connections: ReadonlyMap<string, ProviderConnectionRegistration>;
   sendAlert: SendAlert;
+  storedKeys: StoredKeys | undefined;
 }
 
 function createApplicationSurface(input: ApplicationSurfaceOptions): ApplicationRuntime {
@@ -298,6 +319,7 @@ function createApplicationSurface(input: ApplicationSurfaceOptions): Application
       timelineRuntime.runTimelineReconciler,
     ),
     alertDashboard: alertDashboardFor(options, input.sendAlert),
+    storedKeyDashboard: storedKeyDashboardFor(options, input.storedKeys),
     daemonProviderCatalog: daemonProviderCatalogFor(options, application.hub),
     homeDashboard: homeDashboardFor(options, connections),
     ...entitlementSurfaces(options),
@@ -909,6 +931,24 @@ function alertDashboardFor(
   });
 }
 
+function storedKeysFor(options: ApplicationCompositionOptions): StoredKeys | undefined {
+  if (options.database === null) return undefined;
+  const { secretsKey } = options;
+  return createStoredKeys(
+    options.database,
+    secretsKey === undefined ? undefined : createKeyCipher(secretsKey),
+  );
+}
+
+function storedKeyDashboardFor(
+  options: ApplicationCompositionOptions,
+  storedKeys: StoredKeys | undefined,
+): StoredKeyDashboard | null {
+  const { database, auth } = options;
+  if (database === null || auth === null || storedKeys === undefined) return null;
+  return new StoredKeyDashboard({ database, auth, storedKeys });
+}
+
 function createRunTimelineRuntime(
   options: ApplicationCompositionOptions,
   ownership: CompositionResources,
@@ -1102,6 +1142,7 @@ function createRuntimeExecutionAuthority(
   database: Database | null,
   connectionsForProject: (projectId: string) => ConnectionResolver,
   integrations: ReadonlyMap<string, ProviderIntegrationRegistration>,
+  storedKeys: StoredKeys | undefined,
 ): ExecutionAuthority | undefined {
   if (database === null) return undefined;
   const githubAuthority = [...integrations.values()].find(
@@ -1111,6 +1152,7 @@ function createRuntimeExecutionAuthority(
     database,
     connectionsForProject,
     ...(githubAuthority === undefined ? {} : { githubAuthority }),
+    ...(storedKeys === undefined ? {} : { storedKeys }),
     isExecutionActive: async (executionId) => {
       const execution = await database.findAgentExecutionById(executionId);
       return execution?.status === "spawning" || execution?.status === "running";

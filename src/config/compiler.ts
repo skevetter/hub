@@ -14,6 +14,12 @@ import {
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
+  CompiledIntegrationToolGrantsSchema,
+  IntegrationToolGrantsSchema,
+  normalizeIntegrationToolGrants,
+  type IntegrationToolGrants,
+} from "../integration-tools/grants.js";
+import {
   expressionPaths,
   parseExpression,
   expressionPathsInTemplate,
@@ -214,6 +220,7 @@ const AgentStepSchema = z
     env: z.record(z.string().min(1), z.string()).optional(),
     github: AuthoredGitHubAuthoritySchema.optional(),
     mcp_servers: McpServersSchema.optional(),
+    tools: IntegrationToolGrantsSchema.optional(),
     if: z.string().min(1).optional(),
     output: z.object({ schema: JsonSchemaSchema }).strict().optional(),
     allow_outputs: z.array(AllowOutputSchema).optional(),
@@ -359,6 +366,7 @@ export interface CompiledAgentStep {
   env?: Readonly<Record<string, string>> | undefined;
   github?: CompiledGitHubAuthority | undefined;
   mcpServers?: AuthoredMcpServers | undefined;
+  tools?: IntegrationToolGrants | undefined;
   condition?: Expression | undefined;
   output?: { schema: JsonValue } | undefined;
   allowOutputs: readonly { type: string; max?: number | undefined; required: boolean }[];
@@ -560,6 +568,7 @@ const CompiledAgentStepSchema = z
     env: z.record(z.string(), z.string()).optional(),
     github: CompiledGitHubAuthoritySchema.optional(),
     mcpServers: McpServersSchema.optional(),
+    tools: CompiledIntegrationToolGrantsSchema.optional(),
     condition: z.custom<Expression>(isExpression).optional(),
     output: z.object({ schema: CompiledJsonSchemaSchema }).strict().optional(),
     allowOutputs: z.array(
@@ -929,6 +938,7 @@ function compileAgentStep(
     ...(env === undefined ? {} : { env }),
     ...(github === undefined ? {} : { github }),
     ...(mcpServers === undefined ? {} : { mcpServers }),
+    ...(step.tools === undefined ? {} : { tools: normalizeIntegrationToolGrants(step.tools) }),
     ...(condition === undefined ? {} : { condition }),
     ...(outputDeclaration === undefined ? {} : { output: outputDeclaration }),
     ...compileAgentOutputOptions(step),

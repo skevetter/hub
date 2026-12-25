@@ -1,4 +1,5 @@
 import type { Database, OrganizationConnectionUsage } from "../db/types.js";
+import type { StoredKeys } from "../stored-keys/keys.js";
 import type { RequestCredentials } from "../workflows/request-credentials.js";
 import type { ProviderRegistration } from "./registration.js";
 
@@ -9,9 +10,14 @@ import type { ProviderRegistration } from "./registration.js";
 export function createRequestCredentials(
   database: Database | null,
   registrations: readonly ProviderRegistration[],
+  storedKeys: StoredKeys | undefined,
 ): RequestCredentials | undefined {
   if (database === null) return undefined;
   return {
+    async key(projectId, name, url) {
+      if (storedKeys === undefined) throw new Error("this Hub cannot read stored keys");
+      return storedKeys.reveal(projectId, name, url);
+    },
     async token(projectId, slug, value, target) {
       if (value !== "token") throw new Error(`unsupported connection value: ${value}`);
       const project = await database.findProjectById(projectId);

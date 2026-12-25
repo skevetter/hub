@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { dump } from "js-yaml";
 import { ProjectConfigurationStore, revisionBundleFiles } from "./store.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 import type {
   DiscordConnectionRecord,
@@ -62,7 +62,7 @@ const linear: LinearConnectionRecord = {
 
 describe("ProjectConfigurationStore resource compilation", () => {
   it("preserves provider options in immutable revision evidence", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     await enrollTestDaemon(database);
     const project = await database.createProject({
       organizationId: "org_1",
@@ -124,7 +124,7 @@ describe("ProjectConfigurationStore resource compilation", () => {
   });
 
   it("accepts guild and scopes an authored resource to an optional connection slug", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     await enrollTestDaemon(database);
     const connections = [primary, secondary];
     database.organizationConnectionUsage = () =>
@@ -168,7 +168,10 @@ describe("ProjectConfigurationStore resource compilation", () => {
   });
 
   it("routes a project-scoped autonomous Linear scout through one Linear connection", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase({
+      linearConnections: [linear],
+      organizationIds: ["org_1"],
+    });
     await enrollTestDaemon(database);
     database.organizationConnectionUsage = () =>
       Promise.resolve({ github: [], slack: [], discord: [], linear: [linear] });
@@ -228,10 +231,10 @@ describe("ProjectConfigurationStore resource compilation", () => {
     assert.equal(accepted.status, "accepted");
     if (accepted.status === "accepted") assert.equal(accepted.events[0]?.projectId, project.id);
 
-    database.findLinearConnection = async (linearOrganizationId) =>
-      linearOrganizationId === linear.linearOrganizationId
-        ? { ...linear, scopes: ["read"] }
-        : undefined;
+    await testDatabaseRuntime(database).query(
+      `update linear_connections set scopes = '["read"]' where id = $1`,
+      [linear.id],
+    );
     const underScoped = await database.acceptLinearEvent({
       linearOrganizationId: linear.linearOrganizationId,
       projectId: "linear-project-1",
@@ -269,7 +272,7 @@ describe("ProjectConfigurationStore resource compilation", () => {
   });
 
   it("keeps authored prompt partials when switching a GitHub-managed configuration to manual", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     await enrollTestDaemon(database);
     const project = await database.createProject({
       organizationId: "org_1",
@@ -303,7 +306,7 @@ describe("ProjectConfigurationStore resource compilation", () => {
   });
 
   it("resolves a Discord connection slug without an additional connection filter", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     await enrollTestDaemon(database);
     database.organizationConnectionUsage = () =>
       Promise.resolve({ github: [], slack: [], discord: [primary, secondary], linear: [] });
@@ -325,7 +328,7 @@ describe("ProjectConfigurationStore resource compilation", () => {
   });
 
   it("rejects an unknown explicit connection slug", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     await enrollTestDaemon(database);
     database.organizationConnectionUsage = () =>
       Promise.resolve({ github: [], slack: [], discord: [primary], linear: [] });
@@ -356,7 +359,7 @@ describe("ProjectConfigurationStore resource compilation", () => {
   });
 
   it("reports an unknown Discord slug with the connected guild candidates", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     await enrollTestDaemon(database);
     database.organizationConnectionUsage = () =>
       Promise.resolve({ github: [], slack: [], discord: [primary], linear: [] });
@@ -494,7 +497,7 @@ describe("ProjectConfigurationStore resource compilation", () => {
   });
 
   it("records a missing daemon as an invalid revision instead of dereferencing it", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const project = await database.createProject({
       organizationId: "org_1",
       name: "Missing daemon project",
@@ -543,7 +546,10 @@ describe("ProjectConfigurationStore resource compilation", () => {
   });
 
   it("accepts one durable trigger per project when multiple routes match", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase({
+      discordConnections: [primary],
+      organizationIds: ["org_1"],
+    });
     await enrollTestDaemon(database);
     database.organizationConnectionUsage = () =>
       Promise.resolve({ github: [], slack: [], discord: [primary], linear: [] });
@@ -582,7 +588,10 @@ describe("ProjectConfigurationStore resource compilation", () => {
   });
 
   it("restores the target revision's trigger routes during rollback", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase({
+      discordConnections: [primary],
+      organizationIds: ["org_1"],
+    });
     await enrollTestDaemon(database);
     database.organizationConnectionUsage = () =>
       Promise.resolve({ github: [], slack: [], discord: [primary], linear: [] });
@@ -633,7 +642,7 @@ async function insertRevision({
   usageFor: (organizationId: string) => Partial<OrganizationConnectionUsage>;
   configuration: ReturnType<typeof discordConfiguration>;
 }) {
-  const database = createMemoryDatabase();
+  const database = await createTestDatabase();
   await enrollTestDaemon(database);
   database.organizationConnectionUsage = (organizationId) =>
     Promise.resolve({

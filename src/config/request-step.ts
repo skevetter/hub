@@ -42,7 +42,7 @@ export const HttpRequestSchema = z
     method: z.enum(REQUEST_METHODS),
     /** The host is literal. Expressions in the path and query are percent-encoded. */
     url: z.string().min(1),
-    /** Literal, or `${{ paseo.connections.<slug>.<value> }}`. Event data cannot reach a header. */
+    /** Literal, a connection's token or a stored key. Event data cannot reach a header. */
     headers: z.record(z.string(), z.string()).optional(),
     /** Text, or a value Hub sends as JSON. Expressions in its strings are rendered. */
     body: RequestBodySchema.optional(),
@@ -65,7 +65,7 @@ export function validateHttpRequest(request: HttpRequest): void {
       throw new Error(`request header ${name} is set by Hub and cannot be changed`);
     }
     if (/[\r\n\0]/u.test(value)) throw new Error(`request header ${name} must be one line`);
-    validateConnectionTemplate(value, `request header ${name}`);
+    validateConnectionTemplate(value, `request header ${name}`, { keys: true });
   }
   if (request.method === "GET" && request.body !== undefined) {
     throw new Error("a GET request has no body");

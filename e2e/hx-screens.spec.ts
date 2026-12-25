@@ -124,4 +124,14 @@ test("captures the organization screens", async ({ hub, page }) => {
   await page.goto(`${base}/settings/alerts`);
   await expect(page.getByRole("button", { name: "Turn on" })).toBeVisible();
   await capture(page, "alerts");
+  await open("settings/keys", "Stored keys");
+  await capture(page, "stored-keys-empty");
+  await page.getByRole("button", { name: "Add key" }).click();
+  await page.getByLabel("Name").fill("tracker");
+  await page.getByLabel("Hosts").fill("tracker.example.com");
+  await page.getByLabel("Value").fill("example-key-value");
+  await capture(page, "stored-keys-add");
+  await page.getByRole("button", { name: "Save key" }).click();
+  await expect(page.getByRole("cell", { name: "tracker.example.com" })).toBeVisible();
+  await capture(page, "stored-keys");
 });

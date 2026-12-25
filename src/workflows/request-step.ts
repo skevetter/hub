@@ -263,7 +263,11 @@ function outboundContent(rendered: RenderedRequest, resolved: ResolvedHeaders) {
 function responseOutcome(response: OutboundResponse, secrets: readonly string[]): Outcome {
   let text = response.body;
   for (const secret of secrets) {
-    if (secret !== "") text = text.replaceAll(secret, "***");
+    if (secret === "") continue;
+    // A JSON response echoes a quote or backslash escaped, so both spellings are removed.
+    for (const spelling of [secret, JSON.stringify(secret).slice(1, -1)]) {
+      text = text.replaceAll(spelling, "***");
+    }
   }
   const output: RequestStepResult = {
     status: response.status,

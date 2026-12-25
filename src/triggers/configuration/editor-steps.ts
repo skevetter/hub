@@ -818,6 +818,7 @@ const AGENT_ONLY_KEYS = [
   "github",
   "env",
   "mcp_servers",
+  "tools",
   "title",
   "output",
   "outputs",

@@ -2,6 +2,7 @@ import { REVIEW_STATES } from "../github/review-states.js";
 import { WORKFLOW_CONCLUSIONS } from "../github/workflow-conclusions.js";
 import { RecurrenceSchema } from "../schedule/recurrence.js";
 import { z } from "zod";
+import { IntegrationToolGrantsSchema } from "../../integration-tools/grants.js";
 import { ContinuationSchema } from "../continuation.js";
 import { canonicalJson, isBoundedJson } from "./canonical-json.js";
 import { hasProgressDestination, PROGRESS_DESTINATION_REQUIRED } from "../progress-events.js";
@@ -144,6 +145,7 @@ export const TriggerAgentRunSchema = z
     github: AuthoredGitHubAuthoritySchema.optional(),
     /** Other MCP servers the agent is launched with, beside Hub's own tools. */
     mcp_servers: McpServersSchema.optional(),
+    tools: IntegrationToolGrantsSchema.optional(),
     output: z
       .object({ schema: z.record(z.string(), z.unknown()) })
       .strict()
@@ -239,6 +241,7 @@ const SCRIPT_REJECTED_OPTIONS: Readonly<Record<string, string>> = {
   github:
     "github does not apply to a script. Hub mints no token for it; the script runs as the daemon's user.",
   mcp_servers: "mcp_servers does not apply to a script. It starts no agent.",
+  tools: "tools does not apply to a script. It starts no agent.",
   env: "env does not apply to a script. It inherits the daemon's environment and reads the event from HUB_EVENT_JSON. Set other variables inside the script.",
   idle_timeout: "idle_timeout does not apply to a script. Use max_runtime.",
   startup_timeout: "startup_timeout does not apply to a script. Use max_runtime.",

@@ -1,4 +1,5 @@
 import { agentStep, parseCompiledHubConfig } from "../../config/compiler.js";
+import { IntegrationToolGrantsSchema } from "../../integration-tools/grants.js";
 import { agentRun } from "./schema.js";
 import { DEFAULT_RECURRENCE } from "../schedule/recurrence.js";
 import assert from "node:assert/strict";
@@ -235,6 +236,75 @@ run:
 });
 
 describe("self-contained trigger documents", () => {
+  it("compiles integration tools independently of the triggering event", () => {
+    const yaml = trigger.replace(
+      "run:",
+      `run:
+  tools:
+    discord:
+      connection: community
+      actions: [read, post]
+      channels: ["123456789012345678"]`,
+    );
+    const compiled = compileTriggerDocument(yaml);
+    assert.deepEqual(
+      compiled.events.map((event) => grantedTools(event.steps[0])),
+      [
+        {
+          discord: {
+            connection: "community",
+            actions: ["read", "post"],
+            channels: ["123456789012345678"],
+          },
+        },
+        {
+          discord: {
+            connection: "community",
+            actions: ["read", "post"],
+            channels: ["123456789012345678"],
+          },
+        },
+      ],
+    );
+  });
+
+  it("compiles channel IDs and actions as sets while keeping the authored YAML order", () => {
+    const yaml = trigger.replace(
+      "run:",
+      `run:
+  tools:
+    discord:
+      connection: community
+      actions: [post, read]
+      channels: ["456", "123", "456"]`,
+    );
+    const compiled = compileTriggerDocument(yaml);
+    const run = compiled.authored.run;
+    assert.ok(run !== undefined && "tools" in run);
+    assert.deepEqual(run.tools?.discord?.channels, ["456", "123", "456"]);
+    assert.deepEqual(grantedTools(compiled.events[0]?.steps[0])?.discord, {
+      connection: "community",
+      actions: ["read", "post"],
+      channels: ["123", "456"],
+    });
+  });
+
+  it.each(["[]", '["*"]', "[123456789012345678]"])(
+    "rejects invalid Discord allowlist %s",
+    (channels) => {
+      const yaml = trigger.replace(
+        "run:",
+        `run:
+  tools:
+    discord:
+      connection: community
+      actions: [read]
+      channels: ${channels}`,
+      );
+      assert.throws(() => compileTriggerDocument(yaml), /run.tools.discord.channels/);
+    },
+  );
+
   it.each([undefined, false, true])("compiles and round-trips background %s", (background) => {
     const yaml =
       background === undefined
@@ -494,3 +564,9 @@ it("applies the continuation default when reading old trigger revisions without 
   });
   assert.deepEqual(migratedLegacy, legacy);
 });
+
+function grantedTools(step: object | undefined) {
+  return step !== undefined && "tools" in step
+    ? IntegrationToolGrantsSchema.parse(step.tools)
+    : undefined;
+}

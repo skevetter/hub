@@ -415,6 +415,7 @@ async function startBrowserRuntime({
     databaseQuery: databaseRuntime,
     interactiveSessions: readInteractiveSessionSettings(process.env),
     completionTokenSecret: requiredEnvironment("PASEO_HUB_AUTH_SECRET"),
+    secretsKey: requiredEnvironment("PASEO_HUB_AUTH_SECRET"),
     async close() {
       await auth?.close();
       await entitlements.close();

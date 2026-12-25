@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, vi } from "vitest";
 import { compiledConfigurationHash, type CompiledHubConfig } from "../config/compiler.js";
-import { createMemoryDatabase } from "./memory.js";
 import { createDatabase } from "./pg.js";
 import { embeddedDatabaseRuntime } from "./runtime/index.js";
 import { scriptTerminalName } from "../workflows/script-output.js";
@@ -17,15 +16,15 @@ import {
   TIMELINE_ORGANIZATION,
 } from "./test-utils/run-timeline-postgres.js";
 
-describe.each(["memory", "postgres"] as const)("project configuration on %s", (driver) => {
+describe("project configuration", () => {
   it("rejects revisions for unknown and archived projects", async () => {
-    const harness = driver === "postgres" ? await createTimelinePostgresHarness() : undefined;
+    const harness = await createTimelinePostgresHarness();
     try {
-      const database = harness?.database ?? createMemoryDatabase();
-      await harness?.runtime.query(
+      const database = harness.database;
+      await harness.runtime.query(
         `insert into "user" (id, name, email) values ('test-user', 'Test', 'test@example.test')`,
       );
-      await harness?.runtime.query(
+      await harness.runtime.query(
         `insert into member (id, organization_id, user_id, role)
          values ('test-member', $1, 'test-user', 'owner')`,
         [TIMELINE_ORGANIZATION],
@@ -54,7 +53,7 @@ describe.each(["memory", "postgres"] as const)("project configuration on %s", (d
         assert.equal(await database.findActiveProjectConfiguration(projectId), undefined);
       }
     } finally {
-      await harness?.close();
+      await harness.close();
     }
   }, 120_000);
 });
@@ -83,17 +82,6 @@ interface Harness {
   database: Database;
   projectId: string;
   close: () => Promise<void>;
-}
-
-async function memoryHarness(): Promise<Harness> {
-  const database = createMemoryDatabase({ organizationIds: ["org-1"] });
-  const project = await database.createProject({
-    organizationId: "org-1",
-    name: "Scripts",
-    slug: "scripts",
-    createdByUserId: "user-1",
-  });
-  return { database, projectId: project.id, close: async () => undefined };
 }
 
 async function embeddedHarness(): Promise<Harness> {
@@ -192,20 +180,8 @@ async function linkedAgentStep(harness: Harness) {
   return { run, step, execution };
 }
 
-function hideRunAfterCompletion(database: Database, runId: string, inMemory: boolean) {
-  if (!inMemory) {
-    return vi.spyOn(database, "findTriggerRunById").mockResolvedValueOnce(undefined);
-  }
-  assert.ok("triggerRuns" in database && database.triggerRuns instanceof Map);
-  const { triggerRuns } = database;
-  const complete = database.completeWorkflowAgentExecution.bind(database);
-  return vi
-    .spyOn(database, "completeWorkflowAgentExecution")
-    .mockImplementationOnce(async (input) => {
-      const completion = await complete(input);
-      triggerRuns.delete(runId);
-      return completion;
-    });
+function hideRunAfterCompletion(database: Database) {
+  return vi.spyOn(database, "findTriggerRunById").mockResolvedValueOnce(undefined);
 }
 
 async function completeAgentVariants(harness: Harness, run: AcceptedRun) {
@@ -235,12 +211,8 @@ async function completeAgentVariants(harness: Harness, run: AcceptedRun) {
   }
 }
 
-const backends = [
-  ["in-memory", memoryHarness],
-  ["embedded PostgreSQL", embeddedHarness],
-] as const;
-
-describe.each(backends)("script step persistence (%s)", (backend, open) => {
+describe("script step persistence", () => {
+  const open = embeddedHarness;
   it("returns no result when a completed workflow step has no run", async () => {
     const harness = await open();
     const { database, close } = harness;
@@ -254,7 +226,7 @@ describe.each(backends)("script step persistence (%s)", (backend, open) => {
       assert.equal(completed.stepRun.status, "failed");
 
       const missing = await linkedAgentStep(harness);
-      const lookup = hideRunAfterCompletion(database, missing.run.id, backend === "in-memory");
+      const lookup = hideRunAfterCompletion(database);
       const withoutRun = await database
         .completeWorkflowStep(missing.execution.id, "failed", result)
         .finally(() => lookup.mockRestore());

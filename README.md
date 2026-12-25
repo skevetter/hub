@@ -88,6 +88,9 @@ PASEO_BOOTSTRAP_OWNER_PASSWORD=replace-with-a-temporary-password
 Hub generates and stores its authentication secret in the database. Advanced deployments may set
 `PASEO_HUB_AUTH_SECRET` to override it without replacing the stored secret.
 
+To keep API keys for workflows in Hub, set `PASEO_HUB_SECRETS_KEY`. See
+[docs/stored-keys.md](docs/stored-keys.md).
+
 Billing is optional: leave `STRIPE_SECRET_KEY` unset and Hub runs with no billing surface at all. See [docs/billing.md](docs/billing.md).
 
 Email delivery is optional too: set `RESEND_API_KEY` and `RESEND_FROM` to email organization
@@ -175,6 +178,39 @@ the execution-scoped `finish_execution` tool. Conversational triggers also recei
 event-native `reply` tool for progress and final responses. Provider or machine policy still
 controls every unrelated tool. A read-only provider configuration is defense in depth; Hub output
 authorization remains enforced by the execution MCP server.
+
+### Scoped Slack and Discord tools
+
+A trigger's `run.tools`, or a step's `tools`, grants an agent Slack or Discord tools for chosen
+channels, whatever event starts it. Write it in the trigger editor's YAML view or in
+`.paseo/triggers/*.yml`, with **read**, **post**, or both:
+
+```yaml
+run:
+  tools:
+    slack:
+      connection: engineering-slack
+      actions: [post]
+      channels: [C012AB3CD]
+    discord:
+      connection: community-discord
+      actions: [read, post]
+      channels: ["123456789012345678"]
+```
+
+Use the integration slug and channel IDs. Discord thread and forum post access follows the
+allowlist for their parent channel. Use a message URL or provide its channel and message IDs.
+To load older messages, pass the tool's returned pagination value to the next read. When a grant
+changes, use **New agent** or a new continuation
+key for the next run. Hub checks the connection, action, and destination on every call and keeps
+provider credentials on the server.
+
+| Grant        | Hub MCP tools                                                                                                                                                                                                                           |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Slack read   | `slack_list_channels` lists granted IDs. `slack_read` reads channel or thread messages.                                                                                                                                                 |
+| Slack post   | `slack_post` posts to a channel or replies using its starter's `thread_ts`.                                                                                                                                                             |
+| Discord read | `discord_list_channels` lists granted channels and forums. `discord_read` reads an exact ID or URL with thread context and attachment metadata. `discord_latest` scans recent messages, including active and recently archived threads. |
+| Discord post | `discord_post` posts to a channel, replies in a thread, or starts a thread on a channel message.                                                                                                                                        |
 
 ## Scheduled triggers
 

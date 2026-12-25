@@ -1,4 +1,5 @@
 import type { AlertDashboard } from "../alerts/dashboard.js";
+import type { StoredKeyDashboard } from "../stored-keys/dashboard.js";
 import type { HubOperations, HubRuntime } from "../app.js";
 import type { InitialOperator, InstanceClaim } from "../instance-setup/index.js";
 import type {
@@ -82,6 +83,7 @@ export interface ApplicationRuntime {
   projectDashboard: ProjectDashboard | null;
   triggerDashboard?: TriggerDashboard | null;
   alertDashboard?: AlertDashboard | null;
+  storedKeyDashboard?: StoredKeyDashboard | null;
   daemonProviderCatalog?: DaemonProviderCatalog | null;
   /** The organization landing: checklist facts and a recent-window overview. */
   homeDashboard?: HomeDashboard | null;

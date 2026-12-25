@@ -6,7 +6,6 @@ import { join } from "node:path";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { testPostgresContainer } from "../test-utils/postgres-container.js";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { createMemoryDatabase } from "./memory.js";
 import { createDatabase } from "./pg.js";
 import { drainReceiptSweep } from "./test-utils/receipt-expiry.js";
 import {
@@ -304,25 +303,4 @@ describe("receipt shape proof and expiry", () => {
       await rm(root, { force: true, recursive: true });
     }
   }, 120_000);
-
-  it("uses the same exact branch and age proof in memory", async () => {
-    await verifyMatrix(
-      createMemoryDatabase({
-        organizationIds: [MATRIX_ORG],
-        githubConnections: [
-          {
-            id: CONNECTION_ID,
-            organizationId: MATRIX_ORG,
-            providerApplicationId: null,
-            slug: "test",
-            installationId: 1,
-            accountId: "account",
-            accountLogin: "owner",
-            accountType: "Organization",
-            status: "active",
-          },
-        ],
-      }),
-    );
-  });
 });

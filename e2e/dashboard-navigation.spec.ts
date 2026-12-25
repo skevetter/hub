@@ -92,6 +92,7 @@ test("groups organization administration under one Settings entry", async ({ hub
       "Team",
       "Alerts",
       "API keys",
+      "Stored keys",
       "Usage",
       "Profile",
     ]);
