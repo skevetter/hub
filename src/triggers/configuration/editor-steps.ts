@@ -692,7 +692,10 @@ function patchShorthandLayout(
   };
 }
 
-function convertRunToSteps(document: Document, previous: TriggerStepFormValue | undefined): void {
+export function convertRunToSteps(
+  document: Document,
+  previous: Pick<TriggerStepFormValue, "action"> | undefined,
+): void {
   requireWritableYaml(document, ["run"]);
   const run = document.get("run", true);
   if (!isMap(run)) throw new Error("Expected a run mapping.");

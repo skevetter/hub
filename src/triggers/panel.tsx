@@ -72,7 +72,12 @@ import {
   type TriggerFieldProps,
 } from "./step-form-model.js";
 import { useDaemonProviderCatalog } from "./use-daemon-provider-catalog.js";
-import { useEditorModeSwitch, type EditorMode, type EditorProjection } from "./editor-mode.js";
+import {
+  draftTriggerYaml,
+  useEditorModeSwitch,
+  type EditorMode,
+  type EditorProjection,
+} from "./editor-mode.js";
 import {
   triggerEditorSnapshot,
   triggerListPage,
@@ -82,6 +87,7 @@ import {
 import { editorQueryKey } from "./editor-query.js";
 import { useSaveTrigger } from "./save-trigger.js";
 import { TemplateGallery } from "./template-gallery.js";
+import { ServicePicker } from "./service-picker.js";
 import { EventFields } from "./event-fields.js";
 import { triggerSecondaryLine } from "./script-fields.js";
 import { NotificationStatusCard } from "./notification-status-card.js";
@@ -738,7 +744,7 @@ function TriggerEditor({
       <div className="grid gap-6">
         <TriggerEditorAlerts legacy={legacy} editor={editor} saveError={saveFailure?.message} />
         <div className="sm:hidden">{modeSwitch}</div>
-        <NewTriggerTemplates trigger={trigger} editor={editor} snapshot={snapshot} />
+        <EditorStarters trigger={trigger} editor={editor} snapshot={snapshot} />
         <form id="trigger-editor-form" noValidate className="grid gap-6" onSubmit={editor.submit}>
           <TriggerEditorFields
             editor={editor}
@@ -768,6 +774,32 @@ function TriggerEditor({
   );
 }
 
+/** The ways to fill a trigger in: templates for a new one, and additions from the catalog. */
+function EditorStarters({
+  trigger,
+  editor,
+  snapshot,
+}: {
+  trigger: BrowserTrigger | null;
+  editor: TriggerEditorState;
+  snapshot: TriggerSnapshot;
+}) {
+  // A legacy document cannot be edited, so nothing can be added to it.
+  const editable = snapshot.canManage && trigger?.format !== "legacy_multistep";
+  return (
+    <>
+      <NewTriggerTemplates trigger={trigger} editor={editor} snapshot={snapshot} />
+      {editable ? (
+        <ServicePicker
+          yaml={editor.insertSource}
+          storedKeys={snapshot.storedKeys}
+          onInsert={editor.openYaml}
+        />
+      ) : null}
+    </>
+  );
+}
+
 /** Templates are a way to start, so only an unsaved trigger in the form offers them. */
 function NewTriggerTemplates({
   trigger,
@@ -778,12 +810,18 @@ function NewTriggerTemplates({
   editor: TriggerEditorState;
   snapshot: TriggerSnapshot;
 }) {
+  const storedKeys = useMemo(
+    () => snapshot.storedKeys.map(({ name }) => name),
+    [snapshot.storedKeys],
+  );
   if (trigger !== null || editor.mode !== "form") return null;
   return (
     <TemplateGallery
       form={editor.form}
       connections={snapshot.connections}
+      storedKeys={storedKeys}
       onChange={editor.setForm}
+      onYaml={editor.openYaml}
     />
   );
 }
@@ -1042,10 +1080,16 @@ function useTriggerEditorState({
   const { drafting, switchMode } = useEditorModeSwitch(representations, other, refuse);
   const reservedId = Object.keys(reservedStepIdErrors(form.steps)).length > 0;
   const submit = editorSubmit({ mode, other, yaml, onSave: save, refuse, reservedId });
+  const openYaml = (next: string) => {
+    setYaml(next);
+    representations.setMode("yaml");
+  };
   return {
     mode,
     yaml,
     form,
+    openYaml,
+    insertSource: insertSource({ mode, yaml, form, other }),
     description,
     errors: refused ? errors : NO_FIELD_ERRORS,
     fieldErrors: { ...(refused ? errors : NO_FIELD_ERRORS), ...saved },
@@ -1112,6 +1156,23 @@ function useEditorRepresentations(
     initialProjection.status === "editable" ? initialProjection.value : initialForm,
   );
   return { mode, setMode, yaml, setYaml, form, setForm, initialProjection };
+}
+
+/** The YAML a catalog entry would be added to. Undefined while the form cannot be written. */
+function insertSource({
+  mode,
+  yaml,
+  form,
+  other,
+}: {
+  mode: EditorMode;
+  yaml: string;
+  form: TriggerFormValue;
+  other: EditorProjection;
+}): string | undefined {
+  if (mode === "yaml") return yaml;
+  if (other.status === "ok" || other.status === "invalid_document") return other.yaml;
+  return yaml === "" ? draftTriggerYaml(form) : undefined;
 }
 
 function projectionBlock(other: EditorProjection) {
