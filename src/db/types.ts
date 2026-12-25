@@ -1,5 +1,7 @@
+import type { ExecutionUsage } from "../daemons/usage-meter.js";
 import type { RerunStore } from "../reruns/store.js";
 import type { AlertStore } from "../alerts/store.js";
+import type { AgentUsageStore } from "../usage/store.js";
 import type { StoredKeyStore } from "../stored-keys/store.js";
 import type { RunStatusFilter } from "../triggers/run-status.js";
 import type { QueryHandle } from "./runtime/index.js";
@@ -251,6 +253,8 @@ export interface AgentExecutionRecord {
   outputDeliveryAttempts: Readonly<Record<string, AgentExecutionOutputAttempt>>;
   launchIntent: LaunchMachineIntent | null;
   usedTemporaryCredentials?: boolean | null;
+  /** What the agent reported using; absent or `null` when it reported nothing. */
+  usage?: ExecutionUsage | null;
   launchIntentExpiredAt?: Date | null;
   launchRunId?: string | null;
   launchAgent?: PayloadAgentSummary | null;
@@ -1490,6 +1494,7 @@ export interface Database
   readonly schedules: ScheduleStore;
   readonly githubNotifications: GitHubNotificationStore;
   readonly alerts: AlertStore;
+  readonly agentUsage: AgentUsageStore;
   readonly storedKeys: StoredKeyStore;
   readonly reruns: RerunStore;
   findAgentSessionByKey(projectId: string, key: string): Promise<AgentSessionRecord | undefined>;

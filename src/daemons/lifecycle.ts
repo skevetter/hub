@@ -6,6 +6,7 @@ import {
 import type { RunTimeline } from "../run-timeline/index.js";
 import { DaemonAgentError, DaemonFrameNotSentError } from "./agents/index.js";
 import { AgentSessions, AgentSessionError } from "../agent-sessions/index.js";
+import { UsageRecorder } from "./usage-recorder.js";
 import type { AgentConnection, AgentEvent } from "./agents/index.js";
 import {
   buildExecutionCapabilityMcpServer,
@@ -233,6 +234,7 @@ export class DaemonDispatchLifecycle {
     (executionId, reason) => this.failAwaitingPermission(executionId, reason),
   );
   private readonly replyCapture: RunReplyCapture | undefined;
+  private readonly usage: UsageRecorder;
   private disconnectSweep: DisconnectSweep | undefined;
   private stopping = false;
   private stopRecoveryTimer: (() => void) | undefined;
@@ -241,6 +243,9 @@ export class DaemonDispatchLifecycle {
 
   constructor(private readonly options: DaemonDispatchLifecycleOptions) {
     this.finishCalls = options.finishCalls ?? new FinishCallRegistry();
+    this.usage = new UsageRecorder(options.database, (error, executionId) =>
+      this.report(error, "daemon.session.usage", { executionId }),
+    );
     this.executionCapabilities = options.executionCapabilities ?? new OutputExecutorRegistry();
     this.providersByName = new Map(
       (options.providers ?? []).map((provider) => [provider.name, provider]),
@@ -276,6 +281,7 @@ export class DaemonDispatchLifecycle {
       observeSessionEvent: (executionId, daemonId, event) =>
         this.observeSessionEvent(executionId, daemonId, event),
       releaseExecutionResources: (executionId) => this.releaseExecutionResources(executionId),
+      observeUsage: (executionId, reading) => this.usage.observe(executionId, reading),
       turnEnd: (executionId) => this.turnEnds.get(executionId),
       settleTurnEnd: (executionId, tracker) => this.settleTurnEnd(executionId, tracker),
     };
@@ -1725,6 +1731,7 @@ export class DaemonDispatchLifecycle {
             },
           ),
         onEvent: (event) => this.observeSessionEvent(input.executionId, input.daemonId, event),
+        onUsage: (reading) => this.usage.observe(input.executionId, reading),
       })
       .catch(async (error: unknown) => {
         const execution = await this.options.database.findAgentExecutionById(input.executionId);
@@ -1991,6 +1998,7 @@ export class DaemonDispatchLifecycle {
 
   /** Resolves once every daemon event already received for the execution has been handled. */
   async waitForPendingStreamHandlers(executionId: string): Promise<void> {
+    await this.usage.settled(executionId);
     await this.pendingStreamHandlersByExecution.get(executionId)?.catch(() => undefined);
   }
 
