@@ -43,6 +43,7 @@ import { timelineRows, type TimelineRow } from "./run-timeline-view.js";
 import { pollRunDetail } from "./run-event-subscription.js";
 import { runDetailKey, useRunEvents } from "./use-run-events.js";
 import { runReadClock, runReadResult } from "./run-read.js";
+import { ConcurrencyNotice, isWaiting } from "./run-concurrency.js";
 import { replyFailureLabels } from "../run-replies/store.js";
 
 export { progressMessageIsSetting, progressMessageLabel } from "./run-progress-message.js";
@@ -142,7 +143,9 @@ function LiveRunDetail({
   const queryClient = useQueryClient();
   const runId = detail.run.id;
   const cleanupPending = detail.stopDetails?.cleanupState === "waiting_for_daemon";
-  const replyPending = awaitingRunReply(state.status, detail);
+  // Getting a slot changes no status either, so only reading the run again shows it.
+  const replyPending =
+    awaitingRunReply(state.status, detail) || isWaiting(detail.concurrency, state.status);
   useEffect(() => {
     if (!cleanupPending && !replyPending) return undefined;
     return pollRunDetail(() => {
@@ -288,8 +291,7 @@ export function RunDetailView({
           {again.header}
         </PageHeader>
       </div>
-      <RunNotices detail={detail} timeline={timeline} stopError={stopError} />
-      <RunHeadline status={timeline.status} timing={timing} connection={connection} />
+      <RunStanding {...{ detail, organizationSlug, timeline, stopError, timing, connection }} />
       <RunOverview run={run} result={result} summary={summary} />
       {renderRunTimeline(timeline, events, rows)}
       <RunSteps steps={detail.steps} events={events} terminal={terminal} />
@@ -352,10 +354,12 @@ function RunOverview({
 
 function RunNotices({
   detail,
+  organizationSlug,
   timeline,
   stopError,
 }: {
   detail: RunDetailSnapshot;
+  organizationSlug: string;
   timeline: RunEventPage;
   stopError: Failure | undefined;
 }) {
@@ -366,7 +370,14 @@ function RunNotices({
       {terminal || detail.daemonWait === undefined ? null : (
         <DaemonWaitNotice wait={detail.daemonWait} />
       )}
-      {timeline.status === "canceled" ? <CanceledRunNotice details={detail.stopDetails} /> : null}
+      <ConcurrencyNotice
+        note={detail.concurrency}
+        status={timeline.status}
+        linkClassName={RERUN_LINK}
+        activityHref={`/o/${encodeURIComponent(organizationSlug)}/activity`}
+      >
+        {timeline.status === "canceled" ? <CanceledRunNotice details={detail.stopDetails} /> : null}
+      </ConcurrencyNotice>
       {renderPayloadNotice(detail.run.payloadExpiredAt)}
     </>
   );
@@ -592,18 +603,44 @@ function CanceledRunNotice({ details }: { details: RunDetailSnapshot["stopDetail
   );
 }
 
+/** What needs saying about the run, over how it stands. */
+function RunStanding({
+  timing,
+  connection,
+  ...notices
+}: Parameters<typeof RunNotices>[0] & {
+  timing: ReturnType<typeof runTiming>;
+  connection: RunConnection;
+}) {
+  const { status } = notices.timeline;
+  return (
+    <>
+      <RunNotices {...notices} />
+      <RunHeadline
+        status={status}
+        queued={isWaiting(notices.detail.concurrency, status)}
+        timing={timing}
+        connection={connection}
+      />
+    </>
+  );
+}
+
 /** How long it has taken, over how it stands: the two facts a run page is opened for. */
 function RunHeadline({
   status,
+  queued,
   timing,
   connection,
 }: {
   status: RunEventPage["status"];
+  queued: boolean;
   timing: ReturnType<typeof runTiming>;
   connection: RunConnection;
 }) {
-  const listed = runListState(status);
-  const exact = runState(status).label;
+  const listed = runListState(status, queued);
+  // A queued run's status is `running`, which would read against its own block.
+  const exact = queued ? listed.label : runState(status).label;
   const elapsed = useMemo(
     () => <Duration {...timing} running={status === "running"} />,
     [status, timing],
