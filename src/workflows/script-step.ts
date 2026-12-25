@@ -170,15 +170,15 @@ export class ScriptStepRuntime {
     if (this.atCapacity(launch)) return this.holdStep(run.id, wakeup, CAP_RETRY_MS);
     // Taken before looking for archives, so one that becomes pending meanwhile waits for us.
     const release = this.directories.takeForScript(launch.daemonId, launch.cwd);
-    let watched = false;
     try {
       if (await this.archivePending(launch)) {
         return await this.holdStep(run.id, wakeup, ARCHIVE_RETRY_MS);
       }
-      watched = await this.startWatched(launch, wakeup, release);
+      await this.startWatched(launch, wakeup, release);
       return undefined;
     } finally {
-      if (!watched) release();
+      // Once a watcher runs, the directory is its to give back.
+      if (!this.active.has(run.id)) release();
     }
   }
 
@@ -187,11 +187,11 @@ export class ScriptStepRuntime {
     launch: ScriptStepLaunch,
     wakeup: WorkflowWakeupRecord,
     release: () => void,
-  ): Promise<boolean> {
+  ): Promise<void> {
     const database: ScriptWakeupDatabase = this.options.database;
     const { run, step, stepRun } = launch;
     const eventJson = await this.eventJson(launch);
-    if (eventJson === undefined) return false;
+    if (eventJson === undefined) return;
     const startedAt = this.options.now();
     const timeoutMs = Math.min(step.maxRuntimeMs, run.deadlineAt.getTime() - startedAt.getTime());
     const started = await database.startWorkflowScriptStep({
@@ -205,13 +205,12 @@ export class ScriptStepRuntime {
     });
     if (started?.started !== true) {
       await database.deleteWorkflowWakeup(run.id, wakeup.leaseExpiresAt);
-      return false;
+      return;
     }
     this.recordTimelineStart(run, started);
     if (!launch.runAlreadyStarted) await this.options.notifyStarted(run.id);
     this.trackScript(launch, eventJson, timeoutMs, release);
     await database.deleteWorkflowWakeup(run.id, wakeup.leaseExpiresAt);
-    return true;
   }
 
   /** The step stays pending. Its wakeup comes back after a pause, not at the next tick. */
