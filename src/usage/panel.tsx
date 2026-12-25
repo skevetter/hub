@@ -127,8 +127,8 @@ function AgentUsage({ triggers }: { triggers: Snapshot["triggers"] }) {
   return (
     <>
       <p className="mb-3 max-w-prose text-sm text-muted-foreground">
-        Costs are each agent's own estimate at list prices, not a bill. Some agents, Codex among
-        them, report tokens but no cost.
+        Costs are each agent's own estimate at list prices, not a bill, and can be too high for
+        custom model names. Some agents, Codex among them, report tokens but no cost.
       </p>
       <DataTable
         label="Agent usage by trigger"

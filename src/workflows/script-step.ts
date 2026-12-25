@@ -9,6 +9,7 @@ import type {
   WorkflowWakeupRecord,
 } from "../db/types.js";
 import { durableExecutionId } from "../daemons/lifecycle.js";
+import { DirectoryUse } from "../daemons/directory-use.js";
 import {
   ScriptRunAborted,
   type ScriptCleanupTarget,
@@ -34,8 +35,6 @@ const KILL_GRACE_MS = 60_000;
 /** A step held back by a concurrency cap is looked at again after this long. */
 const CAP_RETRY_MS = 2_000;
 const ACTIVE_WATCHER_RETRY_MS = 1_000;
-/** How long a script waits for the daemon to archive the workspace of an agent that just ended. */
-const ARCHIVE_WAIT_MS = 60_000;
 const ARCHIVE_RETRY_MS = 1_000;
 /** The sweep runs at most this often on its own. */
 const SWEEP_INTERVAL_MS = 60_000;
@@ -63,6 +62,8 @@ export interface ScriptStepRuntimeOptions {
   /** Makes the retries of the watcher's database writes deterministic in tests. */
   retry?: RetryRuntime | undefined;
   timeline?: RunTimeline;
+  /** Shared with the daemon lifecycle, which sends the archives. */
+  directories?: DirectoryUse | undefined;
 }
 
 export interface ScriptStepLaunch {
@@ -109,8 +110,11 @@ export class ScriptStepRuntime {
   private readonly active = new Map<string, ActiveScript>();
   private sweeping: Promise<void> | undefined;
   private lastSweepAt = 0;
+  private readonly directories: DirectoryUse;
 
-  constructor(private readonly options: ScriptStepRuntimeOptions) {}
+  constructor(private readonly options: ScriptStepRuntimeOptions) {
+    this.directories = options.directories ?? new DirectoryUse(() => options.now().getTime());
+  }
 
   isActive(triggerRunId: string): boolean {
     return this.active.has(triggerRunId);
@@ -157,27 +161,37 @@ export class ScriptStepRuntime {
     launch: ScriptStepLaunch,
     wakeup: WorkflowWakeupRecord,
   ): Promise<"deferred" | undefined> {
-    const database: ScriptWakeupDatabase = this.options.database;
-    const { run, step, stepRun } = launch;
+    const { run, step } = launch;
     if (this.options.runner === undefined) {
       await this.options.failRun(run.id, SCRIPT_RUNNER_UNAVAILABLE_REASON, step.id);
       return undefined;
     }
     if (await this.deferUnavailableDispatch(launch.daemonId, wakeup)) return "deferred";
-    const heldFor = await this.holdFor(launch);
-    if (heldFor !== undefined) {
-      // The step stays pending. Its wakeup comes back after a pause, not at the next tick.
-      const now = this.options.now();
-      await database.releaseWorkflowWakeup(
-        run.id,
-        now,
-        wakeup.leaseExpiresAt,
-        new Date(now.getTime() + heldFor),
-      );
-      return "deferred";
+    if (this.atCapacity(launch)) return this.holdStep(run.id, wakeup, CAP_RETRY_MS);
+    // Taken before looking for archives, so one that becomes pending meanwhile waits for us.
+    const release = this.directories.takeForScript(launch.daemonId, launch.cwd);
+    try {
+      if (await this.archivePending(launch)) {
+        return await this.holdStep(run.id, wakeup, ARCHIVE_RETRY_MS);
+      }
+      await this.startWatched(launch, wakeup, release);
+      return undefined;
+    } finally {
+      // Once a watcher runs, the directory is its to give back.
+      if (!this.active.has(run.id)) release();
     }
+  }
+
+  /** Marks the step running and hands it to a watcher, which then owns `release`. */
+  private async startWatched(
+    launch: ScriptStepLaunch,
+    wakeup: WorkflowWakeupRecord,
+    release: () => void,
+  ): Promise<void> {
+    const database: ScriptWakeupDatabase = this.options.database;
+    const { run, step, stepRun } = launch;
     const eventJson = await this.eventJson(launch);
-    if (eventJson === undefined) return undefined;
+    if (eventJson === undefined) return;
     const startedAt = this.options.now();
     const timeoutMs = Math.min(step.maxRuntimeMs, run.deadlineAt.getTime() - startedAt.getTime());
     const started = await database.startWorkflowScriptStep({
@@ -191,37 +205,40 @@ export class ScriptStepRuntime {
     });
     if (started?.started !== true) {
       await database.deleteWorkflowWakeup(run.id, wakeup.leaseExpiresAt);
-      return undefined;
+      return;
     }
     this.recordTimelineStart(run, started);
     if (!launch.runAlreadyStarted) await this.options.notifyStarted(run.id);
-    this.trackScript(launch, run, eventJson, timeoutMs);
+    this.trackScript(launch, eventJson, timeoutMs, release);
     await database.deleteWorkflowWakeup(run.id, wakeup.leaseExpiresAt);
-    return undefined;
   }
 
-  /** How long to hold the step back, or `undefined` to start it now. */
-  private async holdFor(launch: ScriptStepLaunch): Promise<number | undefined> {
-    if (this.atCapacity(launch)) return CAP_RETRY_MS;
-    return (await this.archivePending(launch.run.id)) ? ARCHIVE_RETRY_MS : undefined;
+  /** The step stays pending. Its wakeup comes back after a pause, not at the next tick. */
+  private async holdStep(
+    triggerRunId: string,
+    wakeup: WorkflowWakeupRecord,
+    pauseMs: number,
+  ): Promise<"deferred"> {
+    const database: ScriptWakeupDatabase = this.options.database;
+    const now = this.options.now();
+    await database.releaseWorkflowWakeup(
+      triggerRunId,
+      now,
+      wakeup.leaseExpiresAt,
+      new Date(now.getTime() + pauseMs),
+    );
+    return "deferred";
   }
 
   /**
    * The daemon puts a terminal in a workspace open on its directory, and an agent's workspace is
-   * one until it is archived, which also ends the terminals in it.
+   * one until it is archived, which also ends the terminals in it. Any run's agent counts.
    */
-  private async archivePending(triggerRunId: string): Promise<boolean> {
-    const { database } = this.options;
-    const since = this.options.now().getTime() - ARCHIVE_WAIT_MS;
-    for (const { agentExecutionId } of await database.listWorkflowStepRunsForTriggerRun(
-      triggerRunId,
-    )) {
-      if (agentExecutionId === null) continue;
-      const execution = await database.findAgentExecutionById(agentExecutionId);
-      if (execution?.hubAction !== "archive" || execution.hubActionCompletedAt !== null) continue;
-      if (execution.completedAt !== null && execution.completedAt.getTime() >= since) return true;
-    }
-    return false;
+  private async archivePending({ daemonId, cwd }: ScriptStepLaunch): Promise<boolean> {
+    const pending = await this.options.database.findPendingHubActions(undefined, {
+      kind: "ordinary",
+    });
+    return this.directories.archiveBlocksScript(pending, daemonId, cwd);
   }
 
   private recordTimelineStart(
@@ -243,16 +260,20 @@ export class ScriptStepRuntime {
 
   private trackScript(
     launch: ScriptStepLaunch,
-    run: AcceptedTriggerRunRecord,
     eventJson: string,
     timeoutMs: number,
+    release: () => void,
   ): void {
+    const { run } = launch;
     const controller = new AbortController();
     const done = this.watch(launch, eventJson, Math.max(timeoutMs, 0), controller.signal)
       .catch((error: unknown) =>
         this.options.report(error, "workflow.script.watch", { triggerRunId: run.id }),
       )
-      .finally(() => this.active.delete(run.id));
+      .finally(() => {
+        this.active.delete(run.id);
+        release();
+      });
     this.active.set(run.id, {
       controller,
       done,

@@ -9,7 +9,8 @@ import type { TriggerFieldProps } from "../step-form-model.js";
 const FIELDS: Record<LimitKey, { label: string; description: string }> = {
   daily_cost_usd: {
     label: "Dollars in 24 hours",
-    description: "0.10 to 1000. Agents which report no cost count as nothing.",
+    description:
+      "0.10 to 1000. Counts the agent's own estimate, which can be too high for custom model names. Agents which report no cost count as nothing.",
   },
   daily_runs: {
     label: "Runs in 24 hours",
@@ -17,7 +18,8 @@ const FIELDS: Record<LimitKey, { label: string; description: string }> = {
   },
   run_cost_usd: {
     label: "Dollars for one run",
-    description: "0.10 to 1000. Checked before each step. A step in progress is not stopped.",
+    description:
+      "0.10 to 1000 of the agent's own estimate. Checked before each step. A step in progress is not stopped.",
   },
   consecutive_failures: {
     label: "Failures in a row",

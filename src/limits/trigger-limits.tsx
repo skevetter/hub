@@ -7,6 +7,7 @@ import { SummaryPanel } from "../components/app/summary-panel.js";
 import { Button } from "../components/ui/button.js";
 import { dollars } from "../config/limits.js";
 import { useSnapshotQuery } from "../queries/index.js";
+import { COST_ESTIMATE_NOTE } from "../usage/format.js";
 import { resumePausedTrigger, triggerLimits } from "./functions.js";
 import type { TriggerLimitStatus } from "./status.js";
 
@@ -69,10 +70,16 @@ export function TriggerLimits(scope: Scope) {
   const status = useTriggerLimits(scope);
   if (status === null) return null;
   return (
-    <Section title="Limits">
+    <Section title="Limits" {...costNote(status)}>
       <SummaryPanel label="Trigger limits" rows={limitRows(status)} inline />
     </Section>
   );
+}
+
+/** Said once above the figures, when one of them is money. */
+function costNote({ limits }: TriggerLimitStatus): { description?: string } {
+  const money = limits.daily_cost_usd !== undefined || limits.run_cost_usd !== undefined;
+  return money ? { description: COST_ESTIMATE_NOTE } : {};
 }
 
 const runCount = (count: number) => `${String(count)} ${count === 1 ? "run" : "runs"}`;
@@ -83,7 +90,7 @@ function spend(status: TriggerLimitStatus, limitUsd: number): string {
   const estimate =
     estimatedRuns === 0
       ? ""
-      : `, plus an estimated $${estimatedUsd.toFixed(2)} for ${runCount(estimatedRuns)} stopped on a permission request`;
+      : `, plus Hub's estimate of $${estimatedUsd.toFixed(2)} for ${runCount(estimatedRuns)} stopped on a permission request`;
   const unreported =
     runsWithoutCost === 0 ? "" : `. ${runCount(runsWithoutCost)} reported no cost.`;
   return `$${costUsd.toFixed(2)} of ${dollars(limitUsd)}${estimate}${unreported}`;

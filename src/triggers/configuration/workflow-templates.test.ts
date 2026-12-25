@@ -5,6 +5,7 @@ import { TEMPLATE_GALLERY } from "./templates.js";
 import { WORKFLOW_TEMPLATES } from "./workflow-template-list.js";
 import {
   fillWorkflowTemplate,
+  templateAgents,
   templateFields,
   type TemplateValues,
   type WorkflowTemplate,
@@ -93,6 +94,34 @@ describe("workflow templates", () => {
 
     if (yaml.includes("paseo-hub-checkout")) return;
     assert.doesNotMatch(yaml, /`git (?:checkout [^`]*-f\b|clean\b|reset\b|stash\b|restore\b)/u);
+  });
+
+  it.each(WORKFLOW_TEMPLATES)("$id starts every agent lean, under a cost cap", (template) => {
+    const yaml = filled(template);
+
+    const agents = yaml.match(/provider: claude/gu) ?? [];
+    for (const option of [/mcp__paseo/gu, /strict-mcp-config: null/gu]) {
+      assert.equal(yaml.match(option)?.length, agents.length);
+    }
+    assert.match(yaml, /^limits:\n(?: {2}.*\n)*? {2}(?:run|daily)_cost_usd: /mu);
+  });
+
+  it("sets the model picked for a step, and no other", () => {
+    const plan = WORKFLOW_TEMPLATES.find(({ id }) => id === "plan-approve-apply");
+    const review = WORKFLOW_TEMPLATES.find(({ id }) => id === "review-pull-request");
+    assert.ok(plan !== undefined && review !== undefined);
+    assert.deepEqual(
+      templateAgents(plan).map(({ step }) => step),
+      ["plan", "apply"],
+    );
+
+    const planned = fillWorkflowTemplate(plan, VALUES, plan.id, { plan: "claude-haiku-4-5" });
+    assert.equal(planned.status, "ok");
+    assert.equal(planned.status === "ok" && planned.yaml.match(/model: /gu)?.length, 1);
+    compileTriggerDocument(planned.status === "ok" ? planned.yaml : "");
+
+    const reviewed = fillWorkflowTemplate(review, VALUES, review.id, { run: "claude-haiku-4-5" });
+    assert.match(reviewed.status === "ok" ? reviewed.yaml : "", /model: claude-haiku-4-5/u);
   });
 
   it("lists the gallery by what a person does first", () => {

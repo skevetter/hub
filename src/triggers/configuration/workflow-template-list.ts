@@ -30,6 +30,18 @@ const ONE_AT_A_TIME = `concurrency:
   limit: 1
   when_full: queue`;
 
+/** About three times what such a run has cost, so only one that has gone wrong reaches it. */
+const runCap = (
+  usd: number,
+) => `# Checked before each step: a run which has spent this much stops there.
+limits:
+  run_cost_usd: ${String(usd)}`;
+
+/** For a run of one step, which no per-run cap can stop: what all its runs may spend in a day. */
+const DAILY_CAP = `# A run of one agent cannot be stopped part way, so the cap is on a day's runs together.
+limits:
+  daily_cost_usd: 10`;
+
 const step = (...parts: string[]) => indent(parts.join("\n"), 4);
 
 const script = (text: string) => `script: |\n${indent(text, 2)}`;
@@ -59,10 +71,13 @@ on:
     filters:
       repo: "{{REPOSITORY}}"
       conclusions: [failure, timed_out]
+      # The end of each failed job's log arrives in the event, so the agent need not fetch it.
+      include_failed_logs: true
       from_users: ["{{FROM_USERS}}"]
       max_consecutive_failures: 2
       report_on_failure: true
 ${ONE_AT_A_TIME}
+${runCap(3)}
 ${TARGET}
 steps:
   ${install("HEAD")}
@@ -81,10 +96,12 @@ ${step(
     "",
     `1. Check out the failing commit: \`${FETCH} origin <head_sha>\`, then`,
     "   `git checkout --detach -f <head_sha>` and `git clean -fd`.",
-    "2. Read the failed job logs: `gh run view <run id> --repo {{REPOSITORY}} --log-failed | tail -n 300`.",
+    "2. Read the end of each failed log in the event, `failed_jobs[].log_tail`. Only if that is",
+    "   missing or not enough, run `gh run view <run id> --repo {{REPOSITORY}} --log-failed | tail -n 300`.",
     "3. Find the first real error. If it is a flake or an outage, say so and change nothing.",
     "4. Fix it. Do not weaken, skip or delete a test or lint rule, and do not touch .github.",
-    "5. Rerun the command that failed and keep its last lines.",
+    "5. Rerun only what failed, such as the one failing test, and keep its last lines. Do not run",
+    "   the whole suite to confirm the fix. CI does that.",
     `6. ${COMMIT}`,
     "",
     "Send one reply with hub.reply, under 250 words: the cause with file and line, the fix, what",
@@ -134,6 +151,7 @@ on:
       repo: "{{REPOSITORY}}"
       from_users: ["{{FROM_USERS}}"]
 ${ONE_AT_A_TIME}
+${DAILY_CAP}
 run:
 ${indent(TARGET, 2)}
 ${indent(
@@ -201,6 +219,7 @@ on:
       label: agent
       from_users: ["{{FROM_USERS}}"]
 ${ONE_AT_A_TIME}
+${runCap(3)}
 ${TARGET}
 steps:
   ${install('"{{BASE_BRANCH}}"')}
@@ -289,6 +308,7 @@ on:
       contains: "@paseo"
       from_users: ["{{FROM_USERS}}"]
 ${ONE_AT_A_TIME}
+${DAILY_CAP}
 run:
 ${indent(TARGET, 2)}
 ${indent(
@@ -353,6 +373,7 @@ inputs:
     type: string
     required: true
 ${ONE_AT_A_TIME}
+${runCap(3)}
 ${TARGET}
 steps:
   - id: plan
@@ -427,9 +448,7 @@ inputs:
     type: string
     required: true
 ${ONE_AT_A_TIME}
-# Checked before each step: a run which has spent this much stops there.
-limits:
-  run_cost_usd: 5
+${runCap(5)}
 ${TARGET}
 steps:
   ${install('"{{BASE_BRANCH}}"')}
@@ -548,6 +567,7 @@ ${ONE_AT_A_TIME}
 # A burst of new issues stops here instead of running up a bill.
 limits:
   daily_runs: 20
+  run_cost_usd: 2
 ${TARGET}
 steps:
   - id: investigate
@@ -613,6 +633,7 @@ on:
       rule: FREQ=WEEKLY;BYDAY=MO;BYHOUR=9;BYMINUTE=0;BYSECOND=0
       timezone: "{{TIMEZONE}}"
 ${ONE_AT_A_TIME}
+${runCap(5)}
 ${TARGET}
 steps:
   ${install('"{{BASE_BRANCH}}"')}
@@ -671,6 +692,7 @@ on:
       start: "1970-01-01T00:00:00"
       rule: FREQ=WEEKLY;BYDAY=FR;BYHOUR=16;BYMINUTE=0;BYSECOND=0
       timezone: "{{TIMEZONE}}"
+${runCap(2)}
 ${TARGET}
 steps:
   - id: summarise
