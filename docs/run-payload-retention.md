@@ -94,6 +94,11 @@ Count reports contain counts and oldest ages for fixed dispositions. Apply repor
 updates and lock or recheck skips. A concurrent change can alter eligibility between the count
 and the update. Apart from filling missing credential facts, count leaves the database unchanged.
 
+Running a run again copies its event into a new receipt with a delivery id starting
+`rerun:<original run>:`. That receipt follows the same retention rules as the original, except
+that no filter is re-evaluated to prove it finished: its one run being finished and expired is
+the proof. Once the original event has expired, the run can no longer run again.
+
 The [seven-day unhandled-receipt sweep](../src/receipt-retention/README.md) runs independently and
 reports its own scanned and deleted counts. It can delete qualifying unmarked receipts along
 with their replay keys. A zero-match route can stamp a drop before a sibling route finishes,

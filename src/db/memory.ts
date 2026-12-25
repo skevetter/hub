@@ -1,3 +1,4 @@
+import type { RerunStore } from "../reruns/store.js";
 import type { AlertStore } from "../alerts/store.js";
 import type { StoredKeyStore } from "../stored-keys/store.js";
 import { wakeupDaemonUuid } from "./workflow-wakeups.js";
@@ -1992,6 +1993,13 @@ class MemoryDatabase implements Database {
   get storedKeys(): StoredKeyStore {
     const unsupported = () => Promise.reject(new Error("stored keys need an SQL database"));
     return { list: unsupported, find: unsupported, save: unsupported, remove: unsupported };
+  }
+  // Running again needs real SQL; a run page asks only for the list.
+  get reruns(): RerunStore {
+    return {
+      persistReceipt: () => Promise.reject(new Error("re-runs need an SQL database")),
+      list: () => Promise.resolve([]),
+    };
   }
   // Alerts need real SQL. The notifier's tick is all that reaches this double.
   get alerts(): AlertStore {
