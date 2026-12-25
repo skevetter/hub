@@ -57,6 +57,8 @@ wait_healthy "$container"
 
 # Embedded mode runs Hub as PID 1 on a data volume. A SIGKILL must not leave a lock that blocks
 # the restart, and a second container on the same volume must be refused.
+# Hub runs as UID 1000, so its data volume has to belong to that user.
+docker run --rm --user root --volume "$volume:/data" "$image" chown 1000:1000 /data
 docker run --detach --name "$embedded" --hostname hub \
   --volume "$volume:/data" --env PASEO_HUB_DATA_DIR=/data \
   --publish 127.0.0.1::3000 \
