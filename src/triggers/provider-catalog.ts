@@ -25,20 +25,36 @@ export function selectedProviderModel(
 /**
  * The models a trigger can run unattended. A provider that cannot is not offered: the daemon
  * refuses Hub's tool policy for it at launch, and Hub has no other way to approve its tool calls.
+ * Each provider also offers no model at all, which leaves the choice to the daemon that runs the
+ * step, so one trigger can run on daemons that do not offer the same models.
  */
 export function unattendedAgentOptions(entries: HubProviderSnapshotEntry[] | undefined) {
   return (entries ?? []).flatMap((entry) =>
     entry.status !== "ready" || !entry.enabled || !supportsUnattendedRuns(entry.provider)
       ? []
-      : (entry.models ?? [])
-          .filter((model) => model.isSelectable !== false)
-          .map((model) => ({
-            value: `${entry.provider}/${model.id}`,
-            label: model.label,
-            detail: `${entry.label ?? entry.provider} · ${entry.provider}/${model.id}`,
-            keywords: [model.label, entry.label ?? entry.provider, model.id],
-          })),
+      : [defaultModelOption(entry)].concat(modelOptions(entry)),
   );
+}
+
+function defaultModelOption(entry: HubProviderSnapshotEntry) {
+  const provider = entry.label ?? entry.provider;
+  return {
+    value: entry.provider,
+    label: `${provider}: default model`,
+    detail: `${provider} · whichever model the daemon defaults to`,
+    keywords: ["default", provider, entry.provider],
+  };
+}
+
+function modelOptions(entry: HubProviderSnapshotEntry) {
+  return (entry.models ?? [])
+    .filter((model) => model.isSelectable !== false)
+    .map((model) => ({
+      value: `${entry.provider}/${model.id}`,
+      label: model.label,
+      detail: `${entry.label ?? entry.provider} · ${entry.provider}/${model.id}`,
+      keywords: [model.label, entry.label ?? entry.provider, model.id],
+    }));
 }
 
 /**
