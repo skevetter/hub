@@ -27,3 +27,12 @@ export async function findProvidedSecret(
 export async function removeProvidedSecret(database: QueryHandle, apiKeyId: string): Promise<void> {
   await database.query("delete from webhook_provided_secrets where api_key_id = $1", [apiKeyId]);
 }
+
+/** A build without this table revokes a key and leaves its row behind. */
+export async function removeRevokedProvidedSecrets(database: QueryHandle): Promise<void> {
+  await database.query(
+    `delete from webhook_provided_secrets as provided
+     using organization_api_keys as key
+     where key.id = provided.api_key_id and key.revoked_at is not null`,
+  );
+}

@@ -170,6 +170,43 @@ describe("organization API-key boundary", () => {
     assert.notEqual(used?.lastUsedAt, null);
   });
 
+  it("drops the provided secret of a key that was revoked while rolled back", async () => {
+    const keys = auth.apiKeys;
+    assert.ok(keys);
+    const create = (name: string) =>
+      keys.create({
+        organizationId: "organization-a",
+        createdByUserId: "user-a",
+        name,
+        scopes: ["events:send"],
+        identity: { actor: "sender" },
+      });
+    const active = await create("sender still in use");
+    const revoked = await create("sender revoked by an older build");
+    const ids = [active.summary.id, revoked.summary.id];
+    const database = testDatabaseRuntime(authDatabase);
+    await database.query(
+      `insert into webhook_provided_secrets (api_key_id, organization_id, ciphertext)
+       select id, organization_id, 'sealed' from organization_api_keys where id = any($1::uuid[])`,
+      [ids],
+    );
+    // An older build sets the revocation and does not know the table.
+    await database.query("update organization_api_keys set revoked_at = now() where id = $1", [
+      revoked.summary.id,
+    ]);
+
+    await auth.initialize?.();
+
+    const left = await database.query<{ api_key_id: string }>(
+      "select api_key_id from webhook_provided_secrets where api_key_id = any($1::uuid[])",
+      [ids],
+    );
+    assert.deepEqual(
+      left.rows.map((row) => row.api_key_id),
+      [active.summary.id],
+    );
+  });
+
   it("issues run readers without granting dispatch and keeps dispatch separate", async () => {
     const reader = await auth.apiKeys!.create({
       organizationId: "organization-a",
