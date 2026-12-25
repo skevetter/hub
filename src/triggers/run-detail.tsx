@@ -20,6 +20,7 @@ import { StatusPill } from "../components/app/status-pill.js";
 import { SummaryPanel } from "../components/app/summary-panel.js";
 import { useRouteTenant } from "../projects/context.js";
 import { formatCost, formatTokens, totalUsage } from "../usage/format.js";
+import { useLateUsage } from "./run-late-usage.js";
 import { useCrumbLabel } from "../navigation/crumb-label-context.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { rerunCheck, rerunRun, runDetailSnapshot, stopRun } from "./functions.js";
@@ -161,6 +162,9 @@ function LiveRunDetail({
       void queryClient.invalidateQueries({ queryKey: runDetailKey(organizationSlug, runId) });
     });
   }, [cleanupPending, organizationSlug, queryClient, replyPending, runId, waiting]);
+  useLateUsage(detail, state.status, () => {
+    void queryClient.invalidateQueries({ queryKey: runDetailKey(organizationSlug, runId) });
+  });
   const { stop, confirm, readImpact } = useRunStop(detail, organizationSlug, runId, queryClient);
   const stoppedStatus =
     stop.data?.status === "ok" && stop.data.data.status === "stopped"
