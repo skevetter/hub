@@ -235,6 +235,7 @@ function SecretFields({
       {options.length > 1 ? (
         <SegmentedControl
           label="Secret"
+          description="Who made the secret?"
           value={source}
           onChange={onSourceChange}
           options={options}
