@@ -254,6 +254,9 @@ authentication_unavailable`. After valid authentication, a missing, disabled, ch
 target returns `404 trigger_not_found`. The payload, size, rate and active-run limits below also
 apply.
 
+The **Look into a Sentry issue** template in the trigger editor writes a trigger for Sentry's issue
+webhooks. Save it, then create the signing key for it with the actor `sentry`.
+
 ### Send a GitHub-compatible request
 
 Set `HUB_SIGNER_URL` to the URL shown at creation, `HUB_SIGNING_SECRET` to the one-time

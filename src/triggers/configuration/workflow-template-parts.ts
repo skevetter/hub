@@ -19,7 +19,10 @@ const GITHUB_HOSTS = [
  * A Claude agent held to its checkout. The `extraArgs` also keep the run cheap: the daemon user's
  * MCP servers, skills and unused tools are never loaded into the agent's context.
  */
-export function claudeAgent({ edits = true }: { edits?: boolean } = {}): string {
+export function claudeAgent({
+  edits = true,
+  hosts = GITHUB_HOSTS,
+}: { edits?: boolean; hosts?: readonly string[] } = {}): string {
   const tools = edits ? "Bash,Read,Edit,Write,Glob,Grep" : "Bash,Read,Glob,Grep";
   const readOnly = edits ? "" : '\n        denyWrite: ["{{CWD}}"]';
   return `agent:
@@ -35,7 +38,7 @@ export function claudeAgent({ edits = true }: { edits?: boolean } = {}): string 
       allowUnsandboxedCommands: false
       network:
         strictAllowlist: true
-        allowedDomains: [${GITHUB_HOSTS.join(", ")}]
+        allowedDomains: [${hosts.join(", ")}]
       filesystem:
         # Nothing else under the home directory is readable. Add your toolchain if it lives there.
         denyRead: ["~/"]
@@ -78,7 +81,13 @@ const NOTHING_PUSHED = "nothing to push";
  * repository so that no hook or setting in the checkout runs with them. It refuses changes to
  * .github. \`before\` sets `fix`, the branch to push, and `from`, the commit the work must add to.
  */
-export function pushScript(before: string): string {
+export function pushScript(
+  before: string,
+  { requireCommit = false }: { requireCommit?: boolean } = {},
+): string {
+  const nothing = requireCommit
+    ? 'refuse "there is no new commit"'
+    : `{ printf '${NOTHING_PUSHED}'; exit 0; }`;
   return `set -eu
 refuse() { echo "refused: $1"; exit 1; }
 remote=https://github.com/{{REPOSITORY}}.git
@@ -88,7 +97,7 @@ git init -q --bare "$clean"
 git -C "$clean" fetch -q --no-tags "$PWD" HEAD
 head=$(git -C "$clean" rev-parse FETCH_HEAD)
 ${before}
-[ "$head" != "$from" ] || { printf '${NOTHING_PUSHED}'; exit 0; }
+[ "$head" != "$from" ] || ${nothing}
 git -C "$clean" merge-base --is-ancestor "$from" "$head" ||
   refuse "the commit does not build on the starting one"
 [ -z "$(git -C "$clean" log --format= --name-only "$from..$head" -- .github)" ] ||
