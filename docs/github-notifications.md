@@ -170,13 +170,11 @@ shows the token.
 
 ## Trigger list
 
-The **Last triggered** column shows when the trigger last ran. The line under it summarizes the runs
-from the last 24 hours, so one failed run among many does not look like a failing trigger:
-
-- All runs succeeded: `Succeeded`.
-- All runs failed or timed out: `Failed`.
-- A mix: the count, for example `2 of 12 failed`.
-- No runs in the last 24 hours: only the time.
+Enabled triggers come first, then disabled ones, each group in name order. The **Last run** column
+says how the latest run went, however long ago it was, over when it ran. A run that failed or timed
+out reads `Did not finish`. When the last 24 hours mix runs that finished with runs that did not, the
+line under it adds the count, for example `2 of 12 did not finish`, so one failed run among many does
+not look like a failing trigger. A trigger that has not run reads `Never run`.
 
 The summary covers the trigger's 100 newest runs. Runs that are still running are not counted as
 failures.

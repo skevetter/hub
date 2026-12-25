@@ -45,6 +45,7 @@ export function runtimeTriggerRoutes(
 }
 
 export function compareTriggerListKeys(left: TriggerListKey, right: TriggerListKey): number {
+  if (left.enabled !== right.enabled) return left.enabled ? -1 : 1;
   if (left.name !== right.name)
     return Buffer.compare(Buffer.from(left.name), Buffer.from(right.name));
   if (left.id === right.id) return 0;

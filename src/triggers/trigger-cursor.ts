@@ -6,6 +6,7 @@ import type { TriggerSearch } from "./trigger-query.js";
 type Direction = NonNullable<TriggerListRequest["position"]>["direction"];
 const cursorSchema = z.tuple([
   z.enum(["previous", "next"]),
+  z.boolean(),
   z
     .string()
     .min(1)
@@ -29,7 +30,9 @@ export function encodeTriggerCursor(
   key: TriggerListKey,
   scope: string,
 ): string {
-  return Buffer.from(JSON.stringify([direction, key.name, key.id, scope])).toString("base64url");
+  return Buffer.from(JSON.stringify([direction, key.enabled, key.name, key.id, scope])).toString(
+    "base64url",
+  );
 }
 
 export function decodeTriggerCursor(
@@ -42,8 +45,8 @@ export function decodeTriggerCursor(
     if (bytes.toString("base64url") !== cursor) return undefined;
     const parsed = cursorSchema.safeParse(JSON.parse(bytes.toString("utf8")));
     if (!parsed.success) return undefined;
-    const [direction, name, id, cursorScope] = parsed.data;
-    return cursorScope === scope ? { direction, key: { name, id } } : undefined;
+    const [direction, enabled, name, id, cursorScope] = parsed.data;
+    return cursorScope === scope ? { direction, key: { enabled, name, id } } : undefined;
   } catch {
     return undefined;
   }

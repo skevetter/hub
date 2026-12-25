@@ -196,8 +196,13 @@ describe.each(["postgres", "pglite", "memory"] as const)("trigger list pages on 
     );
   });
 
-  it.each(PAGE_SIZES)("walks names in both directions at size %i", async (limit) => {
-    const expected = fixture.map(({ trigger }) => trigger.name).toSorted();
+  it.each(PAGE_SIZES)("walks enabled then disabled names both ways at size %i", async (limit) => {
+    const names = (enabled: boolean) =>
+      fixture
+        .filter(({ trigger }) => trigger.enabled === enabled)
+        .map(({ trigger }) => trigger.name)
+        .toSorted();
+    const expected = [...names(true), ...names(false)];
     const read = (position?: TriggerListRequest["position"]) =>
       database.listOrganizationTriggerPage(ORGANIZATION, {
         limit,

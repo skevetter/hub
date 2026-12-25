@@ -505,7 +505,8 @@ export interface OrganizationTriggerRevisionRecord {
   createdAt: Date;
 }
 
-export type TriggerListKey = Pick<OrganizationTriggerRecord, "name" | "id">;
+/** The list reads enabled triggers first, then by name. */
+export type TriggerListKey = Pick<OrganizationTriggerRecord, "enabled" | "name" | "id">;
 
 export interface TriggerListRequest {
   limit: number;

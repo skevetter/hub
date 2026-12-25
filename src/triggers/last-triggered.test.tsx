@@ -51,13 +51,14 @@ describe("last triggered cell", () => {
 
   it("keeps the empty state for a trigger that never ran", () => {
     const markup = render(null, { total: 0, succeeded: 0, failed: 0 });
-    assert.match(markup, />Never</u);
+    assert.match(markup, />Never run</u);
   });
 
   it("shows runs that did not finish among twelve as a count, not as the trigger failing", () => {
     const markup = render(latest, { total: 12, succeeded: 10, failed: 2 });
     assert.match(markup, />2 of 12 did not finish</u);
-    assert.doesNotMatch(markup, />Did not finish</u);
+    assert.match(markup, />Did not finish</u);
+    assert.match(markup, /text-attention-text/u);
   });
 
   it("shows Succeeded when every run succeeded, even if the latest status is a different word", () => {
@@ -71,15 +72,12 @@ describe("last triggered cell", () => {
     assert.match(render(latest, { total: 3, succeeded: 0, failed: 3 }), />Did not finish</u);
   });
 
-  it("shows the time alone when the latest run is older than 24 hours", () => {
+  it("still says how the latest run went when it is older than 24 hours", () => {
     const markup = render(
       { status: "failed", receivedAt: hoursAgo(72) },
-      {
-        total: 0,
-        succeeded: 0,
-        failed: 0,
-      },
+      { total: 0, succeeded: 0, failed: 0 },
     );
-    assert.doesNotMatch(markup, /Did not finish|Succeeded|Failed/u);
+    assert.match(markup, />Did not finish</u);
+    assert.doesNotMatch(markup, / of /u);
   });
 });

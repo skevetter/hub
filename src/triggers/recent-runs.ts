@@ -25,7 +25,7 @@ export function summarizeRecentRuns(
 }
 
 /**
- * The line under "Last triggered". One run that did not finish among many reads as "1 of 12 did not
+ * What the trigger list adds under "Last run". One run that did not finish among many reads as "1 of 12 did not
  * finish", not as the trigger failing. Undefined when there were no runs in the window. Runs that have not
  * finished are not counted as failures, so a window of only running runs falls back to `latest`.
  */

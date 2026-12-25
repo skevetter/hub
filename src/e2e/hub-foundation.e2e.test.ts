@@ -277,7 +277,12 @@ describeHubE2E("Paseo Hub cross-repository contract", () => {
       statusImmediatelyBeforeRestart: "running",
       recoveredStatusAfterRestart: "closed",
       executionStatus: "failed",
-      executionResult: { status: "failed", reason: "agent_interrupted" },
+      executionResult: {
+        status: "failed",
+        reason: "agent_interrupted",
+        // What the agent had said before the restart is kept with the failure.
+        report: "phase-five:unknown",
+      },
     });
   }, 120_000);
   it("keeps one execution and one terminal result through routine loopback reconnect", async () => {
