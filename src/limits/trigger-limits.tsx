@@ -82,18 +82,25 @@ function costNote({ limits }: TriggerLimitStatus): { description?: string } {
   return money ? { description: COST_ESTIMATE_NOTE } : {};
 }
 
-function limitRows({ limits, runs, costUsd, runsWithoutCost }: TriggerLimitStatus) {
+const runCount = (count: number) => `${String(count)} ${count === 1 ? "run" : "runs"}`;
+
+/** Reported cost first; an estimate is always named as one and never added into it. */
+function spend(status: TriggerLimitStatus, limitUsd: number): string {
+  const { costUsd, estimatedUsd, estimatedRuns, runsWithoutCost } = status;
+  const estimate =
+    estimatedRuns === 0
+      ? ""
+      : `, plus Hub's estimate of $${estimatedUsd.toFixed(2)} for ${runCount(estimatedRuns)} stopped on a permission request`;
+  const unreported =
+    runsWithoutCost === 0 ? "" : `. ${runCount(runsWithoutCost)} reported no cost.`;
+  return `$${costUsd.toFixed(2)} of ${dollars(limitUsd)}${estimate}${unreported}`;
+}
+
+function limitRows(status: TriggerLimitStatus) {
+  const { limits, runs } = status;
   const rows: { label: string; value: string }[] = [];
-  const spent = `$${costUsd.toFixed(2)}`;
   if (limits.daily_cost_usd !== undefined) {
-    const unreported =
-      runsWithoutCost === 0
-        ? ""
-        : `. ${String(runsWithoutCost)} ${runsWithoutCost === 1 ? "run" : "runs"} reported no cost.`;
-    rows.push({
-      label: "Spend in 24 hours",
-      value: `${spent} of ${dollars(limits.daily_cost_usd)}${unreported}`,
-    });
+    rows.push({ label: "Spend in 24 hours", value: spend(status, limits.daily_cost_usd) });
   }
   if (limits.daily_runs !== undefined) {
     rows.push({

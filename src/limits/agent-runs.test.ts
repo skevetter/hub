@@ -1,3 +1,4 @@
+import { PERMISSION_WAIT_MS } from "../daemons/permission-wait.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "vitest";
@@ -85,6 +86,20 @@ function fakeDaemon() {
     agents,
     created,
     sent,
+    requestPermission(agentId: string) {
+      for (const listener of events.get(agentId) ?? []) {
+        listener({
+          type: "agent_stream",
+          agentId,
+          timestamp: new Date().toISOString(),
+          event: {
+            type: "permission_requested",
+            provider: "claude",
+            request: { id: "permission-1", name: "Bash", input: {} },
+          },
+        });
+      }
+    },
     startTurn(agentId: string) {
       for (const listener of usage.get(agentId) ?? []) listener({ kind: "turn_started" });
     },
@@ -202,17 +217,20 @@ async function fixture(limits: string, { autoArchive = false } = {}) {
     assert.ok(run?.outcome === "accepted");
     return run;
   };
+  const outcome = async (runId: string) => (await database.findTriggerRunById(runId))?.outcome;
+  const usage = (runCostUsd?: number) =>
+    database.limits.usage({ projectId: project.id, runNames: ["deploy"] }, new Date(0), runCostUsd);
   const tick = async (ms = 10_000) => {
     await clock.advance(ms);
     await engine.processAvailable();
   };
   /** Drives Hub until the run's step has an agent, and names both. */
-  const started = async (runId: string, ordinal: number) => {
+  const started = async (runId: string, ordinal: number, agent = ordinal) => {
     for (let attempt = 0; attempt < 50; attempt++) {
       await tick(1_000);
       const steps = await database.listWorkflowStepRunsForTriggerRun(runId);
       const executionId = steps[ordinal]?.agentExecutionId;
-      const agentId = daemon.created[ordinal];
+      const agentId = daemon.created[agent];
       if (executionId != null && agentId !== undefined && daemon.sent.has(agentId)) {
         daemon.startTurn(agentId);
         return { executionId, agentId };
@@ -245,7 +263,21 @@ async function fixture(limits: string, { autoArchive = false } = {}) {
     await engine.stop();
     await lifecycle.stop();
   };
-  return { daemon, deliver, find, tick, started, finish, usageWritten, pause, settle, stop, clock };
+  return {
+    daemon,
+    deliver,
+    find,
+    outcome,
+    usage,
+    tick,
+    started,
+    finish,
+    usageWritten,
+    pause,
+    settle,
+    stop,
+    clock,
+  };
 }
 
 describe("run_cost_usd with agent steps", () => {
@@ -306,6 +338,51 @@ describe("consecutive_failures with agent steps", () => {
     await context.settle(async () => (await context.pause()) !== undefined);
 
     assert.equal((await context.pause())?.failures, 2);
+    await context.stop();
+  });
+});
+
+describe("daily_cost_usd with runs stopped on a permission request", () => {
+  /** A run whose agent asks for permission nobody gives, so no cost is ever reported for it. */
+  async function stopped(context: Awaited<ReturnType<typeof fixture>>, ordinal: number) {
+    const runId = await context.deliver();
+    const plan = await context.started(runId, 0, ordinal);
+    context.daemon.requestPermission(plan.agentId);
+    await context.tick(PERMISSION_WAIT_MS);
+    await context.settle(async () => (await context.find(runId)).status !== "running");
+    const run = await context.find(runId);
+    assert.match(run.failureReason ?? "", /^permission required/);
+  }
+
+  it("counts each as run_cost_usd, and names it an estimate", async () => {
+    const context = await fixture("limits:\n  daily_cost_usd: 1\n  run_cost_usd: 0.6");
+    await stopped(context, 0);
+    await stopped(context, 1);
+
+    const usage = await context.usage(0.6);
+    assert.equal(usage.costUsd, 0);
+    assert.equal(usage.estimatedUsd, 1.2);
+    assert.equal(usage.estimatedRuns, 2);
+    assert.equal(await context.outcome(await context.deliver()), "rejected");
+    await context.stop();
+  });
+
+  it("without run_cost_usd, counts it as the costliest run which reported one", async () => {
+    const context = await fixture("limits:\n  daily_cost_usd: 1");
+    await stopped(context, 0);
+    assert.deepEqual(
+      [(await context.usage()).estimatedUsd, (await context.usage()).runsWithoutCost],
+      [0, 1],
+    );
+
+    const runId = await context.deliver();
+    const plan = await context.started(runId, 0, 1);
+    await context.finish(plan.executionId);
+    context.daemon.endTurn(plan.agentId, 0.7);
+    await context.usageWritten(plan.executionId, 0.7);
+
+    assert.equal((await context.usage()).estimatedUsd, 0.7);
+    assert.equal(await context.outcome(await context.deliver()), "rejected");
     await context.stop();
   });
 });

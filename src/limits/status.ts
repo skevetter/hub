@@ -35,6 +35,7 @@ export async function readTriggerLimits(
     database.limits.usage(
       { projectId, runNames: limits.runNames },
       new Date(now.getTime() - LIMIT_WINDOW_MS),
+      limits.runCostUsd,
     ),
     database.limits.openPause({ projectId, scope: limits.scope, revisionId }),
   ]);
