@@ -1,13 +1,14 @@
+import type { Database } from "../db/types.js";
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { dump } from "js-yaml";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { parseProjectConfiguration, ProjectConfigurationStore } from "./store.js";
 import { configurationBundleFixture } from "../test-utils/configuration-bundle.js";
 
 describe("compiled workflow activation", () => {
   it("activates a valid step-based configuration and stores the compiled contract", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     await enrollTestDaemon(database);
     const project = await database.createProject({
       organizationId: "org_1",
@@ -20,7 +21,7 @@ describe("compiled workflow activation", () => {
       files: configurationBundleFixture(
         dump({
           environments: [
-            { name: "runner", kind: "daemon", daemon: "daemon-runner-0", cwd: "/repo" },
+            { name: "runner", kind: "daemon", daemon: "daemon-4b3fa06d", cwd: "/repo" },
           ],
           triggers: [
             {
@@ -58,7 +59,7 @@ describe("compiled workflow activation", () => {
         files: configurationBundleFixture(
           dump({
             environments: [
-              { name: "runner", kind: "daemon", daemon: "daemon-runner-0", cwd: "/repo" },
+              { name: "runner", kind: "daemon", daemon: "daemon-4b3fa06d", cwd: "/repo" },
             ],
             triggers: [
               {
@@ -81,7 +82,7 @@ describe("compiled workflow activation", () => {
   });
 
   it("preserves the active revision when workflow steps resolve to non-daemon environments", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     await enrollTestDaemon(database);
     const project = await database.createProject({
       organizationId: "org_1",
@@ -94,7 +95,7 @@ describe("compiled workflow activation", () => {
       files: configurationBundleFixture(
         dump({
           environments: [
-            { name: "runner", kind: "daemon", daemon: "daemon-runner-0", cwd: "/repo" },
+            { name: "runner", kind: "daemon", daemon: "daemon-4b3fa06d", cwd: "/repo" },
           ],
           triggers: [triggerConfiguration("active", "runner")],
         }),
@@ -124,7 +125,7 @@ describe("compiled workflow activation", () => {
         "dynamic",
         {
           environments: [
-            { name: "runner", kind: "daemon", daemon: "daemon-runner-0", cwd: "/repo" },
+            { name: "runner", kind: "daemon", daemon: "daemon-4b3fa06d", cwd: "/repo" },
             { name: "docker", kind: "docker", image: "paseo/test" },
           ],
           triggers: [
@@ -168,9 +169,9 @@ function triggerConfiguration(name: string, environment: string): Record<string,
   };
 }
 
-async function enrollTestDaemon(database: ReturnType<typeof createMemoryDatabase>): Promise<void> {
+async function enrollTestDaemon(database: Database): Promise<void> {
   await database.issueEnrollmentToken({
-    id: "token-1",
+    id: "1e0c9d3a-5b7f-4c2e-9a18-6d4f2b8c0a11",
     verifier: "token-verifier",
     organizationId: "org_1",
     expiresAt: new Date("2026-08-06T12:00:00.000Z"),
@@ -178,7 +179,7 @@ async function enrollTestDaemon(database: ReturnType<typeof createMemoryDatabase
   });
   await database.enrollDaemon({
     tokenVerifier: "token-verifier",
-    daemonId: "runner-00000000",
+    daemonId: "4b3fa06d-8e1c-4f52-ad47-907c5e1f3d44",
     idempotencyKey: "runner-idempotency",
     serverId: "server-1",
     daemonPublicKey: "public-key",

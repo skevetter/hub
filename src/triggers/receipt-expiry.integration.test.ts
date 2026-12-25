@@ -14,8 +14,7 @@ import {
   TIMELINE_ORGANIZATION as org,
   type TimelinePostgresHarness,
 } from "../db/test-utils/run-timeline-postgres.js";
-import type { Database, DurableProviderEvent, ProviderEventEvidence } from "../db/types.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import type { Database, DurableProviderEvent } from "../db/types.js";
 import { ProjectConfigurationStore } from "../configuration/store.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
@@ -470,64 +469,6 @@ describe("native provider receipt replay", () => {
       assert.deepEqual(await database.findTriggerRunsByProviderEventReceiptId(id), []);
     },
   );
-
-  it("projects both provider marker states in memory with the same dedupe scopes", async () => {
-    const database = createMemoryDatabase({ organizationIds: [org] });
-    const gitHub = await harness.database.findGitHubConnection(42);
-    const linear = await harness.database.findLinearConnection("linear-org");
-    const slack = await harness.database.findSlackConnection("T123");
-    const discord = await harness.database.findDiscordConnection("100");
-    assert.ok(gitHub && linear && slack && discord);
-    vi.spyOn(database, "findGitHubConnection").mockResolvedValue(gitHub);
-    vi.spyOn(database, "findLinearConnection").mockResolvedValue(linear);
-    vi.spyOn(database, "findSlackConnection").mockResolvedValue(slack);
-    vi.spyOn(database, "findDiscordConnection").mockResolvedValue(discord);
-    await providerRoutes(database);
-    for (const [provider, accept] of Object.entries({
-      github: (evidence: ProviderEventEvidence) =>
-        database.acceptGitHubEvent({ ...evidence, installationId: 42, repositoryId: 9001 }),
-      linear: (evidence: ProviderEventEvidence) =>
-        database.acceptLinearEvent({ ...evidence, linearOrganizationId: "linear-org" }),
-      slack: (evidence: ProviderEventEvidence) =>
-        database.acceptSlackEvent({ ...evidence, teamId: "T123" }),
-      discord: (evidence: ProviderEventEvidence) =>
-        database.acceptDiscordEvent({ ...evidence, guildId: "100" }),
-    })) {
-      const evidence = {
-        source: provider + ".test",
-        deliveryId: randomUUID(),
-        signatureHash: randomUUID(),
-        receivedAt: now,
-        payload: { content: "original" },
-      };
-      const first = await accept(evidence);
-      assert.equal(first.status, "accepted");
-      const receipt = await database.findProviderEventReceiptById(first.receiptId);
-      assert.ok(receipt);
-      for (const state of ["expiring", "expired"] as const) {
-        Object.assign(receipt, { payloadExpiryState: state, payloadExpiredAt: now });
-        assert.deepEqual(
-          await accept({ ...evidence, deliveryId: "changed-" + provider, payload: {} }),
-          {
-            status: "duplicate",
-            receiptId: receipt.id,
-            payloadExpiryState: state,
-          },
-        );
-        assert.equal((await database.findProviderEventReceiptById(receipt.id))?.payload, null);
-        if (provider === "linear") {
-          assert.equal(
-            await database.findMarkedLinearReceipt(
-              "linear-org",
-              evidence.deliveryId,
-              evidence.signatureHash,
-            ),
-            true,
-          );
-        }
-      }
-    }
-  });
 
   it("keeps a typed pre-routing drop and acknowledges it without a new route lookup", async () => {
     const database = harness.database;

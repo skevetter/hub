@@ -6,7 +6,9 @@ import type { DatabaseRuntimeBundle } from "../runtime/index.js";
 import type {
   AgentExecutionRecord,
   Database,
+  DiscordConnectionRecord,
   GitHubConnectionRecord,
+  GitHubRepositoryRecord,
   LinearConnectionRecord,
   SlackConnectionRecord,
 } from "../types.js";
@@ -32,6 +34,8 @@ export interface TestDatabaseOptions {
   slackConnections?: readonly SlackConnectionRecord[];
   linearConnections?: readonly LinearConnectionRecord[];
   githubConnections?: readonly GitHubConnectionRecord[];
+  githubRepositories?: readonly GitHubRepositoryRecord[];
+  discordConnections?: readonly DiscordConnectionRecord[];
   unsupportedLinearReceiptsPerHour?: number;
 }
 
@@ -187,6 +191,36 @@ async function seedConnections(
   await seedGitHubConnections(runtime, options.githubConnections ?? []);
   await seedSlackConnections(runtime, options.slackConnections ?? []);
   await seedLinearConnections(runtime, options.linearConnections ?? []);
+  await seedDiscordConnections(runtime, options.discordConnections ?? []);
+  await seedGitHubRepositories(runtime, options.githubRepositories ?? []);
+}
+
+async function seedDiscordConnections(
+  runtime: DatabaseRuntimeBundle["runtime"],
+  rows: readonly DiscordConnectionRecord[],
+): Promise<void> {
+  for (const row of rows) {
+    await runtime.query(
+      `insert into discord_connections (id, organization_id, guild_id, provider_application_id,
+         slug, guild_name)
+       values ($1, $2, $3, $4, $5, $6)`,
+      [row.id, row.organizationId, row.guildId, row.providerApplicationId, row.slug, row.guildName],
+    );
+  }
+}
+
+async function seedGitHubRepositories(
+  runtime: DatabaseRuntimeBundle["runtime"],
+  rows: readonly GitHubRepositoryRecord[],
+): Promise<void> {
+  for (const row of rows) {
+    await runtime.query(
+      `insert into github_repositories (organization_id, connection_id, repository_id,
+         full_name, default_branch)
+       values ($1, $2, $3, $4, $5)`,
+      [row.organizationId, row.connectionId, row.repositoryId, row.fullName, row.defaultBranch],
+    );
+  }
 }
 
 async function seedGitHubConnections(
