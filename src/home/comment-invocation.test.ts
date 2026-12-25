@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it, vi } from "vitest";
 import type { AuthServer } from "../auth/server.js";
 import { parseCompiledHubConfig } from "../config/compiler.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { LINEAR_REQUIRED_SCOPES } from "../providers/linear/client.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
@@ -45,8 +45,8 @@ it.each(
   async ({ kind, filters, inputs, ready, linearPlacement }) => {
     const organizationId = "org-1";
     const userId = "user-1";
-    const connectionId = "github-1";
-    const db = createMemoryDatabase({
+    const connectionId = "0d6a1f37-52b8-4c49-9e1a-3b7c8d2f4e01";
+    const db = await createTestDatabase({
       memberships: [
         {
           userId,
@@ -59,7 +59,7 @@ it.each(
       ],
       linearConnections: [
         {
-          id: "linear",
+          id: "5c1f648c-a70e-419f-b36f-80c1d2749306",
           organizationId,
           slug: "linear",
           providerApplicationId: null,

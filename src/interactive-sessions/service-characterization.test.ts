@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AuthServer } from "../auth/server.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { SessionEventBus } from "./bus.js";
 import {
   InteractiveSessionService,
@@ -11,9 +11,10 @@ import type { SessionRecord } from "./types.js";
 
 const now = new Date("2026-11-20T00:00:00Z");
 const id = "12345678-1234-1234-1234-123456789abc";
+const DAEMON = "6d0f0c0a-1111-4a0b-9d57-2f9d3f6f1c01";
 const scope = { organizationSlug: "org", sessionId: id };
 const launch = {
-  daemonId: "daemon",
+  daemonId: DAEMON,
   cwd: "/repo",
   worktree: null,
   provider: "omp",
@@ -39,7 +40,7 @@ function fixtureSession(): SessionRecord {
     profileId: id,
     profileVersion: 1,
     launch,
-    daemonId: "daemon",
+    daemonId: DAEMON,
     title: "Session",
     state: "idle",
     stateReason: null,
@@ -75,8 +76,8 @@ function fixtureAuth(): AuthServer {
   };
 }
 
-function setup() {
-  const database = createMemoryDatabase({
+async function setup() {
+  const database = await createTestDatabase({
     memberships: [
       {
         membershipId: "owner",
@@ -132,7 +133,7 @@ function setup() {
 
 describe("interactive session command, profile, and list policy", () => {
   it("validates a start message and dispatches each allowed command with its control values", async () => {
-    const { service, coordinator, request } = setup();
+    const { service, coordinator, request } = await setup();
     const start = {
       kind: "start",
       organizationSlug: "org",
@@ -172,7 +173,7 @@ describe("interactive session command, profile, and list policy", () => {
   });
 
   it("validates profile data before daemon lookup or configuration validation", async () => {
-    const { service, request, validateAgentConfiguration } = setup();
+    const { service, request, validateAgentConfiguration } = await setup();
     expect(await service.saveProfile(request, { ...profile, name: "" })).toMatchObject({
       code: "invalid_profile",
     });
@@ -189,7 +190,7 @@ describe("interactive session command, profile, and list policy", () => {
   });
 
   it("preserves list fallbacks and rejects malformed list cursor payloads", async () => {
-    const { service, request } = setup();
+    const { service, request } = await setup();
     const input = { organizationSlug: "org", filter: "all" as const };
     const valid = Buffer.from(JSON.stringify([now.toISOString(), id])).toString("base64url");
     const page = await service.list(request, { ...input, cursor: valid });
@@ -198,7 +199,7 @@ describe("interactive session command, profile, and list policy", () => {
         {
           id,
           profile: { name: "Session" },
-          daemon: { id: "daemon", slug: "", connection: "offline" },
+          daemon: { id: DAEMON, slug: "", connection: "offline" },
           startedBy: null,
           closedAt: null,
           createdAt: now.toISOString(),

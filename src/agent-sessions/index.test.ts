@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, vi } from "vitest";
 import { AgentSessions } from "./index.js";
-import { createMemoryDatabase } from "../db/memory.js";
-import type { AgentExecutionRecord } from "../db/types.js";
+import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
+import type { Database } from "../db/types.js";
+import { seedProject } from "../db/test-utils/seed-run.js";
+import { enrollTestDaemon } from "../test-utils/project-configuration.js";
 import { OutputExecutorRegistry, replyOutputTool } from "../execution-capabilities/outputs.js";
 import { FinishCallRegistry } from "../execution-capabilities/finish-calls.js";
 import { createExecutionCapabilityServer } from "../execution-capabilities/server.js";
@@ -18,15 +20,24 @@ import {
   type LegacyLaunchIntent,
 } from "./credential-test-fixtures.js";
 
-async function fixture(
-  now = Date.now,
-  finishCalls?: FinishCallRegistry,
-  onInsertAgentExecution?: (execution: AgentExecutionRecord) => void,
-) {
-  const database = createMemoryDatabase({
-    now: () => new Date(now()),
-    ...(onInsertAgentExecution === undefined ? {} : { onInsertAgentExecution }),
+const DAEMON = "6d0f0c0a-1111-4a0b-9d57-2f9d3f6f1c01";
+
+const OTHER_DAEMON = "6d0f0c0a-2222-4a0b-9d57-2f9d3f6f1c02";
+
+async function completeAt(database: Database, executionId: string, at: Date) {
+  await testDatabaseRuntime(database).query(
+    "update agent_executions set completed_at = $2 where id = $1",
+    [executionId, at],
+  );
+}
+
+async function fixture(now = Date.now, finishCalls?: FinishCallRegistry) {
+  const database = await createTestDatabase({
+    organizationIds: ["org"],
   });
+  const { projectId, configurationRevisionId } = await seedProject(database, "org");
+  await enrollTestDaemon(database, "org", DAEMON);
+  await enrollTestDaemon(database, "org", OTHER_DAEMON);
   const connection = new TestAgents();
   const outputs = new OutputExecutorRegistry();
   const replies: { executionId: string; context: unknown }[] = [];
@@ -49,7 +60,7 @@ async function fixture(
   async function arrival(
     key: string | null | false = "conversation",
     {
-      target = "daemon",
+      target = DAEMON,
       env = {},
       prompt = "hello",
       overrides,
@@ -66,7 +77,7 @@ async function fixture(
     const intent: LaunchMachineIntent = {
       kind: "launch_machine",
       organizationId: "org",
-      projectId: "project",
+      projectId,
       triggerRunId: randomUUID(),
       triggerName: "answer",
       environmentName: "target",
@@ -79,7 +90,7 @@ async function fixture(
       background: false,
       triggerContext: {},
       outputContext: { arrival: executionId },
-      configurationRevisionId: randomUUID(),
+      configurationRevisionId,
       ...(key === false ? {} : { continuation: { key, compatibility: { target } } }),
       ...overrides,
     };
@@ -88,7 +99,7 @@ async function fixture(
     await database.insertAgentExecution({
       id: executionId,
       organizationId: "org",
-      projectId: "project",
+      projectId,
       machineId: null,
       triggerContext: {},
       outputContext: intent.outputContext,
@@ -349,7 +360,9 @@ test("new-agent policy isolates arrivals and incompatible targets fail without r
   expect((await a.dispatch()).agentId).not.toBe((await b.dispatch()).agentId);
   const first = await f.arrival();
   await first.dispatch();
-  const changed = await f.arrival("conversation", { target: "different-daemon" });
+  const changed = await f.arrival("conversation", {
+    target: OTHER_DAEMON,
+  });
   await expect(changed.dispatch()).rejects.toThrow("Continuation settings differ");
   expect(f.connection.creates).toHaveLength(3);
 });
@@ -438,6 +451,7 @@ test("an expired credentialed launch still rotates its session in memory", async
   const original = await first.dispatch();
   const completed = await f.database.transitionAgentExecution(first.executionId, "succeeded");
   const sessionId = completed.execution.agentSessionId!;
+  await completeAt(f.database, first.executionId, new Date("2026-10-01T00:00:00Z"));
   const cutoff = new Date("2026-10-19T00:00:00Z");
   const now = new Date("2026-11-18T00:00:00Z");
   expect(await f.database.expireLaunchIntent(first.executionId, cutoff, now)).toBe(true);
@@ -458,24 +472,21 @@ test.each(credentialHistories)(
     const old = new Date("2026-10-10T00:00:00Z");
     const now = new Date("2026-11-18T00:00:00Z");
     for (const phase of ["migrated", "backfilled", "redacted"] as const) {
-      let nextHistory:
-        | { intent: LegacyLaunchIntent; fact: boolean | null; ordinal: number }
-        | undefined;
-      const f = await fixture(
-        () => old.getTime(),
-        undefined,
-        (execution) => {
-          if (nextHistory === undefined) return;
-          const { intent, fact, ordinal } = nextHistory;
-          Reflect.set(execution, "launchIntent", intent);
-          execution.usedTemporaryCredentials = fact;
-          execution.startedAt = new Date(old.getTime() + ordinal);
-        },
-      );
+      const f = await fixture(() => old.getTime());
       async function addHistory(intent: LegacyLaunchIntent, ordinal: number) {
-        nextHistory = { intent, fact: history.migrated[ordinal] ?? null, ordinal };
         const arrival = await f.arrival(history.key);
-        nextHistory = undefined;
+        // The row as an earlier build left it: its own intent shape, credential fact and order.
+        await testDatabaseRuntime(f.database).query(
+          `update agent_executions
+           set launch_intent = $2, used_temporary_credentials = $3, started_at = $4
+           where id = $1`,
+          [
+            arrival.executionId,
+            intent === null ? null : JSON.stringify(intent),
+            history.migrated[ordinal] ?? null,
+            new Date(old.getTime() + ordinal),
+          ],
+        );
         return arrival;
       }
       const [initial, ...remaining] = history.intents;
@@ -492,6 +503,7 @@ test.each(credentialHistories)(
         await f.database.transitionAgentExecution(extra.executionId, "succeeded");
         ids.push(extra.executionId);
       }
+      for (const id of ids) await completeAt(f.database, id, old);
       const before = await Promise.all(ids.map((id) => f.execution(id)));
       expect(build14Selection(before.map(({ launchIntent }) => launchIntent))).toBe(
         history.build14,

@@ -19,6 +19,9 @@ concurrency:
 All events of one trigger share the limit. A group which renders blank, or longer than 200
 characters, fails the run with `concurrency_group_invalid`.
 
+In the trigger form, these are the "Concurrency" fields under the steps. A blank "Runs at once"
+writes no `concurrency` key.
+
 ## Waiting
 
 A run takes a slot before its first step and keeps it until the run ends. Until then it reads as

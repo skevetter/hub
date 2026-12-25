@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { seedProject } from "../db/test-utils/seed-run.js";
 import type { AttachmentRecord } from "../db/types.js";
 import {
   createAttachmentCapabilityRegistry,
@@ -21,16 +23,19 @@ const registration: AttachmentCapabilityRegistration = {
 };
 
 async function fixture() {
-  const database = createMemoryDatabase();
-  const execution = await database.insertAgentExecution({
-    id: "execution/id",
+  const database = await createTestDatabase({ organizationIds: ["org"] });
+  const seeded = await seedProject(database, "org");
+  const inserted = await database.insertAgentExecution({
+    id: randomUUID(),
     organizationId: "org",
-    projectId: "project",
+    projectId: seeded.projectId,
     machineId: null,
     triggerContext: {},
     outputContext: {},
-    configurationRevisionId: "revision",
+    configurationRevisionId: seeded.configurationRevisionId,
   });
+  // An id with a slash shows that URLs encode it; the lookups below are stubbed.
+  const execution = { ...inserted, id: "execution/id" };
   const record: AttachmentRecord = {
     ...registration,
     id: "attachment/id",

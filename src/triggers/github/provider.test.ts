@@ -12,10 +12,7 @@ import type { GitHubWorkflowRunClient } from "./workflow-run.js";
 import type { NormalizedGitHubEvent } from "../../auth/github-events.js";
 import type { GitHubAuth } from "../../auth/github.js";
 import { isAcceptedTriggerProviderMatch } from "../index.js";
-import {
-  createUnlimitedEntitlementsService,
-  unlimitedEntitlementsFor,
-} from "../../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../../entitlements/test-utils.js";
 import { notifyAgentExecutionCompleted } from "../lifecycle.js";
 import {
   seedTerminalNotification,
@@ -499,7 +496,7 @@ describe("GitHub Phase 1 trigger provider", () => {
     };
     const { engine } = createDurableWorkflowHandler({
       database,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(database),
       providers: [],
       now: () => now,
       onWorkflowRunTerminal: () =>

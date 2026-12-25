@@ -8,7 +8,7 @@ import { readRunProgressSettings } from "../../run-progress/settings.js";
 import { createHubRuntime } from "../../app.js";
 import { createDatabase } from "../../db/pg.js";
 import { embeddedDatabaseRuntime, type DatabaseRuntimeBundle } from "../../db/runtime/index.js";
-import { createUnlimitedEntitlementsService } from "../../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../../entitlements/test-utils.js";
 import { acceptingAgentValidator } from "../../test-utils/agent-validator.js";
 import { ScheduleTestDaemon, scheduleTestDaemonConnections } from "../schedule/test-daemon.js";
 import { OrganizationTriggerStore } from "../store.js";
@@ -529,7 +529,7 @@ ${notificationYaml("reader-only")}`,
     const runtime = await createApplicationRuntime({
       database: fixture.database,
       auth: null,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(fixture.database),
       billing: null,
       publicBaseUrl: "http://notify.test",
       completionTokenSecret: "notify-test-secret",
@@ -581,7 +581,7 @@ ${notificationYaml("reader-only")}`,
     fixture.github.reply([webapp]);
     const runtime = createHubRuntime({
       database: fixture.database,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(fixture.database),
       publicApi: { status: "unavailable" },
       publicBaseUrl: "http://notify.test",
       completionTokenSecret: "notify-test-secret",

@@ -16,7 +16,7 @@ import type { ApiKeyScope } from "./api-key-contract.js";
 import { composeEntitlements, type ComposedEntitlements } from "./entitlements.js";
 import { z } from "zod";
 import { createHubApplication } from "../app.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 
 const createdApiKeyResponseSchema = z.object({ key: z.object({ id: z.uuid() }) });
@@ -214,7 +214,7 @@ describe("organization API-key boundary", () => {
     await enrollTestDaemon(database, "organization-a");
     const application = createHubApplication({
       database,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(database),
       publicApi: { status: "enabled", authenticator: auth.publicCredentials! },
     });
     await application.hub.start();

@@ -4,7 +4,7 @@ import { createApplicationRuntime } from "../../application-runtime.js";
 import type { AuthServer } from "../../auth/server.js";
 import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import type { DurableProviderEvent } from "../../db/types.js";
-import { createUnlimitedEntitlementsService } from "../../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../../entitlements/test-utils.js";
 import type { ProviderRegistration } from "../../providers/registration.js";
 import { readRunProgressSettings } from "../../run-progress/settings.js";
 import { SWEEP_MS } from "../../run-progress/writer.js";
@@ -36,7 +36,7 @@ describe("dynamic provider runtime", () => {
         application = await createApplicationRuntime({
           database,
           auth: null,
-          entitlements: createUnlimitedEntitlementsService(),
+          entitlements: unlimitedEntitlementsFor(database),
           billing: null,
           registrations: providerRuntime.registrations(),
           runProgress: readRunProgressSettings({

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "vitest";
 import { isScriptStep, parseCompiledHubConfig } from "../config/compiler.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { OrganizationTriggerNotFoundError } from "../db/errors.js";
 import type { Database } from "../db/types.js";
 import {
@@ -32,7 +32,7 @@ describe("organization trigger store", () => {
   });
 
   it("fails validation before creating storage when the daemon is unknown", async () => {
-    const database = createMemoryDatabase({ organizationIds: ["org"] });
+    const database = await createTestDatabase({ organizationIds: ["org"] });
     const store = new OrganizationTriggerStore(database, "org", acceptingAgentValidator());
 
     await assert.rejects(store.save({ yaml: triggerYaml(true), userId: null }), /daemon/u);
@@ -44,7 +44,7 @@ describe("organization trigger store", () => {
     ["a relative working directory", "cwd: workspace", /absolute path/iu],
     ["an omitted execution mode", "provider: codex, mode: full-access", /mode.*required/iu],
   ])("rejects %s at the authoring boundary", async (_name, authored, expected) => {
-    const database = createMemoryDatabase({ organizationIds: ["org"] });
+    const database = await createTestDatabase({ organizationIds: ["org"] });
     const store = new OrganizationTriggerStore(database, "org", acceptingAgentValidator());
     const yaml = triggerYaml(true).replace(
       authored === "cwd: workspace" ? "cwd: /workspace" : authored,
@@ -436,16 +436,16 @@ ${on}run:
 });
 
 async function enrolledDatabase(): Promise<Database> {
-  const database = createMemoryDatabase({ organizationIds: ["org"] });
+  const database = await createTestDatabase({ organizationIds: ["org"] });
   await database.issueEnrollmentToken({
-    id: "token",
+    id: "2f8c3159-74da-4e6b-903c-5d9eaf416003",
     verifier: "token-verifier",
     organizationId: "org",
     expiresAt: new Date("2026-08-29T22:00:00.000Z"),
     consumedAt: null,
   });
   await database.enrollDaemon({
-    daemonId: "daemon-00000000",
+    daemonId: "3a9d426a-85eb-4f7c-a14d-6eafb0527104",
     idempotencyKey: "daemon-key",
     suggestedSlug: "devbox",
     tokenVerifier: "token-verifier",

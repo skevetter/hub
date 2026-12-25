@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { dump } from "js-yaml";
 import { describe, it, vi } from "vitest";
 import type { AuthServer } from "../auth/server.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 import type { GitHubNotificationStore } from "./github-notifications/index.js";
@@ -15,7 +15,7 @@ import { OrganizationTriggerStore } from "./store.js";
 
 describe("Slack picker access", () => {
   it("denies viewers before installation lookup, cache access, or fetch", async () => {
-    const database = createMemoryDatabase({ memberships: [{ ...MEMBERSHIP, role: "member" }] });
+    const database = await createTestDatabase({ memberships: [{ ...MEMBERSHIP, role: "member" }] });
     const lookup = vi.spyOn(database, "findSlackConnectionByIdForOrganization");
     const cache = vi.spyOn(SlackPickerService.prototype, "choices");
     const fetcher = vi.spyOn(globalThis, "fetch");
@@ -43,11 +43,11 @@ describe("Slack picker access", () => {
       membershipId: "membership-2",
       role: "member",
     } as const;
-    const database = createMemoryDatabase({
+    const database = await createTestDatabase({
       memberships: [MEMBERSHIP, otherOrganization],
       slackConnections: [
-        slackConnection("own-connection", "org-1", "T-OWN"),
-        slackConnection("foreign-connection", "org-2", "T-FOREIGN"),
+        slackConnection("4b0e537b-96fc-408d-b25e-7fb0c1638205", "org-1", "T-OWN"),
+        slackConnection("7e3186ae-c920-43b1-9581-a2e3f496b528", "org-2", "T-FOREIGN"),
       ],
     });
     const sentinel: SlackPickerChoices = {
@@ -65,12 +65,18 @@ describe("Slack picker access", () => {
       const auth = accountAuth("org-2");
       const dashboard = new TriggerDashboard(database, auth, acceptingAgentValidator());
       const request = new Request("https://hub.test");
-      assert.equal(await dashboard.slackPickerChoices(request, "acme", "own-connection"), sentinel);
+      assert.equal(
+        await dashboard.slackPickerChoices(request, "acme", "4b0e537b-96fc-408d-b25e-7fb0c1638205"),
+        sentinel,
+      );
       assert.deepEqual(
         choices.mock.calls.map(([connection]) => connection.id),
-        ["own-connection"],
+        ["4b0e537b-96fc-408d-b25e-7fb0c1638205"],
       );
-      for (const connectionId of ["foreign-connection", "missing-connection"]) {
+      for (const connectionId of [
+        "7e3186ae-c920-43b1-9581-a2e3f496b528",
+        "8f4297bf-da54-42c2-a692-b3f4e507c639",
+      ]) {
         assert.equal(await dashboard.slackPickerChoices(request, "acme", connectionId), null);
       }
       assert.equal(choices.mock.calls.length, 1);
@@ -100,7 +106,7 @@ describe("trigger dashboard read model", () => {
     ["multi", true],
     ["agent", false],
   ] as const)("reports script steps for a saved %s trigger", async (kind, expected) => {
-    const database = createMemoryDatabase({ memberships: [MEMBERSHIP] });
+    const database = await createTestDatabase({ memberships: [MEMBERSHIP] });
     await enrollTestDaemon(database, "org-1");
     const validator = acceptingAgentValidator();
     const store = new OrganizationTriggerStore(database, "org-1", validator);
@@ -128,7 +134,7 @@ describe("trigger dashboard read model", () => {
   ] as const)(
     "reads facts from a stored %s revision that is %s",
     async (format, kind, expected) => {
-      const database = createMemoryDatabase({ memberships: [MEMBERSHIP] });
+      const database = await createTestDatabase({ memberships: [MEMBERSHIP] });
       await enrollTestDaemon(database, "org-1");
       const validator = acceptingAgentValidator();
       const store = new OrganizationTriggerStore(database, "org-1", validator);
@@ -177,7 +183,7 @@ describe("trigger dashboard read model", () => {
   );
 
   it("reads run summaries only for the visible filtered trigger page", async () => {
-    const database = createMemoryDatabase({ memberships: [MEMBERSHIP] });
+    const database = await createTestDatabase({ memberships: [MEMBERSHIP] });
     await enrollTestDaemon(database, "org-1");
     const validator = acceptingAgentValidator();
     const store = new OrganizationTriggerStore(database, "org-1", validator);
@@ -225,7 +231,7 @@ describe("trigger dashboard read model", () => {
   it.each([undefined, "false", "true"])(
     "exposes the configured progress message switch (%s)",
     async (flag) => {
-      const database = createMemoryDatabase({ memberships: [MEMBERSHIP] });
+      const database = await createTestDatabase({ memberships: [MEMBERSHIP] });
       const dashboard = new TriggerDashboard(database, accountAuth(), acceptingAgentValidator(), {
         runProgress: readRunProgressSettings({
           PASEO_HUB_RUN_TIMELINE: "true",
@@ -242,7 +248,7 @@ describe("trigger dashboard read model", () => {
   );
 
   it("describes the provider and latest run on the organization trigger list", async () => {
-    const database = createMemoryDatabase({
+    const database = await createTestDatabase({
       memberships: [
         {
           userId: "user-1",
@@ -312,7 +318,7 @@ describe("trigger dashboard read model", () => {
   });
 
   it("summarizes the trigger's runs from the last 24 hours, one failure among many", async () => {
-    const database = createMemoryDatabase({ memberships: [MEMBERSHIP] });
+    const database = await createTestDatabase({ memberships: [MEMBERSHIP] });
     await enrollTestDaemon(database, "org-1");
     const trigger = await new OrganizationTriggerStore(
       database,
@@ -370,7 +376,7 @@ describe("trigger dashboard read model", () => {
   });
 
   it("exposes a bounded webhook summary from the receipt actor only within its organization", async () => {
-    const database = createMemoryDatabase({
+    const database = await createTestDatabase({
       memberships: [
         MEMBERSHIP,
         {
@@ -500,7 +506,7 @@ async function notificationDashboard(options: {
   triggerEnabled?: boolean | undefined;
   enabled?: boolean;
 }) {
-  const database = createMemoryDatabase({
+  const database = await createTestDatabase({
     memberships: [MEMBERSHIP],
     ...(options.store === undefined ? {} : { githubNotifications: options.store }),
   });
@@ -613,7 +619,11 @@ describe("trigger dashboard notification status", () => {
 
 describe("in-memory notification store", () => {
   it("stores a failure, clears it on success, and counts only notification receipts", async () => {
-    const database = createMemoryDatabase({ memberships: [MEMBERSHIP] });
+    const database = await createTestDatabase({ memberships: [MEMBERSHIP] });
+    // The first poll writes the cursor row that the status updates change.
+    await testDatabaseRuntime(database).query(
+      "insert into github_notification_cursors (source, since, next_poll_at, updated_at) values ('notifications', now(), '2026-11-14T10:05:00Z', now())",
+    );
     const store = database.githubNotifications;
     const t1 = new Date("2026-11-14T10:00:00Z");
     const t2 = new Date("2026-11-14T10:01:00Z");
@@ -624,14 +634,14 @@ describe("in-memory notification store", () => {
       lastSuccessAt: t1,
       lastError: "GitHub notifications returned 401",
       lastErrorAt: t2,
-      nextPollAt: null,
+      nextPollAt: new Date("2026-11-14T10:05:00Z"),
     });
     await store.recordSuccess(t3);
     assert.deepEqual(await store.readStatus(), {
       lastSuccessAt: t3,
       lastError: null,
       lastErrorAt: t2,
-      nextPollAt: null,
+      nextPollAt: new Date("2026-11-14T10:05:00Z"),
     });
     assert.equal(database.githubNotifications, store);
     assert.equal(await store.countDelivered("org-1", new Date(0)), 0);
@@ -688,13 +698,14 @@ function accountAuth(activeOrganizationId = "org-1"): AuthServer {
 describe("trigger steps read", () => {
   const stepsRequest = new Request("https://hub.test/o/acme/triggers");
   async function setup() {
-    const database = createMemoryDatabase({
+    const database = await createTestDatabase({
       memberships: [
         MEMBERSHIP,
         {
           ...MEMBERSHIP,
           organizationId: "org-2",
           organizationSlug: "other",
+          membershipId: "membership-2",
         },
       ],
     });
