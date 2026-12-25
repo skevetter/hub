@@ -127,6 +127,25 @@ describe("retry of a request step", () => {
     assert.deepEqual(await ended(held), ["succeeded", null]);
   });
 
+  it("retries a step of a run with several, wherever it stands", async () => {
+    const request = (id: string, extra = "") => `  - id: ${id}
+    request:
+      method: POST
+      url: https://service.example/${id}
+${extra}`;
+    for (const steps of [
+      [request("first", retry(1)), request("second")],
+      [request("first"), request("second", retry(1))],
+    ]) {
+      const answers = steps[0]?.includes("retry") === true ? [503, 200, 200] : [200, 503, 200];
+      const held = await harness(stepsDocument(steps.join("")), answers);
+      await held.after(31_000);
+
+      assert.equal(held.sent.length, 3);
+      assert.deepEqual(await ended(held), ["succeeded", null]);
+    }
+  });
+
   it("fails as before without retry", async () => {
     const held = await harness(post(), [503]);
 
