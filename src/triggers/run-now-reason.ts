@@ -1,6 +1,8 @@
+import type { RunNowForm } from "./run-now-form.js";
+
 /** The server's answer for the signed-in viewer: dispatch's own reason codes, never the allowlist. */
 export type RunNowEligibilityView =
-  | { eligible: true }
+  | { eligible: true; form?: RunNowForm }
   | {
       eligible: false;
       reason:

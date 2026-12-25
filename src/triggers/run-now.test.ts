@@ -96,6 +96,7 @@ function triggerYaml(options: {
   scheduled?: boolean;
   required?: boolean;
   filtered?: boolean;
+  asks?: boolean;
   limited?: boolean;
 }) {
   const event = options.scheduled
@@ -103,7 +104,7 @@ function triggerYaml(options: {
     : `  manual.run:\n    filters: { from_users: [${JSON.stringify(options.actor ?? "*")}]${options.filtered ? ", inputs: { mode: prod }" : ""} }`;
   const action = options.script
     ? "  script: printf ok"
-    : "  agent: { provider: codex, mode: full-access }\n  prompt: Run it";
+    : `  agent: { provider: codex, mode: full-access }\n  prompt: ${options.asks ? "'Do ${{ paseo.prompt }}'" : "Run it"}`;
   const mode = options.filtered ? "\n  mode: { type: string, default: dev }" : "";
   const limits = options.limited ? "limits: { daily_runs: 1 }\n" : "";
   return `name: manual-task\n${limits}on:\n${event}\ninputs:\n  count: { type: number${options.required ? ", required: true" : ""} }${mode}\nrun:\n  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }\n${action}\n`;
@@ -228,20 +229,15 @@ describe("Run now", () => {
     });
   });
 
+  const count = { name: "count", type: "number", required: false };
+
   it.each([
-    ["an allowed caller", {}, { eligible: true }, undefined],
-    ["a caller outside the allowlist", { actor: "someone-else" }, "actor_forbidden", undefined],
-    ["a script workflow", { actor: "script-key", script: true }, "key_actor_required", undefined],
-    ["a required input without a default", { required: true }, "invalid_input", undefined],
-    [
-      "a default that fails the input filters",
-      { filtered: true },
-      "trigger_filters_rejected",
-      "dispatch_conflict",
-    ],
+    ["an allowed caller", {}, { eligible: true, form: { inputs: [count], prompt: false } }],
+    ["a caller outside the allowlist", { actor: "someone-else" }, "actor_forbidden"],
+    ["a script workflow", { actor: "script-key", script: true }, "key_actor_required"],
   ] as const)(
     "shows the same Run now outcome as dispatch for %s",
-    async (_label, options, expected, dispatchCode) => {
+    async (_label, options, expected) => {
       const trigger = await save(options);
       const shown = await runNow(trigger.id);
       const result = await run(trigger.id);
@@ -249,10 +245,7 @@ describe("Run now", () => {
         typeof expected === "string" ? { eligible: false, reason: expected } : expected,
       );
       if (typeof expected === "string") {
-        expect(result).toMatchObject({
-          status: "error",
-          error: { code: dispatchCode ?? expected },
-        });
+        expect(result).toMatchObject({ status: "error", error: { code: expected } });
         expect(await hub.database.listTriggerRunsForProject(trigger.runtimeProjectId, 10)).toEqual(
           [],
         );
@@ -261,6 +254,45 @@ describe("Run now", () => {
       }
     },
   );
+
+  it.each([
+    ["a required input without a default", { required: true }, { count: 3 }, "invalid_input"],
+    [
+      "a default that fails the input filters",
+      { filtered: true },
+      { mode: "prod" },
+      "dispatch_conflict",
+    ],
+  ] as const)(
+    "offers the form for %s, and starts with what it sends",
+    async (_label, options, input, refusedWithout) => {
+      const trigger = await save(options);
+      expect(await runNow(trigger.id)).toMatchObject({ eligible: true });
+      expect(await run(trigger.id)).toMatchObject({
+        status: "error",
+        error: { code: refusedWithout },
+      });
+      expect(await run(trigger.id, { input })).toMatchObject({ status: "ok" });
+    },
+  );
+
+  it("asks for inputs in the order they were declared", async () => {
+    const trigger = await save({ filtered: true });
+    // Stored as jsonb, `mode` would come back before `count`.
+    const shown = await runNow(trigger.id);
+    expect(shown?.eligible === true && shown.form?.inputs.map(({ name }) => name)).toStrictEqual([
+      "count",
+      "mode",
+    ]);
+  });
+
+  it("asks for a prompt only when a step reads it", async () => {
+    const trigger = await save({ asks: true });
+    expect(await runNow(trigger.id)).toMatchObject({ form: { prompt: true } });
+    expect(await run(trigger.id, { input: { message: "the docs" } })).toMatchObject({
+      status: "ok",
+    });
+  });
 
   it("says an unverified email cannot run, without exposing the allowlist", async () => {
     const query = vi
