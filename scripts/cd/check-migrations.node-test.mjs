@@ -60,6 +60,7 @@ test("accepts additive migrations and referential action clauses", () => {
     ALTER TABLE old ADD COLUMN more text DEFAULT $$DROP TABLE old;$$;
     ALTER TABLE old ADD COLUMN label text;
     ALTER TABLE old ADD COLUMN enabled bool NOT NULL DEFAULT false;
+    ALTER TABLE old ADD COLUMN seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY;
   `),
     false,
   );
