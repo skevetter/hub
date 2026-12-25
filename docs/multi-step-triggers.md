@@ -69,7 +69,8 @@ Once a step has been sent to a daemon it stays there: a daemon that refuses the 
 at launch fails the step instead of trying the next. Saving checks the agents against every
 listed daemon that is connected, and is refused when none is.
 
-A list is edited in YAML. Releases before this one cannot read it, so disable such a trigger
+In the trigger form, **Add a fallback daemon** adds to the list. The run page names the daemon the
+latest agent step ran on, what it was chosen from, and which earlier ones were offline. Releases before this one cannot read it, so disable such a trigger
 before rolling Hub back past this release.
 
 ## Rules

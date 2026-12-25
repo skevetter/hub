@@ -218,7 +218,8 @@ function describeEditor({
 
 export function describeUnprojectedEditor(form: TriggerFormValue, yaml: string) {
   if (yaml !== "") return `When ${triggerEventClause(form.event)}, run the configured action.`;
-  const target = form.daemon === "" ? "the selected daemon" : `daemon ${form.daemon}`;
+  const daemons = [form.daemon, ...(form.fallbackDaemons ?? [])].filter((name) => name !== "");
+  const target = daemons.length === 0 ? "the selected daemon" : `daemon ${daemons.join(", then ")}`;
   const action =
     firstStep(form).action === "script"
       ? "a script"

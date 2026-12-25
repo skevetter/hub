@@ -28,11 +28,16 @@ function ViewTriggerLink({
  * never replaces another organization's toast that is only hidden while it is not open.
  * A new trigger has no id yet, so only an edit can offer View.
  */
-export function savedToast(organizationSlug: string, triggerId: string | undefined): ToastInput {
+export function savedToast(
+  organizationSlug: string,
+  triggerId: string | undefined,
+  warnings: readonly string[] = [],
+): ToastInput {
   const identity = {
     id: `trigger-saved:${organizationSlug}`,
     scope: organizationSlug,
     title: "Trigger saved",
+    ...(warnings.length === 0 ? {} : { description: warnings.join(" ") }),
   };
   if (triggerId === undefined) return identity;
   return {
