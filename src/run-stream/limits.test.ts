@@ -10,17 +10,15 @@ import {
   streamRequest,
   type StreamHarness,
 } from "./test-utils.js";
-import { useCountedFakeTimers } from "../test-utils/fake-timers.js";
 
 let harness: StreamHarness;
-let timerCount: () => number;
 beforeEach(async () => {
   harness = await createStreamHarness("memory");
 });
 afterEach(async () => {
   try {
     await harness?.close();
-    if (vi.isFakeTimers()) assert.equal(timerCount(), 0);
+    if (vi.isFakeTimers()) assert.equal(vi.getTimerCount(), 0);
   } finally {
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -135,7 +133,7 @@ describe("stream admission and timers", () => {
   });
 
   it("emits heartbeat comments and reconnects at maximum age without assigning control ids", async () => {
-    timerCount = useCountedFakeTimers();
+    vi.useFakeTimers();
     const run = await harness.createRun();
     const service = harness.stream({ streamHeartbeatSeconds: 5, streamMaxSeconds: 60 });
     const reader = new StreamReader(await service.handle(streamRequest(run.id), run.id));
@@ -149,7 +147,7 @@ describe("stream admission and timers", () => {
     await reader.all();
     assert.equal(service.activeStreamCount(), 0);
     assert.equal(service.notifierCount(), 0);
-    assert.equal(timerCount(), 0);
+    assert.equal(vi.getTimerCount(), 0);
   });
 
   it("cancels an aborted request during an outstanding store read without holding admission", async () => {
@@ -179,7 +177,7 @@ describe("stream admission and timers", () => {
   });
 
   it("fails closed on a reauthorization error and releases all clocks", async () => {
-    timerCount = useCountedFakeTimers();
+    vi.useFakeTimers();
     const run = await harness.createRun();
     const service = harness.stream(
       {},
@@ -195,7 +193,7 @@ describe("stream admission and timers", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     assert.deepEqual((await reader.event("error")).data, { code: "unauthorized" });
     assert.equal((await reader.all()).includes("synthetic-private-value"), false);
-    assert.equal(timerCount(), 0);
+    assert.equal(vi.getTimerCount(), 0);
   });
 
   it("returns a disabled-route 404 without authorizing or reading the run", async () => {

@@ -25,7 +25,6 @@ import {
   BENIGN_URL_CASES,
   URL_USERINFO_STORAGE_CASES,
 } from "./test-utils/url-userinfo-fixtures.js";
-import { useCountedFakeTimers } from "../test-utils/fake-timers.js";
 
 const ORGANIZATION = "capture-organization";
 const PAGE = { afterSeq: 0, limit: 5110 };
@@ -729,9 +728,7 @@ describe("RunTimeline capture", () => {
   it("drains on stop, releases execution maps, refuses new capture and leaves no deadline timers", async () => {
     const { database, run, executions, scope } = await fixture();
     const executionId = itemAt(executions, 0).id;
-    const timerCount = useCountedFakeTimers({
-      toFake: ["setTimeout", "clearTimeout", "performance"],
-    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const { timeline } = capture(database);
     timeline.begin(executionId, scope);
     observe(timeline, executionId, tool("completed", "before-stop"));
@@ -754,7 +751,7 @@ describe("RunTimeline capture", () => {
       ),
       ["before-stop"],
     );
-    assert.equal(timerCount(), 0);
+    assert.equal(vi.getTimerCount(), 0);
   });
 
   it("bounds flush while ownership hangs and never starts a late write after the deadline", async () => {
@@ -765,9 +762,7 @@ describe("RunTimeline capture", () => {
       await release.promise;
       return resolve(id);
     });
-    const timerCount = useCountedFakeTimers({
-      toFake: ["setTimeout", "clearTimeout", "performance"],
-    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const { timeline } = capture(database);
     timeline.begin(itemAt(executions, 0).id);
     observe(timeline, itemAt(executions, 0).id, tool("completed", "late"));
@@ -784,7 +779,7 @@ describe("RunTimeline capture", () => {
       await timeline.stop();
       assert.equal(timeline.activeExecutionCount(), 0);
       assert.deepEqual(await database.listRunTimelineEvents(ORGANIZATION, run.id, PAGE), []);
-      assert.equal(timerCount(), 0);
+      assert.equal(vi.getTimerCount(), 0);
     } finally {
       release.resolve();
     }
