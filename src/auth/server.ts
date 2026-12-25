@@ -40,6 +40,7 @@ import {
 import { InstanceAppOnboarding } from "../instance-setup/app-onboarding.js";
 import { TRUSTED_REQUEST_ORIGIN_HEADER } from "../http/request-origin.js";
 import type { InvitationMailer } from "../invitations/index.js";
+import { removeRevokedProvidedSecrets } from "../webhooks/store.js";
 import type { AccountMailer } from "./account-emails.js";
 
 interface CookieMutationOptions {
@@ -139,6 +140,16 @@ const RAW_PRODUCT_PATHS = new Set([
   "/api/auth/verify-email",
 ]);
 
+async function initializeAuth(
+  database: DatabaseRuntime,
+  apiKeys: OrganizationApiKeys,
+  instanceSetup: InstanceSetup,
+): Promise<void> {
+  await apiKeys.signing.checkReadiness();
+  await removeRevokedProvidedSecrets(database);
+  await instanceSetup.initializeFromPolicy();
+}
+
 export function createAuthServer(options: AuthServerOptions): AuthServer {
   const database = options.database.drizzle();
   const policy = options.policy ?? defaultInstanceAuthPolicy();
@@ -190,10 +201,7 @@ export function createAuthServer(options: AuthServerOptions): AuthServer {
     ...createAuthLifecycleActions({ ...requestContext, instanceSetup, appOnboarding }),
     ...createProfileActions(requestContext),
     ...createAuthAccessActions(access, browserOrigin),
-    initialize: async () => {
-      await apiKeys.signing.checkReadiness();
-      await instanceSetup.initializeFromPolicy();
-    },
+    initialize: () => initializeAuth(options.database, apiKeys, instanceSetup),
     apiKeys,
     cliCredentials,
     publicCredentials,
