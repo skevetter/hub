@@ -588,7 +588,9 @@ const GITHUB_FIELDS = [
   "githubDuration",
 ] as const;
 
-function StepGitHubFields(props: StepFieldProps & { connections: TriggerSnapshot["connections"] }) {
+export function StepGitHubFields(
+  props: StepFieldProps & { connections: TriggerSnapshot["connections"] },
+) {
   const { form, index, connections } = props;
   const step = stepAt(form, index);
   const [expanded, setExpanded] = useFlaggedOpen(

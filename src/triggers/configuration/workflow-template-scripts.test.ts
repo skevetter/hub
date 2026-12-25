@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -258,5 +259,105 @@ describe.each([
     assert.equal(existsSync(path.join(checkout, ".env")), true);
     assert.match(git(checkout, "diff", "--", "app.txt"), /\+uncommitted/u);
     assert.equal(git(checkout, "branch", "--show-current"), "main");
+  });
+});
+
+/** A Git server which refuses every request that does not carry the token. */
+async function privateRemote(root: string, token: string) {
+  const expected = `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
+  const server = createServer((request, response) => {
+    if (request.headers.authorization !== expected) {
+      response.writeHead(401, { "www-authenticate": 'Basic realm="git"' }).end();
+      return;
+    }
+    const url = new URL(request.url ?? "/", "http://localhost");
+    const backend = spawn("git", ["http-backend"], {
+      env: {
+        ...process.env,
+        GIT_PROJECT_ROOT: root,
+        GIT_HTTP_EXPORT_ALL: "1",
+        REMOTE_USER: "x-access-token",
+        REQUEST_METHOD: request.method,
+        PATH_INFO: url.pathname,
+        QUERY_STRING: url.search.slice(1),
+        CONTENT_TYPE: request.headers["content-type"] ?? "",
+        HTTP_CONTENT_ENCODING: request.headers["content-encoding"] ?? "",
+      },
+    });
+    request.pipe(backend.stdin);
+    const chunks: Buffer[] = [];
+    backend.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    backend.on("close", () => {
+      const output = Buffer.concat(chunks);
+      const end = output.indexOf("\r\n\r\n");
+      const headers = output.subarray(0, end).toString().split("\r\n");
+      for (const header of headers) {
+        const [name = "", value = ""] = header.split(": ");
+        if (name !== "Status") response.setHeader(name, value);
+        else response.statusCode = Number.parseInt(value, 10);
+      }
+      response.end(output.subarray(end + 4));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address !== null && typeof address === "object");
+  return {
+    url: `http://127.0.0.1:${String(address.port)}`,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+/** Runs a script without blocking the server, and with no Git credential but the token's. */
+function runWithToken(script: string, cwd: string, token: string) {
+  return new Promise<{ status: number | null; stdout: string }>((resolve) => {
+    const child = spawn("/bin/sh", ["-c", script], {
+      cwd,
+      env: {
+        PATH: process.env["PATH"],
+        HOME: cwd,
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_TERMINAL_PROMPT: "0",
+        GH_TOKEN: token,
+        HUB_EVENT_JSON: JSON.stringify({ manual: { delivery_id: "delivery-1" } }),
+      },
+    });
+    let stdout = "";
+    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+    child.on("close", (status) => resolve({ status, stdout }));
+  });
+}
+
+describe("a private repository", () => {
+  const token = "ghs_test_token";
+
+  it.each([
+    { sent: token, status: 0 },
+    { sent: "ghs_wrong", status: 1 },
+  ])("is installed from and pushed to only with the step's token", async ({ sent, status }) => {
+    const { checkout, remote } = scene("push-wait-fix");
+    git(remote, "config", "http.receivepack", "true");
+    writeFileSync(path.join(checkout, ".git/paseo-hub-checkout"), "");
+    commit(checkout, "deps.txt");
+    git(checkout, "push", "-q", remote, "main");
+    const server = await privateRemote(path.dirname(remote), token);
+    const served = (step: string) =>
+      scriptOf("push-wait-fix", step).replace(
+        "https://github.com/acme/webapp.git",
+        `${server.url}/remote.git`,
+      );
+    try {
+      const installed = await runWithToken(served("install"), checkout, sent);
+      assert.equal(installed.status === 0, status === 0, installed.stdout);
+      commit(checkout, "work.txt");
+
+      const pushed = await runWithToken(served("push"), checkout, sent);
+
+      assert.equal(pushed.status === 0, status === 0, pushed.stdout);
+      const branches = git(remote, "for-each-ref", "--format=%(refname:short)", "refs/heads");
+      assert.equal(branches.includes("hub/task-"), status === 0);
+    } finally {
+      await server.close();
+    }
   });
 });

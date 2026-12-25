@@ -4,7 +4,11 @@ import { RUN_COST_LIMIT_REASON } from "../limits/gate.js";
 import { APPROVAL_REJECTED_REASON, CHECKS_UNAVAILABLE_REASON } from "../workflows/wait-output.js";
 import { REPEAT_EXHAUSTED_REASON } from "../workflows/repeat.js";
 import { REQUEST_INTERRUPTED_REASON } from "../workflows/request-step-reasons.js";
-import { SCRIPT_DAEMON_OFFLINE_REASON } from "../workflows/script-step-reasons.js";
+import {
+  SCRIPT_DAEMON_OFFLINE_REASON,
+  SCRIPT_NO_TOKEN_PREFIX,
+} from "../workflows/script-step-reasons.js";
+import { TOKEN_NOT_RECEIVED_REASON } from "../daemons/terminals/script-token.js";
 
 const PHRASES = {
   idle_timeout: "the agent was idle too long",
@@ -60,6 +64,7 @@ const REASONS: Readonly<Record<string, FixedFailureCode>> = {
   workflow_value_evaluation_failed: "configuration_error",
   workflow_condition_evaluation_failed: "configuration_error",
   concurrency_group_invalid: "configuration_error",
+  [TOKEN_NOT_RECEIVED_REASON]: "credentials_unavailable",
   [RUN_COST_LIMIT_REASON]: "cost_limit_reached",
   "script interrupted: Hub restarted while it was running": "script_interrupted",
   "This Hub cannot run scripts: it has no daemon terminal channel.": "script_unavailable",
@@ -73,6 +78,7 @@ export const NAMED_FAILURE_REASONS: readonly string[] = Object.keys(REASONS);
 
 /** Reasons whose tail carries detail that is never shown. */
 const PREFIXES: readonly (readonly [string, FixedFailureCode])[] = [
+  [SCRIPT_NO_TOKEN_PREFIX, "credentials_unavailable"],
   ["script timed out", "script_timeout"],
   ["request timed out", "request_timeout"],
   ["request failed", "request_failed"],

@@ -74,13 +74,22 @@ export const FETCH = `git -c credential.helper='!gh auth git-credential' fetch`;
 
 export const FINISH = `Then call the Hub finish tool (finish_execution) and stop.`;
 
+/**
+ * Git with the step's \`GH_TOKEN\` as its only credential. It runs in a repository the script has
+ * just made, so no setting of the checkout can send the token anywhere else.
+ */
+const REMOTE_GIT = `remote_git() {
+  git -C "$clean" -c credential.helper= \\
+    -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' "$@"
+}`;
+
 /** What a push step prints when the agent committed nothing, so a later step can be skipped. */
 const NOTHING_PUSHED = "nothing to push";
 
 /**
- * Pushes the agent's commit to a new branch with the daemon host's own Git credentials, from a new
- * repository so that no hook or setting in the checkout runs with them. It refuses changes to
- * .github. \`before\` sets `fix`, the branch to push, and `from`, the commit the work must add to.
+ * Pushes the agent's commit to a new branch with the step's short-lived token, from a new
+ * repository so that no hook or setting in the checkout runs with it. It refuses changes to
+ * .github. The step needs \`github\` with contents write. \`before\` sets `fix`, the branch to push, and `from`, the commit the work must add to.
  */
 export function pushScript(
   before: string,
@@ -96,6 +105,7 @@ remote=https://github.com/{{REPOSITORY}}.git
 clean=$(mktemp -d)
 trap 'rm -rf "$clean"' EXIT
 git init -q --bare "$clean"
+${REMOTE_GIT}
 git -C "$clean" fetch -q --no-tags "$PWD" HEAD
 head=$(git -C "$clean" rev-parse FETCH_HEAD)
 ${before}
@@ -104,7 +114,7 @@ git -C "$clean" merge-base --is-ancestor "$from" "$head" ||
   refuse "the commit does not build on the starting one"
 [ -z "$(git -C "$clean" log --format= --name-only "$from..$head" -- .github)" ] ||
   refuse "the commits change .github"
-out=$(git -C "$clean" push -q "$remote" "$head:refs/heads/$fix" 2>&1) ||
+out=$(remote_git push -q "$remote" "$head:refs/heads/$fix" 2>&1) ||
   { printf '%s\\n' "$out"; exit 1; }
 printf '%s' "$fix"`;
 }
@@ -115,6 +125,9 @@ printf '%s' "$fix"`;
  * with the daemon user's access. \`git clean -x\` removes anything an earlier run left behind.
  * That also destroys work, so nothing runs until the checkout is marked as this trigger's own, by
  * a file inside its Git directory, where neither a commit nor a clean can put or remove it.
+ *
+ * The step needs \`github\` with contents read. The token is used only in a new repository, and is
+ * gone from the environment before the install command runs.
  */
 export function installScript(ref: string): string {
   return `set -eu
@@ -125,7 +138,15 @@ marker=$(g rev-parse --absolute-git-dir)/paseo-hub-checkout
   echo "changes and its untracked and ignored files. If that is safe, run: touch '$marker'"
   exit 1
 }
-g fetch -q --no-tags https://github.com/{{REPOSITORY}}.git ${ref}
+clean=$(mktemp -d)
+trap 'rm -rf "$clean"' EXIT
+git init -q --bare "$clean"
+${REMOTE_GIT}
+git -C "$clean" fetch -q --no-tags "$PWD" HEAD
+remote_git fetch -q --no-tags https://github.com/{{REPOSITORY}}.git ${ref}
+git -C "$clean" update-ref refs/heads/install FETCH_HEAD
+unset GH_TOKEN
+g fetch -q --no-tags "$clean" install
 g checkout -q --detach -f FETCH_HEAD
 g clean -qfdx
 # The repository's own install command. Its output is kept only if it fails.
@@ -135,7 +156,7 @@ rm -f "$log"`;
 }
 
 /** `from` for work that started at the tip of the base branch, which may have moved since. */
-export const FROM_BASE_BRANCH = `git -C "$clean" fetch -q --no-tags "$remote" {{BASE_BRANCH}}
+export const FROM_BASE_BRANCH = `remote_git fetch -q --no-tags "$remote" {{BASE_BRANCH}}
 from=$(git -C "$clean" merge-base FETCH_HEAD "$head") || refuse "the commit shares no history"
 [ -n "$(git -C "$clean" rev-list "FETCH_HEAD..$head")" ] || from=$head`;
 
@@ -165,7 +186,7 @@ export const NEEDS = {
   install: "Node on the daemon host, and whatever your install command uses",
   gh: "git and the GitHub CLI (gh) on the daemon host",
   scripts: "The daemon's permission for Hub to run scripts (workspace.read and workspace.write)",
-  push: "Git credentials on the daemon host that can push to this repository and no other",
+  push: "A GitHub connection with Contents write. Only the push steps get it, for this repository",
   workflows:
     "A check of which workflows run on any new branch: they run with their secrets on the agent's code",
 } as const;

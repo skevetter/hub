@@ -85,6 +85,11 @@ export class FakeTerminalDaemon {
   killSucceeds = true;
   /** Every kill request that reached the daemon, including failed ones. */
   readonly killAttempts: string[] = [];
+  /** Everything typed into a terminal. */
+  readonly inputs: { terminalId: string; data: string }[] = [];
+  /** Runs after a terminal is created, and after input reaches one. */
+  onCreate: ((terminal: FakeTerminal) => void) | undefined;
+  onInput: ((terminal: FakeTerminal, data: string) => void) | undefined;
   createError: string | undefined;
   captureError: string | undefined;
   readonly client: DaemonTerminals;
@@ -123,6 +128,16 @@ export class FakeTerminalDaemon {
     terminal.lines.push("", `__HUB_EXIT_${this.markerId(terminal)}__:${String(code)}:`);
   }
 
+  /** What a wrapper with a token prints once echo is off and it waits for the line. */
+  ready(terminal = this.terminal): void {
+    terminal.lines.push("", `__HUB_READY_${this.markerId(terminal)}__`);
+  }
+
+  /** What that wrapper prints when the line never came. */
+  noToken(terminal = this.terminal): void {
+    terminal.lines.push("", `__HUB_NO_TOKEN_${this.markerId(terminal)}__`);
+  }
+
   /** The record disappears, as it does when the process ends or someone closes the terminal. */
   remove(terminal = this.terminal): void {
     terminal.listed = false;
@@ -157,7 +172,16 @@ export class FakeTerminalDaemon {
     }
     if (type === "capture_terminal_request") return this.capture(message);
     if (type === "kill_terminal_request") return this.kill(message, requestId);
+    if (type === "terminal_input") return this.input(message);
     throw new Error(`unexpected terminal request ${type}`);
+  }
+
+  private input(message: Record<string, unknown>): void {
+    const terminalId = String(message["terminalId"]);
+    const { data } = z.object({ data: z.string() }).parse(message["message"]);
+    this.inputs.push({ terminalId, data });
+    const terminal = this.terminals.get(terminalId);
+    if (terminal !== undefined) this.onInput?.(terminal, data);
   }
 
   private kill(message: Record<string, unknown>, requestId: unknown): void {
@@ -210,6 +234,7 @@ export class FakeTerminalDaemon {
       error: null,
       terminal: { id: terminal.id, name: terminal.name, cwd: terminal.cwd, workspaceId: "ws-1" },
     });
+    this.onCreate?.(terminal);
   }
 
   private capture(message: Record<string, unknown>): void {

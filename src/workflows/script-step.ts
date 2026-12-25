@@ -10,6 +10,7 @@ import type {
 } from "../db/types.js";
 import { durableExecutionId } from "../daemons/lifecycle.js";
 import { DirectoryUse } from "../daemons/directory-use.js";
+import type { ExecutionAuthority } from "../execution-authority/index.js";
 import {
   ScriptRunAborted,
   type ScriptCleanupTarget,
@@ -17,6 +18,7 @@ import {
   type ScriptStepRunner,
 } from "../daemons/terminals/script.js";
 import { asTriggerContextValue, type TriggerProvider } from "../triggers/index.js";
+import { SCRIPT_NO_TOKEN_PREFIX } from "./script-step-reasons.js";
 import {
   isScriptStepRun,
   readScriptStepHandle,
@@ -47,6 +49,11 @@ export const SCRIPT_RUNNER_UNAVAILABLE_REASON =
 
 const EMPTY_RESULT: ScriptStepResult = { exit_code: null, output_tail: "", truncated: false };
 
+export type ScriptStepCredentials = Pick<
+  ExecutionAuthority,
+  "mintStepToken" | "onExecutionTerminal"
+>;
+
 export interface ScriptStepRuntimeOptions {
   database: Database;
   runner: ScriptStepRunner | undefined;
@@ -64,6 +71,8 @@ export interface ScriptStepRuntimeOptions {
   timeline?: RunTimeline;
   /** Shared with the daemon lifecycle, which sends the archives. */
   directories?: DirectoryUse | undefined;
+  /** Mints and revokes the tokens of steps with `github`. */
+  credentials?: ScriptStepCredentials | undefined;
 }
 
 export interface ScriptStepLaunch {
@@ -328,6 +337,7 @@ export class ScriptStepRuntime {
       reason = `${reason}; Hub could not confirm its terminal on the host stopped`;
       output = { ...EMPTY_RESULT, cleanup: cleanupRecord(launch.daemonId, target) };
     }
+    await this.revokeToken(stepRun.id);
     await this.finish(stepRun.id, "failed", reason, output);
     return undefined;
   }
@@ -339,7 +349,10 @@ export class ScriptStepRuntime {
   async cleanupEndedRun(triggerRunId: string): Promise<void> {
     if (this.isActive(triggerRunId)) return;
     const steps = await this.options.database.listWorkflowStepRunsForTriggerRun(triggerRunId);
-    for (const step of steps) await this.settleEndedStep(step);
+    for (const step of steps) {
+      if (isScriptStepRun(step)) await this.revokeToken(step.id);
+      await this.settleEndedStep(step);
+    }
   }
 
   /**
@@ -459,11 +472,67 @@ export class ScriptStepRuntime {
     timeoutMs: number,
     signal: AbortSignal,
   ): Promise<void> {
-    const { run, step, stepRun, daemonId } = launch;
+    const { stepRun } = launch;
     const current = await this.persist(() =>
       this.options.database.findWorkflowStepRunById(stepRun.id),
     );
     if (current?.status !== "running" || signal.aborted) return;
+    try {
+      const token = await this.stepToken(launch);
+      if (token === false || signal.aborted) return;
+      await this.runWatched(launch, { eventJson, timeoutMs, signal, token });
+    } finally {
+      if (launch.step.github !== undefined) await this.revokeToken(stepRun.id);
+    }
+  }
+
+  /** `false` when the step needed a token and could not get one, so nothing must run. */
+  private async stepToken(launch: ScriptStepLaunch): Promise<string | undefined | false> {
+    const { run, step, stepRun } = launch;
+    if (step.github === undefined) return undefined;
+    try {
+      const { credentials } = this.options;
+      if (credentials === undefined) throw new Error("this Hub cannot mint GitHub tokens");
+      return await credentials.mintStepToken({
+        stepRunId: stepRun.id,
+        projectId: run.projectId,
+        triggerContext: run.triggerContext,
+        github: step.github,
+      });
+    } catch (error) {
+      this.options.report(error, "workflow.script.token", {
+        triggerRunId: run.id,
+        stepId: step.id,
+      });
+      await this.finish(
+        stepRun.id,
+        "failed",
+        `${SCRIPT_NO_TOKEN_PREFIX}${error instanceof Error ? error.message : String(error)}`,
+        EMPTY_RESULT,
+      );
+      return false;
+    }
+  }
+
+  /** A revocation that fails is retried by the lease, so it never fails the step. */
+  private async revokeToken(stepRunId: string): Promise<void> {
+    try {
+      await this.options.credentials?.onExecutionTerminal(stepRunId);
+    } catch (error) {
+      this.options.report(error, "workflow.script.token.revoke", { stepRunId });
+    }
+  }
+
+  private async runWatched(
+    launch: ScriptStepLaunch,
+    {
+      eventJson,
+      timeoutMs,
+      signal,
+      token,
+    }: { eventJson: string; timeoutMs: number; signal: AbortSignal; token: string | undefined },
+  ): Promise<void> {
+    const { run, step, stepRun, daemonId } = launch;
     let result;
     try {
       const runner = this.options.runner;
@@ -473,6 +542,7 @@ export class ScriptStepRuntime {
         cwd: launch.cwd,
         script: step.script,
         eventJson,
+        token,
         name: scriptTerminalName(stepRun.id),
         timeoutMs,
         signal,

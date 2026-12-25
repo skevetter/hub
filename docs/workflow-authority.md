@@ -76,6 +76,10 @@ activation fails instead of making precedence order observable. Authority is
 materialized independently for each running step. Classifier and skipped steps do
 not receive it, and no Git-specific RPC field is sent to Paseo.
 
+A [script step](script-actions.md#github-token) takes the same `github` block. It gets `GH_TOKEN`
+and nothing else from this list: no Git configuration and no bot identity. The token is leased to
+the step run and revoked when the step ends.
+
 Hub persists materialized authority and credential leases before delivering credentials to
 an agent. A Hub restart preserves active executions and their original credentials; recovery
 reattaches the same agent and restores lease deadlines and pending revocation work. Stopping

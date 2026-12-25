@@ -25,7 +25,11 @@ import { parseInvocation } from "../triggers/invocation.js";
 import { createDurableWorkflowHandler, type DurableWorkflowEngine } from "./engine.js";
 import { readScriptStepHandle, readScriptStepResult, scriptTerminalName } from "./script-output.js";
 import type { ScriptLimits } from "./script-limits.js";
-import { SCRIPT_INTERRUPTED_REASON, SCRIPT_RUNNER_UNAVAILABLE_REASON } from "./script-step.js";
+import {
+  SCRIPT_INTERRUPTED_REASON,
+  SCRIPT_RUNNER_UNAVAILABLE_REASON,
+  type ScriptStepCredentials,
+} from "./script-step.js";
 
 const DOCUMENT = `
 name: deploy
@@ -160,6 +164,7 @@ async function fixture(
 function engineFor(
   context: Fixture,
   options: {
+    scriptCredentials?: ScriptStepCredentials;
     scriptRunner?: ScriptStepRunner | undefined;
     dispatchableDaemonIds?: () => readonly string[];
     scriptLimits?: ScriptLimits;
@@ -174,6 +179,9 @@ function engineFor(
     entitlements: context.entitlements,
     providers: [context.provider],
     ...(options.scriptRunner === undefined ? {} : { scriptRunner: options.scriptRunner }),
+    ...(options.scriptCredentials === undefined
+      ? {}
+      : { scriptCredentials: options.scriptCredentials }),
     ...(options.dispatchableDaemonIds === undefined
       ? {}
       : { dispatchableDaemonIds: options.dispatchableDaemonIds }),
@@ -1415,5 +1423,113 @@ describe("script terminal workspace", () => {
       output_tail: "",
       truncated: false,
     });
+  });
+});
+
+const PUSH_DOCUMENT = `${DOCUMENT}  github:
+    connection: acme-github
+    repositories: [acme/webapp]
+    permissions:
+      contents: write
+`;
+
+const TOKEN = "ghs_0123456789abcdefghijklmnopqrstuvwxyz";
+
+function credentialsFake(mint: () => Promise<string> = async () => TOKEN) {
+  const minted: Parameters<ScriptStepCredentials["mintStepToken"]>[0][] = [];
+  const revoked: string[] = [];
+  const credentials: ScriptStepCredentials = {
+    mintStepToken: async (input) => {
+      minted.push(input);
+      return mint();
+    },
+    onExecutionTerminal: async (id) => {
+      revoked.push(id);
+    },
+  };
+  return { credentials, minted, revoked };
+}
+
+describe("a script step with a GitHub token", () => {
+  it.each([
+    { exit: 0, status: "succeeded" },
+    { exit: 1, status: "failed" },
+    { exit: undefined, status: "timed_out" },
+  ])("mints what the step asks for, and revokes it when the step $status", async (outcome) => {
+    const context = await fixture(PUSH_DOCUMENT);
+    const daemon = new FakeTerminalDaemon();
+    const clock = new FakeClock();
+    daemon.onCreate = () => daemon.ready();
+    daemon.onInput = () => {
+      const { exit } = outcome;
+      if (exit === undefined) return;
+      clock.at(clock.now() + 250, () => {
+        daemon.print(`token is ${TOKEN}`);
+        daemon.exit(exit);
+      });
+    };
+    const { credentials, minted, revoked } = credentialsFake();
+    const { handler, engine } = engineFor(context, {
+      scriptRunner: runnerFor(daemon, clock),
+      scriptCredentials: credentials,
+    });
+    await handler(context.trigger);
+
+    const run = await untilSettled(context, engine);
+
+    assert.equal(run.status, outcome.status);
+    const step = await onlyStep(context);
+    await waitFor(() => revoked.includes(step.id));
+    assert.equal(minted.length, 1);
+    assert.equal(minted[0]?.stepRunId, step.id);
+    assert.deepEqual(minted[0]?.github.repositories, ["acme/webapp"]);
+    assert.deepEqual(minted[0]?.github.permissions, { contents: "write" });
+    assert.equal(daemon.inputs.length, 1);
+    assert.equal(JSON.stringify(step).includes(TOKEN), false);
+    const timeline = await context.database.listWorkflowStepRunsForTriggerRun(run.id);
+    assert.equal(JSON.stringify([run, timeline, daemon.created]).includes(TOKEN), false);
+  });
+
+  it.each([
+    { credentials: credentialsFake(() => Promise.reject(new Error("no access"))).credentials },
+    { credentials: undefined },
+  ])("runs nothing when no token can be minted", async ({ credentials }) => {
+    const context = await fixture(PUSH_DOCUMENT);
+    const daemon = new FakeTerminalDaemon();
+    const { handler, engine } = engineFor(context, {
+      scriptRunner: runnerFor(daemon, new FakeClock()),
+      ...(credentials === undefined ? {} : { scriptCredentials: credentials }),
+    });
+    await handler(context.trigger);
+
+    const run = await untilSettled(context, engine);
+
+    assert.equal(run.status, "failed");
+    assert.match((await onlyStep(context)).failureReason ?? "", /^No GitHub token: /u);
+    assert.equal(daemon.created.length, 0);
+  });
+
+  it("revokes when a person stops the run", async () => {
+    const context = await fixture(PUSH_DOCUMENT, "user-1");
+    const daemon = new FakeTerminalDaemon();
+    daemon.onCreate = () => daemon.ready();
+    const { credentials, revoked } = credentialsFake();
+    const { handler, engine } = engineFor(context, {
+      scriptRunner: runnerFor(daemon, new FakeClock()),
+      scriptCredentials: credentials,
+    });
+    await handler(context.trigger);
+    const run = await onlyRun(context);
+    await waitFor(async () => {
+      await engine.processAvailable();
+      return daemon.inputs.length === 1;
+    });
+
+    const scope = { organizationId: run.organizationId, userId: "user-1", role: "member" } as const;
+    await engine.stopRun(scope, run.id);
+
+    const step = await onlyStep(context);
+    assert.equal(step.status, "canceled");
+    await waitFor(() => revoked.includes(step.id));
   });
 });

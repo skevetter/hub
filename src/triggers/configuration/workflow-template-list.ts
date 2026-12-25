@@ -47,7 +47,11 @@ const step = (...parts: string[]) => indent(parts.join("\n"), 4);
 const script = (text: string) => `script: |\n${indent(text, 2)}`;
 
 const install = (ref: string) => `- id: install
-${step(script(installScript(ref)), "max_runtime: 10m")}`;
+${step(githubToken("contents: read"), script(installScript(ref)), "max_runtime: 10m")}`;
+
+/** A push step. Its token is the only one in the run which can write. */
+const pushStep = (text: string) =>
+  step(githubToken("contents: write"), script(text), "max_runtime: 5m");
 
 const fixFailingCi: WorkflowTemplate = {
   id: "fix-failing-ci",
@@ -113,16 +117,13 @@ ${step(
   ),
 )}
   - id: push
-${step(
-  script(
-    pushScript(
-      `field() { node -p "JSON.parse(process.env.HUB_EVENT_JSON).github.workflow_run.$1"; }
+${pushStep(
+  pushScript(
+    `field() { node -p "JSON.parse(process.env.HUB_EVENT_JSON).github.workflow_run.$1"; }
 [ "$(field fork)" = false ] || refuse "the run came from a fork"
 from=$(field head_sha)
 fix="hub/ci-fix-$(field id)"`,
-    ),
   ),
-  "max_runtime: 5m",
 )}
 `,
 };
@@ -260,16 +261,13 @@ printf '%s' "$number"`),
   "max_runtime: 1m",
 )}
   - id: push
-${step(
-  script(
-    pushScript(
-      `number=$(node -p "JSON.parse(process.env.HUB_EVENT_JSON).github.item.number")
+${pushStep(
+  pushScript(
+    `number=$(node -p "JSON.parse(process.env.HUB_EVENT_JSON).github.item.number")
 case "$number" in *[!0-9]*|"") refuse "no issue number" ;; esac
 fix="hub/issue-$number"
 ${FROM_BASE_BRANCH}`,
-    ),
   ),
-  "max_runtime: 5m",
 )}
 ${indent(
   draftPullRequest(
@@ -473,13 +471,10 @@ ${step(
   ),
 )}
   - id: push
-${step(
-  script(
-    pushScript(`${TASK_BRANCH}\n${FROM_BASE_BRANCH}`, {
-      failWithoutCommit: "there is no new commit",
-    }),
-  ),
-  "max_runtime: 5m",
+${pushStep(
+  pushScript(`${TASK_BRANCH}\n${FROM_BASE_BRANCH}`, {
+    failWithoutCommit: "there is no new commit",
+  }),
 )}
   - id: ci
     wait:
@@ -516,16 +511,13 @@ ${step(
 )}
   - id: push-fix
   ${CI_FAILED}
-${step(
-  script(
-    pushScript(
-      `${TASK_BRANCH}
-git -C "$clean" fetch -q --no-tags "$remote" "$fix"
+${pushStep(
+  pushScript(
+    `${TASK_BRANCH}
+remote_git fetch -q --no-tags "$remote" "$fix"
 from=$(git -C "$clean" rev-parse FETCH_HEAD)`,
-      { failWithoutCommit: "CI is still failing, and the fix step made no commit" },
-    ),
+    { failWithoutCommit: "CI is still failing, and the fix step made no commit" },
   ),
-  "max_runtime: 5m",
 )}
 `,
 };
@@ -660,10 +652,7 @@ ${step(
   ),
 )}
   - id: push
-${step(
-  script(pushScript(`fix="hub/deps-$(date -u +%Y%m%d)"\n${FROM_BASE_BRANCH}`)),
-  "max_runtime: 5m",
-)}
+${pushStep(pushScript(`fix="hub/deps-$(date -u +%Y%m%d)"\n${FROM_BASE_BRANCH}`))}
 ${indent(
   draftPullRequest(
     "Update dependencies",

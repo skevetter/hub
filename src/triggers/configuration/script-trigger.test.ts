@@ -144,7 +144,6 @@ describe("script actions in a trigger document", () => {
     ["continuation", "  continuation:\n    mode: new\n", /no agent conversation/u],
     ["output", "  output:\n    schema:\n      type: object\n", /exit code/u],
     ["outputs", "  outputs:\n    slack.reply:\n      max: 1\n", /exit code/u],
-    ["github", "  github:\n    connection: acme-github\n", /Hub mints no token/u],
     ["env", "  env:\n    A: b\n", /HUB_EVENT_JSON/u],
     ["idle_timeout", "  idle_timeout: 5m\n", /max_runtime/u],
     ["startup_timeout", "  startup_timeout: 5m\n", /max_runtime/u],
@@ -194,6 +193,29 @@ describe("script actions in a trigger document", () => {
       ),
     );
     assert.equal(found?.path, "run.prompt");
+  });
+});
+
+const GITHUB = `  github:
+    connection: acme-github
+    repositories: [acme/webapp]
+    permissions:
+      contents: write
+`;
+
+describe("a script step's GitHub token", () => {
+  it("compiles onto the step with exactly the repositories and permissions written", () => {
+    const [event] = compileTriggerDocument(slack(GITHUB)).events;
+    const [step] = event?.steps ?? [];
+    assert.ok(step && isScriptStep(step));
+    assert.equal(step.github?.connection, "acme-github");
+    assert.deepEqual(step.github?.repositories, ["acme/webapp"]);
+    assert.deepEqual(step.github?.permissions, { contents: "write" });
+  });
+
+  it("asks for repositories when the event is not from GitHub", () => {
+    const [found] = issues(slack(GITHUB.replace("    repositories: [acme/webapp]\n", "")));
+    assert.match(found?.message ?? "", /repositories/u);
   });
 });
 

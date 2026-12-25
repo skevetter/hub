@@ -26,6 +26,7 @@ import {
   StepAgentFields,
   StepLimitFields,
   StepScriptFields,
+  StepGitHubFields,
   agentStepDescription,
   type StepAgentProps,
 } from "./step-fields.js";
@@ -184,6 +185,7 @@ export function StepBody(props: StepAgentProps & { hasDaemon: boolean }) {
     <>
       <StepActionField {...fields} />
       {action === "script" ? <StepScriptFields {...fields} /> : null}
+      {action === "script" ? <StepGitHubFields {...fields} /> : null}
       {action === "wait" ? <StepWaitFields {...fields} connections={fields.connections} /> : null}
       {action === "prompt" && hasDaemon ? <StepAgentFields {...fields} /> : null}
     </>

@@ -464,6 +464,7 @@ async function runTwoStepWorkflow<
         link.connected && daemonId === TEST_DAEMON_ID ? connection : undefined,
       executionAuthority: {
         materialize: async () => ({ env: {} }),
+        mintStepToken: () => Promise.reject(new Error("no script step runs here")),
         resolveSecrets: async () => [],
         canResume: async () => true,
         recover: async () => {},

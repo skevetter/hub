@@ -306,6 +306,7 @@ function scriptStep(step: TriggerScriptStep): AuthoredStep {
     environment: "target",
     max_runtime: step.max_runtime,
     script: step.script,
+    ...(step.github === undefined ? {} : { github: step.github }),
     ...(step.if === undefined ? {} : { if: step.if }),
     ...repeatOf(step),
     ...retryOf(step),

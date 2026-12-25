@@ -42,6 +42,76 @@ async function createExecutionAuthority(
 }
 
 describe("Hub execution authority", () => {
+  it("revokes at the next start a token whose step run is gone, leaving no lease", async () => {
+    const github = githubAuthorityFake();
+    const database = await executionDatabase([]);
+    const options = {
+      connectionsForProject: () => async () => "unused",
+      githubAuthority: github,
+      database,
+    };
+    const stepRunId = executionUuid("deleted-step-run");
+    const first = await createExecutionAuthority(options);
+    await first.mintStepToken({
+      stepRunId,
+      projectId: "project-1",
+      triggerContext: {},
+      github: {
+        connection: "github",
+        repositories: ["getpaseo/paseo"],
+        permissions: { contents: "write" },
+        durationMs: 60_000,
+      },
+    });
+    await first.stop();
+
+    const restarted = await createExecutionAuthority({
+      ...options,
+      isExecutionActive: async () => false,
+    });
+    await restarted.recover();
+
+    assert.deepEqual(github.revoked, ["scoped-token-1"]);
+    await restarted.stop();
+    const again = await createExecutionAuthority(options);
+    await again.recover();
+    // A lease still stored would be revoked once its owner is gone again.
+    await again.onExecutionTerminal(stepRunId);
+    assert.equal(github.revoked.length, 1);
+    await again.stop();
+  });
+
+  it("leases a script step's token under its step run and revokes it when the step ends", async () => {
+    const github = githubAuthorityFake();
+    const database = await executionDatabase([]);
+    const authority = await createExecutionAuthority({
+      connectionsForProject: () => async () => "unused",
+      githubAuthority: github,
+      database,
+    });
+    const stepRunId = executionUuid("script-step-run");
+
+    const token = await authority.mintStepToken({
+      stepRunId,
+      projectId: "project-1",
+      triggerContext: {},
+      github: {
+        connection: "github",
+        repositories: ["getpaseo/paseo"],
+        permissions: { contents: "write" },
+        durationMs: 60_000,
+      },
+    });
+
+    assert.equal(token, "scoped-token-1");
+    assert.deepEqual(github.inputs[0]?.repositories, ["getpaseo/paseo"]);
+    assert.deepEqual(github.inputs[0]?.permissions, { contents: "write" });
+    assert.deepEqual(github.revoked, []);
+    await authority.onExecutionTerminal(stepRunId);
+    assert.deepEqual(github.revoked, ["scoped-token-1"]);
+    await authority.stop();
+  });
+
   it("resumes scoped credentials only while their original lease is live", async () => {
     const options = {
       connectionsForProject: () => async () => "unused",
