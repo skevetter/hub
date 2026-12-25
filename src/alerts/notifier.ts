@@ -5,7 +5,8 @@ import {
 } from "../workflows/terminal-notification-retry.js";
 import { alertMessage } from "./message.js";
 import type { SendAlert } from "./send.js";
-import type { AlertDelivery, AlertStore } from "./store.js";
+import type { AlertDelivery, AlertStore, DueSummary } from "./store.js";
+import { nextSummaryAt } from "./summary.js";
 
 const INTERVAL_MS = 15_000;
 const LEASE_MS = 60_000;
@@ -14,6 +15,8 @@ const DAY_MS = 24 * 60 * 60_000;
 const PERMISSION_ALERT_MS = 30_000;
 /** Long enough that a daemon restart or a Hub deploy sends nothing. */
 export const DAEMON_OFFLINE_ALERT_MS = 5 * 60_000;
+/** A Hub which was down at the time still sends, unless it comes back later than this. */
+const SUMMARY_LATE_MS = 6 * 60 * 60_000;
 const RETENTION_MS = 30 * DAY_MS;
 const MAX_PER_CYCLE = 50;
 const MAX_ERROR_LENGTH = 300;
@@ -65,12 +68,32 @@ export class AlertNotifier {
       permissionBefore: ago(PERMISSION_ALERT_MS),
       offlineBefore: ago(DAEMON_OFFLINE_ALERT_MS),
     });
+    for (const due of await store.dueSummaries(now)) await this.queueSummary(due, now);
     for (let sent = 0; sent < MAX_PER_CYCLE && !this.stopped; sent += 1) {
       const delivery = await store.claim(this.now(), LEASE_MS);
       if (delivery === undefined) break;
       await this.deliver(delivery);
     }
     await store.prune(ago(RETENTION_MS));
+  }
+
+  private async queueSummary(due: DueSummary, now: Date): Promise<void> {
+    const { store } = this.options;
+    try {
+      const late = now.getTime() - due.dueAt.getTime() > SUMMARY_LATE_MS;
+      await store.claimSummary(
+        due,
+        nextSummaryAt(due.settings, now),
+        late ? undefined : await store.readSummary(due.organizationId, now),
+      );
+    } catch (error) {
+      // One organization's summary does not hold up the others, or the alerts behind them.
+      reportFailure(error, {
+        operation: "alerts.summary",
+        component: "alerts",
+        organizationId: due.organizationId,
+      });
+    }
   }
 
   private async deliver(delivery: AlertDelivery): Promise<void> {

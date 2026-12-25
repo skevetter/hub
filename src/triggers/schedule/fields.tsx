@@ -20,12 +20,8 @@ import {
   ruleFromDraft,
   type RecurrenceDraft,
 } from "./form.js";
+import { TIMEZONES } from "./timezones.js";
 
-const TIMEZONES = [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])].map((value) => ({
-  value,
-  label: value,
-  keywords: [value.replaceAll("_", " ")],
-}));
 const DAY_OPTIONS = WEEKDAYS.map((day, index) => {
   const value = DAY_CODES.at(index);
   if (value === undefined) throw new Error(`Missing day code for ${day}.`);

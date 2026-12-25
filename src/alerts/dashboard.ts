@@ -5,7 +5,9 @@ import { resolveRouteTenant } from "../projects/access.js";
 import { ProjectCommandError } from "../projects/command-error.js";
 import type { AlertDestination, TriggerAlertSetting } from "./destination.js";
 import { alertErrorMessage } from "./notifier.js";
+import { alertMessage } from "./message.js";
 import type { SendAlert } from "./send.js";
+import { nextSummaryAt, type SummarySettings } from "./summary.js";
 
 export interface AlertConnection {
   id: string;
@@ -16,6 +18,8 @@ export interface AlertConnection {
 export interface AlertSettingsView {
   destination: AlertDestination | null;
   connections: AlertConnection[];
+  /** Null until it has been saved once. */
+  summary: SummarySettings | null;
   lastFailure: { at: string; message: string } | null;
   /** Permission waits are read from the run timeline, which a Hub may not record. */
   permissionAlerts: boolean;
@@ -27,6 +31,7 @@ export class AlertDashboard {
       database: Database;
       auth: AuthServer;
       send: SendAlert;
+      baseUrl: string | undefined;
       permissionAlerts: boolean;
       now?: () => Date;
     },
@@ -35,14 +40,16 @@ export class AlertDashboard {
   async settings(request: Request, organizationSlug: string): Promise<AlertSettingsView> {
     const { organization } = await this.manage(request, organizationSlug);
     const { database } = this.options;
-    const [destination, connections, failure] = await Promise.all([
+    const [destination, connections, summary, failure] = await Promise.all([
       database.alerts.readDestination(organization.id),
       this.connections(organization.id),
+      database.alerts.readSummarySettings(organization.id),
       database.alerts.lastFailure(organization.id),
     ]);
     return {
       destination: destination ?? null,
       connections,
+      summary: summary ?? null,
       lastFailure:
         failure === undefined ? null : { at: failure.at.toISOString(), message: failure.message },
       permissionAlerts: this.options.permissionAlerts,
@@ -103,6 +110,48 @@ export class AlertDashboard {
         destination,
         subject: { kind: "test", organizationName: organization.name },
         message: { text: `Test alert from Paseo Hub (${organization.name})`, url: undefined },
+      });
+      return { sent: true };
+    } catch (error) {
+      return { sent: false, reason: alertErrorMessage(error) };
+    }
+  }
+
+  /** False when there is no destination to send it to. */
+  async saveSummary(
+    request: Request,
+    organizationSlug: string,
+    settings: SummarySettings,
+  ): Promise<boolean> {
+    const { organization } = await this.manage(request, organizationSlug);
+    return this.options.database.alerts.saveSummarySettings(
+      organization.id,
+      settings,
+      nextSummaryAt(settings, this.now()),
+    );
+  }
+
+  /** Sends the last 24 hours to the saved destination now, without moving the daily one. */
+  async sendSummary(
+    request: Request,
+    organizationSlug: string,
+  ): Promise<{ sent: true } | { sent: false; reason: string }> {
+    const { organization } = await this.manage(request, organizationSlug);
+    const { alerts } = this.options.database;
+    const destination = await alerts.readDestination(organization.id);
+    if (destination === undefined) return { sent: false, reason: "Turn alerts on first." };
+    const subject = {
+      kind: "daily_summary" as const,
+      organizationSlug: organization.slug,
+      organizationName: organization.name,
+      summary: await alerts.readSummary(organization.id, this.now()),
+    };
+    try {
+      await this.options.send({
+        organizationId: organization.id,
+        destination,
+        subject,
+        message: alertMessage(subject, this.options.baseUrl),
       });
       return { sent: true };
     } catch (error) {

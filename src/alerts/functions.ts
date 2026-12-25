@@ -10,6 +10,7 @@ import {
   type TriggerAlertSetting,
 } from "./destination.js";
 import type { AlertConnection, AlertSettingsView } from "./dashboard.js";
+import { summarySettingsSchema } from "./summary.js";
 
 const scopeSchema = z.object({ organizationSlug: z.string().trim().min(1).max(100) });
 const triggerScopeSchema = scopeSchema.extend({ triggerId: z.uuid() });
@@ -79,6 +80,40 @@ export const sendTestAlert = createServerFn({ method: "POST" })
         "alerts.test",
         data.organizationSlug,
         "Hub couldn't send the test alert.",
+      );
+    }
+  });
+
+export const saveSummarySettings = createServerFn({ method: "POST" })
+  .validator(scopeSchema.extend({ summary: summarySettingsSchema }))
+  .handler(async ({ data }): Promise<Result<null>> => {
+    try {
+      const dashboard = await alertDashboard();
+      const saved = await dashboard.saveSummary(getRequest(), data.organizationSlug, data.summary);
+      return saved ? respondOk(null) : respondError({ message: "Turn alerts on first." });
+    } catch (error) {
+      return failure(
+        error,
+        "alerts.summary.save",
+        data.organizationSlug,
+        "Hub couldn't save the daily summary.",
+      );
+    }
+  });
+
+export const sendSummaryNow = createServerFn({ method: "POST" })
+  .validator(scopeSchema)
+  .handler(async ({ data }): Promise<Result<null>> => {
+    try {
+      const dashboard = await alertDashboard();
+      const result = await dashboard.sendSummary(getRequest(), data.organizationSlug);
+      return result.sent ? respondOk(null) : respondError({ message: result.reason });
+    } catch (error) {
+      return failure(
+        error,
+        "alerts.summary.send",
+        data.organizationSlug,
+        "Hub couldn't send the summary.",
       );
     }
   });
