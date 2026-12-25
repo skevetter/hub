@@ -315,7 +315,8 @@ export class DaemonAgents implements AgentConnection, AgentHistory {
       }
       await this.request({
         type: "agent.timeline.set_subscription.request",
-        agentIds: [...this.listeners.keys()],
+        // An agent whose turn is still to report its cost stays subscribed.
+        agentIds: [...new Set([...this.listeners.keys(), ...this.usageListeners.keys()])],
       });
       // Subscribe before reading so a state change after the snapshot is still observed.
       // Fetch individually: the directory is paginated and later watches share its subscription.

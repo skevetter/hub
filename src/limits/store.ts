@@ -37,6 +37,8 @@ export interface LimitsStore {
   usage(trigger: LimitedTrigger, since: Date): Promise<LimitUsage>;
   /** What one run's agents have reported spending. */
   runCost(runId: string): Promise<number>;
+  /** When the last of the run's agents finished whose turn has not reported its end yet. */
+  unreportedSince(runId: string): Promise<Date | undefined>;
   openPause(key: PauseKey): Promise<TriggerPause | undefined>;
   /** Pauses the trigger when its streak calls for it. True only for the call that paused it. */
   pauseIfFailing(request: PauseRequest): Promise<boolean>;
@@ -95,6 +97,18 @@ export class LimitsRepository implements LimitsStore {
       [runId],
     );
     return rows[0]?.cost_usd ?? 0;
+  }
+
+  async unreportedSince(runId: string): Promise<Date | undefined> {
+    const { rows } = await this.runtime.query<{ completed_at: Date | null }>(
+      `select max(execution.completed_at) as completed_at
+       from workflow_step_runs step
+       join agent_executions execution on execution.id = step.agent_execution_id
+       where step.trigger_run_id = $1 and execution.daemon_agent_id is not null
+         and execution.usage->'meter'->>'turnEnded' is distinct from 'true'`,
+      [runId],
+    );
+    return rows[0]?.completed_at ?? undefined;
   }
 
   async openPause({ projectId, scope, revisionId }: PauseKey): Promise<TriggerPause | undefined> {
