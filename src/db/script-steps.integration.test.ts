@@ -282,6 +282,7 @@ describe("script step persistence", () => {
         assert.equal(step.outputExpired, false);
         assert.equal(step.payloadSummary, null);
         assert.deepEqual(Object.keys(step).sort(), [
+          "attempt",
           "completedAt",
           "completion",
           "failureReason",
