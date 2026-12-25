@@ -103,7 +103,7 @@ async function fixture() {
   const dispatch = (overrides: Partial<LaunchMachineIntent> = {}, executionId = execution.id) =>
     sessions.dispatch({
       executionId,
-      intent: { ...intent, ...overrides },
+      intent: { ...intent, projectId: seeded.projectId, ...overrides },
       connection,
       onEvent: () => {},
       createOptions: async () => {
@@ -198,11 +198,17 @@ test("dispatch restores archived agents, rejects incompatible settings and repor
   assert.ok(execution?.agentSessionId);
   const session = await f.database.findAgentSession(execution.agentSessionId);
   assert.ok(session && session.optionsReducedAt == null);
-  assert.deepEqual(Object.keys(session.creationOptions), ["provider", "cwd", "env", "mcpServers"]);
-  assert.deepEqual(Object.keys(session.creationOptions.mcpServers?.["hub"] ?? {}), [
+  // Sorted because jsonb does not keep the order the keys were written in.
+  assert.deepEqual(Object.keys(session.creationOptions).toSorted(), [
+    "cwd",
+    "env",
+    "mcpServers",
+    "provider",
+  ]);
+  assert.deepEqual(Object.keys(session.creationOptions.mcpServers?.["hub"] ?? {}).toSorted(), [
+    "headers",
     "type",
     "url",
-    "headers",
   ]);
   const lock = sessionLock(session);
   traceDatabase(f.database, f.events);
@@ -343,6 +349,8 @@ async function stopFixture(options: StopCase) {
 
 function configureStopStore(f: Awaited<ReturnType<typeof fixture>>, options: StopCase) {
   const store = f.database.stopInterrupts;
+  // PgDatabase builds a new store on every read, so pin this one for the stubs.
+  Object.defineProperty(f.database, "stopInterrupts", { value: store });
   store.coverage = async (...args) => {
     f.events.push(["coverage", ...args]);
     return options.coverage;
