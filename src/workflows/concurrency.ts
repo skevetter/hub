@@ -1,10 +1,15 @@
 import { MAX_CONCURRENCY_GROUP_LENGTH, type CompiledConcurrency } from "../config/concurrency.js";
 import type { AcceptedTriggerRunRecord, TriggerRunRecord } from "../db/types.js";
-import type { ConcurrencyStore } from "./concurrency-store.js";
+import type { ConcurrencySlot, ConcurrencyStore } from "./concurrency-store.js";
 import { renderExpressionTemplate, type ExpressionContext } from "./expression.js";
 
-/** A waiting run is looked at again after this long, whether or not anything woke it. */
+/** The next run in line is looked at again after this long, whether or not anything woke it. */
 export const CONCURRENCY_RETRY_MS = 5_000;
+/**
+ * A run further back cannot start before the one ahead of it, so it waits far longer: a deep queue
+ * looked at as often as its head would take the worker from every other run.
+ */
+export const CONCURRENCY_BEHIND_RETRY_MS = 60_000;
 /** Runs told to make way are given this long to finish doing so. */
 export const CONCURRENCY_SUPERSEDE_RETRY_MS = 1_000;
 
@@ -59,8 +64,11 @@ export class ConcurrencyGate {
       whenFull: concurrency.whenFull,
       now: now(),
     });
-    if (verdict.kind === "start") return verdict;
-    if (verdict.kind === "wait") return this.retryIn(CONCURRENCY_RETRY_MS);
+    if (verdict.kind === "start") {
+      await this.started(concurrency, { projectId: run.projectId, group });
+      return verdict;
+    }
+    if (verdict.kind === "wait") return this.waitFor(verdict);
     for (const runId of verdict.runIds) {
       if (await this.options.cancel(run, runId)) await store.markSuperseded(runId, run.id);
     }
@@ -70,10 +78,20 @@ export class ConcurrencyGate {
   /** Wakes the next run in line. The retry covers a slot freed without this being called. */
   async released(run: TriggerRunRecord): Promise<void> {
     if (run.outcome !== "accepted" || run.concurrencyGroup == null) return;
-    const next = await this.options.store.oldestWaiting({
-      projectId: run.projectId,
-      group: run.concurrencyGroup,
-    });
+    await this.wakeNext({ projectId: run.projectId, group: run.concurrencyGroup });
+  }
+
+  /** Another slot may be free, and the run behind the one just started is not looking often. */
+  private async started({ limit }: CompiledConcurrency, slot: ConcurrencySlot): Promise<void> {
+    if (limit > 1) await this.wakeNext(slot);
+  }
+
+  private waitFor({ behind }: { behind?: boolean }): ConcurrencyAdmission {
+    return this.retryIn(behind === true ? CONCURRENCY_BEHIND_RETRY_MS : CONCURRENCY_RETRY_MS);
+  }
+
+  private async wakeNext(slot: ConcurrencySlot): Promise<void> {
+    const next = await this.options.store.oldestWaiting(slot);
     if (next !== undefined) await this.options.wake(next);
   }
 
