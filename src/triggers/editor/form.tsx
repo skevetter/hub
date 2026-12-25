@@ -27,6 +27,7 @@ import {
 import { useDaemonProviderCatalog } from "../use-daemon-provider-catalog.js";
 import type { TriggerSnapshot } from "../functions.js";
 import { AccessCard, descriptionProp } from "./access-card.js";
+import { ConcurrencyFields } from "./concurrency-fields.js";
 import { EDITOR_STEPS, TriggerEventCard } from "./event-card.js";
 import { TriggerTargetCard, triggerFieldUpdate, triggerTextField } from "./target-card.js";
 
@@ -92,6 +93,7 @@ export function TriggerForm({
         {stepCards({ listed: showList, rows, step })}
       </Steps>
       <StepListFooter rows={rows} count={form.steps.length} />
+      <ConcurrencyFields {...fields} />
       <TriggerExecutionNote steps={form.steps} />
     </div>
   );
