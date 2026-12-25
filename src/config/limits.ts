@@ -59,6 +59,21 @@ export const CompiledLimitsSchema = z
 
 export type CompiledLimits = z.infer<typeof CompiledLimitsSchema>;
 
+const LimitedTriggersSchema = z.object({
+  triggers: z.array(z.object({ name: z.string(), limits: CompiledLimitsSchema.optional() })),
+});
+
+/**
+ * One trigger's limits, read from a stored configuration without reading the rest of it, so that a
+ * configuration with no limits needs nothing else of it to be readable.
+ */
+export function storedLimits(configuration: unknown, trigger: string): CompiledLimits | undefined {
+  const stored = LimitedTriggersSchema.safeParse(configuration);
+  return stored.success
+    ? stored.data.triggers.find((candidate) => candidate.name === trigger)?.limits
+    : undefined;
+}
+
 export function compiledLimits(
   authored: AuthoredLimits,
   { scope, runNames }: { scope: string; runNames: string[] },
