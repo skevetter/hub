@@ -16,10 +16,10 @@ This guide covers repository operations for maintainers. Product usage belongs i
    the comparison base's. A fix that leaves the baseline higher passes and is reported, and the
    unused allowance stays until the baseline is lowered. Lower the baseline in its own change, and move the paths of
    a rename or move, with `npm run lint:ratchet -- --update`, which never raises a count.
-2. On pull requests, UI paths also trigger five browser shards, Hub integration paths
+2. On pull requests, UI paths also trigger six browser shards, Hub integration paths
    trigger Hub E2E, and workflow paths trigger workflow and shell lint. The required check
    checks the results for the jobs that apply.
-3. [Nightly](.github/workflows/nightly.yml) runs all five browser shards and Hub E2E
+3. [Nightly](.github/workflows/nightly.yml) runs all six browser shards and Hub E2E
    regardless of changed paths. It skips static checks, Docker smoke, unit shards, and
    workflow lint.
 
@@ -62,8 +62,11 @@ the TypeScript 6 JavaScript API.
 
 ## Publish a release
 
-[Main](.github/workflows/main.yml) checks the pushed commit and packs that exact commit in a
-scratch checkout. The version comes from Conventional Commits. The checkout's version stays
+[Main checks](.github/workflows/main-check.yml) runs CI on every pushed commit, outside the
+release lock, so the checks of one merge run while the previous release packs and deploys.
+[Main](.github/workflows/main.yml) waits for that run's required check, then packs that exact
+commit in a scratch checkout. If the check failed on a flake, re-run the failed jobs of the Main
+checks run first, then the failed job of the Main run. The version comes from Conventional Commits. The checkout's version stays
 unchanged. The package job extracts the tarball, runs `npm ci --omit=dev --legacy-peer-deps`,
 and checks the production tree against the bundled shrinkwrap before
 it can be published. The build branch produces a workflow artifact. Only `main` creates a tag and
