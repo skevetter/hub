@@ -3,6 +3,10 @@ import { describe, it } from "vitest";
 import { compileTriggerDocument } from "../triggers/configuration/index.js";
 import { createDurableWorkflowHandler, type DurableWorkflowEngine } from "./engine.js";
 import type { OutboundRequest, SendRequest } from "./http-request.js";
+import { activityRunDetailView } from "../projects/activity-run-view.js";
+import { createRunReads } from "../public-operations/runs.js";
+import type { PublicAuthorization } from "../public-operations/types.js";
+import { describePasses } from "../triggers/run-passes.js";
 import { fixture, run, stepsDocument, stepsOf } from "./test-utils/wait-fixture.js";
 
 const HOUR = 3_600_000;
@@ -124,6 +128,35 @@ describe("repeat in the durable workflow engine", () => {
 
     assert.deepEqual(await ended(held), ["succeeded", null]);
     assert.deepEqual(paths(held), ["check", "fix", "check", "fix", "report"]);
+  });
+
+  it("reports the current pass, and the earlier ones when asked for history", async () => {
+    const held = await harness(loop({ max: 2 }), ["red"]);
+    const { id, organizationId } = await run(held.context);
+    const reads = createRunReads(held.context.database);
+    const access: PublicAuthorization = {
+      organizationId,
+      credentialId: "credential",
+      scopes: ["runs:read"],
+      kind: "apiKey",
+    };
+
+    const current = await reads.read(access, id);
+    const everything = await reads.read(access, id, { history: true });
+
+    assert.ok(current.status === "found" && everything.status === "found");
+    const listed = (read: typeof current) =>
+      read.run.steps.map((step) => `${step.id} ${String(step.iteration)}`);
+    assert.deepEqual(listed(current), ["check 2", "fix 2", "report 1"]);
+    assert.deepEqual(listed(everything), ["check 1", "fix 1", "check 2", "fix 2", "report 1"]);
+
+    const activity = await held.context.database.findOrganizationActivityRun(organizationId, id);
+    assert.ok(activity);
+    const detail = activityRunDetailView(activity, []);
+    const passes = await describePasses(held.context.database, activity, detail);
+    assert.deepEqual(passes.repeats, [{ from: 0, to: 1, max: 2 }]);
+    assert.equal(detail.run.failureReason, "Still failing after 2 passes");
+    assert.equal(detail.earlierSteps?.length, 2);
   });
 
   it("repeats a single step when from is itself", async () => {

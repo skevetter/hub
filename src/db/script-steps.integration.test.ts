@@ -287,6 +287,7 @@ describe("script step persistence", () => {
           "failureReason",
           "id",
           "isAgent",
+          "iteration",
           "ordinal",
           "output",
           "outputExpired",

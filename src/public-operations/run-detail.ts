@@ -8,6 +8,7 @@ type ExecutionResult = Pick<AgentExecutionRecord, "result">;
 export function explainedRunDetail(
   detail: ActivityRunDetail,
   executions: readonly (ExecutionResult | undefined)[],
+  { history = false }: { history?: boolean } = {},
 ) {
   const expiredAt = detail.run.payloadExpiredAt ?? null;
   const notes: string[] = [];
@@ -15,16 +16,19 @@ export function explainedRunDetail(
     if (reason !== undefined) notes.push(`${field}: ${reason}`);
   };
   note("prompt", emptyPromptReason(detail.run, expiredAt));
-  const steps = detail.steps.map((step, index) => {
+  const stepView = (step: Step, index: number) => {
     const reply = agentReply(step, executions[index]);
     const usage = step.usage ?? null;
-    note(`steps.${step.stepId}.agentReply`, emptyReplyReason(step, reply, expiredAt));
-    note(`steps.${step.stepId}.usage`, emptyUsageReason(step));
+    const pass = index < detail.steps.length ? "" : `[pass ${step.iteration}]`;
+    const field = `steps.${step.stepId}${pass}`;
+    note(`${field}.agentReply`, emptyReplyReason(step, reply, expiredAt));
+    note(`${field}.usage`, emptyUsageReason(step));
     if (step.outputExpired === true)
-      note(`steps.${step.stepId}.output`, `removed by retention at ${expiredAt}`);
+      note(`${field}.output`, `removed by retention at ${expiredAt}`);
     return {
       id: step.stepId,
       ordinal: step.ordinal,
+      iteration: step.iteration ?? 1,
       status: step.status,
       startedAt: step.startedAt,
       completedAt: step.completedAt,
@@ -34,8 +38,14 @@ export function explainedRunDetail(
       agentReply: reply,
       usage,
     };
-  });
-  const costs = steps.flatMap((step) => step.usage?.costUsd ?? []);
+  };
+  const earlier = detail.earlierSteps ?? [];
+  const steps = [
+    ...(history ? earlier.map((step, index) => stepView(step, detail.steps.length + index)) : []),
+    ...detail.steps.map(stepView),
+  ];
+  // Every pass was paid for, whether or not it is listed.
+  const costs = [...detail.steps, ...earlier].flatMap((step) => step.usage?.costUsd ?? []);
   const costUsd = costs.length === 0 ? null : costs.reduce((total, cost) => total + cost, 0);
   if (costUsd === null) note("costUsd", "no agent step of this run reported a cost");
   return { steps, costUsd, notes };

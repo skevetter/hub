@@ -517,7 +517,7 @@ async function executeAuthorized(
   if (definition.querySchema !== undefined) {
     const parsed = readQuery(request, definition.querySchema);
     if (!parsed.success) return invalidQuery(requestId, parsed.issues);
-    input = parsed.data;
+    input = withPathFields(definition, input, parsed.data);
   }
   if (definition.requestSchema !== undefined) {
     const parsedBody = await readJson(

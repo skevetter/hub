@@ -62,7 +62,7 @@ import { TimedOutReportRepository } from "../daemons/report-store.js";
 import { AgentUsageRepository } from "../usage/store.js";
 import { queuedFlag, TRIGGER_CANCEL_REASONS } from "../triggers/run-queue.js";
 import { ConcurrencyRepository } from "../workflows/concurrency-store.js";
-import { RepeatRepository } from "../workflows/repeat-store.js";
+import { RepeatRepository, type RepeatStore } from "../workflows/repeat-store.js";
 import { toWorkflowStepRunRecord, type WorkflowStepRunRow } from "./workflow-step-row.js";
 import { LimitsRepository } from "../limits/store.js";
 import {
@@ -550,6 +550,15 @@ export function createDatabase(
   return new PgDatabase(runtime, locks, unsupportedLinearReceiptsPerHour);
 }
 
+/** The rows of a repeated run which are no longer its current ones. */
+async function earlierPasses(repeats: RepeatStore, current: WorkflowStepRunRecord[]) {
+  const [first] = current;
+  if (first === undefined || !current.some((step) => step.iteration > 1)) return [];
+  const ids = new Set(current.map((step) => step.id));
+  const history = await repeats.history(first.triggerRunId);
+  return history.filter((step) => !ids.has(step.id));
+}
+
 class PgDatabase implements Database {
   readonly runReplies: Database["runReplies"];
   get stopInterrupts() {
@@ -759,7 +768,7 @@ class PgDatabase implements Database {
     return (
       await query<{ triggerRunId: string; organizationId: string; stepId: string }>(
         this.pool,
-        `select run.id as "triggerRunId", run.organization_id as "organizationId", step.step_id as "stepId"
+        `select run.id as "triggerRunId", run.organization_id as "organizationId", case when step.iteration > 1 then step.step_id || '~' || step.iteration else step.step_id end as "stepId"
        from agent_executions execution join workflow_step_runs step on step.id = execution.workflow_step_run_id
        join trigger_runs run on run.id = step.trigger_run_id where execution.id = $1`,
         [executionId],
@@ -2909,6 +2918,16 @@ class PgDatabase implements Database {
     const current = await this.findTriggerRunById(row.id);
     const steps = await this.listWorkflowStepRunsForTriggerRun(row.id);
     const hidden = current?.payloadExpiredAt != null;
+    const earlier = await earlierPasses(this.repeats, steps);
+    const shown = (rows: WorkflowStepRunRecord[]) =>
+      hidden
+        ? rows.map((step) => ({
+            ...step,
+            output: null,
+            failureReason: step.payloadSummary?.failureCode ?? null,
+            dispatchIntent: null,
+          }))
+        : rows;
     return {
       run: current ?? toTriggerRunRecord(row),
       receipt: toProviderEventReceiptRecord({
@@ -2919,14 +2938,8 @@ class PgDatabase implements Database {
         manual_replay_binding: null,
         ...(hidden ? { payload: null, accepted_routes: null } : {}),
       }),
-      steps: hidden
-        ? steps.map((step) => ({
-            ...step,
-            output: null,
-            failureReason: step.payloadSummary?.failureCode ?? null,
-            dispatchIntent: null,
-          }))
-        : steps,
+      steps: shown(steps),
+      ...(earlier.length === 0 ? {} : { earlierPasses: shown(earlier) }),
     };
   }
 

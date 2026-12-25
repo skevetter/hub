@@ -1,5 +1,6 @@
 import type { RunConcurrencyNote } from "./run-queue.js";
 import { z } from "zod";
+import type { RepeatRange } from "../config/repeat.js";
 import { TIMELINE_KINDS } from "../run-timeline/store.js";
 import type { ActivityRunDetail } from "../projects/activity-run-view.js";
 import type { RunDaemonWait } from "./run-daemon-wait.js";
@@ -17,6 +18,8 @@ export interface RunDaemonChoice {
 export interface RunDetailSnapshot extends Omit<ActivityRunDetail, "steps"> {
   steps: (ActivityRunDetail["steps"][number] & { timelineStepId: string })[];
   timeline: RunEventPage;
+  /** The ranges a repeated run goes over, once it has gone over one again. */
+  repeats?: RepeatRange[];
   canStop?: boolean;
   /** The reader may answer this run's approvals. */
   canDecide?: boolean;

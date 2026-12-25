@@ -8,7 +8,7 @@ import type {
   TimelineRunScope,
   TimelineScrubber,
 } from "./capture-types.js";
-import { timelineDedupeKey } from "./data.js";
+import { timelineDedupeKey, passStepId } from "./data.js";
 import { projectTimelineEvent } from "./project.js";
 import { RunTimelineQueue } from "./queue.js";
 import { isRunTimelineExpired, retentionCutoff } from "./retention.js";
@@ -225,7 +225,7 @@ export class RunTimeline implements TimelineQueue {
           ? undefined
           : await this.database.findAgentExecutionById(step.agentExecutionId);
       const agent = step.dispatchIntent?.agent ?? execution?.launchIntent?.agent;
-      await this.append(scope, stepId, step.startedAt, {
+      await this.append(scope, passStepId(stepId, step.iteration), step.startedAt, {
         kind: "step_started",
         type: step.agentExecutionId === null ? "script" : "agent",
         ...stepAgentSummary(agent),

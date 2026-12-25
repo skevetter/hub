@@ -236,7 +236,11 @@ export type ResumeTriggerResult =
 
 export interface PublicOperations {
   listRuns?(authorization: PublicAuthorization, query: ListRunsQuery): Promise<ListRunsResult>;
-  getRun?(authorization: PublicAuthorization, runId: string): Promise<ReadRunResult>;
+  getRun?(
+    authorization: PublicAuthorization,
+    runId: string,
+    options?: { history?: boolean },
+  ): Promise<ReadRunResult>;
   bulkTriggers?(
     authorization: PublicAuthorization,
     input: BulkTriggersInput,

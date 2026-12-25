@@ -216,7 +216,10 @@ for (const definition of publicOperationManifest) {
       },
     };
   } else if (definition.querySchema !== undefined) {
-    request = { query: definition.querySchema };
+    request = {
+      query: definition.querySchema,
+      ...(definition.pathSchema === undefined ? {} : { params: definition.pathSchema }),
+    };
   } else if (definition.pathSchema !== undefined) {
     request = {
       params: definition.pathSchema,

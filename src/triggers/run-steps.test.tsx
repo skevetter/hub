@@ -242,3 +242,32 @@ describe("activity run detail", () => {
     assert.match(markup, /partial/u);
   });
 });
+
+describe("a repeated run", () => {
+  const pass = (iteration: number, id: string): RunDetail["steps"][number] => ({
+    ...step,
+    id,
+    iteration,
+    status: "succeeded",
+    failureReason: null,
+  });
+
+  const looped = () => ({
+    ...detailWithTimeline({ ...detail, steps: [pass(2, "second")] }),
+    earlierSteps: [pass(1, "first")],
+    repeats: [{ from: 0, to: 0, max: 3 }],
+  });
+
+  it("says which pass is shown and keeps the earlier ones", () => {
+    const data = looped();
+
+    const markup = renderToStaticMarkup(<RunDetailView detail={data} />);
+
+    assert.match(markup, /Pass 2 of 3/u);
+    assert.match(markup, /Pass 1/u);
+  });
+
+  it("says nothing about passes for a run which went through once", () => {
+    assert.doesNotMatch(render({ ...detail, steps: [pass(1, "only")] }), /Pass \d/u);
+  });
+});

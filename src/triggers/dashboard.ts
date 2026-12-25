@@ -59,7 +59,8 @@ import { summarizeRecentRuns, type RecentRuns } from "./recent-runs.js";
 import { summarizeTrigger } from "../projects/activity-summary.js";
 import { activityRunDetailView, readActivityExecutions } from "../projects/activity-run-view.js";
 import { isRunTimelineExpired, retentionCutoff } from "../run-timeline/retention.js";
-import { timelineStepId } from "../run-timeline/data.js";
+import { passStepId, timelineStepId } from "../run-timeline/data.js";
+import { describePasses } from "./run-passes.js";
 import type { RunTimelineReconciler } from "../run-timeline/reconcile.js";
 import type { RunProgressSettings } from "../run-progress/settings.js";
 import type { RunDetailSnapshot, RunEventPage } from "./run-events.js";
@@ -637,10 +638,14 @@ export class TriggerDashboard {
         return this.runDetailForProject({ organizationId, projectId, runId }, forMember);
     }
     const detail = activityRunDetailView(activity, executions, { forMember });
+    const passes = await describePasses(this.database, activity, detail);
     return {
       ...detail,
+      ...passes,
       steps: detail.steps.map((step) =>
-        Object.assign(step, { timelineStepId: timelineStepId(step.stepId) }),
+        Object.assign(step, {
+          timelineStepId: timelineStepId(passStepId(step.stepId, step.iteration ?? 1)),
+        }),
       ),
       timeline,
       progressMessagesEnabled: this.progressMessagesEnabled,

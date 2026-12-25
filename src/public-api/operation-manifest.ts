@@ -52,6 +52,7 @@ import {
   ResumedTriggerSchema,
   TriggerNamePathSchema,
   StoppedRunSchema,
+  GetRunQuerySchema,
   ListRunsQuerySchema,
   RunListSchema,
   RunDetailSchema,
@@ -89,7 +90,10 @@ export interface PublicOperationDefinition {
   path: string;
   scope: OperationScope;
   pathSchema?: typeof RunStopPathSchema | typeof RunStepPathSchema | typeof TriggerNamePathSchema;
-  querySchema?: typeof ListRunsQuerySchema | typeof ListTriggersQuerySchema;
+  querySchema?:
+    | typeof GetRunQuerySchema
+    | typeof ListRunsQuerySchema
+    | typeof ListTriggersQuerySchema;
   requestSchema?:
     | typeof InstallConfigurationRequestSchema
     | typeof DispatchManualRunRequestSchema
@@ -680,6 +684,7 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
     method: "get",
     path: "/api/v1/runs/{id}",
     pathSchema: RunStopPathSchema,
+    querySchema: GetRunQuerySchema,
     scope: "runs:read",
     successSchema: RunDetailSchema,
     successStatus: 200,
@@ -697,9 +702,13 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
       500: "The operation failed unexpectedly.",
       503: "Hub authentication or storage is unavailable.",
     },
-    invoke: (operations, authorization, input) =>
-      operations.getRun?.(authorization, RunStopPathSchema.parse(input).id) ??
-      Promise.resolve({ status: "infrastructure_unavailable" }),
+    invoke: (operations, authorization, input) => {
+      const { id, history } = RunStopPathSchema.extend(GetRunQuerySchema.shape).parse(input);
+      return (
+        operations.getRun?.(authorization, id, { history: history === "true" }) ??
+        Promise.resolve({ status: "infrastructure_unavailable" })
+      );
+    },
   },
   {
     id: "issueEnrollmentToken",

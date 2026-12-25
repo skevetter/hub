@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
+import { rangeAt, type RepeatRange } from "../config/repeat.js";
 import { CodeBlock } from "../components/app/copy-field.js";
 import { PHONE_LINK } from "../components/app/phone-link.js";
 import { cn } from "../lib/utils.js";
@@ -32,61 +33,149 @@ const STEP_COLUMNS = [
   { header: "Failure reason", fill: true },
 ];
 const EMPTY_STEPS = { title: "No steps" };
+const NO_STEPS: RunDetail["steps"] = [];
+const NO_RANGES: readonly RepeatRange[] = [];
+const NO_EVENTS_BY_STEP: ReadonlyMap<string, RunEvent> = new Map();
+
+type Step = RunDetail["steps"][number];
 
 export function RunSteps({
-  steps,
+  detail,
   events,
   terminal,
 }: {
-  steps: RunDetail["steps"];
+  /** The steps, and for a repeated run the finished passes and the ranges. */
+  detail: Pick<RunDetail, "steps" | "earlierSteps"> & { repeats?: readonly RepeatRange[] };
   events: readonly RunEvent[];
   terminal: boolean;
 }) {
+  const { steps, earlierSteps = NO_STEPS, repeats = NO_RANGES } = detail;
   const live = new Map<string, RunEvent>();
   for (const event of events)
     if (event.kind === "step_started" || event.kind === "step_finished")
       live.set(event.stepId, event);
   // With one agent the run's own summary already says what it used.
-  const showUsage = steps.filter((step) => step.isAgent).length > 1;
+  const showUsage = [...earlierSteps, ...steps].filter((step) => step.isAgent).length > 1;
   return (
     <Section title="Steps">
-      <DataTable
+      <StepTable
         label="Run steps"
-        columns={STEP_COLUMNS}
-        isEmpty={steps.length === 0}
-        empty={EMPTY_STEPS}
-      >
-        {steps.map((step) => {
-          const id =
-            "timelineStepId" in step && typeof step.timelineStepId === "string"
-              ? step.timelineStepId
-              : step.stepId;
-          const event = live.get(id);
-          const { status, started, completed } = stepState(step, event, terminal);
-          return (
-            <DataRow key={step.id}>
-              <DataCell>
-                <StateBlock state={stepBlock(step, status)} />
-              </DataCell>
-              <DataCell>
-                <StepName step={step} showUsage={showUsage} />
-              </DataCell>
-              <DataCell muted>{time(started)}</DataCell>
-              <DataCell muted>{time(completed)}</DataCell>
-              <DataCell>
-                <StepOutput step={step} status={status} />
-                {event?.kind === "step_finished" &&
-                typeof event.data["exitCode"] === "number" &&
-                !isScriptStepOutput(step.output) ? (
-                  <span>Exit code {event.data["exitCode"]}</span>
-                ) : null}
-              </DataCell>
-              <DataCell muted>{step.failureReason ?? "-"}</DataCell>
-            </DataRow>
-          );
-        })}
-      </DataTable>
+        steps={steps}
+        live={live}
+        terminal={terminal}
+        showUsage={showUsage}
+        passNotes={passNotes(steps, earlierSteps, repeats)}
+      />
+      {earlierPasses(earlierSteps, repeats).map((pass) => (
+        <EarlierPass key={pass.key} title={pass.title} id={pass.key}>
+          <StepTable
+            label={pass.title}
+            steps={pass.steps}
+            live={NO_EVENTS_BY_STEP}
+            terminal
+            showUsage={showUsage}
+          />
+        </EarlierPass>
+      ))}
     </Section>
+  );
+}
+
+function EarlierPass({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Disclosure id={id} open={open} onOpenChange={setOpen} title={title}>
+      {children}
+    </Disclosure>
+  );
+}
+
+/** "Pass 2 of 3" by step row, for the steps of a range which has run more than once. */
+function passNotes(
+  steps: RunDetail["steps"],
+  earlier: RunDetail["steps"],
+  repeats: readonly RepeatRange[],
+) {
+  const notes = new Map<string, string>();
+  for (const step of steps) {
+    const range = rangeAt(repeats, step.ordinal);
+    if (range === undefined || !earlier.some((row) => row.ordinal === step.ordinal)) continue;
+    notes.set(step.id, `Pass ${step.iteration ?? 1} of ${range.max}`);
+  }
+  return notes;
+}
+
+/** The finished passes, one group for each pass of each range. */
+function earlierPasses(earlier: RunDetail["steps"], repeats: readonly RepeatRange[]) {
+  const groups = new Map<string, { key: string; title: string; steps: RunDetail["steps"] }>();
+  for (const step of earlier) {
+    const range = rangeAt(repeats, step.ordinal);
+    const iteration = step.iteration ?? 1;
+    const key = `pass-${range?.from ?? 0}-${iteration}`;
+    let group = groups.get(key);
+    if (group === undefined) {
+      // With one range the number says it all; with several, name where each one starts.
+      const where = repeats.length > 1 ? `, from step ${(range?.from ?? 0) + 1}` : "";
+      group = { key, title: `Pass ${iteration}${where}`, steps: [] };
+      groups.set(key, group);
+    }
+    group.steps.push(step);
+  }
+  return [...groups.values()];
+}
+
+function StepTable({
+  label,
+  steps,
+  live,
+  terminal,
+  showUsage,
+  passNotes: notes,
+}: {
+  label: string;
+  steps: RunDetail["steps"];
+  live: ReadonlyMap<string, RunEvent>;
+  terminal: boolean;
+  showUsage: boolean;
+  passNotes?: ReadonlyMap<string, string>;
+}) {
+  return (
+    <DataTable
+      label={label}
+      columns={STEP_COLUMNS}
+      isEmpty={steps.length === 0}
+      empty={EMPTY_STEPS}
+    >
+      {steps.map((step) => {
+        const id =
+          "timelineStepId" in step && typeof step.timelineStepId === "string"
+            ? step.timelineStepId
+            : step.stepId;
+        const event = live.get(id);
+        const { status, started, completed } = stepState(step, event, terminal);
+        return (
+          <DataRow key={step.id}>
+            <DataCell>
+              <StateBlock state={stepBlock(step, status)} />
+            </DataCell>
+            <DataCell>
+              <StepName step={step} showUsage={showUsage} pass={notes?.get(step.id)} />
+            </DataCell>
+            <DataCell muted>{time(started)}</DataCell>
+            <DataCell muted>{time(completed)}</DataCell>
+            <DataCell>
+              <StepOutput step={step} status={status} />
+              {event?.kind === "step_finished" &&
+              typeof event.data["exitCode"] === "number" &&
+              !isScriptStepOutput(step.output) ? (
+                <span>Exit code {event.data["exitCode"]}</span>
+              ) : null}
+            </DataCell>
+            <DataCell muted>{step.failureReason ?? "-"}</DataCell>
+          </DataRow>
+        );
+      })}
+    </DataTable>
   );
 }
 
@@ -166,10 +255,21 @@ function answeredOutput(step: RunDetail["steps"][number]) {
   );
 }
 
-function StepName({ step, showUsage }: { step: RunDetail["steps"][number]; showUsage: boolean }) {
+function StepName({
+  step,
+  showUsage,
+  pass,
+}: {
+  step: Step;
+  showUsage: boolean;
+  pass: string | undefined;
+}) {
   return (
     <>
       {step.ordinal + 1}. {step.stepId}
+      {pass === undefined ? null : (
+        <span className="block text-xs text-muted-foreground">{pass}</span>
+      )}
       {step.openPath === undefined ? null : (
         <a className={OPEN_LINK} href={step.openPath}>
           Open in Paseo
