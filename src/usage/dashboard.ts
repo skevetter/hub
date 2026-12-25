@@ -77,7 +77,6 @@ export class UsageDashboard {
         canInviteMembers: record.effective.canInviteMembers,
         executionsMonthly: { used: executions.used, limit: executions.limit },
       },
-      triggers,
       history: history.map((change) => ({
         id: change.id,
         source: change.source,
@@ -85,6 +84,7 @@ export class UsageDashboard {
         actorName: change.actorName,
         createdAt: change.createdAt.toISOString(),
       })),
+      triggers,
     };
   }
 }
