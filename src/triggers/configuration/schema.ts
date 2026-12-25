@@ -1,3 +1,4 @@
+import { AuthoredRepeatSchema } from "../../config/repeat.js";
 import { REVIEW_STATES } from "../github/review-states.js";
 import { WORKFLOW_CONCLUSIONS } from "../github/workflow-conclusions.js";
 import { RecurrenceSchema } from "../schedule/recurrence.js";
@@ -195,6 +196,8 @@ const StepIdentitySchema = {
   id: z.string().regex(IDENTIFIER),
   /** Skips the step when it evaluates to false. May read `steps.<id>.outputs` of earlier steps. */
   if: z.string().min(1).optional(),
+  /** On the last step of a range: runs the range again while the condition holds. */
+  repeat: AuthoredRepeatSchema.optional(),
 };
 
 /** Continuation is opt-in per step: a step without one starts a new agent. */
