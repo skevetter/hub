@@ -167,7 +167,9 @@ async function showAt(page: Page, width: number, table: Locator) {
 }
 
 function rowCells(table: Locator, name: string): Locator {
-  return table.getByRole("row").filter({ hasText: name }).getByRole("cell");
+  // The selection box leads each row and is not one of the record's values.
+  const cells = table.getByRole("row").filter({ hasText: name }).getByRole("cell");
+  return cells.filter({ hasNot: table.page().getByRole("checkbox") });
 }
 
 /** The cell, and every truncating line in it or only the one reading `text`, shows all its text. */

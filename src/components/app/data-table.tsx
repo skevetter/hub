@@ -117,6 +117,9 @@ function placeholderWidth(columns: readonly DataColumn[], index: number): string
   return column?.fill === true ? "w-48" : "w-16";
 }
 
+/** The box's column takes its width out of the gutters, so no value loses any to it. */
+const SELECTABLE_GUTTERS = "sm:[&_td:not(:first-child)]:px-3 sm:[&_th:not(:first-child)]:px-3";
+
 /** The bordered card and quiet header row both the table and its skeleton are drawn in. */
 function TableShell({
   label,
@@ -135,11 +138,15 @@ function TableShell({
     // and figuring out which cells hold digits is not a decision a caller should be making one
     // screen at a time. Proportional digits cost nothing on prose and misalign every column.
     <div className="min-w-0 overflow-hidden rounded-sm border bg-card">
-      <Table aria-label={label} className="tabular-nums max-sm:block" role="table">
+      <Table
+        aria-label={label}
+        className={cn("tabular-nums max-sm:block", selectable && SELECTABLE_GUTTERS)}
+        role="table"
+      >
         <TableHeader role="rowgroup" className="max-sm:sr-only">
           <TableRow role="row">
             {selectable ? (
-              <TableHead role="columnheader" className="w-px">
+              <TableHead role="columnheader" className="w-px pr-0 pl-3">
                 <span className="sr-only">Selected</span>
               </TableHead>
             ) : null}
@@ -214,7 +221,11 @@ export function DataRow({
   const box =
     selection === undefined ? null : (
       // A click on the box, or beside it, never opens the row.
-      <TableCell role="cell" className="max-sm:h-auto max-sm:px-0" onClick={stopRowSelect}>
+      <TableCell
+        role="cell"
+        className="w-px pr-0 pl-3 max-sm:h-auto max-sm:px-0"
+        onClick={stopRowSelect}
+      >
         <SelectionBox {...selection} />
       </TableCell>
     );
