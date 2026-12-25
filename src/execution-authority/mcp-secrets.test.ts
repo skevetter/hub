@@ -51,7 +51,13 @@ async function fixture() {
       executionId: EXECUTION,
       projectId: project.id,
       triggerContext: {},
-      secrets: [{ template: TEMPLATE, host, path: "mcp_servers.a.headers.Authorization" }],
+      secrets: [
+        {
+          template: TEMPLATE,
+          url: new URL(`https://${host}/mcp`),
+          path: "mcp_servers.a.headers.Authorization",
+        },
+      ],
     });
   return { database, authority, revoke, resolve };
 }

@@ -21,6 +21,7 @@ const PAGE_KEYWORDS: Readonly<Record<string, string[]>> = {
   "sessions/profiles": ["session profile", "agent profile"],
   "settings/team": ["members", "invite", "people", "roles"],
   "settings/alerts": ["notifications", "webhook", "slack", "discord", "failed runs"],
+  "settings/keys": ["stored key", "secret", "credential", "header", "mcp"],
   "settings/api-keys": ["api key", "token", "secret", "credential", "webhook"],
   "settings/usage": ["quota", "limits", "execution"],
   "settings/profile": ["account", "name", "me"],

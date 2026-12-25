@@ -26,6 +26,8 @@ export interface RequestCredentials {
     value: string,
     target: RequestTarget,
   ) => Promise<RequestToken>;
+  /** A stored key, refusing by throwing any host it was not saved for. */
+  key: (projectId: string, name: string, url: URL) => Promise<string>;
 }
 
 export interface ResolvedHeaders {
@@ -36,7 +38,7 @@ export interface ResolvedHeaders {
   release: () => Promise<void>;
 }
 
-/** Fills the connection references in the headers for one request. */
+/** Fills the connection and stored key references in the headers for one request. */
 export async function resolveRequestHeaders(input: {
   credentials: RequestCredentials | undefined;
   projectId: string;
@@ -63,10 +65,16 @@ export async function resolveRequestHeaders(input: {
     }
     return result;
   };
+  const storedKey = async (name: string) => {
+    if (credentials === undefined) throw new Error("this Hub cannot read stored keys");
+    const value = await credentials.key(projectId, name, input.target.url);
+    secrets.push(value);
+    return value;
+  };
   try {
     const headers: Record<string, string> = {};
     for (const [name, template] of Object.entries(input.headers)) {
-      if (parseConnectionTemplate(template).length === 0) {
+      if (parseConnectionTemplate(template, "environment", { keys: true }).length === 0) {
         headers[name] = template;
         continue;
       }
@@ -79,7 +87,7 @@ export async function resolveRequestHeaders(input: {
           return (await pending).token;
         },
         {},
-        `request header ${name}`,
+        { path: `request header ${name}`, storedKey },
       );
     }
     return { headers, jsonBody, secrets, release };

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { validateConnectionTemplate } from "./connection-template.js";
 import {
   mcpSecretTemplates,
   mcpServerConfigs,
@@ -76,11 +77,29 @@ describe("MCP server launch", () => {
     expect(mcpSecretTemplates(servers)).toEqual([
       {
         template: `Bearer ${TOKEN}`,
-        host: "api.githubcopilot.com",
+        url: new URL("https://api.githubcopilot.com/mcp/"),
         path: "mcp_servers.github.headers.Authorization",
       },
       { template: TOKEN, path: "mcp_servers.files.env.GH_TOKEN" },
     ]);
+  });
+
+  it("takes a stored key in an https header and nowhere else", () => {
+    const key = "${{ paseo.keys.tracker }}";
+    const remote = (url: string) => ({
+      tracker: { type: "http" as const, url, headers: { Authorization: `Bearer ${key}` } },
+    });
+    expect(() => validateMcpServers(remote("https://tracker.example.com/mcp"), "s")).not.toThrow();
+    expect(() => validateMcpServers(remote("http://localhost:3000/mcp"), "s")).toThrow("https");
+    expect(() =>
+      validateMcpServers(
+        { files: { type: "stdio", command: "serve", env: { API_TOKEN: key } } },
+        "s",
+      ),
+    ).toThrow("unsupported interpolation");
+    expect(() => validateConnectionTemplate(key, "step env.A")).toThrow(
+      "unsupported interpolation",
+    );
   });
 
   it("builds the daemon's servers from the resolved values", () => {

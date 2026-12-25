@@ -49,16 +49,17 @@ choose a mode that allows them. A provider that takes no tool policy, such as `o
 ## Secrets
 
 A header or variable whose name holds a credential (`Authorization`, `Cookie`, or a name containing
-`token`, `secret`, `password` or `api-key`) must use `${{ paseo.connections.<slug>.<value> }}`. Hub
-refuses a pasted value when the trigger is saved.
+`token`, `secret`, `password` or `api-key`) must use `${{ paseo.connections.<slug>.<value> }}`, or in
+`headers`, `${{ paseo.keys.<name> }}`. Hub refuses a pasted value when the trigger is saved.
 
 Hub resolves the reference when the step launches. It stores the reference, never the value, and
 revokes a minted token when the run ends. The daemon receives the value to start the server, and
 Paseo keeps the agent's configuration on the daemon machine.
 
 In `headers`, a connection's token is sent only to its own service. Today that is a GitHub connection
-with `api.githubcopilot.com`. Keys for other services need stored keys
-([#461](https://github.com/skevetter/hub/issues/461)). `env` values are not limited by host, as with a
-step's `env`.
+with `api.githubcopilot.com`. For other services, use a [stored key](stored-keys.md), which is sent
+only to the hosts it was saved for, over `https`. `env` takes no stored key, because Hub cannot know
+where the program sends it. Connection tokens in `env` are not limited by host, as with a step's
+`env`.
 
 Steps which share one conversation must list the same MCP servers.

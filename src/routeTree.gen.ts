@@ -66,6 +66,7 @@ import { Route as ShellOOrganizationSlugSettingsAlertsRouteImport } from './rout
 import { Route as ShellOOrganizationSlugSettingsApiKeysRouteImport } from './routes/_shell/o/$organizationSlug/settings/api-keys'
 import { Route as ShellOOrganizationSlugSettingsBillingRouteImport } from './routes/_shell/o/$organizationSlug/settings/billing'
 import { Route as ShellOOrganizationSlugSettingsInstanceRouteImport } from './routes/_shell/o/$organizationSlug/settings/instance'
+import { Route as ShellOOrganizationSlugSettingsKeysRouteImport } from './routes/_shell/o/$organizationSlug/settings/keys'
 import { Route as ShellOOrganizationSlugSettingsProfileRouteImport } from './routes/_shell/o/$organizationSlug/settings/profile'
 import { Route as ShellOOrganizationSlugSettingsTeamRouteImport } from './routes/_shell/o/$organizationSlug/settings/team'
 import { Route as ShellOOrganizationSlugSettingsUsageRouteImport } from './routes/_shell/o/$organizationSlug/settings/usage'
@@ -395,6 +396,12 @@ const ShellOOrganizationSlugSettingsInstanceRoute =
     path: '/instance',
     getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
   } as any)
+const ShellOOrganizationSlugSettingsKeysRoute =
+  ShellOOrganizationSlugSettingsKeysRouteImport.update({
+    id: '/keys',
+    path: '/keys',
+    getParentRoute: () => ShellOOrganizationSlugSettingsRoute,
+  } as any)
 const ShellOOrganizationSlugSettingsProfileRoute =
   ShellOOrganizationSlugSettingsProfileRouteImport.update({
     id: '/profile',
@@ -521,6 +528,7 @@ export interface FileRoutesByFullPath {
   '/o/$organizationSlug/settings/api-keys': typeof ShellOOrganizationSlugSettingsApiKeysRoute
   '/o/$organizationSlug/settings/billing': typeof ShellOOrganizationSlugSettingsBillingRoute
   '/o/$organizationSlug/settings/instance': typeof ShellOOrganizationSlugSettingsInstanceRouteWithChildren
+  '/o/$organizationSlug/settings/keys': typeof ShellOOrganizationSlugSettingsKeysRoute
   '/o/$organizationSlug/settings/profile': typeof ShellOOrganizationSlugSettingsProfileRoute
   '/o/$organizationSlug/settings/team': typeof ShellOOrganizationSlugSettingsTeamRoute
   '/o/$organizationSlug/settings/usage': typeof ShellOOrganizationSlugSettingsUsageRoute
@@ -585,6 +593,7 @@ export interface FileRoutesByTo {
   '/o/$organizationSlug/settings/alerts': typeof ShellOOrganizationSlugSettingsAlertsRoute
   '/o/$organizationSlug/settings/api-keys': typeof ShellOOrganizationSlugSettingsApiKeysRoute
   '/o/$organizationSlug/settings/billing': typeof ShellOOrganizationSlugSettingsBillingRoute
+  '/o/$organizationSlug/settings/keys': typeof ShellOOrganizationSlugSettingsKeysRoute
   '/o/$organizationSlug/settings/profile': typeof ShellOOrganizationSlugSettingsProfileRoute
   '/o/$organizationSlug/settings/team': typeof ShellOOrganizationSlugSettingsTeamRoute
   '/o/$organizationSlug/settings/usage': typeof ShellOOrganizationSlugSettingsUsageRoute
@@ -656,6 +665,7 @@ export interface FileRoutesById {
   '/_shell/o/$organizationSlug/settings/api-keys': typeof ShellOOrganizationSlugSettingsApiKeysRoute
   '/_shell/o/$organizationSlug/settings/billing': typeof ShellOOrganizationSlugSettingsBillingRoute
   '/_shell/o/$organizationSlug/settings/instance': typeof ShellOOrganizationSlugSettingsInstanceRouteWithChildren
+  '/_shell/o/$organizationSlug/settings/keys': typeof ShellOOrganizationSlugSettingsKeysRoute
   '/_shell/o/$organizationSlug/settings/profile': typeof ShellOOrganizationSlugSettingsProfileRoute
   '/_shell/o/$organizationSlug/settings/team': typeof ShellOOrganizationSlugSettingsTeamRoute
   '/_shell/o/$organizationSlug/settings/usage': typeof ShellOOrganizationSlugSettingsUsageRoute
@@ -728,6 +738,7 @@ export interface FileRouteTypes {
     | '/o/$organizationSlug/settings/api-keys'
     | '/o/$organizationSlug/settings/billing'
     | '/o/$organizationSlug/settings/instance'
+    | '/o/$organizationSlug/settings/keys'
     | '/o/$organizationSlug/settings/profile'
     | '/o/$organizationSlug/settings/team'
     | '/o/$organizationSlug/settings/usage'
@@ -792,6 +803,7 @@ export interface FileRouteTypes {
     | '/o/$organizationSlug/settings/alerts'
     | '/o/$organizationSlug/settings/api-keys'
     | '/o/$organizationSlug/settings/billing'
+    | '/o/$organizationSlug/settings/keys'
     | '/o/$organizationSlug/settings/profile'
     | '/o/$organizationSlug/settings/team'
     | '/o/$organizationSlug/settings/usage'
@@ -862,6 +874,7 @@ export interface FileRouteTypes {
     | '/_shell/o/$organizationSlug/settings/api-keys'
     | '/_shell/o/$organizationSlug/settings/billing'
     | '/_shell/o/$organizationSlug/settings/instance'
+    | '/_shell/o/$organizationSlug/settings/keys'
     | '/_shell/o/$organizationSlug/settings/profile'
     | '/_shell/o/$organizationSlug/settings/team'
     | '/_shell/o/$organizationSlug/settings/usage'
@@ -1315,6 +1328,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellOOrganizationSlugSettingsInstanceRouteImport
       parentRoute: typeof ShellOOrganizationSlugSettingsRoute
     }
+    '/_shell/o/$organizationSlug/settings/keys': {
+      id: '/_shell/o/$organizationSlug/settings/keys'
+      path: '/keys'
+      fullPath: '/o/$organizationSlug/settings/keys'
+      preLoaderRoute: typeof ShellOOrganizationSlugSettingsKeysRouteImport
+      parentRoute: typeof ShellOOrganizationSlugSettingsRoute
+    }
     '/_shell/o/$organizationSlug/settings/profile': {
       id: '/_shell/o/$organizationSlug/settings/profile'
       path: '/profile'
@@ -1470,6 +1490,7 @@ interface ShellOOrganizationSlugSettingsRouteChildren {
   ShellOOrganizationSlugSettingsApiKeysRoute: typeof ShellOOrganizationSlugSettingsApiKeysRoute
   ShellOOrganizationSlugSettingsBillingRoute: typeof ShellOOrganizationSlugSettingsBillingRoute
   ShellOOrganizationSlugSettingsInstanceRoute: typeof ShellOOrganizationSlugSettingsInstanceRouteWithChildren
+  ShellOOrganizationSlugSettingsKeysRoute: typeof ShellOOrganizationSlugSettingsKeysRoute
   ShellOOrganizationSlugSettingsProfileRoute: typeof ShellOOrganizationSlugSettingsProfileRoute
   ShellOOrganizationSlugSettingsTeamRoute: typeof ShellOOrganizationSlugSettingsTeamRoute
   ShellOOrganizationSlugSettingsUsageRoute: typeof ShellOOrganizationSlugSettingsUsageRoute
@@ -1486,6 +1507,8 @@ const ShellOOrganizationSlugSettingsRouteChildren: ShellOOrganizationSlugSetting
       ShellOOrganizationSlugSettingsBillingRoute,
     ShellOOrganizationSlugSettingsInstanceRoute:
       ShellOOrganizationSlugSettingsInstanceRouteWithChildren,
+    ShellOOrganizationSlugSettingsKeysRoute:
+      ShellOOrganizationSlugSettingsKeysRoute,
     ShellOOrganizationSlugSettingsProfileRoute:
       ShellOOrganizationSlugSettingsProfileRoute,
     ShellOOrganizationSlugSettingsTeamRoute:

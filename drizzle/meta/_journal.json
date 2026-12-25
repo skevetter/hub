@@ -554,6 +554,13 @@
       "when": 1798150993058,
       "tag": "0078_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1798156014004,
+      "tag": "0079_stored_keys",
+      "breakpoints": true
     }
   ]
 }

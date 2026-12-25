@@ -54,6 +54,7 @@ export function useOrganizationSettingsItems({
         ? [
             { to: `${base}/alerts`, label: "Alerts" },
             { to: `${base}/api-keys`, label: "API keys" },
+            { to: `${base}/keys`, label: "Stored keys" },
           ]
         : []),
       { to: `${base}/usage`, label: "Usage" },

@@ -1,6 +1,10 @@
 import { z } from "zod";
 import type { McpServerConfig } from "../daemons/protocol.js";
-import { parseConnectionTemplate, validateConnectionTemplate } from "./connection-template.js";
+import {
+  parseConnectionTemplate,
+  validateConnectionTemplate,
+  type TemplateOptions,
+} from "./connection-template.js";
 
 /** Hub's own tools are served under this name, so a trigger cannot take it. */
 export const HUB_MCP_SERVER = "hub";
@@ -75,8 +79,15 @@ function validateRemote(server: z.infer<typeof RemoteMcpServerSchema>, path: str
     if (RESERVED_HEADERS.has(lower) || lower.startsWith("proxy-")) {
       throw new Error(`${at} is set by the MCP client and cannot be changed`);
     }
-    validateValue(name, value, at);
+    validateValue(name, value, at, { keys: true });
+    if (usesStoredKey(value) && !server.url.startsWith("https:")) {
+      throw new Error(`${at}: a stored key is only sent over https`);
+    }
   }
+}
+
+function usesStoredKey(value: string): boolean {
+  return parseConnectionTemplate(value, "header", { keys: true }).some(({ key }) => key === true);
 }
 
 function validateStdio(server: z.infer<typeof StdioMcpServerSchema>, path: string): void {
@@ -99,12 +110,18 @@ function boundedEntries(map: Readonly<Record<string, string>> | undefined, path:
   return entries;
 }
 
-function validateValue(name: string, value: string, path: string): void {
+function validateValue(
+  name: string,
+  value: string,
+  path: string,
+  options: TemplateOptions = {},
+): void {
   if (/[\r\n\0]/u.test(value)) throw new Error(`${path} must be one line`);
-  validateConnectionTemplate(value, path);
-  if (CREDENTIAL_NAME.test(name) && parseConnectionTemplate(value).length === 0) {
+  validateConnectionTemplate(value, path, options);
+  if (CREDENTIAL_NAME.test(name) && parseConnectionTemplate(value, path, options).length === 0) {
+    const stored = options.keys === true ? " or ${{ paseo.keys.<name> }}" : "";
     throw new Error(
-      `${path} looks like a credential. A trigger must not contain one; use \${{ paseo.connections.<slug>.<value> }}`,
+      `${path} looks like a credential. A trigger must not contain one; use \${{ paseo.connections.<slug>.<value> }}${stored}`,
     );
   }
 }
@@ -133,8 +150,8 @@ function validateUrl(value: string, path: string): void {
 
 export interface McpSecretTemplate {
   template: string;
-  /** Set for a header: the only host whose provider's token may be sent there. */
-  host?: string | undefined;
+  /** Set for a header: where it is sent, which decides what may be put in it. */
+  url?: URL | undefined;
   path: string;
 }
 
@@ -143,13 +160,16 @@ export function mcpSecretTemplates(servers: AuthoredMcpServers): McpSecretTempla
   return Object.entries(servers).flatMap(([name, server]) => {
     const values = server.type === "stdio" ? server.env : server.headers;
     const field = server.type === "stdio" ? "env" : "headers";
-    const host = server.type === "stdio" ? undefined : new URL(server.url).hostname;
+    const url = server.type === "stdio" ? undefined : new URL(server.url);
     return Object.entries(values ?? {})
-      .filter(([, template]) => parseConnectionTemplate(template).length > 0)
+      .filter(
+        ([, template]) =>
+          parseConnectionTemplate(template, "environment", { keys: url !== undefined }).length > 0,
+      )
       .map(([key, template]) => ({
         template,
         path: `mcp_servers.${name}.${field}.${key}`,
-        host,
+        url,
       }));
   });
 }
