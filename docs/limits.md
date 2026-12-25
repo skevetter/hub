@@ -66,7 +66,8 @@ Paseo 0.22.4 daemon with a nearly empty user configuration. Four characters are 
 | Lean, with `mcp__paseo` disallowed  | 7,300         | 12,300 | 22,700        |
 
 A model Claude Code does not know by name, and older Claude Code versions, get a longer system
-prompt and longer tool descriptions. A large instruction file on the daemon host adds to every row.
+prompt and longer tool descriptions. A large instruction file, plugins and hooks on the daemon host
+add to every row, and on a well-used host they can be most of the request.
 
 What moves the cost, largest first:
 
