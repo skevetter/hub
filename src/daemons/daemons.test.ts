@@ -1955,7 +1955,7 @@ describe("daemon enrollment and execution", () => {
     assert.equal((await hub.execution(result.execution.id)).status, "succeeded");
   });
 
-  it("fails an associated running execution when reconnect reports its agent interrupted", async () => {
+  it("fails an associated running execution when reconnect finds its agent closed", async () => {
     const daemonId = await hub.connectDaemon();
     const result = await hub.dispatch();
     await hub.startExecution(result.agentId);
@@ -1977,7 +1977,7 @@ describe("daemon enrollment and execution", () => {
       },
       {
         status: "failed",
-        result: { status: "failed", reason: "agent_interrupted" },
+        result: { status: "failed", reason: "daemon_restarted" },
         daemonId,
         agentId: result.agentId,
         createRequests: 1,
