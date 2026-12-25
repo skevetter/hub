@@ -51,6 +51,7 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a>,
   useLocation: () => undefined,
+  useNavigate: () => () => {},
 }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: () => async () => state.loaded }));
 vi.mock("./functions.js", () => ({
