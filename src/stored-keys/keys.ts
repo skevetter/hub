@@ -16,12 +16,29 @@ export interface StoredKeys {
   save(organizationId: string, input: StoredKeyInput, now: Date): Promise<void>;
   /** The value, for one request to `url`. Refuses any host the key was not saved for. */
   reveal(projectId: string, name: string, url: URL): Promise<string>;
+  /** The same, for a request no project makes, such as testing the key. */
+  revealForOrganization(organizationId: string, name: string, url: URL): Promise<string>;
 }
 
 export function createStoredKeys(
   database: Pick<Database, "storedKeys" | "findProjectById">,
   cipher: KeyCipher | undefined,
 ): StoredKeys {
+  async function open(organizationId: string, name: string, url: URL) {
+    const found = await database.storedKeys.find(organizationId, name);
+    if (found === undefined) throw new StoredKeyError(`there is no stored key named ${name}`);
+    if (url.protocol !== "https:" || !found.hosts.includes(url.host)) {
+      throw new StoredKeyError(`stored key ${name} may not be sent to ${url.host}`);
+    }
+    if (cipher === undefined) throw new StoredKeyError(NOT_CONFIGURED);
+    try {
+      return cipher.open(found.sealedValue, sealContext(organizationId, found.id, found.hosts));
+    } catch {
+      throw new StoredKeyError(
+        `stored key ${name} cannot be read with this Hub's secrets key; save it again`,
+      );
+    }
+  }
   return {
     available: cipher !== undefined,
     async save(organizationId, input, now) {
@@ -38,21 +55,9 @@ export function createStoredKeys(
     async reveal(projectId, name, url) {
       const project = await database.findProjectById(projectId);
       if (project === undefined) throw new Error("execution project unavailable");
-      const { organizationId } = project;
-      const found = await database.storedKeys.find(organizationId, name);
-      if (found === undefined) throw new StoredKeyError(`there is no stored key named ${name}`);
-      if (url.protocol !== "https:" || !found.hosts.includes(url.host)) {
-        throw new StoredKeyError(`stored key ${name} may not be sent to ${url.host}`);
-      }
-      if (cipher === undefined) throw new StoredKeyError(NOT_CONFIGURED);
-      try {
-        return cipher.open(found.sealedValue, sealContext(organizationId, found.id, found.hosts));
-      } catch {
-        throw new StoredKeyError(
-          `stored key ${name} cannot be read with this Hub's secrets key; save it again`,
-        );
-      }
+      return open(project.organizationId, name, url);
     },
+    revealForOrganization: open,
   };
 }
 
