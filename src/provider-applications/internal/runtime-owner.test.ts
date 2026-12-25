@@ -80,6 +80,7 @@ describe("dynamic provider runtime", () => {
             available: githubReplyAvailable,
             execute: createGitHubReplyExecutor({
               client: {
+                createCommitComment: async () => ({ id: 2 }),
                 createIssueComment: async (comment) => {
                   comments.push(comment);
                   return { id: 1 };

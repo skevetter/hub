@@ -12,7 +12,9 @@ describe("GitHub reply output", () => {
     };
 
     assert.equal(githubReplyAvailable(outputContext), true);
-    await createGitHubReplyExecutor({ client: { createIssueComment } })({
+    await createGitHubReplyExecutor({
+      client: { createIssueComment, createCommitComment: vi.fn() },
+    })({
       agentExecutionId: "execution-1",
       toolType: "github.reply",
       args: { content: "Shipped." },
@@ -50,6 +52,7 @@ describe("GitHub reply launcher link", () => {
     const comments: string[] = [];
     await createGitHubReplyExecutor({
       client: {
+        createCommitComment: vi.fn(),
         async createIssueComment(comment) {
           comments.push(comment.body);
           return { id: 1 };
@@ -68,5 +71,49 @@ describe("GitHub reply launcher link", () => {
     });
 
     assert.deepEqual(comments, [`Shipped.\n\n[Open in Paseo](${url})`]);
+  });
+});
+
+describe("GitHub reply to a workflow run with no pull request", () => {
+  const context = (fork: boolean) => ({
+    provider: "github",
+    target: { installationId: 42, repository: "getpaseo/hub" },
+    event: { github: { item: null, workflow_run: { head_sha: "abc123", fork } } },
+  });
+  const reply = async (outputContext: unknown) => {
+    const createIssueComment = vi.fn(() => Promise.resolve({ id: 1 }));
+    const createCommitComment = vi.fn(() => Promise.resolve({ id: 2 }));
+    const execute = createGitHubReplyExecutor({
+      client: { createIssueComment, createCommitComment },
+    });
+    await execute({
+      agentExecutionId: "execution-1",
+      toolType: "github.reply",
+      args: { content: "Found it." },
+      outputContext,
+    });
+    return { createIssueComment, createCommitComment };
+  };
+
+  it("comments on the commit", async () => {
+    assert.equal(githubReplyAvailable(context(false)), true);
+    const { createIssueComment, createCommitComment } = await reply(context(false));
+    assert.equal(createIssueComment.mock.calls.length, 0);
+    assert.deepEqual(createCommitComment.mock.calls, [
+      [
+        {
+          installationId: 42,
+          owner: "getpaseo",
+          repo: "hub",
+          commitSha: "abc123",
+          body: "Found it.",
+        },
+      ],
+    ]);
+  });
+
+  it("refuses a run from a fork", async () => {
+    assert.equal(githubReplyAvailable(context(true)), false);
+    await assert.rejects(reply(context(true)), /no issue or pull request/u);
   });
 });

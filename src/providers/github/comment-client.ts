@@ -61,6 +61,14 @@ export function createGitHubCommentClient(
       );
       return { id: Number(response.data.id) };
     },
+    async createCommitComment({ installationId, owner, repo, commitSha, body }) {
+      const octokit = await appAuth.createInstallationOctokit(installationId);
+      const response = await octokit.request(
+        "POST /repos/{owner}/{repo}/commits/{commit_sha}/comments",
+        { owner, repo, commit_sha: commitSha, body },
+      );
+      return { id: response.data.id };
+    },
     async updateIssueComment({ installationId, owner, repo, commentId, body }) {
       const octokit = await appAuth.createInstallationOctokit(installationId);
       await octokit.request(`PATCH ${issueCommentPath(owner, repo, commentId)}`, { body });
