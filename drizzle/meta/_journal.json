@@ -575,6 +575,13 @@
       "when": 1798166320919,
       "tag": "0081_rare_stranger",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1798174198534,
+      "tag": "0082_signed_webhooks",
+      "breakpoints": true
     }
   ]
 }

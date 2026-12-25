@@ -94,7 +94,7 @@ const SchedulePayload = z.object({
   }),
 });
 const NotificationEvent = z.object({ github_notification: NotificationPayloadSchema });
-const SIGNED_DELIVERY_KEY = /^github-sha256:([0-9a-f]{64})$/u;
+const SIGNED_DELIVERY_KEY = /^(?:github-sha256|signed-sha256|webhook-id-sha256):([0-9a-f]{64})$/u;
 
 export function isLifecycleReceipt(
   receipt: Pick<ReceiptProofEvidence, "provider" | "source" | "droppedReason">,

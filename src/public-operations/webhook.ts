@@ -41,8 +41,8 @@ async function resolveTarget({
   WebhookTarget | { status: "trigger_not_found" | "actor_forbidden" | "key_actor_required" }
 > {
   const { actor, allowedTriggers, organizationId } = authorization;
-  const { trigger: name, githubSignature } = input;
-  const targetTriggerId = githubSignature?.targetTriggerId;
+  const { trigger: name, signature } = input;
+  const targetTriggerId = signature?.targetTriggerId;
   if (authorization.kind !== "apiKey" || actor == null) return { status: "key_actor_required" };
   if (allowedTriggers != null && !allowedTriggers.includes(name))
     return { status: "trigger_not_found" };
@@ -164,7 +164,7 @@ function webhookReplayTarget(
   input: ReceiveWebhookInput,
   target: WebhookTarget,
 ): WebhookReplayTarget {
-  const signature = input.githubSignature;
+  const signature = input.signature;
   return {
     projectId: target.projectId,
     publicTriggerName: input.trigger,
@@ -186,7 +186,7 @@ function webhookDeliveryId(
   input: ReceiveWebhookInput,
   projectId: string,
 ): string {
-  const signature = input.githubSignature;
+  const signature = input.signature;
   return signature === undefined
     ? bearerWebhookDeliveryId(
         authorization.organizationId,
@@ -197,7 +197,7 @@ function webhookDeliveryId(
     : signedWebhookDeliveryId(
         authorization.organizationId,
         authorization.credentialId,
-        signature.bodyDigest,
+        signature.digest,
       );
 }
 
