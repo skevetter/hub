@@ -38,6 +38,11 @@ export const TEMPLATE_FIELDS = {
     description: "Where work starts and what a pull request targets.",
     pattern: "[A-Za-z0-9_][A-Za-z0-9_.\\/\\-]*",
   },
+  INSTALL_COMMAND: {
+    label: "Install command",
+    description:
+      "Run on the daemon host before the agent, such as npm ci. Type true if there is nothing to install.",
+  },
   CONNECTION: {
     label: "GitHub connection",
     description: "The connection's slug, from Connections.",

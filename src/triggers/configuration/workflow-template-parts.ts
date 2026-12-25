@@ -83,11 +83,12 @@ const NOTHING_PUSHED = "nothing to push";
  */
 export function pushScript(
   before: string,
-  { requireCommit = false }: { requireCommit?: boolean } = {},
+  { failWithoutCommit }: { failWithoutCommit?: string } = {},
 ): string {
-  const nothing = requireCommit
-    ? 'refuse "there is no new commit"'
-    : `{ printf '${NOTHING_PUSHED}'; exit 0; }`;
+  const nothing =
+    failWithoutCommit === undefined
+      ? `{ printf '${NOTHING_PUSHED}'; exit 0; }`
+      : `refuse "${failWithoutCommit}"`;
   return `set -eu
 refuse() { echo "refused: $1"; exit 1; }
 remote=https://github.com/{{REPOSITORY}}.git
@@ -105,6 +106,23 @@ git -C "$clean" merge-base --is-ancestor "$from" "$head" ||
 out=$(git -C "$clean" push -q "$remote" "$head:refs/heads/$fix" 2>&1) ||
   { printf '%s\\n' "$out"; exit 1; }
 printf '%s' "$fix"`;
+}
+
+/**
+ * Puts the checkout on a branch the user trusts and installs its dependencies, outside the agent's
+ * sandbox. It never runs on a commit an agent or an event chose: install scripts would then run
+ * with the daemon user's access. \`git clean -x\` removes anything an earlier run left behind.
+ */
+export function installScript(ref: string): string {
+  return `set -eu
+g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+g fetch -q --no-tags https://github.com/{{REPOSITORY}}.git ${ref}
+g checkout -q --detach -f FETCH_HEAD
+g clean -qfdx
+# The repository's own install command. Its output is kept only if it fails.
+log=$(mktemp)
+( {{INSTALL_COMMAND}} ) >"$log" 2>&1 || { tail -n 40 "$log"; rm -f "$log"; exit 1; }
+rm -f "$log"`;
 }
 
 /** `from` for work that started at the tip of the base branch, which may have moved since. */
@@ -132,7 +150,9 @@ export function draftPullRequest(title: string, body: string): string {
 
 export const NEEDS = {
   claude: "A Claude agent on the daemon, and bubblewrap and socat on its host for the sandbox",
-  checkout: "A checkout of the repository that only this trigger uses; runs discard changes in it",
+  checkout:
+    "A checkout of the repository that only this trigger uses; runs discard changes and untracked files in it",
+  install: "Node on the daemon host, and whatever your install command uses",
   gh: "git and the GitHub CLI (gh) on the daemon host",
   scripts: "The daemon's permission for Hub to run scripts (workspace.read and workspace.write)",
   push: "Git credentials on the daemon host that can push to this repository and no other",

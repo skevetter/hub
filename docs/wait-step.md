@@ -71,6 +71,8 @@ member of the organization who can open the run sees it, so do not put a secret 
 
 The **Push, wait for CI, fix once** template in the trigger editor uses this wait. Its agents commit
 and script steps push, so the branch is named by Hub and no agent holds a token that can write.
+If CI fails and the fix step commits nothing, the run fails and says that CI is still failing. A
+pushed fix is not checked again; **Push and fix until CI passes** does that.
 
 ```yaml
 steps:

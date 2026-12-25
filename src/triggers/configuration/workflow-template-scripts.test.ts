@@ -9,8 +9,8 @@ import { z } from "zod";
 import { WORKFLOW_TEMPLATES } from "./workflow-template-list.js";
 import { fillWorkflowTemplate } from "./workflow-templates.js";
 
-/** The templates' push steps, run as written against throwaway repositories. */
-function pushScript(id: string, step = "push"): string {
+/** The templates' script steps, run as written against throwaway repositories. */
+function scriptOf(id: string, step = "push"): string {
   const template = WORKFLOW_TEMPLATES.find((candidate) => candidate.id === id);
   assert.ok(template !== undefined);
   const filled = fillWorkflowTemplate(template, {
@@ -19,6 +19,7 @@ function pushScript(id: string, step = "push"): string {
     REPOSITORY: "acme/webapp",
     BASE_BRANCH: "main",
     CONNECTION: "github",
+    INSTALL_COMMAND: "cat deps.txt > installed.txt",
     FROM_USERS: "alice",
     ACTORS: "alice@example.com",
     TIMEZONE: "UTC",
@@ -62,7 +63,7 @@ function scene(id: string, step = "push") {
   git(root, "init", "-q", "-b", "main", checkout);
   const start = commit(checkout, "app.txt");
   git(checkout, "push", "-q", remote, "main");
-  const script = pushScript(id, step).replace("https://github.com/acme/webapp.git", remote);
+  const script = scriptOf(id, step).replace("https://github.com/acme/webapp.git", remote);
   const push = () => {
     const event = {
       manual: { delivery_id: "delivery-1" },
@@ -79,6 +80,23 @@ function scene(id: string, step = "push") {
   };
   const branches = () => git(remote, "for-each-ref", "--format=%(refname:short)", "refs/heads");
   return { checkout, remote, push, branches };
+}
+
+/** Any script step of a template, run in the checkout against the throwaway remote. */
+function runScript(
+  id: string,
+  step: string,
+  { checkout, remote }: Record<"checkout" | "remote", string>,
+) {
+  const script = scriptOf(id, step).replace("https://github.com/acme/webapp.git", remote);
+  return spawnSync("/bin/sh", ["-c", script], {
+    cwd: checkout,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      HUB_EVENT_JSON: JSON.stringify({ manual: { delivery_id: "delivery-1" } }),
+    },
+  });
 }
 
 const PUSHING = [
@@ -159,25 +177,7 @@ describe("push, wait for CI, fix once", () => {
     assert.match(pushed.stdout, /^hub\/task-[0-9a-f]{12}$/u);
 
     commit(first.checkout, "fix.txt");
-    const fix = () =>
-      spawnSync(
-        "/bin/sh",
-        [
-          "-c",
-          pushScript("push-wait-fix", "push-fix").replace(
-            "https://github.com/acme/webapp.git",
-            first.remote,
-          ),
-        ],
-        {
-          cwd: first.checkout,
-          encoding: "utf8",
-          env: {
-            ...process.env,
-            HUB_EVENT_JSON: JSON.stringify({ manual: { delivery_id: "delivery-1" } }),
-          },
-        },
-      );
+    const fix = () => runScript("push-wait-fix", "push-fix", first);
     const fixed = fix();
 
     assert.equal(fixed.status, 0, fixed.stdout + fixed.stderr);
@@ -192,10 +192,55 @@ describe("push, wait for CI, fix once", () => {
     assert.match(fix().stdout, /does not build on/u);
   });
 
+  it("fails the run when CI failed and the fix step committed nothing", () => {
+    const first = scene("push-wait-fix");
+    git(first.checkout, "checkout", "-q", "--detach");
+    commit(first.checkout, "work.txt");
+    const pushed = first.push();
+    assert.equal(pushed.status, 0, pushed.stdout + pushed.stderr);
+
+    const result = runScript("push-wait-fix", "push-fix", first);
+
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /CI is still failing/u);
+  });
+
   it("stops the run when the agent committed nothing", () => {
     const result = scene("push-wait-fix").push();
 
     assert.equal(result.status, 1);
     assert.match(result.stdout, /no new commit/u);
+  });
+});
+
+describe.each([
+  "fix-failing-ci",
+  "implement-issue",
+  "push-wait-fix",
+  "fix-until-green",
+  "weekly-dependency-update",
+])("the %s install step", (id) => {
+  it("installs from the base branch, removing what an earlier run left, without hooks", () => {
+    const { checkout, remote } = scene(id);
+    const other = `${checkout}-other`;
+    git(path.dirname(checkout), "clone", "-q", remote, other);
+    commit(other, "deps.txt");
+    git(other, "push", "-q", "origin", "main");
+    git(checkout, "checkout", "-q", "--detach");
+    commit(checkout, "agent.txt");
+    writeFileSync(path.join(checkout, ".git/info/exclude"), "ignored.txt\n");
+    writeFileSync(path.join(checkout, "ignored.txt"), "left behind");
+    const marker = path.join(checkout, "hook-ran");
+    writeFileSync(path.join(checkout, ".git/hooks/post-checkout"), `#!/bin/sh\ntouch ${marker}\n`, {
+      mode: 0o755,
+    });
+
+    const result = runScript(id, "install", { checkout, remote });
+
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(existsSync(path.join(checkout, "installed.txt")), true);
+    assert.equal(existsSync(path.join(checkout, "agent.txt")), false);
+    assert.equal(existsSync(path.join(checkout, "ignored.txt")), false);
+    assert.equal(existsSync(marker), false);
   });
 });

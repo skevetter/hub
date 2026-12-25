@@ -16,6 +16,7 @@ const VALUES: TemplateValues = {
   REPOSITORY: "acme/webapp",
   BASE_BRANCH: "main",
   CONNECTION: "acme-github",
+  INSTALL_COMMAND: "npm ci",
   SLACK_CONNECTION: "acme-slack",
   CHANNEL: "C0123456789",
   FROM_USERS: "alice, bob",
