@@ -6,6 +6,7 @@ import type { AlertStore } from "../alerts/store.js";
 import type { TimedOutReportStore } from "../daemons/report-store.js";
 import type { AgentUsageStore } from "../usage/store.js";
 import type { ConcurrencyStore } from "../workflows/concurrency-store.js";
+import type { LimitsStore } from "../limits/store.js";
 import type { StoredKeyStore } from "../stored-keys/store.js";
 import type { RunStatusFilter } from "../triggers/run-status.js";
 import type { QueryHandle } from "./runtime/index.js";
@@ -1520,6 +1521,7 @@ export interface Database
   readonly testRuns: TestRunStore;
   readonly reruns: RerunStore;
   readonly concurrency: ConcurrencyStore;
+  readonly limits: LimitsStore;
   readonly timedOutReports: TimedOutReportStore;
   findAgentSessionByKey(projectId: string, key: string): Promise<AgentSessionRecord | undefined>;
   findAgentSession(id: string): Promise<AgentSessionRecord | undefined>;

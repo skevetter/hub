@@ -9,6 +9,14 @@ import type {
 } from "../db/types.js";
 import type { RunTimeline } from "../run-timeline/index.js";
 import { renderExpressionTemplate, type ExpressionContext } from "./expression.js";
+import type { SendRequest } from "./http-request.js";
+import type { RequestCredentials } from "./request-credentials.js";
+import {
+  FIRST_READ_MS,
+  GitHubChecksReader,
+  waitingChecks,
+  type ChecksRead,
+} from "./wait-github-checks.js";
 import {
   APPROVAL_REJECTED_REASON,
   readApprovalAnswer,
@@ -22,6 +30,9 @@ const RECHECK_MS = 1_000;
 
 export interface WaitStepRuntimeOptions {
   database: Database;
+  /** Sends the reads of a CI wait. */
+  send: SendRequest;
+  credentials: RequestCredentials | undefined;
   now: () => Date;
   report: (error: unknown, operation: string, diagnostic?: Record<string, unknown>) => void;
   failRun: (triggerRunId: string, reason: string, stepId: string) => Promise<void>;
@@ -56,10 +67,28 @@ export type WaitDecisionResult =
 /**
  * Holds wait steps. A waiting step is a running step with no agent execution, and everything about
  * it is in its row, so a restarted Hub carries on where the last one stopped. An approval is ended
- * by a decision or by the step's deadline; a delay by the first wakeup after it has passed.
+ * by a decision or by the step's deadline; a delay by the first wakeup after it has passed; a CI
+ * wait by the read that finds CI finished.
  */
 export class WaitStepRuntime {
-  constructor(private readonly options: WaitStepRuntimeOptions) {}
+  private readonly checks: GitHubChecksReader;
+
+  constructor(private readonly options: WaitStepRuntimeOptions) {
+    this.checks = new GitHubChecksReader(options);
+  }
+
+  /** Resolves once no CI read is in flight. */
+  settled(): Promise<void> {
+    return this.checks.settled();
+  }
+
+  stopRun(triggerRunId: string): Promise<void> {
+    return this.checks.stopRun(triggerRunId);
+  }
+
+  stop(): Promise<void> {
+    return this.checks.stop();
+  }
 
   async start(
     launch: WaitStepLaunch,
@@ -102,12 +131,16 @@ export class WaitStepRuntime {
       });
     }
     if (!launch.runAlreadyStarted) await this.options.notifyStarted(run.id);
-    await this.holdUntil(wakeup, waiting.wait === "delay" ? new Date(waiting.until) : deadlineAt);
+    await this.holdUntil(wakeup, firstWake(waiting, startedAt, deadlineAt));
     return "deferred";
   }
 
-  /** The wakeup of a waiting step fired: end a delay that has passed, otherwise hold again. */
+  /**
+   * The wakeup of a waiting step fired: end a delay that has passed, read CI, or hold again.
+   */
   async resume(
+    step: CompiledWaitStep,
+    run: AcceptedTriggerRunRecord,
     stepRun: WorkflowStepRunRecord,
     wakeup: WorkflowWakeupRecord,
   ): Promise<"deferred" | "handled"> {
@@ -120,9 +153,30 @@ export class WaitStepRuntime {
       });
       return "handled";
     }
-    const until = waiting?.wait === "delay" ? new Date(waiting.until) : stepRun.deadlineAt;
-    await this.holdUntil(wakeup, until ?? this.options.now());
+    await this.holdUntil(wakeup, this.nextWake(step, run, stepRun, waiting));
     return "deferred";
+  }
+
+  /** When a step that is still waiting is looked at again. A CI wait is read first. */
+  private nextWake(
+    step: CompiledWaitStep,
+    run: AcceptedTriggerRunRecord,
+    stepRun: WorkflowStepRunRecord,
+    waiting: WaitingStep | undefined,
+  ): Date {
+    if (waiting?.wait === "delay") return new Date(waiting.until);
+    if (waiting?.wait !== "github_checks" || step.wait.type !== "github_checks") {
+      return stepRun.deadlineAt ?? this.options.now();
+    }
+    return this.readChecks({ projectId: run.projectId, wait: step.wait, stepRun, waiting });
+  }
+
+  private readChecks(input: ChecksRead): Date {
+    const now = this.options.now();
+    // A running CI wait always has a deadline. Past it no read is made; deadline recovery ends it.
+    const deadline = input.stepRun.deadlineAt ?? now;
+    if (now >= deadline) return deadline;
+    return new Date(Math.min(deadline.getTime(), now.getTime() + this.checks.read(input)));
   }
 
   /** Answers a waiting approval. The first answer wins; anything later is told nothing waits. */
@@ -188,6 +242,12 @@ function awaitsApproval(stepRun: WorkflowStepRunRecord, now: Date): boolean {
   );
 }
 
+function firstWake(waiting: WaitingStep, startedAt: Date, deadlineAt: Date): Date {
+  if (waiting.wait === "delay") return new Date(waiting.until);
+  if (waiting.wait === "approval") return deadlineAt;
+  return new Date(Math.min(deadlineAt.getTime(), startedAt.getTime() + FIRST_READ_MS));
+}
+
 function waitingState(
   step: CompiledWaitStep,
   context: ExpressionContext,
@@ -199,6 +259,7 @@ function waitingState(
       until: new Date(startedAt.getTime() + step.wait.delayMs).toISOString(),
     };
   }
+  if (step.wait.type === "github_checks") return waitingChecks(step.wait, context, startedAt);
   const message =
     step.wait.message === undefined ? "" : renderExpressionTemplate(step.wait.message, context);
   if (message.length > MAX_APPROVAL_MESSAGE_LENGTH) {

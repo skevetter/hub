@@ -261,3 +261,8 @@ has is left out and the run still starts.
 
 Log text is written by whatever the job ran, so treat it as untrusted: a branch can print
 instructions in it. It is stored with the run like the rest of the event.
+
+## Waiting for CI in a run
+
+This page is about starting a run when CI fails. To make a run wait for the CI of a commit it
+pushed and act on the result, use a [wait step](wait-step.md#ci-checks).

@@ -25,12 +25,14 @@ interface Document {
   from?: string;
   enabled?: boolean;
   on?: string;
+  limits?: string;
 }
 
-function yaml({ from = "octocat", enabled = true, on = "github.issue_comment" }: Document = {}) {
+function yaml(document: Document = {}) {
+  const { from = "octocat", enabled = true, on = "github.issue_comment", limits } = document;
   return `name: review
 enabled: ${String(enabled)}
-on:
+${limits === undefined ? "" : `limits: ${limits}\n`}on:
   ${on}: { filters: { from_users: ["${from}"] } }
 run:
   target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }
@@ -241,5 +243,24 @@ describe("testing a trigger with a past event", () => {
       status: "refused",
       reason: "not_allowed",
     });
+  });
+});
+
+describe("test runs and a trigger's limits", () => {
+  it("neither add to the failures in a row nor wait for a paused trigger", async () => {
+    const { database, save, trigger, started } = await world();
+    await save({ limits: "{ consecutive_failures: 2 }" }, trigger.id);
+    for (const key of ["one", "two", "three"]) {
+      const run = await started(key);
+      assert.equal(run.status, "running");
+      await database.failWorkflowRun(run.id, "failed", "boom");
+    }
+    const [stored] = await database.listOrganizationTriggers(ORG);
+    assert.ok(stored);
+    const revision = await database.findActiveProjectConfiguration(stored.runtimeProjectId);
+    assert.ok(revision);
+    const key = { projectId: stored.runtimeProjectId, scope: "review", revisionId: revision.id };
+    const request = { ...key, runNames: ["review"], failures: 2 };
+    assert.equal(await database.limits.pauseIfFailing(request), false);
   });
 });

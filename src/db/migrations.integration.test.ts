@@ -52,7 +52,8 @@ const STORED_KEYS_MIGRATION = "0079_stored_keys";
 const AGENT_USAGE_MIGRATION = "0080_agent_usage";
 const CONCURRENCY_MIGRATION = "0081_rare_stranger";
 const SIGNED_WEBHOOKS_MIGRATION = "0082_signed_webhooks";
-const HELD_REPLIES_MIGRATION = "0083_held_replies";
+const TRIGGER_LIMITS_MIGRATION = "0083_ambitious_pride";
+const HELD_REPLIES_MIGRATION = "0084_held_replies";
 async function journalEntry(index: number, tag: string) {
   const entry = (await readMigrationJournal()).entries[index];
   assert.ok(entry);
@@ -159,7 +160,8 @@ describe("database migration application", () => {
           [80, AGENT_USAGE_MIGRATION],
           [81, CONCURRENCY_MIGRATION],
           [82, SIGNED_WEBHOOKS_MIGRATION],
-          [83, HELD_REPLIES_MIGRATION],
+          [83, TRIGGER_LIMITS_MIGRATION],
+          [84, HELD_REPLIES_MIGRATION],
         ],
       );
       const baseline = (await journal()).rows;
@@ -225,6 +227,7 @@ describe("database migration application", () => {
         { hash: await migrationHash(AGENT_USAGE_MIGRATION) },
         { hash: await migrationHash(CONCURRENCY_MIGRATION) },
         { hash: await migrationHash(SIGNED_WEBHOOKS_MIGRATION) },
+        { hash: await migrationHash(TRIGGER_LIMITS_MIGRATION) },
         { hash: await migrationHash(HELD_REPLIES_MIGRATION) },
       ]);
       const [definition] = (await index(triggerIndex)).rows;
@@ -331,7 +334,8 @@ describe("database migration application", () => {
       const agentUsage = await journalEntry(80, AGENT_USAGE_MIGRATION);
       const concurrency = await journalEntry(81, CONCURRENCY_MIGRATION);
       const signedWebhooks = await journalEntry(82, SIGNED_WEBHOOKS_MIGRATION);
-      const heldReplies = await journalEntry(83, HELD_REPLIES_MIGRATION);
+      const triggerLimits = await journalEntry(83, TRIGGER_LIMITS_MIGRATION);
+      const heldReplies = await journalEntry(84, HELD_REPLIES_MIGRATION);
       const upgraded = [
         ...baseline,
         {
@@ -393,6 +397,10 @@ describe("database migration application", () => {
         {
           hash: await migrationHash(SIGNED_WEBHOOKS_MIGRATION),
           created_at: String(signedWebhooks.when),
+        },
+        {
+          hash: await migrationHash(TRIGGER_LIMITS_MIGRATION),
+          created_at: String(triggerLimits.when),
         },
         {
           hash: await migrationHash(HELD_REPLIES_MIGRATION),
@@ -655,7 +663,7 @@ describe("database migration application", () => {
         url,
         "select hash from drizzle.__drizzle_migrations order by id",
       );
-      assert.equal(migrated.rowCount, baseline.rows.length + 25);
+      assert.equal(migrated.rowCount, baseline.rows.length + 26);
       assert.deepEqual(migrated.rows, [
         ...baseline.rows,
         { hash: createHash("sha256").update(receiptMigration).digest("hex") },
@@ -682,6 +690,7 @@ describe("database migration application", () => {
         { hash: await migrationHash(AGENT_USAGE_MIGRATION) },
         { hash: await migrationHash(CONCURRENCY_MIGRATION) },
         { hash: await migrationHash(SIGNED_WEBHOOKS_MIGRATION) },
+        { hash: await migrationHash(TRIGGER_LIMITS_MIGRATION) },
         { hash: await migrationHash(HELD_REPLIES_MIGRATION) },
       ]);
       assert.deepEqual(
@@ -875,6 +884,7 @@ describe("database migration application", () => {
       { hash: await migrationHash(AGENT_USAGE_MIGRATION) },
       { hash: await migrationHash(CONCURRENCY_MIGRATION) },
       { hash: await migrationHash(SIGNED_WEBHOOKS_MIGRATION) },
+      { hash: await migrationHash(TRIGGER_LIMITS_MIGRATION) },
       { hash: await migrationHash(HELD_REPLIES_MIGRATION) },
     ]);
     assert.deepEqual(

@@ -6,6 +6,7 @@ import {
   triggerFormErrors,
   type TriggerFormValue,
 } from "./editor.js";
+import { changeWaitKind } from "./editor-steps.js";
 import { compileTriggerDocument } from "./index.js";
 
 function document(steps: string, root = ""): string {
@@ -114,5 +115,72 @@ describe("wait steps in the trigger form", () => {
     const yaml = createTriggerYaml(changed);
     expect(yaml).toContain("delay: 10m");
     expect(yaml).not.toContain("max_runtime");
+  });
+});
+
+describe("a wait for CI in a trigger", () => {
+  const CHECKS = `  - id: ci
+    wait:
+      github_checks:
+        connection: github
+        repo: acme/app
+        ref: main
+`;
+
+  test("gets a one hour limit and reads every thirty seconds", () => {
+    const [waiting] = compiled(CHECKS).steps;
+    expect(waiting).toMatchObject({
+      maxRuntimeMs: 3_600_000,
+      wait: { type: "github_checks", connection: "github", pollMs: 30_000 },
+    });
+  });
+
+  test("a later step may read the result", () => {
+    expect(() =>
+      compiled(`${CHECKS}  - id: fix
+    if: \${{ steps.ci.outputs.conclusion == 'failure' }}
+    script: ./fix.sh
+`),
+    ).not.toThrow();
+  });
+
+  test.each([
+    ["a second kind", "        ref: main\n      delay: 10m\n"],
+    ["a poll under 15s", "        ref: main\n        poll: 5s\n"],
+    ["a poll over 5m", "        ref: main\n        poll: 6m\n"],
+    ["no ref", ""],
+    ["a ref that reads a secret", "        ref: ${{ paseo.keys.a }}\n"],
+    ["more than 20 workflows", `        ref: main\n        workflows: [${"a,".repeat(21)}]\n`],
+  ])("refuses %s", (_name, rest) => {
+    expect(() => compiled(CHECKS.replace("        ref: main\n", rest))).toThrow();
+  });
+
+  test("refuses a repository that is not owner/name", () => {
+    expect(() => compiled(CHECKS.replace("acme/app", "acme"))).toThrow(/owner\/name/u);
+  });
+
+  test("is read by the form and written back", () => {
+    const yaml = document(`${CHECKS}        workflows: [CI, Lint]
+        poll: 1m
+    max_runtime: 45m
+${APPLY}`);
+    const form = editable(yaml);
+    expect(form.steps[0]).toMatchObject({
+      waitKind: "github_checks",
+      waitWorkflows: "CI, Lint",
+      maxRuntime: "45m",
+    });
+    expect(triggerFormErrors(form)).toEqual({});
+    expect(compileTriggerDocument(createTriggerYaml(form)).events).toEqual(
+      compileTriggerDocument(yaml).events,
+    );
+  });
+
+  test("moves an untouched limit with the kind of wait, and asks for what CI needs", () => {
+    const approval = changeStepAction(editable(document(APPLY)), 0, "wait");
+    const checks = changeWaitKind(approval, 0, "github_checks");
+    expect(checks.steps[0]?.maxRuntime).toBe("1h");
+    expect(changeWaitKind(checks, 0, "approval").steps[0]?.maxRuntime).toBe("24h");
+    expect(Object.keys(triggerFormErrors(checks))).toHaveLength(3);
   });
 });

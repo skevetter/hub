@@ -15,7 +15,9 @@ script steps, and the Slack and Discord tools the trigger grants. Select **Post 
 to the original conversation** to send them as a normal run would.
 
 A test run is marked **Test**. It counts in Usage, and needs the same plan allowance, concurrency
-room and daemon as any run. It does not count toward the trigger's last run or raise an alert. It
+room and daemon as any run. It counts toward the trigger's [limits](limits.md) on daily runs and
+cost. It does not count toward the trigger's last run or its failures in a row, raises no alert, and
+can run while the trigger is paused. It
 cannot be run again from its run page; test the trigger again instead.
 
 A schedule has no event to pick, so its test is a tick now. A manual trigger is tried with **Run

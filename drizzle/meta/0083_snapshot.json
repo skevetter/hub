@@ -1,5 +1,5 @@
 {
-  "id": "e7ad2d84-16aa-498d-b14c-4dd710bb5356",
+  "id": "29aa1386-8284-4947-9113-92788d3b6f74",
   "prevId": "1912e47c-5322-4ff0-b912-1735a26838bc",
   "version": "7",
   "dialect": "postgresql",
@@ -10101,8 +10101,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.held_replies": {
-      "name": "held_replies",
+    "public.trigger_pauses": {
+      "name": "trigger_pauses",
       "schema": "",
       "columns": {
         "id": {
@@ -10112,80 +10112,80 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "trigger_run_id": {
-          "name": "trigger_run_id",
+        "project_id": {
+          "name": "project_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
+        "trigger_name": {
+          "name": "trigger_name",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "dedupe_key": {
-          "name": "dedupe_key",
-          "type": "text",
+        "configuration_revision_id": {
+          "name": "configuration_revision_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "destination": {
-          "name": "destination",
-          "type": "text",
+        "failures": {
+          "name": "failures",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "body": {
-          "name": "body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
+        "paused_at": {
+          "name": "paused_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
+          "notNull": true
+        },
+        "resumed_at": {
+          "name": "resumed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resumed_by": {
+          "name": "resumed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
-        "held_replies_run_dedupe_unique": {
-          "name": "held_replies_run_dedupe_unique",
+        "trigger_pauses_open_unique": {
+          "name": "trigger_pauses_open_unique",
           "columns": [
             {
-              "expression": "trigger_run_id",
+              "expression": "project_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "dedupe_key",
+              "expression": "trigger_name",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
+          "where": "\"trigger_pauses\".\"resumed_at\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "held_replies_run_organization_fk": {
-          "name": "held_replies_run_organization_fk",
-          "tableFrom": "held_replies",
-          "tableTo": "trigger_runs",
-          "columnsFrom": ["trigger_run_id", "organization_id"],
-          "columnsTo": ["id", "organization_id"],
+        "trigger_pauses_project_id_projects_id_fk": {
+          "name": "trigger_pauses_project_id_projects_id_fk",
+          "tableFrom": "trigger_pauses",
+          "tableTo": "projects",
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }

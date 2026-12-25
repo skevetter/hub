@@ -232,6 +232,6 @@ export function reduceRejection(rejection: InvocationRejection): InvocationRejec
   if (rejection.code === "invalid_choice") {
     return { code: rejection.code, inputName: "value", value: null, choices: [] };
   }
-  if (rejection.code === "consecutive_failures") return rejection;
-  return { ...rejection, inputName: "value" };
+  // The rest name no input, so there is no value of one to strip.
+  return "inputName" in rejection ? { ...rejection, inputName: "value" } : rejection;
 }

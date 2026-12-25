@@ -154,6 +154,12 @@ The same `Idempotency-Key` returns the same run. A trigger this credential canno
 A CLI login whose user is not an owner or admin answers `403`. See
 [testing a trigger](testing-a-trigger.md).
 
+## Resuming a paused trigger
+
+`POST /api/v1/triggers/{name}/resume`, with `configuration:install`, ends the pause a trigger's
+[`limits`](limits.md) put on it. The answer is `{ "resumed": true }`, or `false` when it was not
+paused.
+
 ## Run timeline capture
 
 With `PASEO_HUB_RUN_TIMELINE=true`, Hub stores projected run, step and agent lifecycle events, tool names and categories, permission waits, and terminal summaries. Assistant text, reasoning, tool arguments and results, permission details, and script output are never copied into the timeline. Script steps contribute their duration and exit code only.
