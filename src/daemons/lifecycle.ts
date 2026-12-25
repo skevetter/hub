@@ -1193,8 +1193,8 @@ export class DaemonDispatchLifecycle {
   private async keepTimedOutReport(executionId: string): Promise<void> {
     const report = this.agentReports.read(executionId);
     if (report === undefined) return;
-    await this.options.database
-      .recordTimedOutAgentReport(executionId, report)
+    await this.options.database.timedOutReports
+      .record(executionId, report)
       .catch((error: unknown) => {
         this.report(error, "daemon.execution.timeout.report", { executionId });
       });

@@ -56,6 +56,7 @@ import { ScheduleRepository } from "../triggers/schedule/index.js";
 import { deleteTrigger, listDeletedTriggers } from "./trigger-deletion.js";
 import { GitHubNotificationRepository } from "../triggers/github-notifications/index.js";
 import { AlertRepository } from "../alerts/store.js";
+import { TimedOutReportRepository } from "../daemons/report-store.js";
 import { AgentUsageRepository } from "../usage/store.js";
 import { StoredKeyRepository } from "../stored-keys/store.js";
 import {
@@ -663,6 +664,7 @@ class PgDatabase implements Database {
   readonly agentUsage;
   readonly storedKeys;
   readonly reruns;
+  readonly timedOutReports;
   readonly executionAuthority;
   private readonly connections;
   private readonly triggerAcceptance;
@@ -776,6 +778,7 @@ class PgDatabase implements Database {
     this.agentUsage = new AgentUsageRepository(this.pool);
     this.storedKeys = new StoredKeyRepository(this.pool);
     this.reruns = new RerunRepository(this.pool);
+    this.timedOutReports = new TimedOutReportRepository(this.pool);
     this.executionAuthority = new ExecutionAuthorityRepository(this.pool);
     this.connections = new ConnectionRepository(this.pool, locks);
     this.triggerAcceptance = new ProviderEventAcceptanceRepository(
@@ -1404,24 +1407,6 @@ class PgDatabase implements Database {
     if (step === undefined) return undefined;
     const run = await this.findTriggerRunById(step.triggerRunId);
     return run === undefined ? undefined : { stepRun: step, run };
-  }
-
-  async recordTimedOutAgentReport(executionId: string, report: string): Promise<void> {
-    await this.pool.transaction(async (client) => {
-      await client.query(
-        `update agent_executions
-         set result = result || jsonb_build_object('report', $2::text)
-         where id = $1 and status = 'failed' and not result ? 'report'
-           and result ->> 'reason' in ('step_idle_timeout', 'step_hard_timeout', 'whole_run_timeout')`,
-        [executionId, report],
-      );
-      await client.query(
-        `update workflow_step_runs
-         set output = jsonb_build_object('status', 'failed', 'reason', failure_reason, 'report', $2::text)
-         where agent_execution_id = $1 and status = 'timed_out' and output is null`,
-        [executionId, report],
-      );
-    });
   }
 
   async completeWorkflowAgentExecution(input: WorkflowAgentCompletionInput) {
