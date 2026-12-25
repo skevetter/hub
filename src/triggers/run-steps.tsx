@@ -137,9 +137,11 @@ const CHECKS_LINES: Record<GitHubChecksResult["conclusion"], string> = {
 
 function CheckRuns({ runs }: { runs?: readonly CheckRun[] | undefined }) {
   return runs?.map((run) => (
-    <a key={run.url} className={OPEN_LINK} href={run.url} rel="noreferrer" target="_blank">
-      {run.name}: {run.conclusion?.replaceAll("_", " ") ?? "running"}
-    </a>
+    <span key={run.url} className="block">
+      <a className={OPEN_LINK} href={run.url} rel="noreferrer" target="_blank">
+        {run.name}: {run.conclusion?.replaceAll("_", " ") ?? "running"}
+      </a>
+    </span>
   ));
 }
 
