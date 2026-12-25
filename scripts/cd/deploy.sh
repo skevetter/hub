@@ -42,10 +42,10 @@ external_smoke() {
 }
 
 wait_for_release() {
-  local attempt code
+  local attempt code reply="${1:-/dev/null}"
   for ((attempt=1; attempt<=15; attempt++)); do
     code=0
-    wait_bg logged wait 60 >/dev/null || code=$?
+    wait_bg logged wait 60 > "$reply" || code=$?
     if [[ "$code" != 5 ]]; then return "$code"; fi
   done
   return 5
@@ -144,8 +144,7 @@ record_deployment() {
 }
 
 finish_install() {
-  local code=0
-  wait_for_release || code=$?
+  local code="$2"
   phase_elapsed install "$1"
   case "$code" in
     0) ;;
@@ -182,23 +181,37 @@ check_running() {
   exit 0
 }
 
+# A failed download stops the host before it changes anything, so the install can be sent again.
 install_release() {
-  local code=0 started
+  local code started reply attempt downloads=3
+  reply=$(mktemp "$RUNNER_TEMP/hub-install.XXXXXXXX") || return 1
   trap 'handle_interruption 130' INT
   trap 'handle_interruption 143' TERM
   mark_output install_attempted
   install_attempted=true
   started=$SECONDS
-  wait_bg logged install "$DEPLOY_VERSION" "$DEPLOY_CHECKSUM" >/dev/null || code=$?
-  if [[ "$code" != 0 ]]; then phase_elapsed install "$started"; fi
-  case "$code" in
-    0) finish_install "$started" ;;
-    2)
-      install_attempted=false
-      mark_output install_attempted false
-      return 2 ;;
-    *) fail_deploy pause ;;
-  esac
+  for ((attempt=1; ; attempt++)); do
+    code=0
+    wait_bg logged install "$DEPLOY_VERSION" "$DEPLOY_CHECKSUM" >/dev/null || code=$?
+    case "$code" in
+      0) ;;
+      2)
+        phase_elapsed install "$started"
+        install_attempted=false
+        mark_output install_attempted false
+        return 2 ;;
+      *) phase_elapsed install "$started"; fail_deploy pause; return ;;
+    esac
+    wait_for_release "$reply" || code=$?
+    if [[ "$code" != 3 || "$attempt" -ge "$downloads" ]] ||
+        ! jq -e '.code == "download"' "$reply" >/dev/null; then
+      break
+    fi
+    echo "::warning::Release download failed on the host (attempt $attempt of $downloads); retrying" >&2
+    wait_bg sleep "${DOWNLOAD_RETRY_SECONDS:-20}"
+  done
+  rm -f -- "$reply"
+  finish_install "$started" "$code"
 }
 
 precheck() {

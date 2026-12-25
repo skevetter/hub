@@ -81,7 +81,8 @@ paused or failed after tagging, a no-ship push does not retry it. Start the publ
 manually from `main` with its exact SHA.
 
 Automatic deploys take a backup, install, and check the service. A failed smoke check rolls back
-and pauses deployment. Mark incompatible migrations and persisted data changes `rollback-unsafe`
+and pauses deployment. A release the host cannot download is tried three times before it counts as
+failed. Mark incompatible migrations and persisted data changes `rollback-unsafe`
 on the PR. The pipeline publishes held releases as prereleases. It keeps the hold on subsequent
 releases until a successful manual deploy promotes a prerelease. A held prerelease never rolls
 back automatically. A manual dispatch of a stable release can roll back automatically. Only the
