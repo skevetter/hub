@@ -44,9 +44,10 @@ export function claudeAgent({
         denyRead: ["~/"]
         allowRead: ["{{CWD}}"]${readOnly}
     allowedTools: [Bash]
-    disallowedTools: [AskUserQuestion, WebFetch, WebSearch, Skill, Task]
+    disallowedTools: [AskUserQuestion, WebFetch, WebSearch, Skill, Task, mcp__paseo]
     # A lean start, so a run costs less: no project settings, only the trigger's own MCP servers,
-    # no skills and only these tools. Remove a line to get that back.
+    # no skills, none of the daemon's Paseo tools and only these tools. To get one back, remove
+    # its line or name.
     extraArgs:
       setting-sources: user
       strict-mcp-config: null
