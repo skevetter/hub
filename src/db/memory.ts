@@ -6276,18 +6276,21 @@ class MemoryDatabase implements Database {
     const event = provider === undefined ? undefined : triggerProviderEvent(provider);
     const match = (source: string) =>
       event?.endsWith(".") === true ? source.startsWith(event) : source === event;
-    const records = (await this.listOrganizationTriggers(organizationId)).filter(
-      (trigger) =>
-        (enabled === undefined || trigger.enabled === enabled) &&
-        (nameContains === undefined ||
-          trigger.name.toLowerCase().includes(nameContains.toLowerCase())) &&
-        (event === undefined ||
-          hasTriggerEvent(
-            this.organizationTriggerRevisions.get(trigger.activeRevisionId)
-              ?.normalizedConfiguration,
-            match,
-          )),
-    );
+    const listed = await this.listOrganizationTriggers(organizationId);
+    const records = listed
+      .toSorted(compareTriggerListKeys)
+      .filter(
+        (trigger) =>
+          (enabled === undefined || trigger.enabled === enabled) &&
+          (nameContains === undefined ||
+            trigger.name.toLowerCase().includes(nameContains.toLowerCase())) &&
+          (event === undefined ||
+            hasTriggerEvent(
+              this.organizationTriggerRevisions.get(trigger.activeRevisionId)
+                ?.normalizedConfiguration,
+              match,
+            )),
+      );
     const bounded =
       position === undefined
         ? records
@@ -6304,9 +6307,12 @@ class MemoryDatabase implements Database {
       records: page,
       next:
         last !== undefined && index + page.length < records.length
-          ? { id: last.id, name: last.name }
+          ? { id: last.id, name: last.name, enabled: last.enabled }
           : null,
-      previous: first !== undefined && index > 0 ? { id: first.id, name: first.name } : null,
+      previous:
+        first !== undefined && index > 0
+          ? { id: first.id, name: first.name, enabled: first.enabled }
+          : null,
     };
   }
 
