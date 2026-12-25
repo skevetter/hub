@@ -75,7 +75,8 @@ steps:
 ```
 
 The script reads the token from `GH_TOKEN`. Hub sets no Git configuration, so pass the credential
-helper yourself, and push from a repository whose hooks and settings you trust.
+helper yourself, and push from a repository whose hooks and settings you trust. A push from a shallow
+clone can be refused, so the checkout needs full history.
 
 - Hub mints the token when the step starts and revokes it when the step ends, fails, times out or is
   stopped. Each new attempt and each repeat pass gets its own.
