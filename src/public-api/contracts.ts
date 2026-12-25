@@ -498,6 +498,14 @@ export const RunDetailSchema = z
   .openapi("RunDetail");
 
 export const RunStopPathSchema = z.object({ id: z.uuid() });
+export const RunStepPathSchema = z.object({
+  runId: z.uuid(),
+  stepId: z.string().min(1),
+});
+export const DecideStepRequestSchema = z
+  .object({ decision: z.enum(["approved", "rejected"]) })
+  .strict();
+export const DecidedStepSchema = z.object({ status: z.enum(["succeeded", "failed"]) }).strict();
 export const StoppedRunSchema = z
   .object({
     runId: z.uuid(),

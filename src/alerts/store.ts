@@ -71,6 +71,7 @@ interface DeliveryRow extends QueryRow {
   organization_slug: string;
   organization_name: string;
   destination: unknown;
+  detail: string | null;
 }
 
 /** The trigger's own destination when it has a setting, else the organization's. */
@@ -213,6 +214,7 @@ export class AlertRepository implements AlertStore {
        on conflict (organization_id, dedupe_key) do nothing`,
       [since, permissionBefore],
     );
+    await this.enqueueApprovals(since);
     await this.runtime.query(
       `insert into alert_deliveries (organization_id, dedupe_key, kind, subject_id, name)
        select d.organization_id,
@@ -225,6 +227,25 @@ export class AlertRepository implements AlertStore {
           and d.disconnected_at >= s.enabled_at
        on conflict (organization_id, dedupe_key) do nothing`,
       [since, offlineBefore],
+    );
+  }
+
+  private async enqueueApprovals(since: Date): Promise<void> {
+    await this.runtime.query(
+      `insert into alert_deliveries
+         (organization_id, dedupe_key, kind, subject_id, trigger_id, name)
+       select r.organization_id, 'approval:' || step.id, 'run_needs_approval',
+              r.id, t.id, ${TRIGGER_NAME}
+         from trigger_runs r ${RUN_DESTINATIONS}
+         join workflow_step_runs step on step.trigger_run_id = r.id
+        where r.status = 'running'
+          and step.status = 'running' and step.agent_execution_id is null
+          and step.output ->> 'wait' = 'approval'
+          and step.started_at >= $1
+          and ${EFFECTIVE_DESTINATION} is not null
+          and step.started_at >= ${EFFECTIVE_SINCE}
+       on conflict (organization_id, dedupe_key) do nothing`,
+      [since],
     );
   }
 
@@ -244,6 +265,9 @@ export class AlertRepository implements AlertStore {
          returning *)
        select c.id, c.organization_id, c.attempts, c.kind, c.subject_id, c.name,
               org.slug as organization_slug, org.name as organization_name,
+              (select step.output ->> 'message' from workflow_step_runs step
+                where c.kind = 'run_needs_approval' and step.trigger_run_id = c.subject_id
+                  and c.dedupe_key = 'approval:' || step.id) as detail,
               ${EFFECTIVE_DESTINATION} as destination
          from claimed c
          join organization org on org.id = c.organization_id
@@ -265,6 +289,7 @@ export class AlertRepository implements AlertStore {
         name: row.name,
         organizationSlug: row.organization_slug,
         organizationName: row.organization_name,
+        ...(row.detail === null || row.detail === "" ? {} : { detail: row.detail }),
       },
     };
   }

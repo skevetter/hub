@@ -1,3 +1,6 @@
+import { canControlRun } from "../triggers/run-stop.js";
+import type { WaitDecisionRequest } from "../workflows/wait-step.js";
+import { canRead } from "./runs.js";
 import { randomBytes } from "node:crypto";
 import { configurationValidationIssues } from "../configuration/validation-errors.js";
 import { ConfigurationActivationValidationError } from "../configuration/store.js";
@@ -47,6 +50,7 @@ export function createPublicOperations(
     validateConfiguration: validateConfiguration.bind(undefined, context),
     installConfiguration: installConfiguration.bind(undefined, context),
     stopRun: stopRun.bind(undefined, context),
+    decideStep: decideStep.bind(undefined, context),
     listRuns: listRuns.bind(undefined, context),
     getRun: getRun.bind(undefined, context),
     dispatchManualRun: dispatchManualRun.bind(undefined, context),
@@ -274,6 +278,51 @@ async function stopRun(
   } catch (error) {
     return storageUnavailableOrThrow(error);
   }
+}
+
+/**
+ * A signed-in person answers for the runs they may control. A key answers for the runs of the
+ * triggers it is allowed; other runs do not exist to it.
+ */
+async function decideStep(
+  { capabilities }: OperationContext,
+  authorization: PublicAuthorization,
+  input: Parameters<Operation<"decideStep">>[1],
+): ReturnType<Operation<"decideStep">> {
+  if (capabilities.decideWaitStep === undefined) return { status: "infrastructure_unavailable" };
+  const decider = stepDecider(authorization);
+  if (decider === undefined) return { status: "forbidden" };
+  try {
+    const result = await capabilities.decideWaitStep({
+      organizationId: authorization.organizationId,
+      ...input,
+      ...decider,
+    });
+    if (result.status === "forbidden" && authorization.kind === "apiKey") {
+      return { status: "run_not_found" };
+    }
+    return result;
+  } catch (error) {
+    return storageUnavailableOrThrow(error);
+  }
+}
+
+function stepDecider(
+  authorization: PublicAuthorization,
+): Pick<WaitDecisionRequest, "decidedBy" | "mayDecide"> | undefined {
+  if (authorization.kind === "apiKey") {
+    return {
+      decidedBy: authorization.actor ?? "API key",
+      mayDecide: (run) => canRead(authorization, run.configuredTriggerName),
+    };
+  }
+  const { user, organizationId } = authorization;
+  if (user?.email === undefined) return undefined;
+  const actor = { organizationId, userId: user.id, role: user.role };
+  return {
+    decidedBy: user.email,
+    mayDecide: (run) => canControlRun(actor, run),
+  };
 }
 
 async function listRuns(

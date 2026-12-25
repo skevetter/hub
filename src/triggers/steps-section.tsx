@@ -26,6 +26,7 @@ import {
   StepAgentFields,
   StepLimitFields,
   StepScriptFields,
+  StepWaitFields,
   agentStepDescription,
   type StepAgentProps,
 } from "./step-fields.js";
@@ -176,12 +177,13 @@ export function useStepRows({
 /** The action, and the fields that action needs. */
 export function StepBody(props: StepAgentProps & { hasDaemon: boolean }) {
   const { hasDaemon, ...fields } = props;
-  const script = stepAt(fields.form, fields.index).action === "script";
+  const { action } = stepAt(fields.form, fields.index);
   return (
     <>
       <StepActionField {...fields} />
-      {script ? <StepScriptFields {...fields} /> : null}
-      {script || !hasDaemon ? null : <StepAgentFields {...fields} />}
+      {action === "script" ? <StepScriptFields {...fields} /> : null}
+      {action === "wait" ? <StepWaitFields {...fields} /> : null}
+      {action === "prompt" && hasDaemon ? <StepAgentFields {...fields} /> : null}
     </>
   );
 }
@@ -204,7 +206,7 @@ export function StepCard(props: StepAgentProps & { hasDaemon: boolean; rows: Ste
       fields.onChange(next);
     },
   };
-  const description = agentStepDescription(step.action === "script", hasDaemon);
+  const description = agentStepDescription(step.action, hasDaemon);
   return (
     <Card
       label={label}

@@ -1,3 +1,5 @@
+import type { ApprovalDecision } from "../workflows/wait-output.js";
+import type { DecideWaitStep, WaitDecisionResult } from "../workflows/wait-step.js";
 import type { ListRunsQuery, ListRunsResult, ReadRunResult, RunReads } from "./runs.js";
 import type { OperationAuthorization } from "../auth/api-keys.js";
 import type { StopRun, StopRunResult } from "../triggers/run-stop.js";
@@ -193,6 +195,14 @@ export type ListTriggersResult =
   | { status: "listed"; triggers: readonly PublicTrigger[] }
   | InfrastructureUnavailable;
 
+export interface DecideStepInput {
+  runId: string;
+  stepId: string;
+  decision: ApprovalDecision;
+}
+
+export type DecideStepResult = WaitDecisionResult | InfrastructureUnavailable;
+
 export interface PublicOperations {
   listRuns?(authorization: PublicAuthorization, query: ListRunsQuery): Promise<ListRunsResult>;
   getRun?(authorization: PublicAuthorization, runId: string): Promise<ReadRunResult>;
@@ -200,6 +210,10 @@ export interface PublicOperations {
     authorization: PublicAuthorization,
     runId: string,
   ): Promise<StopRunResult | InfrastructureUnavailable>;
+  decideStep?(
+    authorization: PublicAuthorization,
+    input: DecideStepInput,
+  ): Promise<DecideStepResult>;
   listTriggers(authorization: PublicAuthorization): Promise<ListTriggersResult>;
   validateTrigger(
     authorization: PublicAuthorization,
@@ -279,6 +293,7 @@ export interface PublicOperationRepository {
 export interface PublicOperationCapabilities {
   verifiedActorEmailRequired?: boolean;
   stopRun?: StopRun;
+  decideWaitStep?: DecideWaitStep;
   runReads?: RunReads;
   triggerForOrganization?(organizationId: string): {
     list(): Promise<readonly PublicTrigger[]>;

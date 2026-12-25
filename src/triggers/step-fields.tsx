@@ -1,5 +1,5 @@
 /* oxlint-disable eslint-plugin-react-perf/jsx-no-new-function-as-prop, eslint-plugin-react-perf/jsx-no-new-object-as-prop, eslint-plugin-react-perf/jsx-no-new-array-as-prop -- the controls bind one trigger form */
-import { MessageSquareText, SquareTerminal } from "lucide-react";
+import { Hourglass, MessageSquareText, SquareTerminal } from "lucide-react";
 import { useLayoutEffect, useRef, type ComponentProps, type ReactElement } from "react";
 
 import { CheckboxField } from "../components/app/checkbox-field.js";
@@ -71,10 +71,26 @@ const ACTION_OPTIONS: readonly SegmentedOption[] = [
     icon: SquareTerminal,
     hint: "Run a shell script on the daemon's host.",
   },
+  {
+    value: "wait",
+    label: "Wait",
+    icon: Hourglass,
+    hint: "Hold the run for a person's approval or for a set time.",
+  },
+];
+
+const WAIT_OPTIONS: readonly SegmentedOption[] = [
+  {
+    value: "approval",
+    label: "Approval",
+    hint: "The run waits until an owner, an admin or its starter approves or rejects it.",
+  },
+  { value: "delay", label: "Delay", hint: "The run waits this long, then carries on." },
 ];
 
 function parseAction(value: string): TriggerAction {
-  return value === "script" ? "script" : "prompt";
+  if (value === "script" || value === "wait") return value;
+  return "prompt";
 }
 
 /** What this step runs when its turn comes. */
@@ -129,21 +145,73 @@ export function StepScriptFields(props: StepFieldProps) {
   );
 }
 
+/** What a wait step waits for, and what an approval asks. */
+export function StepWaitFields(props: StepFieldProps) {
+  const { form, index } = props;
+  const step = stepAt(form, index);
+  const update = stepUpdate(props);
+  const kind = stepFieldState(props, "waitKind");
+  return (
+    <>
+      <fieldset disabled={kind.disabled}>
+        <SegmentedControl
+          label="Wait for"
+          description="Wait for"
+          value={step.waitKind}
+          onChange={(value) => update("waitKind", value === "delay" ? "delay" : "approval")}
+          options={WAIT_OPTIONS}
+        />
+      </fieldset>
+      {step.waitKind === "delay" ? (
+        <FormField
+          id={stepFieldId("trigger-wait-delay", index)}
+          label="Delay"
+          description="From 1s to 24h, for example 10m."
+          kind="text"
+          name="waitDelay"
+          value={step.waitDelay}
+          onChange={(value) => update("waitDelay", value)}
+          required
+          {...stepFieldState(props, "waitDelay")}
+        />
+      ) : (
+        <FormField
+          id={stepFieldId("trigger-wait-message", index)}
+          label="Message"
+          description="Shown to the approver. It can read ${{ paseo.inputs.name }} and earlier steps' outputs."
+          kind="multiline"
+          name="waitMessage"
+          value={step.waitMessage}
+          onChange={(value) => update("waitMessage", value)}
+          {...stepFieldState(props, "waitMessage")}
+        />
+      )}
+    </>
+  );
+}
+
+const APPROVAL_LIMIT_COPY = "How long the approval may wait to be answered, for example 24h.";
 const AGENT_LIMIT_COPY = "Hard deadline for the agent, for example 2h.";
 const SCRIPT_LIMIT_COPY = "Hub stops the script at this deadline, for example 10m.";
+
+const LIMIT_COPY: Record<TriggerAction, string> = {
+  prompt: AGENT_LIMIT_COPY,
+  script: SCRIPT_LIMIT_COPY,
+  wait: APPROVAL_LIMIT_COPY,
+};
 
 /** The run limit of this step, and for an agent the idle timeout. */
 export function StepLimitFields(props: StepFieldProps) {
   const { form, index } = props;
   const step = stepAt(form, index);
   const update = stepUpdate(props);
-  const script = step.action === "script";
+  if (step.action === "wait" && step.waitKind === "delay") return null;
   return (
     <>
       <FormField
         id={stepFieldId("trigger-max-runtime", index)}
         label="Maximum runtime"
-        description={script ? SCRIPT_LIMIT_COPY : AGENT_LIMIT_COPY}
+        description={LIMIT_COPY[step.action]}
         kind="text"
         name="maxRuntime"
         value={step.maxRuntime}
@@ -151,7 +219,7 @@ export function StepLimitFields(props: StepFieldProps) {
         required
         {...stepFieldState(props, "maxRuntime")}
       />
-      {script ? null : (
+      {step.action !== "prompt" ? null : (
         <FormField
           id={stepFieldId("trigger-idle-timeout", index)}
           label="Idle timeout"
@@ -607,10 +675,15 @@ function StepGitHubScope(props: StepFieldProps) {
 
 const NO_AGENT_DESCRIPTION =
   "Choose a daemon first. The agents you can run are the ones it reports.";
+const WAIT_DESCRIPTION = "Nothing runs. The run waits, then carries on.";
 const SCRIPT_DESCRIPTION = "A shell script, run by /bin/sh on the daemon's host.";
 
 /** What a step says while the decision above it is still missing. */
-export function agentStepDescription(script: boolean, hasDaemon: boolean): string | undefined {
-  if (script) return SCRIPT_DESCRIPTION;
+export function agentStepDescription(
+  action: TriggerAction,
+  hasDaemon: boolean,
+): string | undefined {
+  if (action === "wait") return WAIT_DESCRIPTION;
+  if (action === "script") return SCRIPT_DESCRIPTION;
   return hasDaemon ? undefined : NO_AGENT_DESCRIPTION;
 }

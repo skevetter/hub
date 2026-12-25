@@ -15,6 +15,7 @@ import { eventDefinition, isEditorEvent, type QualifierDefinition } from "./even
 import {
   isRequestStep,
   isScriptStep,
+  isWaitStep,
   TriggerDocumentSchema,
   type TriggerDocument,
   type TriggerStep,
@@ -165,6 +166,7 @@ function describeAction(
 ): string {
   if (isScriptStep(step)) return "a script";
   if (isRequestStep(step)) return "an HTTP request";
+  if (isWaitStep(step)) return step.wait.delay === undefined ? "an approval" : "a delay";
   if ("choices" in step.agent || !literal([...path, "agent", "provider"])) {
     return "the selected agent";
   }

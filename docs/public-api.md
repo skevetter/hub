@@ -2,20 +2,21 @@
 
 Hub exposes organization-scoped operator operations under `/api/v1`:
 
-| Operation                                   | Scope                    | Endpoint                                 |
-| ------------------------------------------- | ------------------------ | ---------------------------------------- |
-| List active projects                        | `projects:read`          | `GET /api/v1/projects`                   |
-| List organization triggers                  | `configuration:validate` | `GET /api/v1/triggers`                   |
-| Validate one trigger without writing        | `configuration:validate` | `POST /api/v1/triggers/validate`         |
-| Install or replace one trigger              | `configuration:install`  | `POST /api/v1/triggers/install`          |
-| Validate configuration without writing      | `configuration:validate` | `POST /api/v1/configurations/validate`   |
-| List resolvable configuration resources     | `configuration:validate` | `GET /api/v1/configuration-resources`    |
-| Install and activate configuration          | `configuration:install`  | `POST /api/v1/configurations/install`    |
-| Dispatch a durable manual run               | `runs:dispatch`          | `POST /api/v1/manual-runs`               |
-| Send an authenticated webhook event         | `events:send`            | `POST /api/v1/hooks/{trigger}`           |
-| List runs                                   | `runs:read`              | `GET /api/v1/runs`                       |
-| Read one run with its steps and outputs     | `runs:read`              | `GET /api/v1/runs/{id}`                  |
-| Issue a short-lived daemon enrollment token | `daemons:enroll`         | `POST /api/v1/daemons/enrollment-tokens` |
+| Operation                                   | Scope                    | Endpoint                                         |
+| ------------------------------------------- | ------------------------ | ------------------------------------------------ |
+| List active projects                        | `projects:read`          | `GET /api/v1/projects`                           |
+| List organization triggers                  | `configuration:validate` | `GET /api/v1/triggers`                           |
+| Validate one trigger without writing        | `configuration:validate` | `POST /api/v1/triggers/validate`                 |
+| Install or replace one trigger              | `configuration:install`  | `POST /api/v1/triggers/install`                  |
+| Validate configuration without writing      | `configuration:validate` | `POST /api/v1/configurations/validate`           |
+| List resolvable configuration resources     | `configuration:validate` | `GET /api/v1/configuration-resources`            |
+| Install and activate configuration          | `configuration:install`  | `POST /api/v1/configurations/install`            |
+| Dispatch a durable manual run               | `runs:dispatch`          | `POST /api/v1/manual-runs`                       |
+| Send an authenticated webhook event         | `events:send`            | `POST /api/v1/hooks/{trigger}`                   |
+| List runs                                   | `runs:read`              | `GET /api/v1/runs`                               |
+| Read one run with its steps and outputs     | `runs:read`              | `GET /api/v1/runs/{id}`                          |
+| Answer a waiting approval                   | `runs:dispatch`          | `POST /api/v1/runs/{id}/steps/{stepId}/decision` |
+| Issue a short-lived daemon enrollment token | `daemons:enroll`         | `POST /api/v1/daemons/enrollment-tokens`         |
 
 Create a scoped API key in the Hub dashboard or approve `paseo hub login` in the browser, then send the resulting organization credential as `Authorization: Bearer <credential>`. CLI credentials carry all current operator scopes, are stored server-side only as verifiers, and can be revoked under Settings, API keys, CLI logins. They are not daemon credentials and cannot call the hooks endpoint.
 
@@ -75,6 +76,21 @@ curl -sS -H "Authorization: Bearer $PASEO_HUB_KEY" \
 
 Outputs and failure text can repeat what the trigger, its scripts or the event contained. Give a
 `runs:read` key only to a reader you would let see them.
+
+## Answering an approval
+
+`POST /api/v1/runs/{id}/steps/{stepId}/decision` answers a [wait step](wait-step.md). `stepId` is the
+step's `id` in the trigger.
+
+```sh
+curl -sS -X POST -H "Authorization: Bearer $PASEO_HUB_KEY" \
+  -H "Content-Type: application/json" -d '{"decision":"approved"}' \
+  "$PASEO_HUB_URL/api/v1/runs/$RUN_ID/steps/approve/decision"
+```
+
+`decision` is `approved` or `rejected`. The answer is `200` with the step's new `status`. A run or
+step that the key cannot see returns `404`. A CLI login whose user may not answer the run returns
+`403`. A step that is not waiting, including one already answered, returns `409 step_not_waiting`.
 
 ## Run timeline capture
 

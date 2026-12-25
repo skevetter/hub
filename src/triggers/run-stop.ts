@@ -58,7 +58,7 @@ export type StopRun = (
   retryAttemptId?: string,
 ) => Promise<StopRunResult>;
 
-export function canStopRun(actor: RunStopActor, run: TriggerRunRecord): boolean {
+export function canControlRun(actor: RunStopActor, run: TriggerRunRecord): boolean {
   return (
     actor.organizationId === run.organizationId &&
     (actor.role === "admin" || actor.role === "owner" || actor.userId === run.startedByUserId)

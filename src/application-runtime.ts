@@ -31,6 +31,7 @@ import type { ConnectionResolver } from "./config/connections.js";
 import { createRequestCredentials } from "./providers/request-credentials.js";
 import type { Database } from "./db/types.js";
 import type { QueryHandle } from "./db/runtime/index.js";
+import { listRunsAwaitingApproval } from "./workflows/wait-queries.js";
 import {
   revokeTriggerWebhookKeyPath,
   rotateTriggerWebhookKeyPath,
@@ -1051,6 +1052,7 @@ function triggerDashboardFor(
     ? null
     : new TriggerDashboard(options.database, options.auth, hub.agentValidator, {
         stopRun: hub.stopRun,
+        decideWaitStep: hub.decideWaitStep,
         dispatchManualRun: hub.dispatchManualRun,
         verifiedActorEmailRequired: options.verifiedActorEmailRequired === true,
         databaseQuery: options.databaseQuery,
@@ -1061,6 +1063,14 @@ function triggerDashboardFor(
           ? {}
           : { githubNotificationsPollSeconds: options.githubNotifications.pollIntervalMs / 1000 }),
       });
+}
+
+function approvalReads(database: QueryHandle | undefined) {
+  if (database === undefined) return {};
+  return {
+    awaitingApproval: (organizationId: string) =>
+      listRunsAwaitingApproval(database, organizationId),
+  };
 }
 
 function homeDashboardFor(
@@ -1075,7 +1085,10 @@ function homeDashboardFor(
     options.auth,
     (bindings) =>
       [...connections.values()].some((connection) => isConfigured(connection.status(bindings))),
-    { interactiveSessions: options.interactiveSessions?.enabled === true },
+    {
+      interactiveSessions: options.interactiveSessions?.enabled === true,
+      ...approvalReads(options.databaseQuery),
+    },
   );
 }
 

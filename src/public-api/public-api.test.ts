@@ -419,6 +419,7 @@ describe("generated public OpenAPI", () => {
       "/api/v1/runs/{id}",
       "/api/v1/runs/{id}/events",
       "/api/v1/runs/{id}/stop",
+      "/api/v1/runs/{runId}/steps/{stepId}/decision",
       "/api/v1/setup-resources",
       "/api/v1/triggers",
       "/api/v1/triggers/install",
@@ -445,6 +446,10 @@ describe("generated public OpenAPI", () => {
         ["200", "400", "401", "403", "404", "409", "413", "500", "503"],
       ],
       "/api/v1/runs/{id}/stop": ["runs:stop", ["200", "400", "401", "403", "404", "500", "503"]],
+      "/api/v1/runs/{runId}/steps/{stepId}/decision": [
+        "runs:dispatch",
+        ["200", "400", "401", "403", "404", "409", "500", "503"],
+      ],
       "/api/v1/hooks/{trigger}": [
         "events:send",
         [

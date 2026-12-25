@@ -18,6 +18,7 @@ import { hasRequiredSlackScopes } from "../providers/slack/client.js";
 import { projectTriggerForm } from "../triggers/configuration/editor.js";
 import { matchGitHubInvocations } from "../triggers/github/match.js";
 import { matchLinearInvocations } from "../triggers/linear/match.js";
+import type { RunAwaitingApproval } from "../workflows/wait-queries.js";
 import { incompleteSetupStepTitles, SETUP_INCOMPLETE } from "./checklist.js";
 import { chartWindow, fillRunDays } from "./runs-per-day.js";
 import { commentExamples, isTryCommentEvent } from "./things-to-try.js";
@@ -77,6 +78,8 @@ export interface HomeSnapshot {
    * app still sent events, most earlier matches first. Empty when read only for setup.
    */
   stoppedTriggers: readonly { id: string; name: string; previousMatches: number }[];
+  /** Runs holding on an approval, the longest waiting first. Empty when read only for setup. */
+  approvals: readonly RunAwaitingApproval[];
   /** The newest runs in the window, newest first. */
   runs: readonly (Omit<OrganizationRunRecord, "receivedAt"> & { receivedAt: string })[];
   /** Whether the reader started or joined a session. Null means Sessions is off. */
@@ -88,6 +91,8 @@ export interface HomeDashboardOptions {
   now?: () => Date;
   /** Whether this Hub runs interactive sessions at all. */
   interactiveSessions?: boolean;
+  /** Reads the runs waiting for an approval. Absent without a queryable database. */
+  awaitingApproval?: (organizationId: string) => Promise<RunAwaitingApproval[]>;
 }
 
 class HomeSetupIncompleteError extends ProductRequestError {
@@ -138,6 +143,11 @@ export class HomeDashboard {
     return (await this.database.completeHomeChecklist(organization.id)).toISOString();
   }
 
+  private async awaitingApproval(reader: SessionPrincipal | null) {
+    if (reader === null) return [];
+    return (await this.options.awaitingApproval?.(reader.organizationId)) ?? [];
+  }
+
   private async readSnapshot(
     organization: HomeSnapshot["organization"],
     reader: SessionPrincipal | null,
@@ -157,6 +167,7 @@ export class HomeDashboard {
       matchActivity,
       sessionStarted,
       checklistCompletedAt,
+      approvals,
     ] = await Promise.all([
       this.database.listOrganizationTriggers(organizationId),
       this.database.organizationConnectionUsage(organizationId),
@@ -172,6 +183,7 @@ export class HomeDashboard {
         ? this.database.hasOwnInteractiveSession(reader)
         : null,
       this.database.getHomeChecklistCompletedAt(organizationId),
+      this.awaitingApproval(reader),
     ]);
     return {
       organization,
@@ -183,6 +195,7 @@ export class HomeDashboard {
       triggerRuns: summaries.map(snapshotTriggerRun),
       runDays: fillRunDays(runDays, chart.since),
       stoppedTriggers: stoppedTriggers(matchActivity),
+      approvals,
       runs: snapshotRuns(runs),
       sessionStarted,
       windowDays: HOME_WINDOW_DAYS,

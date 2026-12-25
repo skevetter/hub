@@ -25,6 +25,15 @@ import { progressMessageIsSetting, progressMessageLabel } from "./run-progress-m
 import { RunPromptSection } from "./run-prompt.js";
 import { RunResultSection, runResult } from "./run-result.js";
 import { RunSteps } from "./run-steps.js";
+import {
+  pendingApproval,
+  RunApprovalSection,
+  RunApprovalStickyActions,
+  useStepDecision,
+  type ApprovalProps,
+  type Decide,
+} from "./run-approval.js";
+import { readWaitingStep, type ApprovalDecision } from "../workflows/wait-output.js";
 import { runSourceLabel } from "./run-source-label.js";
 import { RunTechnicalDetails } from "./run-technical-details.js";
 import {
@@ -130,12 +139,14 @@ function LiveRunDetail({
   const runId = detail.run.id;
   const cleanupPending = detail.stopDetails?.cleanupState === "waiting_for_daemon";
   const replyPending = awaitingRunReply(state.status, detail);
+  const waiting = state.status === "running" && hasWaitingStep(detail.steps);
+  const answering = useRunAnswer(detail, state, organizationSlug);
   useEffect(() => {
-    if (!cleanupPending && !replyPending) return undefined;
+    if (!cleanupPending && !replyPending && !waiting) return undefined;
     return pollRunDetail(() => {
       void queryClient.invalidateQueries({ queryKey: runDetailKey(organizationSlug, runId) });
     });
-  }, [cleanupPending, organizationSlug, queryClient, replyPending, runId]);
+  }, [cleanupPending, organizationSlug, queryClient, replyPending, runId, waiting]);
   const { stop, confirm, readImpact } = useRunStop(detail, organizationSlug, runId, queryClient);
   const stoppedStatus =
     stop.data?.status === "ok" && stop.data.data.status === "stopped"
@@ -154,8 +165,54 @@ function LiveRunDetail({
       onStop={confirm}
       readStopImpact={readImpact}
       stopError={stop.data?.status === "error" ? stop.data : stop.error}
+      {...answering}
     />
   );
+}
+
+function hasWaitingStep(steps: RunDetailSnapshot["steps"]) {
+  return steps.some(
+    (step) => step.status === "running" && readWaitingStep(step.output) !== undefined,
+  );
+}
+
+/** A step that started or ended after the page was read has output the page does not have yet. */
+function useStepEventRefresh(
+  detail: RunDetailSnapshot,
+  events: RunEventPage["events"],
+  organizationSlug: string,
+) {
+  const queryClient = useQueryClient();
+  const runId = detail.run.id;
+  const read = detail.timeline.events.at(-1)?.seq ?? 0;
+  const changed = events.reduce(
+    (latest, event) =>
+      event.kind === "step_started" || event.kind === "step_finished" ? event.seq : latest,
+    0,
+  );
+  useEffect(() => {
+    if (changed <= read) return;
+    void queryClient.invalidateQueries({ queryKey: runDetailKey(organizationSlug, runId) });
+  }, [changed, organizationSlug, queryClient, read, runId]);
+}
+
+/** What the page needs to answer the approval the run is waiting on. */
+function useRunAnswer(detail: RunDetailSnapshot, state: RunEventPage, organizationSlug: string) {
+  useStepEventRefresh(detail, state.events, organizationSlug);
+  const decision = useStepDecision(organizationSlug, detail.run.id);
+  const sendDecision = decision.mutate;
+  const stepId = state.status === "running" ? pendingApproval(detail.steps)?.stepId : undefined;
+  const onDecide = useCallback(
+    (answer: ApprovalDecision) => {
+      if (stepId !== undefined) sendDecision({ stepId, decision: answer });
+    },
+    [sendDecision, stepId],
+  );
+  return {
+    onDecide,
+    decisionBusy: decision.isPending,
+    decisionError: decision.data?.status === "error" ? decision.data : decision.error,
+  };
 }
 
 function awaitingRunReply(status: RunEventPage["status"], detail: RunDetailSnapshot) {
@@ -211,8 +268,14 @@ export function RunDetailView({
   onStop,
   readStopImpact,
   stopError,
+  decisionBusy = false,
+  onDecide,
+  decisionError,
 }: {
   detail: RunDetailSnapshot;
+  decisionBusy?: boolean;
+  onDecide?: Decide;
+  decisionError?: Failure | undefined;
   timeline?: RunEventPage;
   connection?: RunConnection;
   stopBusy?: boolean;
@@ -221,18 +284,12 @@ export function RunDetailView({
   stopError?: Failure;
 }) {
   const { run } = detail;
-  const events = timeline.expired ? NO_EVENTS : timeline.events;
-  const rows = useMemo(
-    () => timelineRows(events, timeline.droppedCount),
-    [events, timeline.droppedCount],
-  );
-  const terminal = timeline.status !== "running";
-  const timing = useMemo(() => runTiming(detail, timeline), [detail, timeline]);
-  const result = useMemo(() => runResult(detail), [detail]);
-  const summary = useMemo(
-    () => runSummaryRows({ detail, timing, result }),
-    [detail, timing, result],
-  );
+  const { events, rows, terminal, timing, result, summary } = useRunView(detail, timeline);
+  const approval = approvalProps(detail, terminal, {
+    busy: decisionBusy,
+    onDecide,
+    error: decisionError,
+  });
   return (
     <>
       <div className="min-w-0 max-w-full overflow-hidden [&_p]:break-words">
@@ -251,12 +308,41 @@ export function RunDetailView({
       </div>
       <RunNotices detail={detail} timeline={timeline} stopError={stopError} />
       <RunHeadline status={timeline.status} timing={timing} connection={connection} />
+      {approval === undefined ? null : <RunApprovalSection {...approval} />}
       <RunOverview run={run} result={result} summary={summary} />
       {renderRunTimeline(timeline, events, rows)}
       <RunSteps steps={detail.steps} events={events} terminal={terminal} />
       <RunTechnicalDetails detail={detail} rows={rows} />
+      {approval === undefined ? null : <RunApprovalStickyActions {...approval} />}
     </>
   );
+}
+
+/** Everything the page derives from the run and its timeline. */
+function useRunView(detail: RunDetailSnapshot, timeline: RunEventPage) {
+  const events = timeline.expired ? NO_EVENTS : timeline.events;
+  const rows = useMemo(
+    () => timelineRows(events, timeline.droppedCount),
+    [events, timeline.droppedCount],
+  );
+  const terminal = timeline.status !== "running";
+  const timing = useMemo(() => runTiming(detail, timeline), [detail, timeline]);
+  const result = useMemo(() => runResult(detail), [detail]);
+  const summary = useMemo(
+    () => runSummaryRows({ detail, timing, result }),
+    [detail, timing, result],
+  );
+  return { events, rows, terminal, timing, result, summary };
+}
+
+function approvalProps(
+  detail: RunDetailSnapshot,
+  terminal: boolean,
+  answering: Omit<ApprovalProps, "approval" | "canDecide">,
+): ApprovalProps | undefined {
+  const approval = terminal ? undefined : pendingApproval(detail.steps);
+  if (approval === undefined) return undefined;
+  return { approval, canDecide: detail.canDecide === true, ...answering };
 }
 
 /** The facts sit beside what was asked and answered, and follow it on a narrow screen. */

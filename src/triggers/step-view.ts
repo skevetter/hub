@@ -1,16 +1,24 @@
 import { literalPathReader } from "./configuration/describe.js";
 import { parseTriggerDocument } from "./configuration/document.js";
-import { isRequestStep, isScriptStep, type TriggerStep } from "./configuration/schema.js";
+import {
+  isAgentStep,
+  isRequestStep,
+  isScriptStep,
+  type TriggerAgentStep,
+  type TriggerStep,
+} from "./configuration/schema.js";
 import { normalizeSteps } from "./configuration/steps.js";
 
 export interface TriggerStepView {
   id: string;
-  kind: "agent" | "script" | "request";
+  kind: "agent" | "script" | "request" | "wait";
   /** The step's `if` expression as written. Null when it always runs, or when detail is off. */
   condition: string | null;
   /** The agent that runs the step. Null for a script. */
   agent: string | null;
-  /** The prompt, the script, or the request's method and URL. Null when detail is off. */
+  /** For a wait, what it waits for. Null for every other kind. */
+  wait?: "approval" | "delay";
+  /** The prompt, the script, the request's method and URL, or what a wait says. Null when detail is off. */
   text: string | null;
 }
 
@@ -68,20 +76,30 @@ function stepView(step: TriggerStep, { detail, literal, path }: StepViewOptions)
   const condition = detail ? (step.if ?? null) : null;
   // A one-step `run` has no id of its own to share.
   const id = path[0] === "run" || literal([...path, "id"]) ? step.id : SHARED_STEP_LABEL;
-  if (isScriptStep(step)) {
-    return { id, kind: "script", condition, agent: null, text: detail ? step.script : null };
-  }
-  if (isRequestStep(step)) {
-    // Headers and body are left out: they may hold a pasted credential.
-    const text = detail ? `${step.request.method} ${step.request.url}` : null;
-    return { id, kind: "request", condition, agent: null, text };
-  }
+  if (!isAgentStep(step)) return { id, condition, agent: null, ...agentlessView(step, detail) };
   return {
     id,
     kind: "agent",
     condition,
     agent: agentLabel(step.agent, (field) => literal([...path, "agent", field])),
     text: detail ? step.prompt : null,
+  };
+}
+
+function agentlessView(
+  step: Exclude<TriggerStep, TriggerAgentStep>,
+  detail: boolean,
+): Pick<TriggerStepView, "kind" | "wait" | "text"> {
+  if (isScriptStep(step)) return { kind: "script", text: detail ? step.script : null };
+  if (isRequestStep(step)) {
+    // Headers and body are left out: they may hold a pasted credential.
+    return { kind: "request", text: detail ? `${step.request.method} ${step.request.url}` : null };
+  }
+  const { delay, approval } = step.wait;
+  return {
+    kind: "wait",
+    wait: delay === undefined ? "approval" : "delay",
+    text: detail ? (delay ?? approval?.message ?? null) : null,
   };
 }
 

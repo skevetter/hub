@@ -10,6 +10,7 @@ import type {
   ListSetupResourcesResult,
   ListProjectsResult,
   ListTriggersResult,
+  DecideStepResult,
   PublicOperations,
   ValidateConfigurationResult,
   ValidateTriggerResult,
@@ -32,6 +33,9 @@ import {
   TriggerYamlRequestSchema,
   ValidatedTriggerSchema,
   RunStopPathSchema,
+  RunStepPathSchema,
+  DecideStepRequestSchema,
+  DecidedStepSchema,
   StoppedRunSchema,
   ListRunsQuerySchema,
   RunListSchema,
@@ -50,6 +54,7 @@ export type PublicOperationId =
   | "installConfiguration"
   | "dispatchManualRun"
   | "stopRun"
+  | "decideStep"
   | "listRuns"
   | "getRun"
   | "receiveWebhook"
@@ -61,13 +66,15 @@ export interface PublicOperationDefinition {
   method: "get" | "post";
   path: string;
   scope: OperationScope;
-  pathSchema?: typeof RunStopPathSchema;
+  pathSchema?: typeof RunStopPathSchema | typeof RunStepPathSchema;
   querySchema?: typeof ListRunsQuerySchema;
   requestSchema?:
     | typeof InstallConfigurationRequestSchema
     | typeof DispatchManualRunRequestSchema
-    | typeof TriggerYamlRequestSchema;
+    | typeof TriggerYamlRequestSchema
+    | typeof DecideStepRequestSchema;
   successSchema:
+    | typeof DecidedStepSchema
     | typeof InstalledTriggerSchema
     | typeof ValidatedTriggerSchema
     | typeof InstalledConfigurationSchema
@@ -95,6 +102,7 @@ export interface PublicOperationDefinition {
     | "configuration"
     | "manual-run"
     | "run-stop"
+    | "step-decision"
     | "run-list"
     | "run-detail"
     | "webhook"
@@ -120,6 +128,7 @@ export interface PublicOperationDefinition {
     | ReceiveWebhookResult
     | IssueEnrollmentTokenResult
     | StopRunResult
+    | DecideStepResult
     | ListRunsResult
     | ReadRunResult
     | { status: "infrastructure_unavailable" }
@@ -430,6 +439,41 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
       Promise.resolve({ status: "infrastructure_unavailable" }),
   },
   {
+    id: "decideStep",
+    method: "post",
+    path: "/api/v1/runs/{runId}/steps/{stepId}/decision",
+    pathSchema: RunStepPathSchema,
+    requestSchema: DecideStepRequestSchema,
+    scope: "runs:dispatch",
+    successSchema: DecidedStepSchema,
+    successStatus: 200,
+    resultMapping: "step-decision",
+    summary: "Answer a waiting approval",
+    description:
+      "Approves or rejects a wait step that is waiting for approval. A rejection fails the run. The first answer wins. A CLI login may answer for a run its user started, or any run for an owner or admin. An API key limited to triggers may answer only for their runs.",
+    tag: "Runs",
+    responses: {
+      200: "The step's status after the answer.",
+      400: "The run ID or the body is invalid.",
+      401: "The bearer credential is missing, malformed, or revoked.",
+      403: "The credential or user cannot answer for this run.",
+      404: "The run or the step is not visible to this credential.",
+      409: "The step is not waiting for an approval.",
+      500: "The operation failed unexpectedly.",
+      503: "Hub authentication or storage is unavailable.",
+    },
+    invoke: (operations, authorization, input) => {
+      const parsed = RunStepPathSchema.and(DecideStepRequestSchema.loose()).parse(input);
+      return (
+        operations.decideStep?.(authorization, {
+          runId: parsed.runId,
+          stepId: parsed.stepId,
+          decision: parsed.decision,
+        }) ?? Promise.resolve({ status: "infrastructure_unavailable" })
+      );
+    },
+  },
+  {
     id: "listRuns",
     method: "get",
     path: "/api/v1/runs",
@@ -502,18 +546,24 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
   },
 ];
 
-export function operationPathMatch(definition: PublicOperationDefinition, pathname: string) {
+/** The path's `{name}` values when it fits the operation's template, one segment each. */
+export function operationPathMatch(
+  definition: PublicOperationDefinition,
+  pathname: string,
+): Record<string, string> | undefined {
   if (definition.pathSchema === undefined) return definition.path === pathname ? {} : undefined;
-  const [prefix, suffix] = definition.path.split("{id}");
-  if (
-    prefix === undefined ||
-    suffix === undefined ||
-    !pathname.startsWith(prefix) ||
-    !pathname.endsWith(suffix)
-  )
-    return undefined;
-  const id = pathname.slice(prefix.length, pathname.length - suffix.length);
-  return id === "" || id.includes("/") ? undefined : { id };
+  const template = definition.path.split("/");
+  const segments = pathname.split("/");
+  if (template.length !== segments.length) return undefined;
+  const values: Record<string, string> = {};
+  for (const [index, part] of template.entries()) {
+    const segment = segments[index] ?? "";
+    if (part.startsWith("{")) {
+      if (segment === "") return undefined;
+      values[part.slice(1, -1)] = segment;
+    } else if (part !== segment) return undefined;
+  }
+  return values;
 }
 
 export function publicOperation(id: PublicOperationId): PublicOperationDefinition {

@@ -1,3 +1,4 @@
+import type { DecideWaitStep } from "./workflows/wait-step.js";
 import { logger } from "./logger.js";
 import type { IntegrationToolHandlers } from "./integration-tools/index.js";
 import type { RunTimeline } from "./run-timeline/index.js";
@@ -115,6 +116,7 @@ export interface HubRuntimeOptions {
 
 export interface HubRuntime {
   stopRun: StopRun;
+  decideWaitStep: DecideWaitStep;
   dispatchManualRun: DispatchResolvedManualRun;
   daemonModule: DaemonModule | null;
   interactiveSessions: InteractiveSessionCoordinator | null;
@@ -208,6 +210,7 @@ export function createHubApplication(options: HubRuntimeOptions): HubApplication
     configurationForProject: storeForProject,
     daemonAgentValidator: agentValidator,
     stopRun: workflowEngine.stopRun.bind(workflowEngine),
+    decideWaitStep: workflowEngine.decideWaitStep.bind(workflowEngine),
   });
   const hub = createAppRuntime(options, {
     daemons,
@@ -388,12 +391,14 @@ function createAppRuntime(
     stopRun,
     dispatchManualRun,
   } = dependencies;
+  const decideWaitStep = workflowEngine.decideWaitStep.bind(workflowEngine);
   return {
     daemonModule,
     interactiveSessions,
     connectionForDaemon,
     agentValidator,
     stopRun,
+    decideWaitStep,
     dispatchManualRun,
     resourceCounts: () => appResourceCounts(options, daemonModule),
     processWorkflowOutbox: () => workflowEngine.processAvailable(),
@@ -593,6 +598,7 @@ interface AppPublicOperationDependencies {
   configurationForProject: HubApplication["configurationForProject"];
   daemonAgentValidator: DaemonAgentConfigurationValidator | null;
   stopRun: HubRuntime["stopRun"];
+  decideWaitStep: HubRuntime["decideWaitStep"];
 }
 
 function createAppPublicApi(
@@ -621,6 +627,7 @@ function createAppPublicOperations(
     configurationForProject,
     daemonAgentValidator,
     stopRun,
+    decideWaitStep,
   }: AppPublicOperationDependencies,
 ) {
   if (options.database === null || manualSource === undefined || daemonAgentValidator === null) {
@@ -632,6 +639,7 @@ function createAppPublicOperations(
     {
       verifiedActorEmailRequired: options.verifiedActorEmailRequired === true,
       stopRun,
+      decideWaitStep,
       runReads: createRunReads(database),
       triggerForOrganization: (organizationId) =>
         createOrganizationTriggerOperations(

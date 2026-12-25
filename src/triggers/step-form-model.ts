@@ -120,6 +120,9 @@ export function stepSummary(step: TriggerStepFormValue, modelLabel: string | und
       .find((line) => line !== "");
     return `Script: ${first ?? "empty"}`;
   }
+  if (step.action === "wait") {
+    return step.waitKind === "delay" ? `Wait: ${step.waitDelay.trim()}` : "Wait: for approval";
+  }
   return `Agent: ${modelLabel ?? (step.agent === "" ? "not chosen" : step.agent)}`;
 }
 
