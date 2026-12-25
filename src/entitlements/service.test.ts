@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { z } from "zod";
@@ -182,6 +183,9 @@ describe("EntitlementsService", () => {
     const service = await serviceWith();
     await service.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
     await service.override("org-1", { seats: { max: 2 } }, "owner-1", "Cap seats");
+    // The test database's clock ticks in milliseconds, and changes made in one tick sort by their
+    // random ids.
+    await setTimeout(2);
     await service.clearOverride("org-1", "seats", "owner-1", "Reset to plan default");
 
     const [latest] = await service.history("org-1", 10);

@@ -1209,6 +1209,72 @@ describe("script cleanup is only for script steps", () => {
   });
 });
 
+describe("a script step after an agent step", () => {
+  /** The first step ran an agent whose workspace Hub still has to archive. */
+  async function awaitingArchive(context: Fixture) {
+    const step = await onlyStep(context);
+    const execution = await context.database.insertAgentExecution({
+      organizationId: "org-1",
+      projectId: context.trigger.projectId,
+      machineId: null,
+      triggerContext: null,
+      outputContext: null,
+      configurationRevisionId: context.trigger.configurationRevisionId,
+      workflowStepRunId: step.id,
+    });
+    await context.database.linkWorkflowStepRunExecution(step.id, execution.id);
+    await context.database.completeWorkflowAgentExecution({
+      executionId: execution.id,
+      executionStatus: "succeeded",
+      stepStatus: "succeeded",
+      result: { status: "succeeded" },
+      stepOutput: { output_tail: "ready" },
+      observedAt: new Date(),
+      hubAction: "archive",
+    });
+    return execution;
+  }
+
+  async function held() {
+    const context = await fixture(TWO_STEPS);
+    const control = controllableRunner();
+    let offset = 0;
+    const { handler, engine } = engineFor(context, {
+      scriptRunner: control.runner,
+      now: () => new Date(Date.now() + offset),
+    });
+    await handler(context.trigger);
+    const execution = await awaitingArchive(context);
+    const advance = async (milliseconds: number) => {
+      offset += milliseconds;
+      await engine.processAvailable();
+    };
+    await advance(5_000);
+    assert.equal(control.runs.length, 0);
+    return { context, control, engine, execution, advance };
+  }
+
+  it("waits for the agent's workspace to be archived", async () => {
+    const { context, control, engine, execution, advance } = await held();
+
+    await context.database.markAgentExecutionHubActionReady(execution.id);
+    await context.database.completeHubAction(execution.id, "archive");
+    await advance(5_000);
+
+    await waitFor(() => control.runs.length === 1);
+    await engine.stop();
+  });
+
+  it("starts anyway when the archive does not finish in time", async () => {
+    const { control, engine, advance } = await held();
+
+    await advance(60_000);
+
+    await waitFor(() => control.runs.length === 1);
+    await engine.stop();
+  });
+});
+
 describe("script terminal workspace", () => {
   it("records the workspace the daemon chose beside the terminal id", async () => {
     const context = await fixture();
