@@ -57,7 +57,9 @@ function isUnsafe(statement, newTables, existingTables) {
     .filter((clause) =>
       /\badd\s+(?!constraint\b|unique\b|check\b|foreign\b|primary\b)/iu.test(clause),
     );
-  if (added.some((column) => /\bnot\s+null\b/iu.test(column) && !/\bdefault\b/iu.test(column))) {
+  // The database fills an identity column, as it does one with a default.
+  const filled = /\bdefault\b|\bgenerated\s+always\s+as\s+identity\b/iu;
+  if (added.some((column) => /\bnot\s+null\b/iu.test(column) && !filled.test(column))) {
     return true;
   }
   const index = uniqueIndex.exec(statement);

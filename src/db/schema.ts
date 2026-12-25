@@ -1917,6 +1917,8 @@ export const entitlementChanges = pgTable(
     after: jsonb().notNull(),
     reason: text(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    // Orders changes made in the same tick of the clock, which the random `id` cannot.
+    sequence: bigint({ mode: "number" }).generatedAlwaysAsIdentity(),
   },
   (table) => [
     index("entitlement_changes_organization_created_idx").on(

@@ -57,6 +57,7 @@ const HELD_REPLIES_MIGRATION = "0084_held_replies";
 const DAEMON_AGENT_LIMIT_MIGRATION = "0085_daemon_agent_limit";
 const REPEAT_MIGRATION = "0086_dusty_eddie_brock";
 const DAILY_SUMMARY_MIGRATION = "0087_nosy_black_panther";
+const ENTITLEMENT_SEQUENCE_MIGRATION = "0088_abandoned_stark_industries";
 async function journalEntry(index: number, tag: string) {
   const entry = (await readMigrationJournal()).entries[index];
   assert.ok(entry);
@@ -168,6 +169,7 @@ describe("database migration application", () => {
           [85, DAEMON_AGENT_LIMIT_MIGRATION],
           [86, REPEAT_MIGRATION],
           [87, DAILY_SUMMARY_MIGRATION],
+          [88, ENTITLEMENT_SEQUENCE_MIGRATION],
         ],
       );
       const baseline = (await journal()).rows;
@@ -238,6 +240,7 @@ describe("database migration application", () => {
         { hash: await migrationHash(DAEMON_AGENT_LIMIT_MIGRATION) },
         { hash: await migrationHash(REPEAT_MIGRATION) },
         { hash: await migrationHash(DAILY_SUMMARY_MIGRATION) },
+        { hash: await migrationHash(ENTITLEMENT_SEQUENCE_MIGRATION) },
       ]);
       const [definition] = (await index(triggerIndex)).rows;
       assert.ok(definition);
@@ -348,6 +351,7 @@ describe("database migration application", () => {
       const agentLimit = await journalEntry(85, DAEMON_AGENT_LIMIT_MIGRATION);
       const repeat = await journalEntry(86, REPEAT_MIGRATION);
       const dailySummary = await journalEntry(87, DAILY_SUMMARY_MIGRATION);
+      const entitlementSequence = await journalEntry(88, ENTITLEMENT_SEQUENCE_MIGRATION);
       const upgraded = [
         ...baseline,
         {
@@ -429,6 +433,10 @@ describe("database migration application", () => {
         {
           hash: await migrationHash(DAILY_SUMMARY_MIGRATION),
           created_at: String(dailySummary.when),
+        },
+        {
+          hash: await migrationHash(ENTITLEMENT_SEQUENCE_MIGRATION),
+          created_at: String(entitlementSequence.when),
         },
       ];
       await runtime.migrate();
@@ -687,7 +695,7 @@ describe("database migration application", () => {
         url,
         "select hash from drizzle.__drizzle_migrations order by id",
       );
-      assert.equal(migrated.rowCount, baseline.rows.length + 29);
+      assert.equal(migrated.rowCount, baseline.rows.length + 30);
       assert.deepEqual(migrated.rows, [
         ...baseline.rows,
         { hash: createHash("sha256").update(receiptMigration).digest("hex") },
@@ -719,6 +727,7 @@ describe("database migration application", () => {
         { hash: await migrationHash(DAEMON_AGENT_LIMIT_MIGRATION) },
         { hash: await migrationHash(REPEAT_MIGRATION) },
         { hash: await migrationHash(DAILY_SUMMARY_MIGRATION) },
+        { hash: await migrationHash(ENTITLEMENT_SEQUENCE_MIGRATION) },
       ]);
       assert.deepEqual(
         (await poolQuery(url, "select home_checklist_completed_at from organization")).rows,
@@ -916,6 +925,7 @@ describe("database migration application", () => {
       { hash: await migrationHash(DAEMON_AGENT_LIMIT_MIGRATION) },
       { hash: await migrationHash(REPEAT_MIGRATION) },
       { hash: await migrationHash(DAILY_SUMMARY_MIGRATION) },
+      { hash: await migrationHash(ENTITLEMENT_SEQUENCE_MIGRATION) },
     ]);
     assert.deepEqual(
       (

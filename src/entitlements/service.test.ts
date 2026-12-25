@@ -1,4 +1,3 @@
-import { setTimeout } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { z } from "zod";
@@ -183,9 +182,6 @@ describe("EntitlementsService", () => {
     const service = await serviceWith();
     await service.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
     await service.override("org-1", { seats: { max: 2 } }, "owner-1", "Cap seats");
-    // The test database's clock ticks in milliseconds, and changes made in one tick sort by their
-    // random ids.
-    await setTimeout(2);
     await service.clearOverride("org-1", "seats", "owner-1", "Reset to plan default");
 
     const [latest] = await service.history("org-1", 10);
@@ -298,6 +294,22 @@ describe("EntitlementsService", () => {
 
     seatsInUse = 1;
     await service.requireHeadroom("org-1", "seats");
+  });
+
+  it("keeps the audit trail in order for changes made in the same tick", async () => {
+    const service = await serviceWith();
+    await service.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
+    const reasons = Array.from({ length: 12 }, (_, index) => `change ${String(index)}`);
+    for (const reason of reasons) {
+      await service.override("org-1", { seats: { max: 2 } }, "owner-1", reason);
+    }
+
+    const history = await service.history("org-1", reasons.length);
+
+    assert.deepEqual(
+      history.map((change) => change.reason),
+      reasons.toReversed(),
+    );
   });
 
   it("records the audit trail newest first with actor and reason", async () => {

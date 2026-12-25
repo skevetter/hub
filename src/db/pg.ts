@@ -3404,7 +3404,7 @@ class PgDatabase implements Database {
        from entitlement_changes change
        left join "user" actor_user on actor_user.id = change.actor
        where change.organization_id = $1
-       order by change.created_at desc, change.id desc
+       order by change.created_at desc, change.sequence desc
        limit $2`,
       [organizationId, limit],
     );
