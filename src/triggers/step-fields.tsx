@@ -96,7 +96,6 @@ export function StepActionField({
   return (
     <SegmentedControl
       label="Action"
-      description="What runs at this step."
       value={stepAt(form, index).action}
       options={ACTION_OPTIONS}
       onChange={(action) => onChange(changeStepAction(form, index, parseAction(action)))}
@@ -406,30 +405,50 @@ function StepContinuityFields(props: StepFieldProps) {
   );
 }
 
-/** Where the agent shows up in Paseo while and after it runs. */
-function StepVisibilityFields(props: StepFieldProps) {
+/** How the step ends and where its agent shows up in Paseo. Closed while all are the default. */
+function StepLifecycleFields(props: StepFieldProps) {
   const { form, index } = props;
   const step = stepAt(form, index);
   const update = stepUpdate(props);
+  const [expanded, setExpanded] = useFlaggedOpen(
+    stepHasError(props, ["completeOnTurnEnd", "background", "autoArchive"]),
+    step.completeOnTurnEnd || step.background || !step.autoArchive,
+  );
   return (
-    <>
-      <CheckboxField
-        id={stepFieldId("trigger-background", index)}
-        label="Run in background"
-        description="The agent stays out of Paseo's sidebar and notifications. To see it, turn on Show background in Paseo."
-        checked={step.background}
-        {...sharedYamlField(form, stepFieldKey(index, "background"))}
-        onChange={(checked) => update("background", checked)}
-      />
-      <CheckboxField
-        id={stepFieldId("trigger-auto-archive", index)}
-        label="Archive the agent after the run"
-        description="An agent that a later run in the same conversation shares is archived after the last one."
-        checked={step.autoArchive}
-        {...sharedYamlField(form, stepFieldKey(index, "autoArchive"))}
-        onChange={(checked) => update("autoArchive", checked)}
-      />
-    </>
+    <Disclosure
+      id={stepFieldId("trigger-lifecycle", index)}
+      open={expanded}
+      onOpenChange={setExpanded}
+      title="When the agent finishes"
+      description="What counts as done, and whether the agent stays in Paseo."
+    >
+      <div className="grid gap-4">
+        <CheckboxField
+          id={stepFieldId("trigger-complete-on-turn-end", index)}
+          label="Complete when the agent ends its turn"
+          description="If the agent stops without calling finish_execution, count the run as done instead of failing it at the idle timeout. Not for runs with a structured output or a required output."
+          checked={step.completeOnTurnEnd}
+          {...sharedYamlField(form, stepFieldKey(index, "completeOnTurnEnd"))}
+          onChange={(checked) => update("completeOnTurnEnd", checked)}
+        />
+        <CheckboxField
+          id={stepFieldId("trigger-background", index)}
+          label="Run in background"
+          description="The agent stays out of Paseo's sidebar and notifications. To see it, turn on Show background in Paseo."
+          checked={step.background}
+          {...sharedYamlField(form, stepFieldKey(index, "background"))}
+          onChange={(checked) => update("background", checked)}
+        />
+        <CheckboxField
+          id={stepFieldId("trigger-auto-archive", index)}
+          label="Archive the agent after the run"
+          description="An agent that a later run in the same conversation shares is archived after the last one."
+          checked={step.autoArchive}
+          {...sharedYamlField(form, stepFieldKey(index, "autoArchive"))}
+          onChange={(checked) => update("autoArchive", checked)}
+        />
+      </div>
+    </Disclosure>
   );
 }
 
@@ -449,15 +468,7 @@ function StepPromptFields(props: StepFieldProps) {
         {...stepFieldState(props, "prompt")}
         onChange={(prompt) => update("prompt", prompt)}
       />
-      <CheckboxField
-        id={stepFieldId("trigger-complete-on-turn-end", index)}
-        label="Complete when the agent ends its turn"
-        description="If the agent stops without calling finish_execution, count the run as done instead of failing it at the idle timeout. Not for runs with a structured output or a required output."
-        checked={step.completeOnTurnEnd}
-        {...sharedYamlField(form, stepFieldKey(index, "completeOnTurnEnd"))}
-        onChange={(checked) => update("completeOnTurnEnd", checked)}
-      />
-      <StepVisibilityFields {...props} />
+      <StepLifecycleFields {...props} />
       <Disclosure
         id={stepFieldId("trigger-provider-options", index)}
         open={optionsExpanded}

@@ -5,6 +5,7 @@
 ### Changed
 
 - A failed run says why right under its status, and a failed script shows its last line next to the exit code.
+- A new trigger shows four templates, with the rest one click away. The step options about finishing and visibility are folded under **When the agent finishes**.
 
 ### Fixed
 
