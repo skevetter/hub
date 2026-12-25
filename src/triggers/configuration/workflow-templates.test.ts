@@ -88,6 +88,13 @@ describe("workflow templates", () => {
     assert.doesNotMatch(yaml, /^enabled: false/mu);
   });
 
+  it.each(WORKFLOW_TEMPLATES)("$id forces the checkout only behind a marker check", (template) => {
+    const yaml = filled(template);
+
+    if (yaml.includes("paseo-hub-checkout")) return;
+    assert.doesNotMatch(yaml, /`git (?:checkout [^`]*-f\b|clean\b|reset\b|stash\b|restore\b)/u);
+  });
+
   it("lists the gallery by what a person does first", () => {
     assert.deepEqual(TEMPLATE_GALLERY.map(({ template }) => template.id).slice(0, 5), [
       "fix-failing-ci",

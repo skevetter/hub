@@ -258,10 +258,19 @@ dependency update**, which write the steps on this page into a new trigger. **Re
 request** and **Do what a comment asks** write an agent with a read-only token.
 
 The templates that push start with an `install` step running the install command you give. It
-checks out the base branch (the default branch for **Fix failing CI**) and runs `git clean -fdx`
-first, so install scripts never come from a commit an agent or an event chose, and untracked and
-ignored files in the checkout are deleted. A change that adds a dependency cannot be installed
-during the run.
+checks out the base branch (the default branch for **Fix failing CI**) and runs `git clean -fdx`,
+so install scripts never come from a commit an agent or an event chose.
+
+**That deletes uncommitted changes and untracked and ignored files**, such as `.env` files and local
+databases. So the step refuses to run until you mark a checkout that only this trigger uses:
+
+```sh
+touch "$(git rev-parse --git-dir)/paseo-hub-checkout"
+```
+
+**Review a pull request** and **Do what a comment asks** force nothing: their agents are told to stop
+if the checkout has uncommitted changes. A change that adds a dependency cannot be installed during
+a run.
 
 Their Claude agents also start lean, which lowers what a run costs. These provider options do it,
 and you can add them to any Claude step:
