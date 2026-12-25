@@ -1,3 +1,4 @@
+import { readDaemonWaitMark } from "../daemons/capacity-mark.js";
 import {
   payloadCompletion,
   type RunPayloadSummary,
@@ -219,6 +220,8 @@ function detailPrompt(prompt: string, source: string, receiptHidden: boolean): s
 }
 
 function stepOutput(step: WorkflowStepRunRecord, forMember: boolean): JsonValue {
+  // Hub's note that the step is waiting for room is not something the step produced.
+  if (readDaemonWaitMark(step.output) !== undefined) return null;
   return forMember && isScriptStepRun(step)
     ? jsonValue(memberStepOutput(step.output))
     : jsonValue(step.output);

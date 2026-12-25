@@ -155,6 +155,12 @@ export function DaemonDevice({
         value: <ProfileNames organizationSlug={organizationSlug} profiles={profiles} />,
       });
     }
+    if (daemon.maxAgents !== null) {
+      rows.push({
+        label: "Agents",
+        value: `${String(daemon.agents)} of ${String(daemon.maxAgents)} agents`,
+      });
+    }
     rows.push({ label: "Permissions", value: <DaemonPermissions daemon={daemon} /> });
     return rows;
   }, [daemon, organizationSlug, profiles, providers, status]);

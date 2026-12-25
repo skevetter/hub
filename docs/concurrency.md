@@ -47,4 +47,22 @@ left to finish, and the newer one waits for it.
 A limit applies to runs accepted after it was saved. Editing it does not change runs already
 accepted.
 
+## Per machine
+
+A trigger's limit counts that trigger's runs. To cap what one machine does, set **Agents at once**
+(1 to 50) on the Daemons page, from the daemon's actions menu. Owners and admins can set it. A daemon
+without one has no limit, which is the default.
+
+It counts the agents that workflow steps have running on that daemon. A step which continues the
+conversation of a running agent adds none. Interactive sessions and script steps are not counted and
+not held.
+
+A step of a trigger which lists several daemons takes the first one with room. A step which has to run
+on a full daemon (the only one listed, the one holding its conversation, or the one its run is already
+on) waits, and the run's page says for which daemon. Waiting runs start oldest first. The run's
+`max_runtime` keeps counting, and a run which reaches it while waiting times out with
+"No room on <daemon> before the deadline". Lowering the limit stops nothing that is running.
+
+A restarted Hub counts the same agents and keeps the same queue.
+
 To stop a trigger which overspends or keeps failing, see [limits](limits.md).

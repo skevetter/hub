@@ -18,6 +18,8 @@ const daemonSchema = z.object({
   lastSeenAt: z.iso.datetime(),
   registeredAt: z.iso.datetime(),
   permissions: z.array(z.string()),
+  maxAgents: z.number().int().nullable(),
+  agents: z.number().int(),
 });
 const daemonListSchema = z.object({
   daemons: z.array(daemonSchema),
@@ -26,6 +28,10 @@ const daemonListSchema = z.object({
 const renameSchema = z.object({ daemonId: z.uuid(), slug: z.string() });
 const daemonIdSchema = z.object({ daemonId: z.uuid() });
 const organizationScopeSchema = z.object({ organizationSlug: z.string().min(1) });
+const scopedLimitSchema = organizationScopeSchema.extend({
+  daemonId: z.uuid(),
+  maxAgents: z.number().int().min(1).max(50).nullable(),
+});
 const scopedRenameSchema = organizationScopeSchema.extend(renameSchema.shape);
 const scopedDaemonIdSchema = organizationScopeSchema.extend(daemonIdSchema.shape);
 const providerSnapshotSchema = scopedDaemonIdSchema.extend({
@@ -148,6 +154,36 @@ export const renameDaemon = createServerFn({ method: "POST" })
           fallback:
             "Hub couldn't rename the daemon. Reload its current name before submitting again.",
         },
+      );
+    }
+  });
+
+export const setDaemonMaxAgents = createServerFn({ method: "POST" })
+  .validator(scopedLimitSchema)
+  .handler(async ({ data }): Promise<Result<DaemonCommand>> => {
+    const fallback =
+      "Hub couldn't save the agent limit. Reload the daemon's current limit before trying again.";
+    try {
+      const response = await (
+        await getApplication()
+      ).operations.handleOrganizationDaemonLimit(
+        operationRequest(
+          "POST",
+          "/organization/daemons/limit",
+          { maxAgents: data.maxAgents },
+          data.organizationSlug,
+        ),
+        data.daemonId,
+      );
+      if (response.status === 401)
+        return daemonStateFailure("daemon.limit", response, "sessionExpired", data);
+      if (!response.ok) return daemonResponseFailure("daemon.limit", response, fallback, data);
+      return respondOk({ state: "complete" });
+    } catch (error) {
+      return respondWithFailure(
+        error,
+        daemonContext("daemon.limit", data.organizationSlug, data.daemonId),
+        { fallback },
       );
     }
   });
