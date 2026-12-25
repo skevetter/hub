@@ -18,3 +18,26 @@ export function rerunDeliveryId(originalRunId: string, requestDigest: string): s
 export function rerunOf(deliveryId: string): string | undefined {
   return RERUN_DELIVERY.exec(deliveryId)?.[1];
 }
+
+/**
+ * A test run is admitted on a copy of a stored event, under an id that says whether Hub's replies
+ * to that event's source are held back.
+ */
+const TEST_DELIVERY =
+  /^(test|test-live):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):/u;
+
+export function testDeliveryPrefix(receiptId: string, holdReplies: boolean): string {
+  return `${holdReplies ? "test" : "test-live"}:${receiptId}:`;
+}
+
+/** The test this delivery is, or undefined for every other delivery. */
+export function testOf(deliveryId: string): { receiptId: string; held: boolean } | undefined {
+  const match = TEST_DELIVERY.exec(deliveryId);
+  const [, kind, receiptId] = match ?? [];
+  return receiptId === undefined ? undefined : { receiptId, held: kind === "test" };
+}
+
+/** Whether the delivery is a copy Hub made of an earlier one, for one run of one trigger. */
+export function isCopiedDelivery(deliveryId: string): boolean {
+  return rerunOf(deliveryId) !== undefined || testOf(deliveryId) !== undefined;
+}

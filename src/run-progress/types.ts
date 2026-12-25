@@ -60,6 +60,7 @@ export interface ProgressProvider {
 export type ProgressStore = Pick<
   Database,
   | "findProviderEventReceiptById"
+  | "heldReplies"
   | "findOrganizationSlugById"
   | "findTriggerRunForOrganization"
   | "listWorkflowStepRunsForTriggerRun"

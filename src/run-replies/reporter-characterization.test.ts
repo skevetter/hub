@@ -56,6 +56,7 @@ async function fixture(mode: "available" | "missing", steps: WorkflowStepRunReco
   const trace: unknown[] = [];
   const database = await createTestDatabase();
   database.findTriggerRunForOrganization = async () => run;
+  database.heldReplies.holds = async () => false;
   database.listWorkflowStepRunsForTriggerRun = async () => {
     trace.push("steps");
     return steps;

@@ -1,4 +1,5 @@
 import type { OnRunReplyAnswer } from "../daemons/reply-capture.js";
+import { sourceDestination } from "../held-replies/source.js";
 import type { AcceptedTriggerRunRecord, Database, WorkflowStepRunRecord } from "../db/types.js";
 import type { FinalReplyAnswer } from "./format.js";
 import type { LinearRunReplyWriter } from "./linear.js";
@@ -95,7 +96,7 @@ export class RunReplyReporter {
 
   /** Keeps the capture available while the workflow can still fail. */
   private async deliverCaptured({ scope, answers }: CapturedRun): Promise<boolean> {
-    const { database, perHour } = this.options;
+    const { database } = this.options;
     const run = await database.findTriggerRunForOrganization(scope.organizationId, scope.runId);
     if (run?.outcome !== "accepted") return true;
     if (run.status === "running") return false;
@@ -105,17 +106,22 @@ export class RunReplyReporter {
     }
     const steps = await database.listWorkflowStepRunsForTriggerRun(run.id);
     const answer = finalCapturedAnswer(steps, answers);
-    if (answer === undefined) return true;
+    if (answer !== undefined && !(await this.hold(run, answer))) await this.post(run, answer);
+    return true;
+  }
+
+  private async post(run: AcceptedTriggerRunRecord, answer: FinalReplyAnswer | null) {
+    const { database, perHour } = this.options;
+    const scope = { organizationId: run.organizationId, runId: run.id };
     const deliverable = prepareCapturedReply(answer, this.options.writer());
     if ("failure" in deliverable) {
       await database.runReplies.finish({ ...scope, from: "pending", failure: deliverable.failure });
-      return true;
+      return;
     }
     const { writer } = deliverable;
     const signal = this.providerSignal();
     try {
       await writer.post(run, deliverable.answer, perHour, signal);
-      return true;
     } catch (error) {
       if (!signal.aborted) throw error;
       if (!this.shutdown.signal.aborted) {
@@ -125,8 +131,29 @@ export class RunReplyReporter {
           failure: "connection_unavailable",
         });
       }
-      return true;
     }
+  }
+
+  /** Records the answer of a run that holds its replies; false for every other run. */
+  private async hold(run: AcceptedTriggerRunRecord, answer: FinalReplyAnswer | null) {
+    const { database } = this.options;
+    const scope = { organizationId: run.organizationId, runId: run.id };
+    if (!(await database.heldReplies.holds(scope.organizationId, scope.runId))) return false;
+    if (answer !== null) {
+      await database.heldReplies.record({
+        ...scope,
+        kind: "reply",
+        dedupeKey: "final_reply",
+        destination: sourceDestination(run.triggerContext),
+        body: answer.text,
+      });
+    }
+    await database.runReplies.finish({
+      ...scope,
+      from: "pending",
+      failure: answer === null ? "empty_answer" : "held_for_test",
+    });
+    return true;
   }
 
   private async recover(): Promise<void> {

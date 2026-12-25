@@ -1,4 +1,5 @@
 import type { ExecutionUsage } from "../daemons/usage-meter.js";
+import type { HeldReplyStore } from "../held-replies/store.js";
 import type { RerunStore } from "../reruns/store.js";
 import type { AlertStore } from "../alerts/store.js";
 import type { TimedOutReportStore } from "../daemons/report-store.js";
@@ -1513,6 +1514,7 @@ export interface Database
   readonly alerts: AlertStore;
   readonly agentUsage: AgentUsageStore;
   readonly storedKeys: StoredKeyStore;
+  readonly heldReplies: HeldReplyStore;
   readonly reruns: RerunStore;
   readonly concurrency: ConcurrencyStore;
   readonly timedOutReports: TimedOutReportStore;
