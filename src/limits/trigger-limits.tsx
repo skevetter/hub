@@ -82,10 +82,10 @@ function limitRows({ limits, runs, costUsd, runsWithoutCost }: TriggerLimitStatu
     const unreported =
       runsWithoutCost === 0
         ? ""
-        : ` ${String(runsWithoutCost)} ${runsWithoutCost === 1 ? "run" : "runs"} reported no cost.`;
+        : `. ${String(runsWithoutCost)} ${runsWithoutCost === 1 ? "run" : "runs"} reported no cost.`;
     rows.push({
       label: "Spend in 24 hours",
-      value: `${spent} of ${dollars(limits.daily_cost_usd)}.${unreported}`,
+      value: `${spent} of ${dollars(limits.daily_cost_usd)}${unreported}`,
     });
   }
   if (limits.daily_runs !== undefined) {
