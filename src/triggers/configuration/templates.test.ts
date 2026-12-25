@@ -15,6 +15,7 @@ import {
 } from "./templates.js";
 
 const CONTEXT: TemplateContext = {
+  storedKeys: [],
   connections: [{ provider: "github", slug: "acme-github" }],
   timezone: "America/Chicago",
 };

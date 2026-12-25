@@ -16,6 +16,7 @@ import { triggerEditorSnapshot, type TriggerSnapshot } from "../functions.js";
 import { editorQueryKey } from "../editor-query.js";
 import { useSaveTrigger } from "../save-trigger.js";
 import { TemplateGallery } from "../template-gallery.js";
+import { ServicePicker } from "../service-picker.js";
 import {
   type BrowserTrigger,
   type SaveFailure,
@@ -158,7 +159,7 @@ function TriggerEditor({
       <div className="grid gap-6">
         <TriggerEditorAlerts legacy={legacy} editor={editor} saveError={saveFailure?.message} />
         <div className="sm:hidden">{modeSwitch}</div>
-        <NewTriggerTemplates trigger={trigger} editor={editor} snapshot={snapshot} />
+        <EditorStarters trigger={trigger} editor={editor} snapshot={snapshot} />
         <form id="trigger-editor-form" noValidate className="grid gap-6" onSubmit={editor.submit}>
           <TriggerEditorFields
             editor={editor}
@@ -188,6 +189,32 @@ function TriggerEditor({
   );
 }
 
+/** The ways to fill a trigger in: templates for a new one, and additions from the catalog. */
+function EditorStarters({
+  trigger,
+  editor,
+  snapshot,
+}: {
+  trigger: BrowserTrigger | null;
+  editor: TriggerEditorState;
+  snapshot: TriggerSnapshot;
+}) {
+  // A legacy document cannot be edited, so nothing can be added to it.
+  const editable = snapshot.canManage && trigger?.format !== "legacy_multistep";
+  return (
+    <>
+      <NewTriggerTemplates trigger={trigger} editor={editor} snapshot={snapshot} />
+      {editable ? (
+        <ServicePicker
+          yaml={editor.insertSource}
+          storedKeys={snapshot.storedKeys}
+          onInsert={editor.openYaml}
+        />
+      ) : null}
+    </>
+  );
+}
+
 /** Templates are a way to start, so only an unsaved trigger in the form offers them. */
 function NewTriggerTemplates({
   trigger,
@@ -198,12 +225,18 @@ function NewTriggerTemplates({
   editor: TriggerEditorState;
   snapshot: TriggerSnapshot;
 }) {
+  const storedKeys = useMemo(
+    () => snapshot.storedKeys.map(({ name }) => name),
+    [snapshot.storedKeys],
+  );
   if (trigger !== null || editor.mode !== "form") return null;
   return (
     <TemplateGallery
       form={editor.form}
       connections={snapshot.connections}
+      storedKeys={storedKeys}
       onChange={editor.setForm}
+      onYaml={editor.openYaml}
     />
   );
 }

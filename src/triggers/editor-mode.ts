@@ -63,7 +63,7 @@ export function useEditorModeSwitch(
 }
 
 /** Undefined when a field holds something that cannot be written at all. */
-function draftTriggerYaml(form: TriggerFormValue): string | undefined {
+export function draftTriggerYaml(form: TriggerFormValue): string | undefined {
   try {
     return createTriggerYaml(form, { unfinished: true });
   } catch {
