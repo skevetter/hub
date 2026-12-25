@@ -1,3 +1,4 @@
+import { SCRIPT_DAEMON_OFFLINE_REASON } from "../../workflows/script-step-reasons.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
@@ -653,7 +654,7 @@ export function createScriptStepRunner(
           exitCode: null,
           outputTail: "",
           truncated: false,
-          failureReason: "The daemon is not connected to this Hub, so it cannot run the script.",
+          failureReason: SCRIPT_DAEMON_OFFLINE_REASON,
         };
       }
       return runScript(terminalsFor(daemonId), input, clock, retry);

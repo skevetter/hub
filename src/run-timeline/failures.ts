@@ -4,6 +4,7 @@ import { RUN_COST_LIMIT_REASON } from "../limits/gate.js";
 import { APPROVAL_REJECTED_REASON, CHECKS_UNAVAILABLE_REASON } from "../workflows/wait-output.js";
 import { REPEAT_EXHAUSTED_REASON } from "../workflows/repeat.js";
 import { REQUEST_INTERRUPTED_REASON } from "../workflows/request-step-reasons.js";
+import { SCRIPT_DAEMON_OFFLINE_REASON } from "../workflows/script-step-reasons.js";
 
 const PHRASES = {
   idle_timeout: "the agent was idle too long",
@@ -45,6 +46,7 @@ const REASONS: Readonly<Record<string, FixedFailureCode>> = {
   daemon_unreachable: "host_unavailable",
   daemon_not_registered: "host_unavailable",
   daemon_timeout: "host_unavailable",
+  [SCRIPT_DAEMON_OFFLINE_REASON]: "host_unavailable",
   launch_failed: "launch_failed",
   workflow_environment_unavailable: "launch_failed",
   execution_credentials_unavailable: "credentials_unavailable",
@@ -63,6 +65,9 @@ const REASONS: Readonly<Record<string, FixedFailureCode>> = {
   [APPROVAL_REJECTED_REASON]: "approval_rejected",
   [REPEAT_EXHAUSTED_REASON]: "repeat_exhausted",
 };
+
+/** Every whole reason with its own words. `retry` says of each whether it may pass. */
+export const NAMED_FAILURE_REASONS: readonly string[] = Object.keys(REASONS);
 
 /** Reasons whose tail carries detail that is never shown. */
 const PREFIXES: readonly (readonly [string, FixedFailureCode])[] = [

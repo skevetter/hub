@@ -45,6 +45,11 @@ const TABLE = [
     "script_unavailable",
     "this Hub cannot run scripts",
   ],
+  [
+    "The daemon is not connected to this Hub, so it cannot run the script.",
+    "host_unavailable",
+    "the daemon could not be reached",
+  ],
 ] as const;
 
 const DELIBERATELY_GENERIC: Readonly<Record<string, true>> = {

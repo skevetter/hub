@@ -271,3 +271,35 @@ describe("a repeated run", () => {
     assert.doesNotMatch(render({ ...detail, steps: [pass(1, "only")] }), /Pass \d/u);
   });
 });
+
+describe("a retried step", () => {
+  const attempt = (n: number, status: RunDetail["steps"][number]["status"]) => ({
+    ...step,
+    id: `step-${n}`,
+    attempt: n,
+    status,
+    failureReason: status === "failed" ? "Build failed" : null,
+    completedAt: status === "failed" ? step.completedAt : null,
+  });
+  const retried = (current: ReturnType<typeof attempt>) => ({
+    ...detail,
+    run: { ...detail.run, status: "running" as const, completedAt: null, failureReason: null },
+    steps: [current],
+    earlierSteps: [attempt(1, "failed")],
+    repeats: [],
+    retries: [{ ordinal: 0, max: 2, delayMs: 30_000, on: "transient" as const }],
+  });
+
+  it("counts the attempts and keeps the earlier one out of the passes", () => {
+    const markup = render(retried(attempt(2, "running")));
+    assert.match(markup, /Attempt (<!-- -->)?2(<!-- -->)?(<!-- -->)? of 3/u);
+    assert.match(markup, /Earlier attempts/u);
+    assert.doesNotMatch(markup, /Pass (<!-- -->)?1/u);
+  });
+
+  it("says what a waiting attempt is waiting out", () => {
+    const markup = render(retried(attempt(2, "pending")));
+    assert.match(markup, /Retrying (<!-- -->)?30s?[^<]*(<!-- -->)? after the failure/u);
+    assert.match(markup, /Build failed/u);
+  });
+});

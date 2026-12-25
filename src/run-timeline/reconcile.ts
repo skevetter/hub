@@ -320,10 +320,10 @@ export class RunTimelineReconciler {
     };
   }
 
-  /** The steps of a run; for a repeated run, every pass of them. */
+  /** The steps of a run, with every pass and attempt of them. */
   private async everyPass(runId: string): Promise<WorkflowStepRunRecord[]> {
     const steps = await this.database.listWorkflowStepRunsForTriggerRun(runId);
-    if (!steps.some((step) => step.iteration > 1)) return steps;
+    if (!steps.some((step) => step.iteration > 1 || step.attempt > 1)) return steps;
     return this.database.repeats.history(runId);
   }
 
@@ -346,7 +346,7 @@ export class RunTimelineReconciler {
         type: step.agentExecutionId === null ? "script" : "agent",
         ...(agent === undefined ? {} : { agent }),
       },
-      passStepId(step.stepId, step.iteration),
+      passStepId(step.stepId, step.iteration, step.attempt),
     );
   }
 
@@ -374,7 +374,7 @@ export class RunTimelineReconciler {
           : {}),
         ...(inferred ? { completion: "inferred_from_turn_end" } : {}),
       },
-      passStepId(step.stepId, step.iteration),
+      passStepId(step.stepId, step.iteration, step.attempt),
     );
   }
 

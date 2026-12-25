@@ -597,3 +597,38 @@ describe("repeat in a form edit", () => {
     );
   });
 });
+
+describe("retry in a form edit", () => {
+  const RETRIED = `${STEPS}    retry:
+      max: 2 # flaky provider
+      delay: 1m
+`;
+
+  it("keeps a retry it did not change, comment included", () => {
+    const value = form(RETRIED);
+    expect(step(value, 2)).toMatchObject({ retryMax: "2", retryDelay: "1m", retryAny: false });
+    const saved = patched(RETRIED, withStep(value, 2, { prompt: "Fix it again." }));
+
+    expect(saved).toContain("max: 2 # flaky provider");
+  });
+
+  it("writes only what changed, and takes it away", () => {
+    const saved = patched(
+      RETRIED,
+      withStep(form(RETRIED), 2, { retryMax: "3", retryDelay: "", retryAny: true }),
+    );
+    expect(compileTriggerDocument(saved).events[0]?.steps[2]).toMatchObject({
+      retry: { max: 3, delayMs: 30_000, on: "any" },
+    });
+
+    const removed = patched(RETRIED, withStep(form(RETRIED), 2, { retryMax: "" }));
+    expect(removed).not.toContain("retry:");
+  });
+
+  it("flags a delay outside its bounds", () => {
+    const value = withStep(form(RETRIED), 2, { retryDelay: "2s" });
+    expect(triggerFormErrors(value)["steps.2.retryDelay"]).toBe(
+      "The delay must be between 5s and 1h.",
+    );
+  });
+});

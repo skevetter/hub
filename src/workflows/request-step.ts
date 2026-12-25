@@ -1,3 +1,4 @@
+import { REQUEST_UNREACHABLE_PREFIX } from "./retry-reasons.js";
 import { z } from "zod";
 import type { CompiledRequestStep, JsonValue } from "../config/compiler.js";
 import { retryWithBackoff, type BackoffPolicy, type RetryRuntime } from "../db/retry.js";
@@ -224,7 +225,8 @@ export class RequestStepRuntime {
           output: null,
         };
       }
-      return { status: "failed", reason: `request failed: ${message(error)}`, output: null };
+      const prefix = isUnreachable(error) ? REQUEST_UNREACHABLE_PREFIX : "request failed";
+      return { status: "failed", reason: `${prefix}: ${message(error)}`, output: null };
     }
   }
 
@@ -287,6 +289,12 @@ function responseBody(text: string, response: OutboundResponse): JsonValue {
     }
   }
   return text;
+}
+
+/** A socket or DNS error, such as ECONNRESET: the service was not reached, or its answer was lost. */
+function isUnreachable(error: unknown): boolean {
+  if (!(error instanceof Error) || !("code" in error)) return false;
+  return typeof error.code === "string" && /^E(?!RR_)[A-Z_]+$/u.test(error.code);
 }
 
 function message(error: unknown): string {

@@ -63,6 +63,7 @@ import { AgentUsageRepository } from "../usage/store.js";
 import { queuedFlag, TRIGGER_CANCEL_REASONS } from "../triggers/run-queue.js";
 import { ConcurrencyRepository } from "../workflows/concurrency-store.js";
 import { RepeatRepository, type RepeatStore } from "../workflows/repeat-store.js";
+import { retryFailedStep } from "../workflows/retry-store.js";
 import { toWorkflowStepRunRecord, type WorkflowStepRunRow } from "./workflow-step-row.js";
 import { LimitsRepository } from "../limits/store.js";
 import {
@@ -553,7 +554,8 @@ export function createDatabase(
 /** The rows of a repeated run which are no longer its current ones. */
 async function earlierPasses(repeats: RepeatStore, current: WorkflowStepRunRecord[]) {
   const [first] = current;
-  if (first === undefined || !current.some((step) => step.iteration > 1)) return [];
+  if (first === undefined || !current.some((step) => step.iteration > 1 || step.attempt > 1))
+    return [];
   const ids = new Set(current.map((step) => step.id));
   const history = await repeats.history(first.triggerRunId);
   return history.filter((step) => !ids.has(step.id));
@@ -1681,17 +1683,15 @@ class PgDatabase implements Database {
         );
         const step = stepRows.rows[0];
         if (run === undefined || step === undefined) return undefined;
-        if (run.status !== "running") {
-          return {
-            stepRun: toWorkflowStepRunRecord({
-              ...step,
-              payload_hidden: run.payload_expiry_state != null,
-            }),
-            run: toTriggerRunRecord(run),
-            transitioned: false,
-          };
-        }
+        if (run.status !== "running") return unchangedRunFailure(run, step);
         const completedAt = new Date();
+        const retried = await retryInsteadOfFailing(client, run, step, {
+          status,
+          reason: failureReason,
+          stepId,
+          at: completedAt,
+        });
+        if (retried !== undefined) return retried;
         const updatedStep = await client.query<WorkflowStepRunRow>(
           `update workflow_step_runs
          set status = case when status in ('pending', 'running') then $2 else status end,
@@ -7025,6 +7025,53 @@ async function lockLinkableWorkflowExecution(client: QueryHandle, executionId: s
   return executionRow;
 }
 
+/**
+ * A failure the engine reports for one step: finishes its row and adds the next attempt, leaving the
+ * run running. Undefined when the step has no retry to give, and the run is failed as asked.
+ */
+async function retryInsteadOfFailing(
+  client: QueryHandle,
+  run: TriggerRunRow,
+  step: WorkflowStepRunRow,
+  failure: {
+    status: "failed" | "timed_out";
+    reason: string;
+    stepId?: string | undefined;
+    at: Date;
+  },
+) {
+  const { status, reason, at } = failure;
+  if (failure.stepId === undefined || step.status === "succeeded" || step.status === "skipped")
+    return undefined;
+  if (!(await retryFailedStep(client, { run, step, reason, at }))) return undefined;
+  const updated = await client.query<WorkflowStepRunRow>(
+    `update workflow_step_runs
+       set status = case when status in ('pending', 'running') then $2 else status end,
+           failure_reason = case when status in ('pending', 'running') then $3 else failure_reason end,
+           completed_at = case when status in ('pending', 'running') then $4 else completed_at end
+     where id = $1 returning *`,
+    [step.id, status, reason, at],
+  );
+  const stepRun = updated.rows[0] ?? step;
+  return {
+    stepRun: toWorkflowStepRunRecord({ ...stepRun, payload_hidden: false }),
+    run: toTriggerRunRecord(run),
+    transitioned: false,
+  };
+}
+
+/** What failing a step answers when the run had already ended. */
+function unchangedRunFailure(run: TriggerRunRow, step: WorkflowStepRunRow) {
+  return {
+    stepRun: toWorkflowStepRunRecord({
+      ...step,
+      payload_hidden: run.payload_expiry_state != null,
+    }),
+    run: toTriggerRunRecord(run),
+    transitioned: false,
+  };
+}
+
 async function completeLinkedWorkflowExecution(
   client: QueryHandle,
   input: WorkflowAgentCompletionInput,
@@ -7232,6 +7279,8 @@ async function timeoutWorkflowStepWithoutExecution(
                where id = $1 and status = 'running'`,
     [step.id, reason, deadlineKind, now],
   );
+  if (run.status === "running" && (await retryFailedStep(client, { run, step, reason, at: now })))
+    return;
   await client.query(
     `update trigger_runs
                set status = 'timed_out', deadline_kind = $2, failure_reason = $3, completed_at = $4
@@ -7298,6 +7347,7 @@ async function timeoutWorkflowStepOnClient(
     [step.id, reason, deadlineKind, observedAt],
   );
   if (run.status === "running") {
+    if (await retryFailedStep(client, { run, step, reason, at: observedAt })) return updated;
     await client.query(
       `update trigger_runs
        set status = 'timed_out', deadline_kind = $2, failure_reason = $3, completed_at = $4,
@@ -7418,6 +7468,8 @@ async function finishWorkflowStepAndRun(
     return;
   }
   if (run.status === "running") {
+    const failure = { run, step, reason: input.failureReason ?? "", at: completedAt };
+    if (await retryFailedStep(client, failure)) return;
     await client.query(
       `update trigger_runs
        set status = case

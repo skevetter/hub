@@ -644,7 +644,9 @@ export class TriggerDashboard {
       ...passes,
       steps: detail.steps.map((step) =>
         Object.assign(step, {
-          timelineStepId: timelineStepId(passStepId(step.stepId, step.iteration ?? 1)),
+          timelineStepId: timelineStepId(
+            passStepId(step.stepId, step.iteration ?? 1, step.attempt ?? 1),
+          ),
         }),
       ),
       timeline,

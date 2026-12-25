@@ -1,6 +1,8 @@
+import { parseDurationMs } from "../../config/compiler.js";
 import { isMap, isSeq, parseDocument, type Document, type YAMLMap } from "yaml";
 import { expressionPaths, parseExpression } from "../../workflows/expression.js";
 import { MAX_REPEAT_PASSES, MIN_REPEAT_PASSES } from "../../config/repeat.js";
+import { MAX_RETRY_DELAY_MS, MIN_RETRY_DELAY_MS } from "../../config/retry.js";
 import { ContinuationSchema } from "../continuation.js";
 import type { TriggerFieldErrors } from "./editor.js";
 import {
@@ -90,6 +92,9 @@ export type TriggerStepField =
   | "repeatWhile"
   | "repeatMax"
   | "repeatExhausted"
+  | "retryMax"
+  | "retryDelay"
+  | "retryAny"
   | "outputSchema";
 
 /** One step of the form: an agent prompt or a script, with the fields that step owns. */
@@ -143,6 +148,12 @@ export interface TriggerStepFormValue {
   repeatMax: string;
   /** What happens when the last pass still wants another. */
   repeatExhausted: "fail" | "continue";
+  /** Attempts after the first for an agent or a script step. Empty never tries again. */
+  retryMax: string;
+  /** The wait before the first of them, as typed. Empty uses the default. */
+  retryDelay: string;
+  /** Also tries again after the step's own failures, not only passing ones. */
+  retryAny: boolean;
   /** The JSON schema of the output the agent must write, as text. Empty means none. */
   outputSchema: string;
   sharedFields?: TriggerStepField[];
@@ -185,6 +196,9 @@ export function newStepFormValue(
     repeatWhile: "",
     repeatMax: DEFAULT_REPEAT_MAX,
     repeatExhausted: "fail",
+    retryMax: "",
+    retryDelay: "",
+    retryAny: false,
     outputSchema: "",
     ...overrides,
   };
@@ -216,6 +230,7 @@ function projectStep(
   if (isScriptStep(step)) {
     return newStepFormValue({
       ...common,
+      ...projectRetry(step.retry),
       action: "script",
       maxRuntime: step.max_runtime,
       script: step.script,
@@ -224,6 +239,7 @@ function projectStep(
   if ("choices" in step.agent) return undefined;
   return projectAgentStep(step, {
     ...common,
+    ...projectRetry(step.retry),
     agent: joinAgentId(step.agent.provider, step.agent.model),
   });
 }
@@ -235,6 +251,15 @@ function projectRepeat(repeat: TriggerStep["repeat"]): Partial<TriggerStepFormVa
     repeatWhile: repeat.while,
     repeatMax: String(repeat.max),
     repeatExhausted: repeat.on_exhausted ?? "fail",
+  };
+}
+
+function projectRetry(retry: TriggerAgentStep["retry"]): Partial<TriggerStepFormValue> {
+  if (retry === undefined) return {};
+  return {
+    retryMax: String(retry.max),
+    retryDelay: retry.delay ?? "",
+    retryAny: retry.on === "any",
   };
 }
 
@@ -603,6 +628,7 @@ function oneStepErrors(
     ...actionErrors(step),
     ...runIfErrors(steps, index),
     ...repeatErrors(steps, index),
+    ...retryErrors(step),
     ...outputSchemaErrors(step),
   };
 }
@@ -660,6 +686,19 @@ function validateRunIfOrder(condition: string, earlier: readonly TriggerStepForm
       );
     }
   }
+}
+
+function retryErrors(step: TriggerStepFormValue): Partial<Record<TriggerStepField, string>> {
+  const delay = step.retryDelay.trim();
+  if (step.action === "wait" || step.retryMax === "" || delay === "") return {};
+  let ms: number;
+  try {
+    ms = parseDurationMs(delay, "delay");
+  } catch {
+    return { retryDelay: "Enter a duration, such as 30s or 5m." };
+  }
+  if (ms >= MIN_RETRY_DELAY_MS && ms <= MAX_RETRY_DELAY_MS) return {};
+  return { retryDelay: "The delay must be between 5s and 1h." };
 }
 
 function repeatErrors(
@@ -795,6 +834,7 @@ export function stepDocument(
         id: step.id,
         ...(runIf === undefined ? {} : { if: runIf }),
         ...(repeat === undefined ? {} : { repeat }),
+        ...retryEntry(step),
       };
   if (step.action === "script") {
     return {
@@ -815,6 +855,22 @@ function repeatDocument(step: TriggerStepFormValue) {
     max: Number(step.repeatMax.trim()),
     ...(step.repeatExhausted === "continue" ? { on_exhausted: step.repeatExhausted } : {}),
   };
+}
+
+/** A wait has nothing to try again, so it never writes `retry`. */
+function retryDocument(step: TriggerStepFormValue) {
+  if (step.action === "wait" || step.retryMax === "") return undefined;
+  const delay = step.retryDelay.trim();
+  return {
+    max: Number(step.retryMax),
+    ...(delay === "" ? {} : { delay }),
+    ...(step.retryAny ? { on: "any" } : {}),
+  };
+}
+
+function retryEntry(step: TriggerStepFormValue) {
+  const retry = retryDocument(step);
+  return retry === undefined ? {} : { retry };
 }
 
 function agentStepDocument(
@@ -964,9 +1020,14 @@ function staysShorthand(
     only.action !== "wait" &&
     only.id === SHORTHAND_STEP_ID &&
     conditionText(only.runIf) === undefined &&
-    only.repeatFrom === "" &&
+    plainStep(only) &&
     (existingSchema || !addsSchema)
   );
+}
+
+/** Neither `repeat` nor `retry` has a place in `run:`. */
+function plainStep({ repeatFrom, retryMax }: TriggerStepFormValue): boolean {
+  return repeatFrom === "" && retryMax === "";
 }
 
 function patchShorthandLayout(
@@ -1081,6 +1142,7 @@ export function patchStep(
     setOptional(document, [...base, "if"], conditionText(next.runIf));
   }
   patchRepeat(document, base, previous, next);
+  patchRetry(document, base, previous, next);
   patchOutputSchema(document, base, previous, next);
   if (next.action === "wait") {
     patchWaitStep(document, planned, next);
@@ -1124,6 +1186,26 @@ function patchRepeat(
   if (previous.repeatExhausted !== next.repeatExhausted) {
     setIfChanged(document, [...path, "on_exhausted"], next.repeatExhausted);
   }
+}
+
+function patchRetry(
+  document: Document,
+  base: YamlPath,
+  previous: TriggerStepFormValue,
+  next: TriggerStepFormValue,
+): void {
+  const path = [...base, "retry"];
+  const before = retryDocument(previous);
+  const after = retryDocument(next);
+  if (before === undefined || after === undefined) {
+    if (before !== after) setOptional(document, path, after);
+    return;
+  }
+  if (previous.retryMax !== next.retryMax) setIfChanged(document, [...path, "max"], after.max);
+  if (previous.retryDelay !== next.retryDelay) {
+    setOptional(document, [...path, "delay"], after.delay);
+  }
+  if (previous.retryAny !== next.retryAny) setOptional(document, [...path, "on"], after.on);
 }
 
 function patchOutputSchema(
@@ -1314,6 +1396,9 @@ const STEP_FIELD_PATHS: [TriggerStepField, ...string[]][] = [
   ["repeatWhile", "repeat", "while"],
   ["repeatMax", "repeat", "max"],
   ["repeatExhausted", "repeat", "on_exhausted"],
+  ["retryMax", "retry", "max"],
+  ["retryDelay", "retry", "delay"],
+  ["retryAny", "retry", "on"],
   ["outputSchema", "output"],
   ["agent", "agent", "provider"],
   ["agent", "agent", "model"],

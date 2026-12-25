@@ -5,6 +5,7 @@ import {
   undecidedRepeat,
   type RepeatOutcome,
 } from "./repeat.js";
+import { retryDueAt, runHasStarted } from "./retry.js";
 import { readScriptStepHandle, readScriptStepResult } from "./script-output.js";
 import { parkWorkflowWakeup } from "./wakeup.js";
 import { finishedSessionRotates } from "../agent-sessions/credentials.js";
@@ -439,7 +440,7 @@ export class DurableWorkflowEngine {
         step,
         stepRun: prepared.next,
         context: prepared.context,
-        runAlreadyStarted: prepared.steps.some((candidate) => candidate.startedAt !== null),
+        runAlreadyStarted: runHasStarted(prepared.steps),
       },
       wakeup,
     );
@@ -466,7 +467,8 @@ export class DurableWorkflowEngine {
       report: (error, operation, diagnostic) => this.report(error, operation, diagnostic),
       failRun: async (triggerRunId, reason, stepId) => {
         const failed = await database.failWorkflowRun(triggerRunId, "failed", reason, stepId);
-        if (failed?.transitioned === true) await this.notifyWorkflowRunTerminal(failed.run);
+        if (failed?.transitioned !== true) return;
+        await this.notifyWorkflowRunTerminal(failed.run);
         await database.deleteWorkflowWakeup(triggerRunId);
       },
       notifyStarted: async (triggerRunId) => {
@@ -1219,7 +1221,7 @@ export class DurableWorkflowEngine {
     } catch (error) {
       this.report(error, "run.timeline.capture", { triggerRunId });
     }
-    if (steps.some((candidate) => candidate.startedAt !== null)) return;
+    if (runHasStarted(steps)) return;
     const started = await database.findTriggerRunById(triggerRunId);
     if (started?.outcome === "accepted") await this.deliverWorkflowRunStarted(started);
   }
@@ -1303,7 +1305,7 @@ export class DurableWorkflowEngine {
         step,
         stepRun: prepared.next,
         context: prepared.context,
-        runAlreadyStarted: prepared.steps.some((candidate) => candidate.startedAt !== null),
+        runAlreadyStarted: runHasStarted(prepared.steps),
       },
       wakeup,
     );
@@ -1356,7 +1358,7 @@ export class DurableWorkflowEngine {
         daemonId,
         ...(environment.daemons === undefined ? {} : { chosenFromSeveral: true as const }),
         cwd: environment.cwd,
-        runAlreadyStarted: steps.some((candidate) => candidate.startedAt !== null),
+        runAlreadyStarted: runHasStarted(steps),
       };
     } catch (error) {
       this.report(error, "workflow.script.environment", {
@@ -1550,6 +1552,7 @@ export class DurableWorkflowEngine {
     const step = trigger.steps[next.ordinal];
     if (step === undefined) throw new Error(`compiled step missing for ${next.stepId}`);
     if (next.status === "pending") {
+      if (await this.deferForRetry(wakeup, step, next)) return "deferred";
       if (await this.deferForCost(wakeup, trigger)) return "deferred";
       if (await this.failOverRunCost(reconciledRun, trigger, step.id)) return undefined;
     }
@@ -1559,6 +1562,24 @@ export class DurableWorkflowEngine {
       step,
       recoverPreHandoffDispatch,
     };
+  }
+
+  /** Puts a later attempt off until its delay has passed. */
+  private async deferForRetry(
+    wakeup: WorkflowWakeupRecord,
+    step: CompiledStep,
+    next: WorkflowStepRun,
+  ): Promise<boolean> {
+    const database = this.options.database;
+    const retry = "retry" in step ? step.retry : undefined;
+    if (database === null || retry === undefined || next.attempt === 1) return false;
+    const due = retryDueAt(retry, next, await database.repeats.history(next.triggerRunId));
+    if (due === undefined || due <= this.now()) return false;
+    const lease = wakeup.leaseExpiresAt;
+    if (lease !== null) {
+      await database.releaseWorkflowWakeup(next.triggerRunId, this.now(), lease, due);
+    }
+    return true;
   }
 
   /** Puts the next step off while `limits.run_cost_usd` cannot be checked yet. */

@@ -30,6 +30,7 @@ import {
   type StepAgentProps,
 } from "./step-fields.js";
 import { StepRepeatFields } from "./step-repeat-fields.js";
+import { StepRetryFields } from "./step-retry-fields.js";
 import { StepWaitFields } from "./step-wait-fields.js";
 import {
   useFlaggedOpen,
@@ -222,6 +223,7 @@ export function StepCard(props: StepAgentProps & { hasDaemon: boolean; rows: Ste
       </div>
       <StepConditionFields {...body} />
       <StepRepeatFields {...body} />
+      {step.action === "wait" ? null : <StepRetryFields {...body} />}
     </Card>
   );
 }
