@@ -17,6 +17,7 @@ import {
   type LinearPilotRegistration,
 } from "../../providers/linear/index.js";
 import type {
+  ForwardedProviderRegistration,
   ProviderRegistration,
   TriggerProviderResources,
 } from "../../providers/registration.js";
@@ -336,7 +337,9 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
     const slot = this.slot(provider);
     const source = this.stableSource(slot);
     const connectionActions = this.stableConnectionActions(provider, slot);
-    return {
+    const chat = provider === "slack" || provider === "discord" ? provider : undefined;
+    // Typed so that leaving a capability out is an error, not a capability that quietly vanishes.
+    const stable: ForwardedProviderRegistration = {
       connection: {
         name: provider,
         status: (connections) =>
@@ -345,7 +348,10 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
           },
         actions: connectionActions,
       },
-      ...(provider === "github" ? { integration: this.stableGitHubIntegration(slot) } : {}),
+      integration: provider === "github" ? this.stableGitHubIntegration(slot) : undefined,
+      get requestCredential() {
+        return slot.active?.registration.requestCredential;
+      },
       get alertSender() {
         return slot.active?.registration.alertSender;
       },
@@ -362,13 +368,10 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
       sources: [source],
       outputs: [this.stableOutput(provider, slot)],
       requests: this.stableRequests(provider, slot),
-      ...(provider === "slack" || provider === "discord"
-        ? {
-            attachment: this.stableAttachment(provider, slot),
-            integrationTools: this.stableIntegrationTools(provider, slot),
-          }
-        : {}),
+      attachment: chat === undefined ? undefined : this.stableAttachment(chat, slot),
+      integrationTools: chat === undefined ? undefined : this.stableIntegrationTools(chat, slot),
     };
+    return stable;
   }
 
   private stableIntegrationTools(
