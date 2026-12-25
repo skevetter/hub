@@ -29,6 +29,9 @@ Queued (the public API reports `status: running` with `queued: true`), and waiti
 whole-run `max_runtime` starts when the run is created, so time spent waiting counts: a run which
 reaches it while waiting times out. Set `max_runtime` long enough for the queue you expect.
 
+A run which ends wakes the next in line. In case that is missed, Hub also looks at the next run
+every 5 seconds and at those behind it every minute.
+
 ## Turning a trigger off or deleting it
 
 Both cancel every run of the trigger which has not started a step, whether or not it has a limit, and

@@ -226,6 +226,35 @@ describe("trigger concurrency limit", () => {
     assert.equal(listed.filter((run) => run.queued).length, 2);
   });
 
+  it("looks only now and then at the runs behind the next one", { timeout: 60_000 }, async () => {
+    const context = await fixture("concurrency:\n  limit: 1");
+    for (let index = 0; index < 20; index += 1) await context.accept(`run${String(index)}`);
+    await context.tick();
+    await context.sent("run0");
+    const admit = vi.spyOn(context.database.concurrency, "admit");
+
+    for (let pass = 0; pass < 3; pass += 1) await context.tick();
+
+    assert.equal(admit.mock.calls.length, 3);
+    await context.finish("run0");
+    await context.tick();
+    await context.sent("run0", "run1");
+  });
+
+  it("fills two slots freed together without waiting out the long retry", async () => {
+    const context = await fixture("concurrency:\n  limit: 2");
+    for (const name of ["first", "second", "third", "fourth"]) await context.accept(name);
+    await context.tick();
+    await context.sent("first", "second");
+    await context.tick();
+
+    for (const request of context.requests.held) request.answer();
+    await vi.waitFor(async () => {
+      await context.engine.processAvailable();
+      assert.deepEqual(context.requests.urls(), ["first", "second", "third", "fourth"]);
+    });
+  });
+
   it("runs as many as the limit allows", async () => {
     const context = await fixture("concurrency:\n  limit: 2");
     for (const name of ["first", "second", "third"]) await context.accept(name);
