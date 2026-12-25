@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
 import type { Logger } from "pino";
 import { logger as defaultLogger } from "../logger.js";
@@ -53,10 +54,14 @@ import {
   RerunRunSchema,
   RunDetailSchema,
   RunStopPathSchema,
+  StartedTriggerTestSchema,
+  TriggerTestEventsSchema,
 } from "./contracts.js";
 import type { ListRunsResult, ReadRunResult } from "../public-operations/runs.js";
 import type { RerunResult } from "../reruns/rerun.js";
 import { rerunRefusalMessages } from "../reruns/refusal.js";
+import { testRefusalMessages } from "../test-runs/refusal.js";
+import type { TestEventList, TestResult } from "../test-runs/service.js";
 import { publicOpenApiDocument } from "./openapi.js";
 import {
   publicOperation,
@@ -83,7 +88,9 @@ type PublicOperationResult =
   | DecideStepResult
   | ListRunsResult
   | ReadRunResult
-  | RerunResult;
+  | RerunResult
+  | TestEventList
+  | TestResult;
 
 const IDEMPOTENCY_KEY = /^[\x20-\x7e]{1,200}$/u;
 
@@ -511,21 +518,23 @@ function withPathFields(
   return Object.assign({}, path, body);
 }
 
-/** A run again also takes an idempotency key, and counts against the rate limit. */
+/** What starts a run also takes an idempotency key, and counts against the rate limit. */
 function withRequestHeaders(
   id: PublicOperationId,
   context: ApiRequest,
   access: PublicAuthorization,
   input: unknown,
 ): unknown {
-  return id === "rerunRun" ? guardRerun(context, access, RunStopPathSchema.parse(input)) : input;
+  if (id === "rerunRun") return guardNewRun(context, access, RunStopPathSchema.parse(input));
+  if (id !== "startTriggerTest") return input;
+  return guardNewRun(context, access, z.record(z.string(), z.unknown()).parse(input));
 }
 
-function guardRerun(
+function guardNewRun<Input extends object>(
   { request, requestId, options }: ApiRequest,
   access: PublicAuthorization,
-  path: { id: string },
-): Response | { id: string; idempotencyKey?: string } {
+  path: Input,
+): Response | (Input & { idempotencyKey?: string }) {
   const bucket = options.limiter.take(access.credentialId);
   if (!bucket.allowed) {
     return problem(requestId, {
@@ -622,6 +631,12 @@ const operationResponses = {
     "invalid step decision result",
   ),
   "run-rerun": checkedResponse(isRerunResult, rerunResponse, "invalid rerun result"),
+  "trigger-test-events": checkedResponse(
+    isTestEventsResult,
+    testEventsResponse,
+    "invalid test events result",
+  ),
+  "trigger-test": checkedResponse(isTestResult, testResponse, "invalid test result"),
   "run-list": checkedResponse(isRunListResult, runListResponse, "invalid run list result"),
   "run-detail": checkedResponse(isReadRunResult, runDetailResponse, "invalid run result"),
   triggers: checkedResponse(
@@ -1265,6 +1280,9 @@ const webhookResultStatus: Record<
   valid: false,
   refused: false,
   rerun: false,
+  events: false,
+  schedule: false,
+  started: false,
 };
 
 function isWebhookResult(result: PublicOperationResult): result is ReceiveWebhookResult {
@@ -1388,6 +1406,81 @@ async function readJson(
   }
 }
 
+function isTestEventsResult(
+  result: PublicOperationResult,
+): result is TestEventList | InfrastructureUnavailable {
+  return [
+    "events",
+    "schedule",
+    "refused",
+    "trigger_not_found",
+    "infrastructure_unavailable",
+  ].includes(result.status);
+}
+
+function isTestResult(
+  result: PublicOperationResult,
+): result is TestResult | InfrastructureUnavailable {
+  return ["started", "refused", "trigger_not_found", "infrastructure_unavailable"].includes(
+    result.status,
+  );
+}
+
+function testEventsResponse(
+  requestId: string,
+  result: TestEventList | InfrastructureUnavailable,
+): Response {
+  switch (result.status) {
+    case "events":
+    case "schedule":
+      return success(requestId, 200, TriggerTestEventsSchema, {
+        schedule: result.status === "schedule",
+        notHeld: [...result.notHeld],
+        events: result.status === "events" ? result.events : [],
+      });
+    case "refused":
+    case "trigger_not_found":
+    case "infrastructure_unavailable":
+      return testProblem(requestId, result);
+    default:
+      return assertNever(result);
+  }
+}
+
+function testResponse(requestId: string, result: TestResult | InfrastructureUnavailable): Response {
+  return result.status === "started"
+    ? success(requestId, 202, StartedTriggerTestSchema, { runId: result.runId })
+    : testProblem(requestId, result);
+}
+
+function testProblem(
+  requestId: string,
+  result:
+    | Extract<TestResult, { status: "refused" | "trigger_not_found" }>
+    | InfrastructureUnavailable,
+): Response {
+  switch (result.status) {
+    case "refused":
+      return problem(requestId, {
+        status: result.reason === "not_allowed" ? 403 : 409,
+        code: result.reason,
+        title: "Trigger cannot be tested",
+        detail: testRefusalMessages[result.reason],
+      });
+    case "trigger_not_found":
+      return problem(requestId, {
+        status: 404,
+        code: "trigger_not_found",
+        title: "Trigger not found",
+        detail: "No trigger with that name is readable by this credential.",
+      });
+    case "infrastructure_unavailable":
+      return infrastructureProblem(requestId);
+    default:
+      return assertNever(result);
+  }
+}
+
 function rerunResponse(
   requestId: string,
   result: RerunResult | InfrastructureUnavailable,
@@ -1453,6 +1546,9 @@ const stopRunProblemStatus: Record<
   valid: null,
   refused: null,
   rerun: null,
+  events: null,
+  schedule: null,
+  started: null,
 };
 
 function stopRunResponse(requestId: string, result: PublicOperationResult): Response {

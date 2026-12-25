@@ -60,6 +60,7 @@ import type {
   TriggerDispatchOutcome,
   TriggerEventName,
   TriggerHandler,
+  ExternalTrigger,
   TriggerProvider,
   TriggerProviderMatch,
   AcceptedTriggerProviderMatch,
@@ -591,6 +592,16 @@ export class DurableWorkflowEngine {
       rejectedCount: matches.filter((match) => match.invocation.status === "rejected").length,
     });
     return { providerEventReceiptId: trigger.providerEventReceiptId };
+  }
+
+  /** What the providers make of a stored event, without recording anything about it. */
+  async previewMatches(trigger: ExternalTrigger) {
+    const selection = await collectProviderMatches(
+      this.options.providers ?? [],
+      trigger,
+      async () => false,
+    );
+    return selection ?? { matches: [], dropReason: "no_trigger_for_source" as const };
   }
 
   /**
@@ -2294,7 +2305,7 @@ function terminalReactionState(run: TriggerRunRecord): JsonValue | null {
 
 async function collectProviderMatches(
   providers: readonly TriggerProvider[],
-  trigger: DurableProviderEvent,
+  trigger: ExternalTrigger,
   receiptMarked: () => Promise<boolean>,
 ): Promise<{
   matches: readonly TriggerProviderMatch[];

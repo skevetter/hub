@@ -1,0 +1,32 @@
+# Testing a trigger
+
+**Test**, on a trigger's page, runs the trigger on an event Hub already received, so you can see
+what it would do before you turn it on. Owners and admins can test a trigger whether it is on or
+off, and testing does not turn it on.
+
+Pick one of the latest 20 stored events of the trigger's event types. Each one says whether the
+trigger's filters pass it. The filters do not block a test.
+
+**The agent runs for real, with the access this trigger gives it. Only Hub's own replies are held
+back.** A held test records the final reply, progress messages, reactions, failure comments and
+status updates, and the run page shows them under **Would have sent**. Anything the agent does
+itself still happens, such as pushing a branch or opening a pull request. So do HTTP request steps,
+script steps, and the Slack and Discord tools the trigger grants. Select **Post replies and reactions
+to the original conversation** to send them as a normal run would.
+
+A test run is marked **Test**. It counts in Usage, and needs the same plan allowance, concurrency
+room and daemon as any run. It does not count toward the trigger's last run or raise an alert. It
+cannot be run again from its run page; test the trigger again instead.
+
+A schedule has no event to pick, so its test is a tick now. A manual trigger is tried with **Run
+now**.
+
+## No stored events
+
+Hub lists only events it still holds. Cause one, for example by commenting on a pull request the
+trigger watches, then open **Test** again. Events that reach a connection are stored even while the
+trigger is off. Retention removes old content; see [run payload retention](run-payload-retention.md).
+
+## API
+
+See [testing a trigger](public-api.md#testing-a-trigger) in the public API guide.

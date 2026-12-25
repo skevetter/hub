@@ -7,7 +7,7 @@ import {
   triggerDocumentName,
   type CompiledProjectConfiguration,
 } from "../configuration/store.js";
-import { rerunDeliveryId } from "../reruns/delivery.js";
+import { rerunDeliveryId, testOf } from "../reruns/delivery.js";
 import type { RerunRefusal } from "./refusal.js";
 import type {
   AcceptedTriggerRunRecord,
@@ -180,6 +180,7 @@ async function planRerun(
   if (run.outcome === "rejected") return refused("run_rejected");
   if (run.status === "running") return refused("run_active");
   if (await payloadGone(database, run)) return refused("payload_expired");
+  if (await wasTest(database, run)) return refused("test_run");
   const current = await currentTrigger(database, actor.organizationId, run);
   if (current === undefined) return refused("trigger_missing");
   const { trigger, configuration, compiled, revisionId } = current;
@@ -200,6 +201,15 @@ async function payloadGone(database: Database, run: AcceptedTriggerRunRecord): P
     id: run.providerEventReceiptId,
   });
   return receipt === undefined || receipt.payloadExpiryState != null;
+}
+
+/** Running a test again would lose what made it one, and post to the source. */
+async function wasTest(database: Database, run: AcceptedTriggerRunRecord): Promise<boolean> {
+  const receipt = await database.findProviderEventReceiptById(
+    run.providerEventReceiptId,
+    "metadata",
+  );
+  return receipt !== undefined && testOf(receipt.deliveryId) !== undefined;
 }
 
 /** The trigger that started the run, as it is now, listening for the same event. */

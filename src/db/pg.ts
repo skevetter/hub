@@ -1,3 +1,4 @@
+import { notATestDelivery } from "../reruns/delivery.js";
 import { CLAIM_WORKFLOW_WAKEUP_SQL, wakeupDaemonUuid } from "./workflow-wakeups.js";
 import { organizationConnectionUsage } from "./connection-usage.js";
 import { ACTIVE_TRIGGER_REVISIONS_SQL, summarizeTriggerRuns } from "../home/queries.js";
@@ -68,6 +69,7 @@ import {
   requiredExistingRun,
 } from "./workflow-intake.js";
 import { HeldReplyRepository } from "../held-replies/store.js";
+import { TestRunRepository } from "../test-runs/store.js";
 import { RerunRepository } from "../reruns/store.js";
 import { randomUUID } from "node:crypto";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
@@ -669,6 +671,7 @@ class PgDatabase implements Database {
   readonly agentUsage;
   readonly storedKeys;
   readonly heldReplies;
+  readonly testRuns;
   readonly reruns;
   readonly concurrency;
   readonly timedOutReports;
@@ -785,6 +788,7 @@ class PgDatabase implements Database {
     this.agentUsage = new AgentUsageRepository(this.pool);
     this.storedKeys = new StoredKeyRepository(this.pool);
     this.heldReplies = new HeldReplyRepository(this.pool);
+    this.testRuns = new TestRunRepository(this.pool);
     this.reruns = new RerunRepository(this.pool);
     this.concurrency = new ConcurrencyRepository(this.pool);
     this.timedOutReports = new TimedOutReportRepository(this.pool);
@@ -4609,6 +4613,7 @@ class PgDatabase implements Database {
               coalesce(triggers.deleted_name, triggers.name, runs.configured_trigger_name) as trigger_name,
               runs.status, receipts.provider, receipts.source, receipts.received_at, runs.payload_expired_at,
               runs.concurrency_group, runs.concurrency_started_at,
+              not (${notATestDelivery("receipts.delivery_id")}) as is_test,
               (select case when runs.payload_expiry_state is null then executions.launch_intent -> 'agent'
                            when steps.payload_summary ->> 'provider' is not null then steps.payload_summary
                            else executions.launch_agent end
@@ -4641,6 +4646,7 @@ class PgDatabase implements Database {
           agent: launchedAgent(row.agent),
           payloadExpiredAt: row.payload_expired_at?.toISOString() ?? null,
         },
+        row.is_test ? { test: true as const } : {},
         queuedFlag({
           status: row.status,
           concurrencyGroup: row.concurrency_group,
@@ -5385,6 +5391,7 @@ interface ProjectActivityRunRow extends TriggerRunRow {
 
 interface OrganizationRunRow extends QueryRow {
   id: string;
+  is_test: boolean;
   trigger_name: string;
   status: TriggerRunRecord["status"];
   provider: ProviderEventReceiptRecord["provider"];

@@ -296,6 +296,7 @@ function snapshotRuns(runs: readonly OrganizationRunRecord[]): HomeSnapshot["run
     source: run.source,
     status: run.status,
     ...(run.queued === undefined ? {} : { queued: run.queued }),
+    ...(run.test === undefined ? {} : { test: run.test }),
     receivedAt: run.receivedAt.toISOString(),
     agent: run.agent,
     payloadExpiredAt: run.payloadExpiredAt ?? null,

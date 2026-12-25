@@ -1,7 +1,7 @@
 import { TriggerAlerts } from "../alerts/trigger-alerts.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef } from "react";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine, Spinner } from "../components/app/loading.js";
@@ -17,7 +17,14 @@ import { useSnapshotQuery } from "../queries/index.js";
 import { triggerEventClause } from "./configuration/describe.js";
 import { DeleteTriggerButton, useDeleteTrigger } from "./delete-trigger.js";
 import { dropManagerQueries, resetManagerQueries } from "./editor-query.js";
-import { runManualTrigger, triggerReadSnapshot, type TriggerSnapshot } from "./functions.js";
+import {
+  runManualTrigger,
+  startTriggerTest,
+  triggerReadSnapshot,
+  triggerTestEvents,
+  type TriggerSnapshot,
+} from "./functions.js";
+import { TestTrigger, type TriggerTestActions } from "./test-dialog.js";
 import { TRIGGER_PROVIDER_LABELS } from "./list-providers.js";
 import {
   RunLink,
@@ -108,6 +115,7 @@ function TriggerReadView({
         reason={reason}
         canManage={canManage}
         runner={runner}
+        testable={!trigger.manual}
       />
       <div className="grid min-w-0 gap-6 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2">
@@ -142,6 +150,26 @@ function TriggerReadView({
   );
 }
 
+function TriggerTest({ scope }: { scope: TriggerReadScope }) {
+  const list = useServerFn(triggerTestEvents);
+  const start = useServerFn(startTriggerTest);
+  const navigate = useNavigate();
+  const { organizationSlug, triggerId } = scope;
+  const actions = useMemo<TriggerTestActions>(
+    () => ({
+      list: () => list({ data: { organizationSlug, triggerId } }),
+      start: (test) => start({ data: { organizationSlug, triggerId, ...test } }),
+      onStarted: (runId) =>
+        void navigate({
+          to: "/o/$organizationSlug/activity/$runId",
+          params: { organizationSlug, runId },
+        }),
+    }),
+    [list, start, navigate, organizationSlug, triggerId],
+  );
+  return <TestTrigger actions={actions} />;
+}
+
 function triggerRunReason(trigger: Trigger, canManage: boolean) {
   return runNowBlockedReason({
     enabled: trigger.enabled,
@@ -164,6 +192,7 @@ function TriggerReadHeader({
   reason,
   canManage,
   runner,
+  testable,
 }: {
   scope: TriggerReadScope;
   title: string;
@@ -172,6 +201,7 @@ function TriggerReadHeader({
   reason: string | null;
   canManage: boolean;
   runner: ManualRun;
+  testable: boolean;
 }) {
   const search =
     useLocation({ select: ({ state: history }) => history.triggerListSearch }) ?? NO_EDITOR_SEARCH;
@@ -185,6 +215,7 @@ function TriggerReadHeader({
           runner={runner}
           className="max-md:hidden"
         />
+        {canManage && testable ? <TriggerTest scope={scope} /> : null}
         {canManage ? (
           <Button variant="outline" asChild>
             <Link to="/o/$organizationSlug/triggers/$triggerId/edit" params={scope} search={search}>

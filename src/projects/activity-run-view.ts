@@ -11,7 +11,7 @@ import type {
   TriggerRunRecord,
   WorkflowStepRunRecord,
 } from "../db/types.js";
-import { rerunOf } from "../reruns/delivery.js";
+import { rerunOf, testOf } from "../reruns/delivery.js";
 import { queuedFlag } from "../triggers/run-queue.js";
 import { formatInvocationRejection } from "../triggers/invocation.js";
 import {
@@ -53,6 +53,8 @@ export interface ActivityRunDetail {
     webhookSummary?: TriggerSummary;
     /** The run whose event this one ran again. */
     rerunOf?: string;
+    /** Set for a test run; `held` when Hub recorded its replies instead of sending them. */
+    test?: { held: boolean };
   };
   steps: {
     id: string;
@@ -131,6 +133,7 @@ export function activityRunDetailView(
       receivedAt: receipt.receivedAt.toISOString(),
       configuredTriggerName: run.configuredTriggerName,
       ...rerunOrigin(activity.receipt.deliveryId),
+      ...testMark(activity.receipt.deliveryId),
       createdAt: run.createdAt.toISOString(),
       completedAt: run.completedAt?.toISOString() ?? null,
       outcome: run.outcome,
@@ -260,6 +263,11 @@ export function jsonValue(value: unknown): JsonValue {
   if (typeof value === "object" && value !== null)
     return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, jsonValue(child)]));
   return null;
+}
+
+function testMark(deliveryId: string): { test?: { held: boolean } } {
+  const test = testOf(deliveryId);
+  return test === undefined ? {} : { test: { held: test.held } };
 }
 
 function rerunOrigin(deliveryId: string): { rerunOf?: string } {

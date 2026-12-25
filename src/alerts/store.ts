@@ -1,3 +1,4 @@
+import { notATestDelivery } from "../reruns/delivery.js";
 import type { DatabaseRuntime, QueryRow } from "../db/runtime/index.js";
 import {
   alertDestinationSchema,
@@ -75,7 +76,10 @@ interface DeliveryRow extends QueryRow {
 }
 
 /** The trigger's own destination when it has a setting, else the organization's. */
+// A test run raises no alert: whoever started it is watching it.
 const RUN_DESTINATIONS = `
+  join provider_event_receipts receipt
+    on receipt.id = r.provider_event_receipt_id and ${notATestDelivery("receipt.delivery_id")}
   join organization org on org.id = r.organization_id
   left join organization_triggers t
     on t.organization_id = r.organization_id and t.runtime_project_id = r.project_id

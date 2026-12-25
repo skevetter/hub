@@ -512,6 +512,47 @@ export const RerunRunInputSchema = z
   .object({ id: z.uuid(), idempotencyKey: z.string().optional() })
   .strict();
 export const RerunRunSchema = z.object({ runId: z.uuid() }).strict().openapi("RerunRun");
+export const TriggerNamePathSchema = z.object({ name: z.string().min(1) });
+export const StartTriggerTestRequestSchema = z
+  .object({
+    receipt_id: z.uuid().optional().openapi({ description: "Omit for a scheduled trigger." }),
+    post_replies: z
+      .boolean()
+      .default(false)
+      .openapi({ description: "Post Hub's replies and reactions to the event's source." }),
+  })
+  .strict()
+  .openapi("StartTriggerTestRequest");
+export const StartTriggerTestInputSchema = z
+  .object({
+    name: z.string().min(1),
+    receipt_id: z.uuid().optional(),
+    post_replies: z.boolean(),
+    idempotencyKey: z.string().optional(),
+  })
+  .strict();
+export const StartedTriggerTestSchema = z
+  .object({ runId: z.uuid() })
+  .strict()
+  .openapi("StartedTriggerTest");
+export const TriggerTestEventsSchema = z
+  .object({
+    /** A scheduled trigger lists no events: its test is a tick now. */
+    schedule: z.boolean(),
+    /** What the run still does even when replies are held. */
+    notHeld: z.array(z.string()),
+    events: z.array(
+      z.object({
+        receiptId: z.uuid(),
+        source: z.string(),
+        receivedAt: z.string(),
+        about: z.string(),
+        filteredBecause: z.string().optional(),
+      }),
+    ),
+  })
+  .strict()
+  .openapi("TriggerTestEvents");
 export const StoppedRunSchema = z
   .object({
     runId: z.uuid(),

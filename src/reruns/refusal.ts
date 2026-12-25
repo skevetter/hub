@@ -1,6 +1,7 @@
 /** Why a past run cannot run again, in the words the dialog and the API use. Safe for the browser. */
 export const rerunRefusals = [
   "run_active",
+  "test_run",
   "run_rejected",
   "payload_expired",
   "trigger_missing",
@@ -12,6 +13,7 @@ export type RerunRefusal = (typeof rerunRefusals)[number];
 
 export const rerunRefusalMessages: Record<RerunRefusal, string> = {
   run_active: "This run has not finished. Stop it first.",
+  test_run: "This was a test run. Test the trigger again instead.",
   run_rejected: "This run was rejected before it started, so there is nothing to run again.",
   payload_expired:
     "The event data for this run was deleted by the retention policy, so it cannot run again.",
