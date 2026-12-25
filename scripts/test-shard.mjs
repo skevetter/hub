@@ -23,7 +23,7 @@ const COUNT_PATTERN = /^[1-9]\d*$/u;
 const SENSITIVE_NAME =
   /TOKEN|SECRET|KEY|PASS|CREDENTIAL|PRIVATE|AUTH|COOKIE|SESSION|URL|URI|DSN|JWT|BEARER|SALT|SIG|CONN|WEBHOOK|CERT|SEED/iu;
 const PUBLIC_NAMES = new Set(["GITHUB_SERVER_URL", "GITHUB_API_URL", "GITHUB_GRAPHQL_URL"]);
-const HOST_NAMES = ["HOSTNAME", "RUNNER_NAME", "COMPUTERNAME"];
+const HOST_NAMES = new Set(["HOSTNAME", "RUNNER_NAME", "COMPUTERNAME"]);
 // Vitest's JSON report keeps only error.message for a suite that fails to start, so the log's
 // typed header has to corroborate these bare messages.
 const BARE_START_TIMEOUTS = new Map([
@@ -156,7 +156,7 @@ export function coverageProblems(files, { groups, builtOnly, total }) {
   return problems;
 }
 
-const ANSI_PATTERN = /\u001B\[[0-9;]*m/gu;
+const ANSI_PATTERN = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gu");
 const FAIL_LINE =
   /^\s*FAIL\s+(?:(?:\[[^\]]*\]|\|[^|]*\|)\s*)?(\S+?\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s+(?:>|\[).*)?\s*$/u;
 const SEPARATOR_LINE = /^\s*\u23AF{3,}/u;
@@ -341,7 +341,7 @@ export function mergeReports(reports, retryReport) {
 
 function isSensitiveName(name) {
   if (PUBLIC_NAMES.has(name)) return false;
-  return SENSITIVE_NAME.test(name) || HOST_NAMES.includes(name);
+  return SENSITIVE_NAME.test(name) || HOST_NAMES.has(name);
 }
 
 function decoded(text) {
@@ -520,8 +520,8 @@ export function writeShardArtifacts(directory, label, { report, summary, logs },
   const write = (name, data) => writeFileSync(join(directory, name), `${JSON.stringify(data)}\n`);
   if (report) write(`${label}.json`, redactReport(report, scrubber));
   write(`${label}.summary.json`, summary);
-  for (const [name, path] of logs.filter(([, path]) => path && existsSync(path))) {
-    writeFileSync(join(directory, name), redactText(readFileSync(path, "utf8"), scrubber));
+  for (const [name, log] of logs.filter(([, file]) => file && existsSync(file))) {
+    writeFileSync(join(directory, name), redactText(readFileSync(log, "utf8"), scrubber));
   }
 }
 

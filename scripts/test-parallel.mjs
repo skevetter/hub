@@ -655,7 +655,7 @@ async function runMode(mode, context) {
 }
 
 /** Colors split the project label in FAIL lines, so shard runs print plain text. */
-export function usePlainOutput(env = process.env) {
+export function preferPlainOutput(env = process.env) {
   delete env.FORCE_COLOR;
   env.NO_COLOR = "1";
 }
@@ -664,7 +664,7 @@ async function main(signal) {
   const { values, mode } = parseCommandLine();
   const root = repositoryFor(import.meta.url, values.root);
   const { head } = printRunContext(root, ACTIONS[mode.kind]);
-  if (mode.kind === "shard" || mode.kind === "built-only") usePlainOutput();
+  if (mode.kind === "shard" || mode.kind === "built-only") preferPlainOutput();
   const cacheRoot = join(root, "node_modules/.vite/vitest");
   const failedFileList = join(cacheRoot, "test-parallel", "failed.json");
   const shardOverride =
@@ -716,6 +716,7 @@ if (isEntrypoint(import.meta.url)) {
     .then(
       (code) => {
         process.exitCode = signal.aborted ? 1 : code;
+        return code;
       },
       (error) => {
         if (error !== signal.reason && error instanceof Error) console.error(error.message);

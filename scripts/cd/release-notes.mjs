@@ -2,7 +2,7 @@ import { commitSubjects, latestTag } from "./git.mjs";
 import { conventional } from "./next-version.mjs";
 
 function escapeSubject(subject) {
-  return subject.replaceAll(/[\\`*_{}\[\]<>#~@]/gu, "\\$&");
+  return subject.replaceAll(/[\\`*_{}[\]<>#~@]/gu, "\\$&");
 }
 
 export function releaseNotes(subjects) {

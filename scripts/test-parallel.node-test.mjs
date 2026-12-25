@@ -269,14 +269,11 @@ test("a shard runner error does not release the caller before sibling shards fin
     print: () => undefined,
   });
   let finished = false;
-  outcome.then(
-    () => {
+  outcome
+    .finally(() => {
       finished = true;
-    },
-    () => {
-      finished = true;
-    },
-  );
+    })
+    .catch(() => undefined);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(finished, false);
   sibling.resolve();
@@ -529,8 +526,8 @@ function lockContender(path) {
 
 test("exactly one concurrent taker wins", async (t) => {
   for (const mode of ["fresh", "stale"]) {
-    await t.test(mode, async (t) => {
-      const path = await tempLock(t);
+    await t.test(mode, async (subtest) => {
+      const path = await tempLock(subtest);
       if (mode === "stale") {
         await mkdir(path);
         await writeFile(
@@ -551,8 +548,8 @@ test("exactly one concurrent taker wins", async (t) => {
           1,
           JSON.stringify(outcomes),
         );
-        for (const result of outcomes.filter((result) => result !== "won"))
-          assert.match(result, /The full-suite lock is held at/u);
+        for (const lost of outcomes.filter((outcome) => outcome !== "won"))
+          assert.match(lost, /The full-suite lock is held at/u);
         assert.equal((await readOwner(path)).pid, children[outcomes.indexOf("won")].pid);
       } finally {
         for (const child of children) {
