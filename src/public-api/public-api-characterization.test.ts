@@ -195,7 +195,7 @@ const requestBodies: Partial<Record<PublicOperationId, string>> = {
   installConfiguration: bundle,
   decideStep: JSON.stringify({ decision: "approved" }),
   receiveWebhook: webhook,
-  receiveGitHubWebhook: webhook,
+  receiveSignedWebhook: webhook,
   dispatchManualRun: JSON.stringify({
     projectSlug: "project",
     trigger: "deploy",
@@ -234,7 +234,7 @@ interface Case {
 }
 
 function operation(operationId: PublicOperationId): Operation {
-  return operationId === "receiveGitHubWebhook" ? "receiveWebhook" : operationId;
+  return operationId === "receiveSignedWebhook" ? "receiveWebhook" : operationId;
 }
 
 function authenticator(trace: string[]): OperationAuthenticator {
@@ -287,14 +287,19 @@ function keys({ auth, signing }: Case, trace: string[]): OrganizationApiKeys {
   };
   fixture.signing.findSigner = () => {
     trace.push("findSigner");
-    return Promise.resolve(signing === "unknown-signer" ? undefined : signer);
+    return Promise.resolve(
+      signing === "unknown-signer"
+        ? undefined
+        : { signer, scheme: { profile: "github_sha256", header: null, prefix: null } },
+    );
   };
-  fixture.signing.verify = (_key, signature) => {
+  fixture.signing.verify = () => {
     trace.push("verify");
     if (signing === "verify-signing-error") return Promise.reject(signingError());
     if (signing === "verify-database-error") return Promise.reject(new DatabaseUnavailableError());
     return Promise.resolve(
-      signature.equals(Buffer.alloc(32))
+      // Nothing is signed here: the cases that send a wrong signature say so by their name.
+      auth !== "invalid" && auth !== "wrong-scope"
         ? { status: "authorized", signer, matchedSlot: "current" }
         : { status: "unauthorized" },
     );
@@ -320,7 +325,7 @@ function headers({
   contentType = "application/json",
 }: Case): Headers {
   const values = new Headers({ "x-request-id": "fixture", "content-type": contentType });
-  if (route.webhook === "github_sha256") {
+  if (route.webhook === "signature") {
     if (auth !== "missing") {
       const byte = auth === "invalid" || auth === "wrong-scope" ? "a" : "0";
       values.set("x-hub-signature-256", `sha256=${byte.repeat(64)}`);
@@ -484,7 +489,7 @@ const routeEdges: Partial<Record<PublicOperationId, readonly EdgeCase[]>> = {
       extraHeaders: { "content-length": String(DEFAULT_WEBHOOK_OPTIONS.maxBytes + 1) },
     },
   ],
-  receiveGitHubWebhook: [
+  receiveSignedWebhook: [
     ...signedFaults.map((signing) => ({ name: signing, signing })),
     { name: "bearer-header-present", extraHeaders: { authorization: "Bearer fixture" } },
     { name: "legacy-signature-present", extraHeaders: { "x-paseo-signature": "fixture" } },
@@ -703,46 +708,46 @@ const expectedDigests: Readonly<Record<string, string>> = {
   "receiveWebhook/invalid-utf8": "F18_STSKH8k7-RdPTraTBILSPSH8sYolszLsq7zQhqg",
   "receiveWebhook/unsupported-charset": "5CoLMcNrILIVAI-qeWt74NGd02kmGp_bz7httP4VAWQ",
   "receiveWebhook/declared-length-over-limit": "jc58z8TZdMmcICqxogvTOGHjCJMsU-Eg_msPa1SA5zM",
-  "receiveGitHubWebhook/valid": "zYDV3N4cVl1wB9-wYomgeJv4jF-Wre4I4iLU2aFO8Jk",
-  "receiveGitHubWebhook/invalid": "OUMvxIpCZVAWWbZu3kedQ63cTrKY-J2fiVgfCnx8P-k",
-  "receiveGitHubWebhook/missing": "pWOa8ncgTMFy_vvuJdzDVeNZqmg4rC1Ftig01OMl9ls",
-  "receiveGitHubWebhook/wrong-scope": "PXNkX8WciwtkxxeUvt2JKWmSGRr5gCsGRYz4f23Zu-k",
-  "receiveGitHubWebhook/unavailable": "iKKct9MwMQHe6sJpbC-eh3_1cL-vlVbM_4RD18r_4vE",
-  "receiveGitHubWebhook/dispatched/0": "bDS-UznpeqWUe1NAG3sdd-W6sSXUYJbwBf96CrZudwU",
-  "receiveGitHubWebhook/dispatched/1": "h22HKrzUpgY5xNda5_eVTZxpSfzxHXk2xKKCkR2UI4A",
-  "receiveGitHubWebhook/filtered/2": "xZvKM3xRxRTJz5y4njXPrwEEWXzs9oSo6tPA4tmijSs",
-  "receiveGitHubWebhook/filtered/3": "sPQWzZH7Zerbh8zFRPNm6JGKsb7MPJIj4XQzgB_yzlU",
-  "receiveGitHubWebhook/invalid_input/4": "ZG7_TKDd0cpn9_uYj9156UKtR-1qfU4zkNPSIoghvjM",
-  "receiveGitHubWebhook/trigger_not_found/5": "VaQ1M2a-jgX9Kx2Wi41dh2182gSzocDibsbNrPoFfAQ",
-  "receiveGitHubWebhook/actor_forbidden/6": "wiY4vN2oQyqNV8xz3pzco7gBT6YKQ10HxgoGyo8dXvs",
-  "receiveGitHubWebhook/key_actor_required/7": "m3p6wam-8tX_SxKqz_oVC5s2Y7Xng5i4lAtDz-6NS0Y",
-  "receiveGitHubWebhook/trigger_busy/8": "bXGOSJ2Nr2-vlITmUi5kkKh6Ua0Ot5_tqdVbDASDcIs",
-  "receiveGitHubWebhook/dispatch_conflict/9": "m4szoPR9cXKIlYi2QgP8XhEh0pEPWCipZWnUwiZ0n_4",
-  "receiveGitHubWebhook/infrastructure_unavailable/10":
-    "6SxvQmuWVoXrxFNF-OJw85fBiZ_5Colf_Gs-fGDaBLE",
-  "receiveGitHubWebhook/malformed": "sCdRHL-zDUN6pr3uuQ74tbIXClZh5iZKlT76Rosm0Ik",
-  "receiveGitHubWebhook/invalid-before-validation": "f0MygnDVuHD6vKIdU8Ni_Dj5EudVrGHdFwkaaeShyU4",
-  "receiveGitHubWebhook/wrong-method": "fHPHRUAyt0A6hvf6MzsjsaOirl6U_cqpIiACvJkUSYk",
-  "receiveGitHubWebhook/rate-limit": "tuQoiYSkA4q6RQPp-_OrSJSBlU7kWZ7LyGF7rDHehD8",
-  "receiveGitHubWebhook/invalid-shape": "HAb1nifADdUfcIyIbXIA-rDvhpF17aGcIWITata2tLY",
-  "receiveGitHubWebhook/invalid-message": "0iSFHfd2DNJyR8JBX-wGYMEc4f9TGuRqhkAKaIwvrBI",
-  "receiveGitHubWebhook/long-message": "YYDYyKmQrHnKC_WQGQ8byxZz39CNu40pJ6Ezt1cS-SA",
-  "receiveGitHubWebhook/text": "7KsdEESFDh_QZDm2jhU1aSblAnNsPv54AiohoKtkvh4",
-  "receiveGitHubWebhook/empty-text": "v9Wbla1Jpj3FESBnzK5srnOP8sfcP8yST6BEmGF-Cv4",
-  "receiveGitHubWebhook/unsupported-type": "lIpge24saKzg6M0McP25om_iChkLa8cw6-TQAwAr8xI",
-  "receiveGitHubWebhook/oversize": "2cnQJfKQt6EbStQ-Jep-9rzNiL3OuJ-8U3nLhVmnkRc",
-  "receiveGitHubWebhook/missing-keys": "fXXwn5O6fpBweoGEIlmGpcGEm4BK__NiYU8PpjoJqhA",
-  "receiveGitHubWebhook/disabled": "pnjGXU7ZtKNZ4bJV56AqJY8gVhEwQJISmcd4JbEWq70",
-  "receiveGitHubWebhook/unknown-signer": "iuPAMYcPSFd6cJHRBdywI69RQWxt5qEQlnDbNl4Wpss",
-  "receiveGitHubWebhook/verify-signing-error": "Gv4AfMMYdHMkwmhAJsotvONq-ULkocGicRegWUcnCO4",
-  "receiveGitHubWebhook/verify-database-error": "htGBWPJh_ESkqZTYi4G4Lnl6FfOvnnJPgLw6EEJqq-E",
-  "receiveGitHubWebhook/mark-used-signing-error": "D0dc8F_L4BXMEFJFUoLKKw-b6qmolwIr1yhv00Yw5U8",
-  "receiveGitHubWebhook/mark-used-database-error": "S3RkiLtFSDniHP5F1dQYd4EZmT0jPZ8Zs3BYyWfMApc",
-  "receiveGitHubWebhook/bearer-header-present": "X_Lt5MI4JpQaCNgMKa_RJKYSb53LiIIL350tOHanEFU",
-  "receiveGitHubWebhook/legacy-signature-present": "BFVgY1RwmcSs-nWSUYKytC8HxN2oetLrNUWLYTuzo_c",
-  "receiveGitHubWebhook/non-identity-content-encoding":
-    "lIGXYoO88nxjgZF--P0MJSuBA7E9wQX0VFQRP6Hfgz4",
-  "receiveGitHubWebhook/mismatched-idempotency-key": "8qAs3SpqCc9BxaU8TT4LCX1bUYYxDotOc4ktnvkC1iA",
+  "receiveSignedWebhook/valid": "75EqoA8rTl8nE2WSx5NT-d2cC-Yw1JFafHF8quAT7aI",
+  "receiveSignedWebhook/invalid": "4ZeQEmQrAC2zyri3XldWQv8L6vIJROhUijEz9Rw0E9E",
+  "receiveSignedWebhook/missing": "tdpu3kd0vC9RccZl1HcUc32c7kFSPmKJ4XrGMNhArt0",
+  "receiveSignedWebhook/wrong-scope": "QvhvjLFQ5GVDj1ONnUQRLS6kA5uZrH_C7XU64-tk9_A",
+  "receiveSignedWebhook/unavailable": "EdnRxbW_Wwyudxij80o1ZkY-z0tuCUnkRnRWI46e9pU",
+  "receiveSignedWebhook/dispatched/0": "QJFxHBUGIGR8gPGXuCLQbtNQOAhJyzHpLsZTa_CaMuw",
+  "receiveSignedWebhook/dispatched/1": "3oLRuGrOpjmrPZkGv-mhLegfKGeZCW8hiiwWwi_7-AE",
+  "receiveSignedWebhook/filtered/2": "VHSt4B2Wu8ICWZU_HMrk1hezbUcR8f7MsVyQkB5qq0s",
+  "receiveSignedWebhook/filtered/3": "zQP1mWIw9kAWA-OvdAFPvD1MTpxN-GprwrPSXFfOzEI",
+  "receiveSignedWebhook/invalid_input/4": "gVIIFOqVI3CyK0GbnGxIHE2S8ICHwv6JzcZfz8cwO-0",
+  "receiveSignedWebhook/trigger_not_found/5": "c4yY774NGQ7nLDYdDruI_vkAXcBdY3qu0pDBfNg9cgU",
+  "receiveSignedWebhook/actor_forbidden/6": "faslUpUfvXgzMdE1uVXSao7EdWofWXCYo0qO-hDyUQ8",
+  "receiveSignedWebhook/key_actor_required/7": "P_jYWVbb9CgbjyvOX8XZKPUQeEzd_5DyJl1hIXHQPfk",
+  "receiveSignedWebhook/trigger_busy/8": "mDZ-qpoIhMhEP10VVseQTn1ZlIFQk2AlsVQ_ETELRKQ",
+  "receiveSignedWebhook/dispatch_conflict/9": "-Px7Vo_4LLYBPg024BTgXSyHkiiMSGJBlVyEO6hV-ao",
+  "receiveSignedWebhook/infrastructure_unavailable/10":
+    "iJsGDpJsy4oKbbb3qjsUt2Ba7qB6lJzl4kZ-5Boq6YQ",
+  "receiveSignedWebhook/malformed": "M8hg-q0mdpWo8s-2N8iF7jSM4c4AQVxPIUZ8OmK_dvQ",
+  "receiveSignedWebhook/invalid-before-validation": "Koj8kKwZsNJbBQAkh1QWUz1lPatl4oFWTK_MJOjbbwg",
+  "receiveSignedWebhook/wrong-method": "1dRpRK8XwRXPNYrKXhFtXarFYCAio2e3mBR9FS0Lebw",
+  "receiveSignedWebhook/rate-limit": "6jTDlr31Y1LP3HcsvSaCA7XnQDPRRSOwZE1QSR8CYZ0",
+  "receiveSignedWebhook/invalid-shape": "EfflNl7ddAn9sn8JmpeZEQJfoBfEA3xubyhG5MrQXis",
+  "receiveSignedWebhook/invalid-message": "x-FMX4Se_OicoMAO6MdEDE46OV1xtwGOokEfeU_vwKI",
+  "receiveSignedWebhook/long-message": "2sWWdMcksnKWYS5E9BQ1zsXjOh_29xG-Nl9ykdH_rGQ",
+  "receiveSignedWebhook/text": "p-Or27Mh2v2wR7tckXmZd80tWMUeeuEM790S3WFuJs0",
+  "receiveSignedWebhook/empty-text": "VZT2o_3EonnmU4VeKkgFTzdv767Bt2WYGh6wHbjWG3s",
+  "receiveSignedWebhook/unsupported-type": "5z-YH-7Y417ECV8ZFn5SBHZsA4adtOh7o2fnWiKBoi4",
+  "receiveSignedWebhook/oversize": "JOJzDYztwUSoF-Fn-XK4ta01YP9sWzzW9wb1SJ8wUMw",
+  "receiveSignedWebhook/missing-keys": "odaXzEeu6GxOl4QAFOrpeDjBasREfi8SYUR6vDhqcrQ",
+  "receiveSignedWebhook/disabled": "nP7Aas5g61nitEAGtuiAWZhPv8FQ-rH62bQoSFZiZv4",
+  "receiveSignedWebhook/unknown-signer": "BnizCI0SDuP9LAPF4zyDpwsm4m4RyvcjUpTIEO-uOv0",
+  "receiveSignedWebhook/verify-signing-error": "GB1FBzw2ihjWl5Jpew6kDEIR9Nyxf5GlDVj6fUrS7b0",
+  "receiveSignedWebhook/verify-database-error": "3IpuW0OGiSvKNGMwyMv3-K0qxXS7m2smIfC6FEKmoLg",
+  "receiveSignedWebhook/mark-used-signing-error": "fNJzotP_QLTqWa_75etwAXuHSVdW3gc7AfMcha-0tpI",
+  "receiveSignedWebhook/mark-used-database-error": "Lpn64ourisVqX8Xh78vH7j3nlJxHI0cny4oLsC3XUz0",
+  "receiveSignedWebhook/bearer-header-present": "W003rsYqKt2nuUbXnqhn1AOBM-AdB-C2l1TebXcz-qY",
+  "receiveSignedWebhook/legacy-signature-present": "yqVP8uCQAXR_4fEgMCj_8Mgbn2shdd1-XIIfQ381TJI",
+  "receiveSignedWebhook/non-identity-content-encoding":
+    "MmEQG1PNRRdsWmQITyHWO7wdj2Xw-KhVWeZcBB1MHVg",
+  "receiveSignedWebhook/mismatched-idempotency-key": "MH1mLAK09opUoLXhfM_Huj8m9-rueNdVYloUkBk7uFw",
   "stopRun/valid": "b5P-HoF20mK1p9yBgy5F-Z_heP3pAeDwpBG8IAlHkz4",
   "stopRun/invalid": "a1hoaglr5-7ECBqgejymG7lStT6cqeOFMO2xn6Rn5ok",
   "stopRun/missing": "GKA0kQe_L6dQ26AiPJHskbdcSpF-X9f1IfC4trYx1Aw",

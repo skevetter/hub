@@ -18,13 +18,6 @@ import { SegmentedControl } from "../components/app/segmented-control.js";
 import { Section } from "../components/app/section.js";
 import { StateBlock } from "../components/app/state-block.js";
 import { credentialState } from "../components/app/state-label.js";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../components/ui/select.js";
 import { Button } from "../components/ui/button.js";
 import {
   Dialog,
@@ -48,11 +41,13 @@ import type { RouteInput } from "./route-organization.js";
 import { API_KEY_MUTATION_KEY } from "./tenant-mutation.js";
 import { triggerSnapshot } from "../triggers/functions.js";
 import { webhookSettings } from "../webhooks/functions.js";
+import { ReplaceSecretDialog } from "../webhooks/replace-secret-dialog.js";
+import { SignerFields, type SignerTargets } from "../webhooks/signer-fields.js";
 import {
   API_KEY_COLUMNS,
   ApiKeyFormFields,
   ApiKeySecretContent,
-  GitHubSecretContent,
+  SignerRevealContent,
   signingOverlapDeadline,
   type ApiKeyReveal,
   type ApiKeySigningAvailability,
@@ -74,11 +69,12 @@ type ListResult = Result<{
   keys: ApiKeyRecord[];
   cliCredentials: CliCredentialRecord[];
   signingAvailability: ApiKeySigningAvailability;
+  providedSecretsAvailable: boolean;
 }>;
-const GITHUB_SIGNER_SCOPES = ["events:send"] as const;
+const SIGNER_SCOPES = ["events:send"] as const;
 const AUTHENTICATION_OPTIONS = [
   { label: "Bearer token", value: "bearer" },
-  { label: "GitHub SHA-256", value: "github" },
+  { label: "Signed webhook", value: "signed" },
 ];
 
 /**
@@ -183,6 +179,8 @@ function useApiKeyPage(tenant: RouteTenant) {
   const [creating, setCreating] = useState(false);
   const [reveal, setReveal] = useState<ApiKeyReveal>();
   const [rotating, setRotating] = useState<ApiKeyRecord>();
+  const [replacing, setReplacing] = useState<ApiKeyRecord>();
+  const closeReplacement = useCallback(() => setReplacing(undefined), []);
   const { snapshot, invalidate, mutations } = useApiKeyOperations(queryClient, tenant, setReveal);
   const { create, rotate, retire } = mutations;
   const openCreate = useCallback(() => setCreating(true), []);
@@ -212,6 +210,7 @@ function useApiKeyPage(tenant: RouteTenant) {
     dialogs: {
       creation: { creating, reveal, openCreate, close, submit },
       signing: { rotating, setRotating, closeRotation, submitRotation, retireVersion },
+      replacement: { replacing, setReplacing, closeReplacement },
     },
     mutations,
   };
@@ -260,19 +259,22 @@ function useCreateApiKeyMutation(
     mutationFn: async (input: RouteInput<Parameters<typeof createApiKey>[0]>) => {
       const result = await createKey({ data: { ...input.data, organizationSlug } });
       if (result.status === "error") return result.error.message;
-      const issued = result.data;
-      setReveal(
-        "signingSecret" in issued
-          ? {
-              signingSecret: issued.signingSecret,
-              keyId: issued.key.id,
-              trigger: issued.key.allowedTriggers[0],
-            }
-          : { secret: issued.secret },
-      );
+      setReveal(revealFor(result.data));
       return undefined;
     },
   });
+}
+
+function revealFor(
+  issued: Extract<Awaited<ReturnType<typeof createApiKey>>, { status: "ok" }>["data"],
+): ApiKeyReveal {
+  if ("secret" in issued) return { secret: issued.secret };
+  return {
+    keyId: issued.key.id,
+    trigger: issued.key.allowedTriggers[0],
+    profile: issued.key.authentication.profile,
+    ...(issued.signingSecret === undefined ? {} : { signingSecret: issued.signingSecret }),
+  };
 }
 
 function useRotateApiKeyMutation(
@@ -304,6 +306,7 @@ function useRotateApiKeyMutation(
         signingSecret: result.data.signingSecret,
         keyId: record.id,
         trigger,
+        profile: result.data.authentication.profile,
       });
       return undefined;
     },
@@ -446,11 +449,19 @@ function renderLoadedApiKeys(
         onOpenChange={close}
         reveal={creating ? reveal : undefined}
         canSign={data.signingAvailability === "enabled"}
+        providedSecretsAvailable={data.providedSecretsAvailable}
         busy={create.isPending}
         error={createError}
         onSubmit={submit}
       />
       {rotationDialog}
+      {page.dialogs.replacement.replacing === undefined ? null : (
+        <ReplaceSecretDialog
+          record={page.dialogs.replacement.replacing}
+          organizationSlug={tenant.organization.slug}
+          onClose={page.dialogs.replacement.closeReplacement}
+        />
+      )}
     </>
   );
 }
@@ -471,6 +482,7 @@ function renderApiKeyList({
   const {
     dialogs: {
       signing: { setRotating, retireVersion },
+      replacement: { setReplacing },
     },
     mutations: { revoke, retire, rotate },
   } = page;
@@ -493,6 +505,7 @@ function renderApiKeyList({
         signingAvailability={data.signingAvailability}
         onRotate={setRotating}
         onRetire={retireVersion}
+        onReplaceSecret={setReplacing}
         canManage={tenant.capabilities.manageResources}
         busy={revoke.isPending || retire.isPending || rotate.isPending}
         onRevoke={revoke.mutate}
@@ -584,7 +597,7 @@ function RotationDialog({
         id="signing-overlap-hours"
         name="overlapHours"
         label="Overlap in hours"
-        description="Choose 0 to 72 hours. Update GitHub before the overlap ends."
+        description="Choose 0 to 72 hours. Update the sender before the overlap ends."
         min={0}
         step={1}
         required
@@ -654,6 +667,7 @@ interface ApiKeyDialogProps {
   onOpenChange: (open: boolean) => void;
   reveal: ApiKeyReveal | undefined;
   canSign: boolean;
+  providedSecretsAvailable: boolean;
   busy: boolean;
   error: string | undefined;
   onSubmit: (data: RouteInput<Parameters<typeof createApiKey>[0]>["data"]) => void;
@@ -661,6 +675,7 @@ interface ApiKeyDialogProps {
 
 function ApiKeyDialog(props: ApiKeyDialogProps) {
   const { open, organizationSlug, onOpenChange, reveal, canSign, busy, error, onSubmit } = props;
+  const { providedSecretsAvailable } = props;
   const {
     fields,
     authentication: { mode, signing, setMode },
@@ -674,7 +689,6 @@ function ApiKeyDialog(props: ApiKeyDialogProps) {
   if (reveal !== undefined) {
     return <SecretDialog open={open} onOpenChange={onOpenChange} reveal={reveal} />;
   }
-  const targets = signingTargets(snapshot);
   return (
     <FormDialog
       open={open}
@@ -696,7 +710,7 @@ function ApiKeyDialog(props: ApiKeyDialogProps) {
       ) : null}
       <ApiKeyFormFields
         {...fields}
-        signingTarget={signing ? renderSigningTarget(snapshot, targets) : undefined}
+        signingTarget={signing ? renderSignerFields(snapshot, providedSecretsAvailable) : undefined}
       />
       {validationError === undefined ? null : (
         <FailureAlert
@@ -732,7 +746,7 @@ function useApiKeyForm({
     validationError,
     setValidationError,
   } = useApiKeyFormState(open);
-  const signing = mode === "github";
+  const signing = mode === "signed";
   const { snapshot, triggers } = useApiKeyTriggerChoices(organizationSlug, open);
   // A key with no scopes can do nothing, and the server refuses it. Say so where the choice is
   // rather than greying out the submit, which explains nothing to whoever clicks it.
@@ -753,7 +767,7 @@ function useApiKeyForm({
     fields: {
       name,
       actorOverride,
-      scopes: signing ? GITHUB_SIGNER_SCOPES : selectedScopes,
+      scopes: signing ? SIGNER_SCOPES : selectedScopes,
       triggers,
       scopeError,
       onNameChange: setName,
@@ -837,58 +851,21 @@ function submitApiKeyForm(
 
 type TriggerSnapshot = ReturnType<typeof useApiKeyTriggerChoices>["snapshot"];
 
-function signingTargets({ status, data }: TriggerSnapshot) {
-  return status === "success"
-    ? data.triggers.filter((trigger) => trigger.enabled && trigger.event === "manual.run")
-    : [];
+function renderSignerFields(snapshot: TriggerSnapshot, providedSecretsAvailable: boolean) {
+  return (
+    <SignerFields
+      targets={signerTargets(snapshot)}
+      providedSecretsAvailable={providedSecretsAvailable}
+    />
+  );
 }
 
-function renderSigningTarget(
-  snapshot: TriggerSnapshot,
-  targets: ReturnType<typeof signingTargets>,
-) {
-  const { status: triggerStatus, error: triggerError } = snapshot;
-  return (
-    <>
-      <FormField
-        id="github-signer-target"
-        label="Manual trigger"
-        required
-        description="This key can send events to this trigger only. Its scope is Send events."
-      >
-        {(control) => (
-          <Select name="targetTriggerId" required disabled={targets.length === 0}>
-            <SelectTrigger {...control}>
-              <SelectValue placeholder="Select a trigger" />
-            </SelectTrigger>
-            <SelectContent>
-              {targets.map((target) => (
-                <SelectItem key={target.id} value={target.id}>
-                  {target.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-      </FormField>
-      {triggerStatus === "error" && (
-        <FailureAlert
-          title="Triggers unavailable"
-          error={triggerError}
-          fallback="Reload the trigger list before creating a GitHub signing key."
-          onRetry={snapshot.refetch}
-        />
-      )}
-      {triggerStatus === "pending" && <p>Loading triggers...</p>}
-      {triggerStatus === "success" && targets.length === 0 && (
-        <p>Create or enable a manual trigger first.</p>
-      )}
-      <WarningAlert title="Identical bodies are accepted once per key">
-        GitHub signs the body without a timestamp. Hub ignores delivery headers for routing and
-        deduplication. A captured body that Hub has never accepted can still arrive later.
-      </WarningAlert>
-    </>
-  );
+function signerTargets({ status, data, error, refetch }: TriggerSnapshot): SignerTargets {
+  const targets =
+    status === "success"
+      ? data.triggers.filter((trigger) => trigger.enabled && trigger.event === "manual.run")
+      : [];
+  return { status, error, targets, retry: refetch };
 }
 
 /**
@@ -924,17 +901,17 @@ function SecretDialog({
         onPointerDownOutside={preventDismissal}
       >
         <DialogHeader>
-          <DialogTitle>
-            {"signingSecret" in reveal ? "Copy your GitHub signing secret" : "Copy your API key"}
-          </DialogTitle>
+          <DialogTitle>{revealTitle(reveal)}</DialogTitle>
           <DialogDescription>
-            This key is shown once. Store it in your deployment secrets now.
+            {"secret" in reveal || reveal.signingSecret !== undefined
+              ? "This key is shown once. Store it in your deployment secrets now."
+              : "Hub saved the sender's secret. Give the sender this address."}
           </DialogDescription>
         </DialogHeader>
-        {"signingSecret" in reveal ? (
-          <GitHubSecretContent reveal={reveal} settings={settings} />
-        ) : (
+        {"secret" in reveal ? (
           <ApiKeySecretContent secret={reveal.secret} settings={settings} />
+        ) : (
+          <SignerRevealContent reveal={reveal} settings={settings} />
         )}
         <FormActions>
           <Button type="button" onClick={close}>
@@ -944,4 +921,9 @@ function SecretDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+function revealTitle(reveal: ApiKeyReveal): string {
+  if ("secret" in reveal) return "Copy your API key";
+  return reveal.signingSecret === undefined ? "Copy the webhook URL" : "Copy your signing secret";
 }

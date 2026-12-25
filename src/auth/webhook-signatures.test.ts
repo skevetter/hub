@@ -4,10 +4,24 @@ import type * as CryptoModule from "node:crypto";
 import { describe, it, vi } from "vitest";
 import {
   deriveSigningSecret,
-  parseGitHubSignature,
+  readSignatureClaim,
   readWebhookSigningSettings,
-  verifyGitHubSignature,
+  verifySignature,
 } from "./webhook-signatures.js";
+
+const github = { profile: "github_sha256", header: null, prefix: null } as const;
+
+function githubClaim(header: string | null) {
+  const headers = new Headers();
+  if (header !== null) headers.set("x-hub-signature-256", header);
+  return readSignatureClaim(github, headers, new Date());
+}
+
+function proofClaim(proof: Buffer) {
+  const claim = githubClaim(`sha256=${proof.toString("hex")}`);
+  assert.ok(claim);
+  return claim;
+}
 
 vi.mock("node:crypto", async (importOriginal) => {
   const crypto = await importOriginal<typeof CryptoModule>();
@@ -19,13 +33,13 @@ describe("GitHub SHA-256 primitives", () => {
     const secret = "It's a Secret to Everybody";
     const raw = Buffer.from("Hello, World!");
     const header = "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17";
-    const parsed = parseGitHubSignature(header);
+    const parsed = githubClaim(header);
     assert.ok(parsed);
-    assert.equal(verifyGitHubSignature(parsed, raw, secret), "current");
-    assert.equal(verifyGitHubSignature(parsed, raw, "other", secret), "previous");
-    assert.equal(verifyGitHubSignature(parsed, Buffer.from("Hello, World?"), secret), undefined);
-    assert.equal(verifyGitHubSignature(parsed.subarray(0, 31), raw, secret), undefined);
-    assert.equal(verifyGitHubSignature(parsed, raw, "wrong"), undefined);
+    assert.equal(verifySignature(parsed, raw, secret), "current");
+    assert.equal(verifySignature(parsed, raw, "other", secret), "previous");
+    assert.equal(verifySignature(parsed, Buffer.from("Hello, World?"), secret), undefined);
+    assert.equal(verifySignature(parsed, raw, "wrong"), undefined);
+    // `Headers` trims the ends of a value, so only a broken digest is refused.
     for (const invalid of [
       null,
       header.toUpperCase(),
@@ -33,30 +47,27 @@ describe("GitHub SHA-256 primitives", () => {
       header + "g",
       header.slice(0, -1) + "g",
       header + ", " + header,
-      header + "\n",
       header.replace("a", "A"),
     ]) {
-      assert.equal(parseGitHubSignature(invalid), undefined);
+      assert.equal(githubClaim(invalid), undefined);
     }
   });
 
   it("compares both bounded candidates with the timing-safe primitive", () => {
-    const digest = parseGitHubSignature(
+    const claim = githubClaim(
       "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17",
     );
-    assert.ok(digest);
+    assert.ok(claim);
     const compare = vi.mocked(timingSafeEqual);
     compare.mockClear();
     const body = Buffer.from("Hello, World!");
-    assert.equal(verifyGitHubSignature(digest, body, "It's a Secret to Everybody"), "current");
+    assert.equal(verifySignature(claim, body, "It's a Secret to Everybody"), "current");
     assert.equal(compare.mock.calls.length, 2);
     assert.ok(
       compare.mock.calls.every(
         ([actual, provided]) => actual.byteLength === 32 && provided.byteLength === 32,
       ),
     );
-    assert.equal(verifyGitHubSignature(digest.subarray(1), body, "wrong"), undefined);
-    assert.equal(compare.mock.calls.length, 2);
   });
 
   it("requires both sources of derivation material and binds every identity component", () => {
@@ -100,10 +111,10 @@ describe("GitHub SHA-256 primitives", () => {
     const firstProof = createHmac("sha256", first).update(body).digest();
     const secondProof = createHmac("sha256", second).update(body).digest();
     assert.notDeepEqual(firstProof, secondProof);
-    assert.equal(verifyGitHubSignature(firstProof, body, first), "current");
-    assert.equal(verifyGitHubSignature(secondProof, body, second), "current");
-    assert.equal(verifyGitHubSignature(firstProof, body, second), undefined);
-    assert.equal(verifyGitHubSignature(secondProof, body, first), undefined);
+    assert.equal(verifySignature(proofClaim(firstProof), body, first), "current");
+    assert.equal(verifySignature(proofClaim(secondProof), body, second), "current");
+    assert.equal(verifySignature(proofClaim(firstProof), body, second), undefined);
+    assert.equal(verifySignature(proofClaim(secondProof), body, first), undefined);
   });
 
   it("defaults signing off and validates configuration with fixed errors", () => {

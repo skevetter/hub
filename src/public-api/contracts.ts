@@ -361,19 +361,18 @@ export const WebhookHeadersSchema = z
     example: { "idempotency-key": "build-43", "x-request-id": "build-43-request" },
   });
 
-export const GitHubWebhookPathSchema = WebhookPathSchema.extend({
-  keyId: z.uuid().describe("Public id of the trigger's GitHub signing key."),
-}).openapi("GitHubWebhookPath");
+export const SignedWebhookPathSchema = WebhookPathSchema.extend({
+  keyId: z.uuid().describe("Public id of the trigger's signing key."),
+}).openapi("SignedWebhookPath");
 
-export const GitHubWebhookHeadersSchema = WebhookHeadersSchema.extend({
+export const SignedWebhookHeadersSchema = WebhookHeadersSchema.extend({
   "idempotency-key": z
     .string()
-    .regex(/^github-sha256:[0-9a-f]{64}$/u)
     .optional()
     .describe(
-      "When supplied, must equal github-sha256: followed by the raw body SHA-256 hex digest.",
+      "Ignored, except on a GitHub SHA-256 key, where it must equal github-sha256: followed by the raw body SHA-256 hex digest.",
     ),
-}).openapi("GitHubWebhookHeaders");
+}).openapi("SignedWebhookHeaders");
 
 export const WebhookJsonBodySchema = z
   .object({ message: z.string().optional() })
@@ -406,12 +405,12 @@ export const ReceiveWebhookInputSchema = webhookInputSchema.transform(({ data, .
   data === undefined ? input : { ...input, data },
 );
 
-export const ReceiveGitHubWebhookInputSchema = webhookInputSchema
+export const ReceiveSignedWebhookInputSchema = webhookInputSchema
   .extend({
-    githubSignature: z
+    signature: z
       .object({
         targetTriggerId: z.uuid(),
-        bodyDigest: z.string().regex(/^[0-9a-f]{64}$/u),
+        digest: z.string().regex(/^[0-9a-f]{64}$/u),
       })
       .strict(),
   })

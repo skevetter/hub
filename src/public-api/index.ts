@@ -4,7 +4,12 @@ import { logger as defaultLogger } from "../logger.js";
 import { DEFAULT_WEBHOOK_OPTIONS, type WebhookOptions } from "../webhook-config.js";
 import { WebhookRateLimiter } from "./rate-limit.js";
 import type { OrganizationApiKeys } from "../auth/api-keys.js";
-import { githubBodyDigest, parseGitHubSignature } from "../auth/webhook-signatures.js";
+import {
+  readSignatureClaim,
+  signedDelivery,
+  type SignatureClaim,
+} from "../auth/webhook-signatures.js";
+import type { SignatureProfile } from "../auth/api-key-contract.js";
 import { SigningRequestError, type WebhookSigner } from "../auth/webhook-secret-store.js";
 import type { OperationAuthenticator } from "../auth/operation-auth.js";
 import { isDatabaseUnavailableError } from "../db/errors.js";
@@ -111,7 +116,7 @@ interface WebhookRequestLog {
   bytes: number;
   deliveryKeyHash: string | null;
   authenticationMode?: "hmac";
-  signatureProfile?: "github_sha256";
+  signatureProfile?: SignatureProfile;
   matchedSlot?: "current" | "previous";
 }
 
@@ -186,7 +191,7 @@ export function createPublicApi(
       pathname === "/api/v1/hooks" ||
       pathname.startsWith("/api/v1/hooks/") ||
       operationId === "receiveWebhook" ||
-      operationId === "receiveGitHubWebhook";
+      operationId === "receiveSignedWebhook";
     const startedAt = now();
     const requestId = requestIdentifier(request);
     const hook = webhookRoute(pathname);
@@ -278,7 +283,7 @@ function routeWebhook(
   }
   const { hook } = options;
   if (hook?.keyId !== undefined) {
-    return executeSafely("receiveGitHubWebhook", context, runtime, {
+    return executeSafely("receiveSignedWebhook", context, runtime, {
       keyId: hook.keyId,
       trigger: hook.trigger,
     });
@@ -352,7 +357,7 @@ async function executeSafely(
     if (signedRoute !== undefined) {
       return await executeSignedWebhook(context, operations, signedRoute, composition.webhookKeys);
     }
-    if (id === "receiveGitHubWebhook") {
+    if (id === "receiveSignedWebhook") {
       throw new TypeError("Cannot read properties of undefined (reading 'keyId')");
     }
     return await execute(id, context, composition.authenticator, operations);
@@ -899,20 +904,17 @@ async function executeSignedWebhook(
   keys: OrganizationApiKeys | undefined,
 ): Promise<Response> {
   const { request, requestId, options } = context;
-  if (options.log !== undefined) {
-    options.log.authenticationMode = "hmac";
-    options.log.signatureProfile = "github_sha256";
-  }
+  if (options.log !== undefined) options.log.authenticationMode = "hmac";
   const proof = await authenticateSignedWebhook(context, route.keyId, keys);
   if (proof instanceof Response) return proof;
-  const { access, bytes } = proof;
+  const { access, bytes, profile, claim } = proof;
   const text = decodeWebhookText(bytes, requestId);
   if (text instanceof Response) return text;
   const payload = parseWebhookPayload(text, "application/json", requestId);
   if (payload instanceof Response) return payload;
-  const bodyDigest = githubBodyDigest(bytes);
-  const deliveryKey = `github-sha256:${bodyDigest}`;
-  const requestedKey = request.headers.get("idempotency-key");
+  const { digest, deliveryKey } = signedDelivery(profile, claim, bytes);
+  // Other senders put their own retry ids in this header, so only GitHub's rule reads it.
+  const requestedKey = profile === "github_sha256" ? request.headers.get("idempotency-key") : null;
   if (requestedKey !== null && requestedKey !== deliveryKey) {
     return problem(requestId, {
       status: 400,
@@ -926,25 +928,33 @@ async function executeSignedWebhook(
       ...payload,
       trigger: route.trigger,
       deliveryKey,
-      githubSignature: { targetTriggerId: access.targetTriggerId, bodyDigest },
+      signature: { targetTriggerId: access.targetTriggerId, digest },
     },
     signingKeys: proof.keys,
   });
+}
+
+interface SignedProof {
+  access: WebhookSigner;
+  bytes: Uint8Array;
+  keys: OrganizationApiKeys;
+  profile: SignatureProfile;
+  claim: SignatureClaim;
 }
 
 async function authenticateSignedWebhook(
   { request, requestId, options }: ApiRequest,
   keyId: string,
   configuredKeys: OrganizationApiKeys | undefined,
-): Promise<{ access: WebhookSigner; bytes: Uint8Array; keys: OrganizationApiKeys } | Response> {
-  const signature = signedRequestSignature(request);
-  if (signature === undefined) return signedUnauthorized(requestId);
-
+): Promise<SignedProof | Response> {
+  if (carriesOtherCredentials(request)) return signedUnauthorized(requestId);
   const keys = availableSigningKeys(configuredKeys, requestId);
   if (keys instanceof Response) return keys;
 
   try {
-    if ((await keys.signing.findSigner(keyId)) === undefined) return signedUnauthorized(requestId);
+    const read = await readSignerClaim(keys, keyId, request, options.log);
+    if (read === undefined) return signedUnauthorized(requestId);
+    const { profile, claim } = read;
     if (!hasSignedWebhookMediaType(request)) {
       return problem(requestId, {
         status: 415,
@@ -955,16 +965,36 @@ async function authenticateSignedWebhook(
     }
     const body = await readWebhookBytes(request, requestId, options);
     if (body instanceof Response) return body;
-    const verified = await keys.signing.verify(keyId, signature, body);
+    const verified = await keys.signing.verify(keyId, claim, body);
     if (verified.status === "unauthorized") return signedUnauthorized(requestId);
     if (options.log !== undefined) {
       options.log.keyId = verified.signer.credentialId;
       options.log.matchedSlot = verified.matchedSlot;
     }
-    return { access: verified.signer, bytes: body, keys };
+    return { access: verified.signer, bytes: body, keys, profile, claim };
   } catch (error) {
     return signedAuthenticationFailure(requestId, error);
   }
+}
+
+/** The signer route takes a signature and nothing else. */
+function carriesOtherCredentials(request: Request): boolean {
+  return request.headers.has("authorization") || request.headers.has("x-paseo-signature");
+}
+
+/** The key's profile says which headers to read, so it is looked up first. */
+async function readSignerClaim(
+  keys: OrganizationApiKeys,
+  keyId: string,
+  request: Request,
+  log: WebhookRequestLog | undefined,
+): Promise<{ profile: SignatureProfile; claim: SignatureClaim } | undefined> {
+  const found = await keys.signing.findSigner(keyId);
+  if (found === undefined) return undefined;
+  const { profile } = found.scheme;
+  if (log !== undefined) log.signatureProfile = profile;
+  const claim = readSignatureClaim(found.scheme, request.headers, new Date());
+  return claim === undefined ? undefined : { profile, claim };
 }
 
 function availableSigningKeys(
@@ -985,17 +1015,6 @@ function signedAuthenticationFailure(requestId: string, error: unknown): Respons
   throw error;
 }
 
-function signedRequestSignature(request: Request): Buffer | undefined {
-  const signature = parseGitHubSignature(request.headers.get("x-hub-signature-256"));
-  if (
-    signature === undefined ||
-    request.headers.has("authorization") ||
-    request.headers.has("x-paseo-signature")
-  )
-    return undefined;
-  return signature;
-}
-
 function hasSignedWebhookMediaType(request: Request): boolean {
   return (
     webhookMediaType(request.headers.get("content-type")) === "application/json" &&
@@ -1008,7 +1027,7 @@ function signedUnauthorized(requestId: string): Response {
     status: 401,
     code: "unauthorized",
     title: "Authentication required",
-    detail: "Provide a valid GitHub SHA-256 signature for this signer.",
+    detail: "Provide a valid signature for this signer.",
   });
   response.headers.delete("www-authenticate");
   return response;
@@ -1048,17 +1067,17 @@ async function deliverWebhook(
     }
   }
   const operation = publicOperation(
-    input.githubSignature === undefined ? "receiveWebhook" : "receiveGitHubWebhook",
+    input.signature === undefined ? "receiveWebhook" : "receiveSignedWebhook",
   );
   const result = await operation.invoke(operations, access, input);
   if (!isWebhookResult(result)) throw new Error("invalid webhook operation result");
   if (
-    input.githubSignature !== undefined &&
+    input.signature !== undefined &&
     (result.status === "actor_forbidden" || result.status === "key_actor_required")
   ) {
     return webhookResponse(requestId, { status: "trigger_not_found" });
   }
-  return webhookResponse(requestId, result, input.githubSignature !== undefined);
+  return webhookResponse(requestId, result, input.signature !== undefined);
 }
 
 async function readWebhook(
@@ -1367,7 +1386,7 @@ function webhookProblem(
         code: result.status,
         title: "Run not dispatched",
         detail: signed
-          ? "Retry with the exact same body and a valid GitHub signature."
+          ? "Retry with the exact same body and a valid signature."
           : "Retry the request with the same Idempotency-Key.",
       });
     case "infrastructure_unavailable":

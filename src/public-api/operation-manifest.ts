@@ -21,7 +21,7 @@ import {
   DispatchedManualRunSchema,
   ReceivedWebhookSchema,
   ReceiveWebhookInputSchema,
-  ReceiveGitHubWebhookInputSchema,
+  ReceiveSignedWebhookInputSchema,
   EnrollmentTokenSchema,
   InstallConfigurationRequestSchema,
   InstalledConfigurationSchema,
@@ -66,7 +66,7 @@ export type PublicOperationId =
   | "listRuns"
   | "getRun"
   | "receiveWebhook"
-  | "receiveGitHubWebhook"
+  | "receiveSignedWebhook"
   | "issueEnrollmentToken";
 
 export interface PublicOperationDefinition {
@@ -101,7 +101,7 @@ export interface PublicOperationDefinition {
     | typeof RunListSchema
     | typeof RunDetailSchema;
   successStatus: 200 | 201 | 202;
-  webhook?: "bearer" | "github_sha256";
+  webhook?: "bearer" | "signature";
   resultMapping:
     | "trigger-validation"
     | "triggers"
@@ -422,23 +422,23 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
       operations.receiveWebhook(authorization, ReceiveWebhookInputSchema.parse(input)),
   },
   {
-    id: "receiveGitHubWebhook",
+    id: "receiveSignedWebhook",
     method: "post",
     path: "/api/v1/hooks/{trigger}/signers/{keyId}",
     scope: "events:send",
-    webhook: "github_sha256",
+    webhook: "signature",
     successSchema: ReceivedWebhookSchema,
     successStatus: 202,
     resultMapping: "webhook",
-    summary: "Receive a GitHub-signed webhook",
+    summary: "Receive a signed webhook",
     description:
-      "Requires an enabled GitHub SHA-256 signing key bound to one manual.run trigger. Sign the exact identity-encoded UTF-8 JSON body with HMAC-SHA256 using the full signing secret. Send X-Hub-Signature-256 as sha256= followed by 64 lowercase hex digits. The key id is public. GitHub delivery and event headers are unsigned and ignored for routing and deduplication. Exact bodies deduplicate permanently per key, including across secret rotation. An unseen captured body can be accepted later because the signature has no timestamp.",
+      "Requires an enabled signing key bound to one manual.run trigger. The key's profile decides how the identity-encoded UTF-8 JSON body is authenticated: GitHub SHA-256, a hex HMAC-SHA256 in a chosen header, a shared token in a chosen header, Stripe or Standard Webhooks. Stripe and Standard Webhooks timestamps must be within 5 minutes of Hub's clock. The key id is public. A Standard Webhooks delivery deduplicates permanently on its webhook-id; every other delivery deduplicates on its exact body.",
     tag: "Webhooks",
     responses: {
       200: "A duplicate delivery with the original run identity or original filtered result.",
       202: "A new delivery was dispatched or filtered.",
-      400: "invalid_json or invalid_request: malformed JSON, invalid UTF-8, or an idempotency key that differs from the body digest.",
-      401: "unauthorized: the GitHub signature is missing or invalid, the signing key is unavailable, or the feature is disabled.",
+      400: "invalid_json or invalid_request: malformed JSON, invalid UTF-8, or on a GitHub SHA-256 key an idempotency key that differs from the body digest.",
+      401: "unauthorized: the signature is missing, invalid or out of date, the signing key is unavailable, or the feature is disabled.",
       404: "trigger_not_found: no allowed, enabled manual trigger matches the immutable binding.",
       405: "method_not_allowed: use POST.",
       409: "dispatch_conflict: retry with the exact same body and valid signature.",
@@ -450,7 +450,7 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
       503: "authentication_unavailable or infrastructure_unavailable.",
     },
     invoke: (operations, authorization, input) =>
-      operations.receiveWebhook(authorization, ReceiveGitHubWebhookInputSchema.parse(input)),
+      operations.receiveWebhook(authorization, ReceiveSignedWebhookInputSchema.parse(input)),
   },
   {
     id: "stopRun",
