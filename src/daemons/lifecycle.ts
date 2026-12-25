@@ -5,7 +5,7 @@ import {
 } from "../db/stop-interrupt.js";
 import type { RunTimeline } from "../run-timeline/index.js";
 import { DaemonAgentError, DaemonFrameNotSentError } from "./agents/index.js";
-import { AgentSessions, AgentSessionError, watchAgent } from "../agent-sessions/index.js";
+import { AgentSessions, AgentSessionError } from "../agent-sessions/index.js";
 import { UsageRecorder } from "./usage-recorder.js";
 import type { AgentConnection, AgentEvent } from "./agents/index.js";
 import {
@@ -75,6 +75,7 @@ import { AgentReports } from "./agent-report.js";
 import { PermissionWaits } from "./permission-wait.js";
 import { RunReplyCapture, type OnRunReplyAnswer } from "./reply-capture.js";
 import { DisconnectSweep } from "./disconnect-sweep.js";
+import { ExecutionRecovery, type ExecutionRecoveryHost } from "./execution-recovery.js";
 
 export interface DaemonDispatchResult {
   execution: AgentExecutionRecord;
@@ -145,7 +146,6 @@ export interface ExecutionDeadlineClock {
 }
 
 const STOP_RECOVERY_INTERVAL_MS = 60_000;
-const DAEMON_WAIT_WARN_MS = 10 * 60_000;
 
 const systemExecutionDeadlineClock: ExecutionDeadlineClock = {
   now: Date.now,
@@ -219,12 +219,11 @@ export class DaemonDispatchLifecycle {
   private readonly providersByName: Map<string, TriggerProvider>;
   private readonly executionCapabilities: OutputExecutorRegistry;
   private readonly startedExecutions = new Set<string>();
-  private readonly warnedOutages = new Map<string, number>();
   private readonly pendingStreamHandlersByExecution = new Map<string, Promise<void>>();
   private readonly deadlineTimersByExecution = new Map<string, () => void>();
   private readonly activeExecutionDispatches = new Map<string, Promise<unknown>>();
   private readonly reconcilingHubActions = new Map<string, Promise<void>>();
-  private readonly daemonRecoveries = new Set<Promise<void>>();
+  private readonly recovery: ExecutionRecovery;
   private readonly executionSubscriptions = new Map<string, () => void>();
   private readonly turnEnds = new Map<string, TurnEndTracker>();
   private readonly turnEndTimers = new Map<string, () => void>();
@@ -258,6 +257,77 @@ export class DaemonDispatchLifecycle {
         (callback, delay) => this.scheduleDeadline(callback, delay),
       );
     }
+    this.recovery = new ExecutionRecovery(this.recoveryHost());
+  }
+
+  private recoveryHost(): ExecutionRecoveryHost {
+    return {
+      database: this.options.database,
+      logger: this.logger,
+      timeline: this.options.timeline,
+      replyCapture: this.replyCapture,
+      activeDispatches: this.activeExecutionDispatches,
+      subscriptions: this.executionSubscriptions,
+      connectionForDaemon: (daemonId) => this.options.connectionForDaemon(daemonId),
+      isStopping: () => this.stopping,
+      now: () => this.now(),
+      report: (error, operation, context) => this.report(error, operation, context),
+      recoverPendingHubActions: (daemonId) => this.recoverPendingHubActions(daemonId),
+      canResumeAuthority: (execution, intent) => this.canResumeAuthority(execution, intent),
+      redispatch: (daemonId, execution, intent) => this.redispatch(daemonId, execution, intent),
+      failExecution: async (executionId, error) => {
+        await this.failAgentExecution(executionId, toDaemonDispatchFailure(error).reason);
+      },
+      observeSessionEvent: (executionId, daemonId, event) =>
+        this.observeSessionEvent(executionId, daemonId, event),
+      releaseExecutionResources: (executionId) => this.releaseExecutionResources(executionId),
+      observeUsage: (executionId, reading) => this.usage.observe(executionId, reading),
+      turnEnd: (executionId) => this.turnEnds.get(executionId),
+      settleTurnEnd: (executionId, tracker) => this.settleTurnEnd(executionId, tracker),
+    };
+  }
+
+  // An existing agent cannot receive replacement process environment credentials.
+  private async canResumeAuthority(
+    execution: AgentExecutionRecord,
+    intent: LaunchMachineIntent,
+  ): Promise<boolean> {
+    if (this.options.publicBaseUrl === undefined)
+      throw new Error("execution launch intent cannot be recovered");
+    const options = this.options;
+    if (execution.agentSessionId === null || !hasExecutionAuthority(options)) return true;
+    return this.sessionOwner().canResumeAuthority(execution, (executionId) =>
+      options.executionAuthority.canResume({
+        executionId,
+        projectId: intent.projectId,
+        triggerContext: intent.triggerContext,
+        env: { ...intent.environment.env, ...intent.env },
+        ...(intent.github === undefined ? {} : { github: intent.github }),
+      }),
+    );
+  }
+
+  private redispatch(
+    daemonId: string,
+    execution: AgentExecutionRecord,
+    intent: LaunchMachineIntent,
+  ): Promise<string> {
+    const { publicBaseUrl } = this.options;
+    if (publicBaseUrl === undefined) throw new Error("execution launch intent cannot be recovered");
+    return this.dispatchSessionWithRetry(
+      {
+        daemonId,
+        executionId: execution.id,
+        intent,
+        hubExecutionEnv: {
+          executionId: execution.id,
+          completionToken: this.completionToken(execution.id),
+          publicBaseUrl,
+        },
+      },
+      () => this.stopping,
+      true,
+    );
   }
 
   activeExecutionObservationCount(): number {
@@ -334,7 +404,7 @@ export class DaemonDispatchLifecycle {
     await Promise.allSettled([
       this.stopRecoveryRun,
       sweepStopped,
-      ...this.daemonRecoveries,
+      ...this.recovery.pending(),
       ...this.reconcilingHubActions.values(),
       ...this.pendingStreamHandlersByExecution.values(),
       ...this.activeExecutionDispatches.values(),
@@ -1069,7 +1139,7 @@ export class DaemonDispatchLifecycle {
       }
       const connection = this.options.connectionForDaemon(execution.daemonId);
       if (connection !== undefined) {
-        await this.subscribeRecoveredExecution(execution.id, execution.daemonId, connection);
+        await this.recovery.subscribe(execution.id, execution.daemonId, connection);
       }
     }
     await Promise.all(executions.map((execution) => this.reconcileHubActionSafely(execution)));
@@ -1118,178 +1188,7 @@ export class DaemonDispatchLifecycle {
   }
 
   recoverDaemon(daemon: DaemonRecord): Promise<void> {
-    if (this.stopping) return Promise.resolve();
-    const recovery = Promise.all([
-      this.recoverPendingHubActions(daemon.id),
-      this.recoverLiveExecutions(daemon),
-    ]).then(() => undefined);
-    this.daemonRecoveries.add(recovery);
-    void recovery.then(
-      () => this.daemonRecoveries.delete(recovery),
-      () => this.daemonRecoveries.delete(recovery),
-    );
-    return recovery;
-  }
-
-  private async recoverLiveExecutions(daemon: DaemonRecord): Promise<void> {
-    const executions = await this.options.database.findPendingAgentExecutions();
-    const owned = executions.filter(
-      (execution) =>
-        execution.daemonId === daemon.id ||
-        (execution.daemonId === null && execution.machineId === daemon.machineId),
-    );
-    this.warnWaitedExecutions(daemon, owned);
-    await Promise.all(owned.map((execution) => this.recoverExecutionOnce(daemon, execution)));
-  }
-
-  private warnWaitedExecutions(daemon: DaemonRecord, executions: AgentExecutionRecord[]): void {
-    // The registry hands over the record from before this connect, so "offline" here means this
-    // connect ended an outage; a replaced socket or a stale timestamp must not warn.
-    if (daemon.presence !== "offline" || daemon.disconnectedAt === null) return;
-    const outage = daemon.disconnectedAt.getTime();
-    if (this.warnedOutages.get(daemon.id) === outage) return;
-    this.warnedOutages.set(daemon.id, outage);
-    const waitedMs = this.now() - outage;
-    if (waitedMs <= DAEMON_WAIT_WARN_MS) return;
-    for (const execution of executions) {
-      this.logger.warn(
-        { executionId: execution.id, daemonId: daemon.id, waitedMs },
-        "run waited more than 10 minutes for its daemon",
-      );
-    }
-  }
-
-  private recoverExecutionOnce(
-    daemon: DaemonRecord,
-    execution: AgentExecutionRecord,
-  ): Promise<void> {
-    const active = this.activeExecutionDispatches.get(execution.id);
-    if (active) {
-      return active.then(async () => {
-        const current = await this.options.database.findAgentExecutionById(execution.id);
-        // Agent identity is persisted before delivery; the replacement must also restore observation.
-        if (current !== undefined && !isTerminalExecutionStatus(current.status)) {
-          return this.recoverExecutionOnce(daemon, current);
-        }
-        return undefined;
-      });
-    }
-    const recovery = this.recoverExecution(daemon, execution)
-      .catch((error: unknown) => {
-        if (!this.stopping) {
-          this.report(error, "daemon.execution.recover", {
-            executionId: execution.id,
-            daemonId: daemon.id,
-          });
-        }
-      })
-      .finally(() => {
-        if (this.activeExecutionDispatches.get(execution.id) === recovery)
-          this.activeExecutionDispatches.delete(execution.id);
-      });
-    this.activeExecutionDispatches.set(execution.id, recovery);
-    return recovery;
-  }
-
-  private async recoverExecution(
-    daemon: DaemonRecord,
-    execution: AgentExecutionRecord,
-  ): Promise<void> {
-    const connection = this.options.connectionForDaemon(daemon.id);
-    if (connection === undefined) return;
-
-    const current = await this.options.database.findAgentExecutionById(execution.id);
-    if (current === undefined || isTerminalExecutionStatus(current.status)) return;
-    if (this.stopping) return;
-
-    const intent = current.launchIntent;
-    if (intent === null || this.options.publicBaseUrl === undefined)
-      throw new Error("execution launch intent cannot be recovered");
-    // An existing agent cannot receive replacement process environment credentials.
-    const options = this.options;
-    if (
-      current.agentSessionId !== null &&
-      hasExecutionAuthority(options) &&
-      !(await this.sessionOwner().canResumeAuthority(current, (executionId) =>
-        options.executionAuthority.canResume({
-          executionId,
-          projectId: intent.projectId,
-          triggerContext: intent.triggerContext,
-          env: { ...intent.environment.env, ...intent.env },
-          ...(intent.github === undefined ? {} : { github: intent.github }),
-        }),
-      ))
-    ) {
-      await this.failAgentExecution(current.id, "execution_credentials_unavailable");
-      return;
-    }
-    await this.dispatchSessionWithRetry(
-      {
-        daemonId: daemon.id,
-        executionId: current.id,
-        intent,
-        hubExecutionEnv: {
-          executionId: current.id,
-          completionToken: this.completionToken(current.id),
-          publicBaseUrl: this.options.publicBaseUrl,
-        },
-      },
-      () => this.stopping,
-      true,
-    ).catch(async (error: unknown) => {
-      if (error instanceof AgentSessionError || error instanceof DaemonAgentError) {
-        await this.failAgentExecution(current.id, toDaemonDispatchFailure(error).reason);
-        return;
-      }
-      throw error;
-    });
-  }
-
-  private async subscribeRecoveredExecution(
-    executionId: string,
-    daemonId: string,
-    connection: DaemonConnection,
-  ): Promise<void> {
-    const execution = await this.options.database.findAgentExecutionById(executionId);
-    if (!execution?.daemonAgentId) return;
-    try {
-      const intent = execution.launchIntent;
-      this.options.timeline?.begin(
-        executionId,
-        intent === null
-          ? undefined
-          : {
-              organizationId: execution.organizationId,
-              triggerRunId: intent.triggerRunId,
-            },
-      );
-    } catch (error) {
-      this.report(error, "run.timeline.capture", { executionId });
-    }
-    const unsubscribe = await watchAgent(
-      connection.agents,
-      execution.daemonAgentId,
-      (event) => this.observeSessionEvent(executionId, daemonId, event),
-      // Reconnecting is not the start of the execution, so what the agent holds is no baseline.
-      (reading) => {
-        if (reading.kind !== "before_prompt") this.usage.observe(executionId, reading);
-      },
-    );
-    this.executionSubscriptions.get(executionId)?.();
-    this.executionSubscriptions.set(executionId, unsubscribe);
-    await this.releaseIfArchiveFinished(executionId, unsubscribe);
-  }
-
-  // The archive can finish while watch() is still pending, so there was nothing to release then.
-  private async releaseIfArchiveFinished(
-    executionId: string,
-    unsubscribe: () => void,
-  ): Promise<void> {
-    const current = await this.options.database.findAgentExecutionById(executionId);
-    if (current === undefined || current.hubActionCompletedAt === null) return;
-    if (this.executionSubscriptions.get(executionId) === unsubscribe) {
-      this.releaseExecutionResources(executionId);
-    }
+    return this.recovery.recoverDaemon(daemon);
   }
 
   async failPendingExecutionsForDisconnectedMachine(
@@ -1902,7 +1801,9 @@ export class DaemonDispatchLifecycle {
    * is still current, only while nothing irreversible has happened. Creating the agent is safe to
    * repeat because its idempotency key is the session id. Sending the prompt is not known to be,
    * so once the send has started a failure is final. A lost response that outlasts the attempts
-   * is rethrown as it is, so the execution stays pending for reconnect recovery. Recovery passes
+   * is rethrown as it is, so the execution stays pending for reconnect recovery, which does send
+   * again under the same message id. Daemon 0.22.4 drops a message it already delivered (checked
+   * live on 2026-12-25: one prompt after a Hub restart mid-turn). Recovery passes
    * `ownConnectionOnly`: it also drops a database retry once its connection was replaced, because
    * the replacement runs its own recovery. A first dispatch keeps retrying, since nothing else
    * would finish it.
@@ -2016,7 +1917,11 @@ export class DaemonDispatchLifecycle {
     if (verdict === "none") return;
     this.turnEndTimers.get(executionId)?.();
     this.turnEndTimers.delete(executionId);
-    if (verdict !== "finished") return;
+    if (verdict === "finished") this.settleTurnEnd(executionId, tracker);
+  }
+
+  private settleTurnEnd(executionId: string, tracker: TurnEndTracker): void {
+    this.turnEndTimers.get(executionId)?.();
     const generation = tracker.currentGeneration;
     const clear = this.scheduleDeadline(async () => {
       this.turnEndTimers.delete(executionId);

@@ -10,10 +10,20 @@ export type OnRunReplyAnswer = (
   answer: FinalReplyAnswer | null,
 ) => void;
 
+export interface ReplySeed {
+  text: string;
+  messageId: string | undefined;
+  completed: boolean;
+  /** The newest stream position the text covers. */
+  sequence: number | undefined;
+}
+
 interface Observation {
   scope: RunReplyScope;
   turn: LastAssistantMessage;
   sequence: number;
+  /** Whether a live stream event has arrived, which outranks anything read from the timeline. */
+  streamed: boolean;
   finishing: boolean;
   releaseRequested: boolean;
   stopWaiting?: () => void;
@@ -34,6 +44,7 @@ export class RunReplyCapture {
       scope,
       turn: new LastAssistantMessage(),
       sequence: -1,
+      streamed: false,
       finishing: false,
       releaseRequested: false,
     });
@@ -41,6 +52,14 @@ export class RunReplyCapture {
 
   has(executionId: string): boolean {
     return this.observations.has(executionId);
+  }
+
+  /** Restores what the agent had said before Hub began listening again. */
+  seed(executionId: string, seed: ReplySeed): void {
+    const observation = this.observations.get(executionId);
+    if (observation === undefined || observation.streamed) return;
+    observation.sequence = seed.sequence ?? observation.sequence;
+    observation.turn.seed(seed);
   }
 
   noteExplicitFinish(executionId: string): void {
@@ -51,6 +70,7 @@ export class RunReplyCapture {
   observe(executionId: string, event: AgentEvent): void {
     const observation = this.observations.get(executionId);
     if (observation === undefined || event.type !== "agent_stream") return;
+    observation.streamed = true;
     if (event.seq !== undefined) {
       if (event.seq <= observation.sequence) return;
       observation.sequence = event.seq;
@@ -152,6 +172,11 @@ class LastAssistantMessage {
       const turnId = typeof event["turnId"] === "string" ? event["turnId"] : undefined;
       this.append(event.item.text, event.item.messageId, turnId);
     }
+  }
+
+  seed({ text, messageId, completed }: ReplySeed): void {
+    this.append(text, messageId, undefined);
+    this.completed = completed;
   }
 
   answer(): FinalReplyAnswer | null {
