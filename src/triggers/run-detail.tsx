@@ -684,6 +684,7 @@ function runSummaryRows({
       ? []
       : [{ label: "Event", value: run.webhookSummary.headline }]),
     { label: "Started", value: <RelativeTime value={startedAt} /> },
+    ...daemonRows(detail),
     ...runProviderRows(detail),
     ...rerunRows(detail, organizationSlug),
     ...(run.repo ? [{ label: "Repository", value: run.repo }] : []),
@@ -713,6 +714,16 @@ function runUsageRows(steps: RunDetailSnapshot["steps"]) {
   return [
     { label: "Estimated cost", value: `${formatCost(total.costUsd)}${note}` },
     { label: "Tokens", value: formatTokens(total) },
+  ];
+}
+
+function daemonRows({ daemonChoice }: RunDetailSnapshot) {
+  if (daemonChoice === undefined) return [];
+  const { daemon, listed, unavailable } = daemonChoice;
+  const skipped = unavailable.map((name) => ` ${name} was offline.`).join("");
+  return [
+    { label: "Daemon", value: <span className="font-mono">{daemon}</span> },
+    { label: "Chosen from", value: `${listed.join(", ")}.${skipped}` },
   ];
 }
 

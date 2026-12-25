@@ -80,6 +80,7 @@ import { ScriptStepRuntime, type ScriptStepLaunch } from "./script-step.js";
 import { createRequestSender, type SendRequest } from "./http-request.js";
 import type { RequestCredentials } from "./request-credentials.js";
 import { RequestStepRuntime } from "./request-step.js";
+import { CONCURRENCY_GROUP_INVALID_REASON, ConcurrencyGate } from "./concurrency.js";
 import { canStopRun, type RunStopActor, type StopRunResult } from "../triggers/run-stop.js";
 import { DEFAULT_SCRIPT_LIMITS, type ScriptLimits } from "./script-limits.js";
 import {
@@ -209,6 +210,7 @@ export class DurableWorkflowEngine {
   private readonly now: () => Date;
   private readonly scripts: ScriptStepRuntime | undefined;
   private readonly requests: RequestStepRuntime | undefined;
+  private readonly concurrency: ConcurrencyGate | undefined;
   private readonly background = new Set<Promise<void>>();
   private readonly reactions = new ReactionQueue();
   private workerTimer: NodeJS.Timeout | undefined;
@@ -236,14 +238,72 @@ export class DurableWorkflowEngine {
     const runtimes = this.createStepRuntimes(options.database);
     this.scripts = runtimes.scripts;
     this.requests = runtimes.requests;
+    this.concurrency = runtimes.concurrency;
   }
 
   private createStepRuntimes(database: Database | null) {
-    if (database === null) return { scripts: undefined, requests: undefined };
+    if (database === null) {
+      return { scripts: undefined, requests: undefined, concurrency: undefined };
+    }
     return {
       scripts: this.createScriptRuntime(database),
       requests: this.createRequestRuntime(database),
+      concurrency: this.createConcurrencyGate(database),
     };
+  }
+
+  private createConcurrencyGate(database: Database): ConcurrencyGate {
+    return new ConcurrencyGate({
+      store: database.concurrency,
+      now: () => this.now(),
+      cancel: (newer, runId) => this.cancelSupersededRun(database, newer.organizationId, runId),
+      wake: (runId) => database.wakeWorkflowRun(runId, this.now()),
+    });
+  }
+
+  /** A run other runs share an agent session with is left to finish. */
+  private async cancelSupersededRun(
+    database: Database,
+    organizationId: string,
+    runId: string,
+  ): Promise<boolean> {
+    const cancellation = await database.cancelTriggerRun({
+      organizationId,
+      triggerRunId: runId,
+      confirmedPeerCount: 0,
+    });
+    if (cancellation?.transitioned !== true) return false;
+    await this.notifyWorkflowRunTerminal(cancellation.run);
+    await this.stopCanceledExecutions(runId, cancellation);
+    return true;
+  }
+
+  /** The wakeup's next step, once the trigger's concurrency limit lets the run have it. */
+  private async prepareAdmittedWakeup(
+    database: Database,
+    wakeup: WorkflowWakeupRecord,
+  ): Promise<PreparedWorkflowWakeup | "deferred" | undefined> {
+    const prepared = await this.prepareUnlessScriptActive(wakeup);
+    if (prepared === undefined || prepared === "deferred") return prepared;
+    const { run, step } = prepared;
+    const admission = await this.concurrency?.admit(prepared);
+    if (admission === undefined || admission.kind === "start") return prepared;
+    if (admission.kind === "retry") {
+      const lease = wakeup.leaseExpiresAt;
+      if (lease !== null) {
+        await database.releaseWorkflowWakeup(run.id, this.now(), lease, admission.at);
+      }
+      return "deferred";
+    }
+    this.report(admission.error, "workflow.concurrency.group", { triggerRunId: run.id });
+    const failed = await database.failWorkflowRun(
+      run.id,
+      "failed",
+      CONCURRENCY_GROUP_INVALID_REASON,
+      step.id,
+    );
+    if (failed?.transitioned === true) await this.notifyWorkflowRunTerminal(failed.run);
+    return undefined;
   }
 
   private createRequestRuntime(database: Database): RequestStepRuntime {
@@ -695,7 +755,7 @@ export class DurableWorkflowEngine {
   private async processWakeup(wakeup: WorkflowWakeupRecord): Promise<"deferred" | void> {
     const database = this.options.database;
     if (database === null) return;
-    const prepared = await this.prepareUnlessScriptActive(wakeup);
+    const prepared = await this.prepareAdmittedWakeup(database, wakeup);
     if (prepared === undefined || prepared === "deferred") return prepared;
     const {
       run,
@@ -1198,7 +1258,9 @@ export class DurableWorkflowEngine {
     const database = this.options.database;
     if (database === null) return undefined;
     try {
-      return buildStepIntent(options, await this.placeStep(options));
+      const { daemonPlacement, ...placed } = await this.placeStep(options);
+      const intent = buildStepIntent(options, placed);
+      return daemonPlacement === undefined ? intent : { ...intent, daemonPlacement };
     } catch (error) {
       if (!(error instanceof ExpressionEvaluationError)) throw error;
       this.report(error, "workflow.launch-expression.evaluate", {
@@ -1219,7 +1281,7 @@ export class DurableWorkflowEngine {
     const { configuration, step, context, run } = options;
     const resolved = resolveStepEnvironment(configuration, step, context);
     const { daemons, ...environment } = resolved.environment;
-    if (daemons === undefined) return resolved;
+    if (daemons === undefined) return { ...resolved, daemonPlacement: undefined };
     const database = requireWorkflowDatabase(this.options.database);
     const key = stepContinuationKey(options);
     const session =
@@ -1236,6 +1298,11 @@ export class DurableWorkflowEngine {
     return {
       environmentName: resolved.environmentName,
       environment: { ...environment, daemon: name, daemonId: chosen.daemonId },
+      daemonPlacement: placementOf(
+        daemons,
+        chosen.daemonId,
+        this.options.dispatchableDaemonIds?.(),
+      ),
     };
   }
 
@@ -1426,10 +1493,14 @@ export class DurableWorkflowEngine {
     }
   }
 
-  private notifyWorkflowRunTerminal(run: TriggerRunRecord): Promise<void> {
-    if (run.outcome !== "accepted" || run.status === "running") return Promise.resolve();
+  private async notifyWorkflowRunTerminal(run: TriggerRunRecord): Promise<void> {
+    if (run.outcome !== "accepted" || run.status === "running") return;
     this.kickTerminalNotificationRecovery();
-    return Promise.resolve();
+    try {
+      await this.concurrency?.released(run);
+    } catch (error) {
+      this.report(error, "workflow.concurrency.release", { triggerRunId: run.id });
+    }
   }
 
   private async deliverWorkflowRunAccepted(run: AcceptedTriggerRunRecord): Promise<void> {
@@ -1951,6 +2022,21 @@ function buildStepContinuation(
           },
         },
       };
+}
+
+function placementOf(
+  daemons: readonly ListedDaemon[],
+  chosenId: string,
+  dispatchable: readonly string[] | undefined,
+): NonNullable<LaunchMachineIntent["daemonPlacement"]> {
+  const position = daemons.findIndex(({ daemonId }) => daemonId === chosenId);
+  const unavailable = daemons
+    .slice(0, Math.max(position, 0))
+    .filter(({ daemonId }) => dispatchable?.includes(daemonId) === false);
+  return {
+    listed: daemons.map(({ name }) => name),
+    unavailable: unavailable.map(({ name }) => name),
+  };
 }
 
 /** Undefined when the step does not continue anything; null when it starts a new agent. */

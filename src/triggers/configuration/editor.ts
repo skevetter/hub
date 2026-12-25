@@ -54,6 +54,7 @@ import {
   type TriggerDocument,
 } from "./schema.js";
 import { normalizeSteps } from "./steps.js";
+import { fallbackDaemonErrors, formDaemons, targetDaemonValue } from "./editor-daemons.js";
 
 import {
   eventDefinition,
@@ -101,6 +102,8 @@ export interface TriggerFormValue extends StepOrderMetadata {
   sharedFields?: TriggerFormField[];
   recurrence?: Recurrence;
   daemon: string;
+  /** Daemons tried after `daemon`, in order. Absent when the trigger names one. */
+  fallbackDaemons?: string[];
   cwd: string;
   /** The whole-run deadline. Empty leaves it to the steps' own limits. */
   runMaxRuntime: string;
@@ -167,19 +170,13 @@ function projectEditorEvent(
     ...(sharedFields.length === 0 ? {} : { sharedFields }),
   };
   const { target, steps, shorthand } = normalizeSteps(trigger);
-  if (typeof target.daemon !== "string") {
-    return {
-      status: "yaml_only",
-      reason: "A list of daemons can only be edited in YAML.",
-    };
-  }
   const projected = projectSteps(steps);
   if (projected === undefined) {
     return { status: "yaml_only", reason: "Agent choices can only be edited in YAML." };
   }
   const value: TriggerFormValue = {
     ...toBaseFormValue(trigger, event, definition),
-    daemon: target.daemon,
+    ...formDaemons(target),
     cwd: target.cwd,
     runMaxRuntime: trigger.max_runtime ?? "",
     steps: projected.map((step, index) =>
@@ -328,8 +325,8 @@ function patchRun(document: Document, previous: TriggerFormValue, next: TriggerF
     setOptional(document, ["max_runtime"], blankToUndefined(next.runMaxRuntime));
   }
   const layout = patchStepLayout(document, previous.steps, next.steps);
-  if (previous.daemon !== next.daemon) {
-    setIfChanged(document, [...layout.targetBase, "daemon"], next.daemon);
+  if (!sameValue(targetDaemonValue(previous), targetDaemonValue(next))) {
+    setIfChanged(document, [...layout.targetBase, "daemon"], targetDaemonValue(next));
   }
   if (previous.cwd !== next.cwd) setIfChanged(document, [...layout.targetBase, "cwd"], next.cwd);
   for (const [index, planned] of layout.steps.entries()) {
@@ -479,7 +476,7 @@ export function createTriggerYaml(value: TriggerFormValue, { unfinished = false 
     ...(value.replyMessage === true ? { reply_message: true } : {}),
   };
   const runMaxRuntime = blankToUndefined(value.runMaxRuntime);
-  const target = { daemon: value.daemon, cwd: value.cwd };
+  const target = { daemon: targetDaemonValue(value), cwd: value.cwd };
   const document = {
     ...trigger,
     ...(runMaxRuntime === undefined ? {} : { max_runtime: runMaxRuntime }),
@@ -576,6 +573,7 @@ export type TriggerFieldErrors = Partial<Record<TriggerFormField, string>>;
 export function triggerFormErrors(value: TriggerFormValue): TriggerFieldErrors {
   const errors = triggerEventErrors(value);
   if (value.daemon.trim().length === 0) errors.daemon = "Daemon is required.";
+  Object.assign(errors, fallbackDaemonErrors(value));
   Object.assign(errors, workingDirectoryErrors(value));
   Object.assign(errors, stepFormErrors(value.steps));
   return errors;

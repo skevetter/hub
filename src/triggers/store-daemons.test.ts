@@ -4,6 +4,7 @@ import { describe, it } from "vitest";
 import type { DaemonAgentConfigurationValidator } from "../configuration/store.js";
 import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { Database } from "../db/types.js";
+import { mergeTriggerForm, projectTriggerForm, triggerFormErrors } from "./configuration/editor.js";
 import { compileTriggerDocument, TriggerDocumentError } from "./configuration/index.js";
 import { OrganizationTriggerStore } from "./store.js";
 
@@ -172,5 +173,48 @@ describe("a trigger target that lists daemons", () => {
     const error = await refusal(store.save({ yaml: yaml(LIST), userId: null }));
 
     assert.match(error.message, /"devbox" is not connected/u);
+  });
+});
+
+describe("the trigger form and a list of daemons", () => {
+  const form = (daemon: string) => {
+    const projection = projectTriggerForm(yaml(daemon));
+    assert.equal(projection.status, "editable");
+    return projection.status === "editable" ? projection.value : undefined;
+  };
+
+  it("reads the list as a first daemon and fallbacks", () => {
+    const value = form(LIST);
+    assert.equal(value?.daemon, "devbox");
+    assert.deepEqual(value?.fallbackDaemons, ["laptop"]);
+    assert.equal(form("devbox")?.fallbackDaemons, undefined);
+  });
+
+  it("writes a list for several and a plain name for one", () => {
+    const one = form("devbox");
+    assert.ok(one);
+    const several = mergeTriggerForm(yaml("devbox"), { ...one, fallbackDaemons: ["laptop"] });
+    assert.equal(several.status, "ok");
+    const written = several.status === "ok" ? several.yaml : "";
+    assert.deepEqual(compileTriggerDocument(written).authored.run?.target.daemon, [
+      "devbox",
+      "laptop",
+    ]);
+
+    const back = mergeTriggerForm(written, one);
+    assert.equal(back.status, "ok");
+    assert.equal(
+      compileTriggerDocument(back.status === "ok" ? back.yaml : "").authored.run?.target.daemon,
+      "devbox",
+    );
+  });
+
+  it.each([
+    [[""], /select a daemon/iu],
+    [["devbox"], /only once/iu],
+  ])("refuses fallbacks %j", (fallbackDaemons, expected) => {
+    const value = form("devbox");
+    assert.ok(value);
+    assert.match(triggerFormErrors({ ...value, fallbackDaemons }).fallbackDaemons ?? "", expected);
   });
 });

@@ -26,7 +26,7 @@ export function useSaveTrigger(organizationSlug: string, { onSaved, refuse }: Sa
       if (result.status !== "ok") return;
       await queryClient.invalidateQueries({ queryKey: ["triggers", organizationSlug] });
       await onSaved();
-      toast(savedToast(organizationSlug, variables.data.triggerId));
+      toast(savedToast(organizationSlug, variables.data.triggerId, result.data.warnings));
     },
   });
 }

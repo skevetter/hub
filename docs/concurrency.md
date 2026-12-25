@@ -1,0 +1,36 @@
+# Concurrency limit
+
+By default every matching event starts its run at once. `concurrency`, at the top level of a trigger
+document beside `on`, limits how many runs of that trigger go at the same time.
+
+```yaml
+concurrency:
+  limit: 1
+  group: "${{ paseo.inputs.branch }}"
+  when_full: queue
+```
+
+| Key         | Value                                                                                                 |
+| ----------- | ----------------------------------------------------------------------------------------------------- |
+| `limit`     | Required. A whole number from 1 to 20.                                                                |
+| `group`     | Optional. A template; runs with different results are counted apart. It may read `paseo` values only. |
+| `when_full` | `queue` (default) or `cancel_running`.                                                                |
+
+All events of one trigger share the limit. A group which renders blank, or longer than 200
+characters, fails the run with `concurrency_group_invalid`.
+
+## Waiting
+
+A run takes a slot before its first step and keeps it until the run ends. Until then it is
+`running` with no step started, and waiting runs start in the order their events arrived. The
+whole-run `max_runtime` starts when the run is created, so time spent waiting counts: a run which
+reaches it while waiting times out. Set `max_runtime` long enough for the queue you expect.
+
+## Canceling the running run
+
+With `when_full: cancel_running`, the newest run cancels what stands in its way, so that the newest
+`limit` runs are the ones left. A run which shares an agent session with another unfinished run is
+left to finish, and the newer one waits for it.
+
+A limit applies to runs accepted after it was saved. Editing it does not change runs already
+accepted.
