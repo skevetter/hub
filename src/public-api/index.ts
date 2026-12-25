@@ -28,6 +28,7 @@ import type {
   ValidateConfigurationResult,
   ValidateTriggerResult,
   DecideStepResult,
+  ResumeTriggerResult,
   InfrastructureUnavailable,
 } from "../public-operations/types.js";
 import {
@@ -44,6 +45,7 @@ import {
   ValidatedTriggerSchema,
   StoppedRunSchema,
   DecidedStepSchema,
+  ResumedTriggerSchema,
   RunListSchema,
   RerunRunSchema,
   RunDetailSchema,
@@ -76,6 +78,7 @@ type PublicOperationResult =
   | IssueEnrollmentTokenResult
   | StopRunResult
   | DecideStepResult
+  | ResumeTriggerResult
   | ListRunsResult
   | ReadRunResult
   | RerunResult;
@@ -617,6 +620,11 @@ const operationResponses = {
     "invalid step decision result",
   ),
   "run-rerun": checkedResponse(isRerunResult, rerunResponse, "invalid rerun result"),
+  "trigger-resume": checkedResponse(
+    isResumeTriggerResult,
+    resumeTriggerResponse,
+    "invalid trigger resume result",
+  ),
   "run-list": checkedResponse(isRunListResult, runListResponse, "invalid run list result"),
   "run-detail": checkedResponse(isReadRunResult, runDetailResponse, "invalid run result"),
   triggers: checkedResponse(
@@ -671,6 +679,28 @@ const operationResponses = {
     "invalid enrollment operation result",
   ),
 } satisfies Record<PublicOperationDefinition["resultMapping"], OperationResponse>;
+
+function isResumeTriggerResult(result: PublicOperationResult): result is ResumeTriggerResult {
+  return ["resumed", "trigger_not_found", "infrastructure_unavailable"].includes(result.status);
+}
+
+function resumeTriggerResponse(requestId: string, result: ResumeTriggerResult): Response {
+  switch (result.status) {
+    case "resumed":
+      return success(requestId, 200, ResumedTriggerSchema, { resumed: result.resumed });
+    case "trigger_not_found":
+      return problem(requestId, {
+        status: 404,
+        code: "trigger_not_found",
+        title: "Trigger not found",
+        detail: "The organization has no trigger of that name.",
+      });
+    case "infrastructure_unavailable":
+      return infrastructureProblem(requestId);
+    default:
+      return unhandledResult(result);
+  }
+}
 
 function isDecideStepResult(result: PublicOperationResult): result is DecideStepResult {
   return [
@@ -1221,6 +1251,7 @@ const webhookResultStatus: Record<
   credential_revoked: false,
   daemon_offline: false,
   dispatch_conflict: true,
+  resumed: false,
   expected_configuration_not_current: false,
   filtered: true,
   forbidden: false,
@@ -1425,6 +1456,7 @@ const stopRunProblemStatus: Record<
   key_actor_required: null,
   listed: null,
   project_not_found: null,
+  resumed: null,
   run_not_found: 404,
   step_not_waiting: null,
   succeeded: null,

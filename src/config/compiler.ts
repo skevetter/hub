@@ -51,6 +51,12 @@ import {
   ConcurrencySchema,
   type CompiledConcurrency,
 } from "./concurrency.js";
+import {
+  CompiledLimitsSchema,
+  compiledLimits,
+  LimitsSchema,
+  type CompiledLimits,
+} from "./limits.js";
 import { McpServersSchema, validateMcpServers, type AuthoredMcpServers } from "./mcp-servers.js";
 import {
   HttpRequestSchema,
@@ -324,6 +330,14 @@ const AuthoredTriggerSchema = z
     progress_message: z.boolean().optional(),
     reply_message: z.boolean().optional(),
     concurrency: ConcurrencySchema.extend({ scope: z.string().min(1).optional() }).optional(),
+    limits: z
+      .object({
+        authored: LimitsSchema,
+        scope: z.string().min(1),
+        runNames: z.array(z.string().min(1)).min(1),
+      })
+      .strict()
+      .optional(),
     steps: z.array(StepSchema).min(1),
     inputs: z.record(z.string(), AuthoredInputSchema).optional(),
     values: z.record(z.string(), z.string().min(1)).optional(),
@@ -519,6 +533,7 @@ export interface CompiledTrigger {
   progressMessage?: true | undefined;
   replyMessage?: true | undefined;
   concurrency?: CompiledConcurrency | undefined;
+  limits?: CompiledLimits | undefined;
   steps: CompiledSteps;
   inputs: Readonly<Record<string, CompiledInput>>;
   values: Readonly<Record<string, Expression>>;
@@ -728,6 +743,7 @@ const CompiledTriggerSchema: z.ZodType<CompiledTrigger> = z
     progressMessage: z.literal(true).optional(),
     replyMessage: z.literal(true).optional(),
     concurrency: CompiledConcurrencySchema.optional(),
+    limits: CompiledLimitsSchema.optional(),
     steps: z.array(CompiledStepSchema),
     inputs: z.record(z.string(), CompiledInputSchema),
     values: z.record(z.string(), z.custom<Expression>(isExpression)),
@@ -885,6 +901,7 @@ function compileTrigger(
     ...(trigger.progress_message === true ? { progressMessage: true as const } : {}),
     ...(trigger.reply_message === true ? { replyMessage: true as const } : {}),
     ...compileConcurrency(trigger),
+    ...compileLimits(trigger),
     steps,
     inputs,
     values,
@@ -892,6 +909,10 @@ function compileTrigger(
   };
   validateExpressionContract(trigger.name, compiled, environments);
   return compiled;
+}
+
+function compileLimits({ limits }: AuthoredTrigger): { limits: CompiledLimits } | undefined {
+  return limits === undefined ? undefined : { limits: compiledLimits(limits.authored, limits) };
 }
 
 function compileConcurrency(

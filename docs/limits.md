@@ -1,0 +1,60 @@
+# Spending and failure limits
+
+Triggers run unattended, on events anyone with access to a repository or channel can cause.
+`limits`, at the top level of a trigger document beside `on`, stops one which spends too much or
+keeps failing. Every key is optional. Without `limits`, nothing is limited.
+
+```yaml
+limits:
+  daily_cost_usd: 10
+  daily_runs: 50
+  run_cost_usd: 3
+  consecutive_failures: 3
+```
+
+| Key                    | Value                                                             |
+| ---------------------- | ----------------------------------------------------------------- |
+| `daily_cost_usd`       | 0.10 to 1000. What this trigger's runs may spend in 24 hours.     |
+| `daily_runs`           | A whole number from 1 to 10000. Runs which may start in 24 hours. |
+| `run_cost_usd`         | 0.10 to 1000. What one run may spend.                             |
+| `consecutive_failures` | A whole number from 2 to 20. Runs in a row which did not finish.  |
+
+All events of one trigger share the limits. In the trigger form these are the "Limits" fields. The
+trigger page shows what has been used of them. Limits never apply to interactive sessions.
+
+## Daily limits
+
+"In 24 hours" is the last 24 hours, rolling. An event which arrives when a limit has been reached is
+recorded as a rejected run, for example "Not started: deploy reached its limit of $10 in 24 hours".
+A rejected run is not retried; [run it again](public-api.md#running-a-run-again) or wait for the
+next event.
+
+Cost is what each agent reports. Some agents report none, and they count as nothing: `daily_runs` is
+the limit which works without cost data. A run's cost is only counted once its agent has reported
+it, so runs which are already going can take the total past `daily_cost_usd`.
+
+## One run's cost
+
+`run_cost_usd` is checked before each step of a run. When the run has spent that much, it fails
+before the next step, with `run_cost_limit`. A step in progress is never interrupted, so one long
+step can spend past the limit.
+
+## Failures in a row
+
+When the newest `consecutive_failures` finished runs all failed or timed out, the trigger is paused.
+Canceled and rejected runs neither break the streak nor add to it. While paused, matching events are
+recorded as rejected runs. Pausing changes neither the trigger's configuration nor whether it is on.
+
+To start it again, press **Resume** on the trigger page, save the trigger, or call
+`POST /api/v1/triggers/{name}/resume` with a credential which has `configuration:install`. Runs which
+finished before then no longer count.
+
+## Alerts
+
+Where [alerts](alerts.md) are set up, one is sent when a trigger is paused, and at most one a day
+for a trigger whose daily limit is turning runs away.
+
+## Rolling back
+
+The database change is additive. An older Hub cannot read a trigger which uses `limits`, or a run
+which a limit rejected, which matters only once someone has saved one.

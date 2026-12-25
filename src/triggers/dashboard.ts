@@ -27,6 +27,7 @@ import {
   type TriggerFormValue,
 } from "./configuration/editor.js";
 import { describeTriggerYaml, literalPathReader } from "./configuration/describe.js";
+import { readTriggerLimits, resumeTrigger } from "../limits/status.js";
 import { CONFIGURED_EVENT, declaredTriggerEvent, declaresReusedEvent } from "./event-key.js";
 import { OrganizationTriggerStore } from "./store.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
@@ -794,6 +795,28 @@ export class TriggerDashboard {
     );
     if (connection === undefined) return null;
     return this.slackPicker.choices(connection);
+  }
+
+  /** Any member may read what a trigger has used of its limits. */
+  async limits(request: Request, organizationSlug: string, triggerId: string) {
+    const { tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+      organizationSlug,
+    });
+    const trigger = await this.database.findOrganizationTrigger(tenant.organization.id, triggerId);
+    return trigger === undefined ? null : readTriggerLimits(this.database, trigger);
+  }
+
+  async resume(request: Request, organizationSlug: string, triggerId: string) {
+    const { account, tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+      organizationSlug,
+    });
+    if (!capabilitiesFor(tenant.membership.role).manageResources) {
+      throw new ProjectCommandError("forbidden");
+    }
+    const trigger = await this.database.findOrganizationTrigger(tenant.organization.id, triggerId);
+    if (trigger !== undefined) {
+      await resumeTrigger(this.database, trigger, account.account.id);
+    }
   }
 
   async delete(request: Request, organizationSlug: string, triggerId: string) {
