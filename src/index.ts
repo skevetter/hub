@@ -155,11 +155,9 @@ async function createProductionRuntime(): Promise<ApplicationRuntime> {
       timelineScrubValues: providers.timelineScrubValues,
       ...(providers.linearPilot === undefined ? {} : { linearPilot: providers.linearPilot }),
       ...(githubNotifications === undefined ? {} : { githubNotifications }),
+      activateProviders: () => activateProviders(providers.activation),
       close: () => resources.close(),
     });
-    reportProviderActivationFailures(
-      await activateProviderApplicationsAtStartup(providers.activation),
-    );
     startReceiptRetention(runtime, resources);
     return application;
   } catch (error) {
@@ -389,9 +387,10 @@ function readStartupGitHubNotifications() {
   return githubNotifications;
 }
 
-function reportProviderActivationFailures(
-  failures: Awaited<ReturnType<typeof activateProviderApplicationsAtStartup>>,
-): void {
+async function activateProviders(
+  activation: Parameters<typeof activateProviderApplicationsAtStartup>[0],
+): Promise<void> {
+  const failures = await activateProviderApplicationsAtStartup(activation);
   for (const { provider, error } of failures) {
     reportFailure(error, {
       operation: "provider_application.activate_at_startup",

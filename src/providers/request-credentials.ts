@@ -3,6 +3,14 @@ import type { StoredKeys } from "../stored-keys/keys.js";
 import type { RequestCredentials } from "../workflows/request-credentials.js";
 import type { ProviderRegistration } from "./registration.js";
 
+/** The connection exists, but its provider application is not set up in this process. */
+export class ConnectionNotReadyError extends Error {
+  constructor(slug: string) {
+    super(`connection capability is unavailable: ${slug}`);
+    this.name = "ConnectionNotReadyError";
+  }
+}
+
 /**
  * The connection tokens a request step may carry. The slug picks one connection of the project's
  * organization, and its provider decides where that token may go.
@@ -29,7 +37,7 @@ export function createRequestCredentials(
         (registration) => registration.connection.name === provider,
       )?.requestCredential;
       if (credential === undefined) {
-        throw new Error(`connection capability is unavailable: ${slug}`);
+        throw new ConnectionNotReadyError(slug);
       }
       if (!credential.hosts.includes(target.url.host)) {
         throw new Error(

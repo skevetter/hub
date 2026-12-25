@@ -5,6 +5,7 @@ import { memberStepOutput } from "../run-timeline/member-redaction.js";
 import { createDurableWorkflowHandler, type DurableWorkflowEngine } from "./engine.js";
 import type { OutboundRequest, OutboundResponse, SendRequest } from "./http-request.js";
 import type { RequestCredentials, RequestTarget } from "./request-credentials.js";
+import { ConnectionNotReadyError } from "../providers/request-credentials.js";
 import { fixture, run, stepsDocument, stepsOf, type Fixture } from "./test-utils/wait-fixture.js";
 import { listRunsAwaitingApproval } from "./wait-queries.js";
 
@@ -66,6 +67,7 @@ async function harness(yaml: string) {
   const reports: OutboundRequest[] = [];
   const targets: RequestTarget[] = [];
   const revoked = { count: 0 };
+  const provider = { ready: true };
   const github: { answer: (request: OutboundRequest) => OutboundResponse } = {
     answer: () => listed([]),
   };
@@ -81,6 +83,7 @@ async function harness(yaml: string) {
     key: () => Promise.reject(new Error("no stored key is used")),
     token: async (_project, slug, _value, target) => {
       if (slug !== "github") throw new Error(`connection slug is unavailable: ${slug}`);
+      if (!provider.ready) throw new ConnectionNotReadyError(slug);
       targets.push(target);
       return {
         token: TOKEN,
@@ -111,6 +114,7 @@ async function harness(yaml: string) {
     targets,
     revoked,
     github,
+    provider,
     start,
     engine: first.engine,
   };
@@ -316,6 +320,29 @@ describe("a wait for CI", () => {
     await later(held, 10 * SECOND);
 
     assert.equal((await ciStep(held.context)).status, "failed");
+  });
+
+  it("reads again while the connection's provider is not set up", async () => {
+    const held = await harness(document());
+    held.github.answer = () => listed([{ name: "CI" }]);
+    held.provider.ready = false;
+    await later(held, 10 * SECOND);
+    assert.equal((await ciStep(held.context)).status, "running");
+
+    held.provider.ready = true;
+    await later(held, 60 * SECOND);
+    assert.equal((await ciStep(held.context)).status, "succeeded");
+  });
+
+  it("gives up on a provider which stays unset", async () => {
+    const held = await harness(document());
+    held.provider.ready = false;
+    for (let read = 0; read < 12; read += 1) await later(held, 5 * 60 * SECOND);
+
+    assert.equal(
+      (await ciStep(held.context)).failureReason,
+      "github_checks_unavailable: connection capability is unavailable: github",
+    );
   });
 
   it("fails on a connection that does not exist", async () => {

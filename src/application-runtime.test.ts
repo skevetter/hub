@@ -30,6 +30,29 @@ it("rejects on mode with a payload window shorter than timeline retention", asyn
   );
 });
 
+it("sets providers up after their sources take a handler and before work starts", async () => {
+  const order: string[] = [];
+  const registration = fakeRegistration();
+  registration.sources = [
+    {
+      start: async () => void order.push("source"),
+      stop: async () => undefined,
+    },
+  ];
+  const runtime = await createApplicationRuntime({
+    database: null,
+    auth: null,
+    entitlements: null,
+    billing: null,
+    registrations: [registration],
+    activateProviders: async () => void order.push("activate"),
+    close: async () => undefined,
+  });
+
+  assert.deepEqual(order, ["source", "activate"]);
+  await runtime.stop();
+});
+
 describe("shutdown stage logging", () => {
   it("identifies the provider source while its drain is pending", async () => {
     const log = vi.spyOn(logger, "info").mockImplementation(() => undefined);
