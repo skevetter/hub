@@ -42,6 +42,26 @@ run:
   max_runtime: 10m
 `;
 
+const TWO_STEPS = `
+name: deploy
+on:
+  github.notification:
+    filters:
+      repo: acme/webapp
+      reason: review_requested
+target:
+  daemon: devbox
+  cwd: /workspace/webapp
+steps:
+  - id: check
+    script: ./check.sh
+    max_runtime: 10m
+  - id: deploy
+    if: "\${{ steps.check.outputs.output_tail == 'ready' }}"
+    script: ./deploy.sh
+    max_runtime: 10m
+`;
+
 const MANUAL_EVENT = {
   manual: { actor: "alice", input: "ship it", trigger: "deploy", delivery_id: "d-1" },
 };
@@ -220,6 +240,29 @@ describe("script steps in the durable workflow engine", () => {
     assert.ok(step.completedAt);
     assert.equal(daemon.created.length, 1);
     assert.deepEqual(daemon.killed, ["terminal-1"]);
+  });
+
+  it.each([
+    { printed: "ready", second: "succeeded" },
+    { printed: "not yet", second: "skipped" },
+  ])("lets a later step read what a script printed: $printed", async ({ printed, second }) => {
+    const context = await fixture(TWO_STEPS);
+    const daemon = new FakeTerminalDaemon();
+    const clock = new FakeClock();
+    for (const at of [500, 1500]) {
+      clock.at(at, () => {
+        daemon.print(printed);
+        daemon.exit(0);
+      });
+    }
+    const { handler, engine } = engineFor(context, { scriptRunner: runnerFor(daemon, clock) });
+    await handler(context.trigger);
+
+    const run = await untilSettled(context, engine);
+
+    assert.equal(run.status, "succeeded");
+    const steps = await context.database.listWorkflowStepRunsForTriggerRun(run.id);
+    assert.equal(steps[1]?.status, second);
   });
 
   it("hands the daemon the working directory, the literal script, and the event JSON", async () => {

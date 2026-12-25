@@ -1758,6 +1758,14 @@ function validatePaseoReference(
   }
 }
 
+/**
+ * A request step records status, body and truncated, and a script step exit_code, output_tail and
+ * truncated, so neither declares a schema.
+ */
+function recordsOwnOutput(step: CompiledStep): boolean {
+  return isRequestStep(step) || isScriptStep(step);
+}
+
 function validateStepReference(
   contract: ExpressionContract,
   reference: Extract<ExpressionPath, { namespace: "steps" }>,
@@ -1770,8 +1778,7 @@ function validateStepReference(
     throw new Error(`${path} cannot reference forward step ${reference.stepId}`);
   }
   const referencedStep = contract.trigger.steps[referencedOrdinal];
-  // A request step always records status, body and truncated, so it declares no schema.
-  if (referencedStep !== undefined && isRequestStep(referencedStep) && !authorityBearing) return;
+  if (referencedStep !== undefined && recordsOwnOutput(referencedStep) && !authorityBearing) return;
   const schema = referencedStep === undefined ? undefined : declaredOutputSchema(referencedStep);
   if (schema === undefined) {
     throw new Error(

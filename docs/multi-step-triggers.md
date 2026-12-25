@@ -84,6 +84,7 @@ before rolling Hub back past this release.
 | Step kind        | `script`, `request` or `wait`. A step with none of these is an agent step with `agent` and `prompt`. |
 | `if`             | Optional. Skips the step when it is false. It may read `steps.<id>.outputs` of earlier steps.        |
 | `continuation`   | Per agent step, opt in. A step without one starts a new agent. No document-level `continuation`.     |
+| Script output    | Later steps read `steps.<id>.outputs.exit_code` and `output_tail`, but not where authority is set.   |
 | Reply            | `reply_message` adds the reply output to the last agent step only.                                   |
 
 A step accepts the fields `run` accepts for its kind, except `target`. A script step refuses the
