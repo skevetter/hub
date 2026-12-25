@@ -58,7 +58,7 @@ describe("trigger provider catalog", () => {
   it("offers omp and the other unattended providers, and leaves out the rest", () => {
     expect(
       unattendedAgentOptions([...entries, ompEntry, geminiEntry]).map((option) => option.value),
-    ).toEqual(["codex/gpt-5.4", "omp/acme/model"]);
+    ).toEqual(["codex", "codex/gpt-5.4", "omp", "omp/acme/model"]);
   });
 
   it("offers only mode full for omp and every reported mode for codex", () => {

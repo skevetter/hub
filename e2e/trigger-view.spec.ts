@@ -126,9 +126,10 @@ test("shows the verified-email refusal without creating a run", async ({ hub, pa
   );
   await runNow.click();
   await refusal;
-  await expect(
-    page.getByRole("status").filter({ hasText: "Verify your email to run this trigger." }),
-  ).toBeVisible();
+  const alert = page.getByRole("alert").filter({ hasText: REFUSAL });
+  await expect(alert).toContainText("Run not started");
+  await captureThemes(page, { width: 1280, height: 800 }, "refused");
+  await captureThemes(page, PHONE, "refused");
   await page.reload();
   await expect(page.getByText("No runs yet", { exact: true })).toBeVisible();
   expect(await app.query("select id from trigger_runs")).toEqual([]);
@@ -155,10 +156,8 @@ test("wraps a long refusal inside the bar without covering the navigation", asyn
   await page.setViewportSize(PHONE);
   await lengthenRefusal(page);
   const bar = page.locator('[data-slot="sticky-actions"]');
-  const region = await readyLiveRegion(bar);
   await bar.getByRole("button", { name: "Run now" }).click();
-  await expectAnnounced(region, LONG_REFUSAL);
-  await expect(bar.getByRole("status")).toBeVisible();
+  await expect(bar.getByRole("alert")).toContainText(LONG_REFUSAL);
   for (const where of ["top", "bottom"] as const) {
     await scrollTo(bar, where);
     await expectBarFlushAboveNavigation(page);
@@ -443,20 +442,20 @@ async function lengthenRefusal(page: Page): Promise<void> {
 }
 
 async function expectBarContained(page: Page, bar: Locator): Promise<void> {
-  const [barBox, statusBox, buttonBox, navBox] = await Promise.all([
+  const [barBox, alertBox, buttonBox, navBox] = await Promise.all([
     bar.boundingBox(),
-    bar.getByRole("status").boundingBox(),
+    bar.getByRole("alert").boundingBox(),
     bar.getByRole("button", { name: "Run now" }).boundingBox(),
     page.getByRole("navigation", { name: "Quick navigation" }).boundingBox(),
   ]);
-  if (barBox === null || statusBox === null || buttonBox === null || navBox === null) {
+  if (barBox === null || alertBox === null || buttonBox === null || navBox === null) {
     throw new Error("layout not measurable");
   }
-  expect(statusBox.x).toBeGreaterThanOrEqual(0);
-  expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(PHONE.width);
-  expect(statusBox.y).toBeGreaterThanOrEqual(barBox.y);
+  expect(alertBox.x).toBeGreaterThanOrEqual(0);
+  expect(alertBox.x + alertBox.width).toBeLessThanOrEqual(PHONE.width);
+  expect(alertBox.y).toBeGreaterThanOrEqual(barBox.y);
   expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(navBox.y);
-  expect(statusBox.height).toBeGreaterThan(40);
+  expect(alertBox.height).toBeGreaterThan(40);
   expect(barBox.y).toBeGreaterThan(PHONE.height / 3);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width);
   const covered = await bar.getByRole("button", { name: "Run now" }).evaluate((button) => {
