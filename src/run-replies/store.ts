@@ -5,6 +5,7 @@ export interface RunReplyScope {
 
 export const replyFailureLabels = {
   run_unsuccessful: "The run did not succeed.",
+  held_for_test: "Held back by a test run.",
   empty_answer: "The agent did not send a final answer.",
   answer_unavailable: "Hub could not recover the final answer.",
   no_agent_step: "No agent step ran, so there was no reply.",

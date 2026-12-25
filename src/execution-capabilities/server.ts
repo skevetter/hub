@@ -17,6 +17,7 @@ import { registerResponseLifecycle } from "../http/response-lifecycle.js";
 import { reportFailure, withReference } from "../failures/index.js";
 import { compileJsonSchema, formatJsonSchemaErrors } from "../workflows/json-schema.js";
 import type { FinishCallRegistry } from "./finish-calls.js";
+import { holdAgentReply } from "../held-replies/hold.js";
 import {
   executionToolDefinitions,
   finishExecutionToolName,
@@ -474,14 +475,7 @@ async function executeOutputCall({
   );
   if (attempt === undefined) return outputLimitFailure(execution, output);
   try {
-    await options.outputs.execute({
-      agentExecutionId: execution.id,
-      attemptId: attempt.id,
-      ...replyLink(options, execution, toolName),
-      toolType: output.declaration.type,
-      args,
-      outputContext: execution.outputContext,
-    });
+    await deliverOutput({ options, execution, toolName, output, args }, attempt.id);
     const recorded = await options.database.completeAgentExecutionOutput(
       execution.id,
       attempt.id,
@@ -515,6 +509,26 @@ async function executeOutputCall({
       ),
     );
   }
+}
+
+/**
+ * A held reply is recorded instead of sent. It counts against the output's limit like a sent one,
+ * and the agent is told the same.
+ */
+async function deliverOutput(
+  { options, execution, toolName, output, args }: OutputCallOptions,
+  attemptId: string,
+): Promise<void> {
+  const reply = { executionId: execution.id, attemptId, outputContext: execution.outputContext };
+  if (await holdAgentReply(options.database, { ...reply, content: args["content"] })) return;
+  await options.outputs.execute({
+    agentExecutionId: execution.id,
+    attemptId,
+    ...replyLink(options, execution, toolName),
+    toolType: output.declaration.type,
+    args,
+    outputContext: execution.outputContext,
+  });
 }
 
 /** A reply carries a link back to the session that wrote it, once there is an agent to open. */

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { CompiledHubConfig } from "../config/compiler.js";
 import { parseManualReceiptReplayBinding } from "../db/receipt-replay.js";
-import { rerunOf } from "../reruns/delivery.js";
+import { isCopiedDelivery } from "../reruns/delivery.js";
 import type { ManualReceiptReplayBinding, ProviderEventReceiptRecord } from "../db/types.js";
 import { classifyGitHubEvent } from "../triggers/github/classification.js";
 import { matchesNotification } from "../triggers/github-notifications/match.js";
@@ -155,7 +155,7 @@ function provePinnedReceipt(
     return { disposition: "fan_out_unresolved" };
   if (STOPS_BEFORE_ROUTING.has(receipt.droppedReason)) return { disposition: "drop_unproven" };
   try {
-    return rerunOf(receipt.deliveryId) === undefined
+    return !isCopiedDelivery(receipt.deliveryId)
       ? proveRouted(receipt, branches, routes, revisionById)
       : proveRerun(receipt, branches, routes);
   } catch {

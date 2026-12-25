@@ -69,6 +69,7 @@ import {
   markedReceiptAdmission,
   requiredExistingRun,
 } from "./workflow-intake.js";
+import { HeldReplyRepository } from "../held-replies/store.js";
 import { RerunRepository } from "../reruns/store.js";
 import { randomUUID } from "node:crypto";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
@@ -474,6 +475,7 @@ async function stageRunPayload(client: QueryHandle, row: TriggerRunRow, now: Dat
       run.outcome === "rejected" ? reduceRejection(run.rejection) : null,
     ],
   );
+  await client.query("delete from held_replies where trigger_run_id = $1", [run.id]);
 }
 
 async function redactExecutionChunk(client: QueryHandle, runId: string) {
@@ -668,6 +670,7 @@ class PgDatabase implements Database {
   readonly alerts;
   readonly agentUsage;
   readonly storedKeys;
+  readonly heldReplies;
   readonly reruns;
   readonly concurrency;
   readonly limits;
@@ -784,6 +787,7 @@ class PgDatabase implements Database {
     this.alerts = new AlertRepository(this.pool);
     this.agentUsage = new AgentUsageRepository(this.pool);
     this.storedKeys = new StoredKeyRepository(this.pool);
+    this.heldReplies = new HeldReplyRepository(this.pool);
     this.reruns = new RerunRepository(this.pool);
     this.concurrency = new ConcurrencyRepository(this.pool);
     this.limits = new LimitsRepository(this.pool);

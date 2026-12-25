@@ -72,7 +72,8 @@ import type { Logger } from "pino";
 import { isHubFinishExecutionToolName } from "../hub/protocol.js";
 import { inferredTurnEndResult, TURN_END_SETTLE_MS, TurnEndTracker } from "./turn-end.js";
 import { AgentReports } from "./agent-report.js";
-import { deliverFailedRunReport } from "./failed-run-report.js";
+import { recordHeldReaction } from "../held-replies/hold.js";
+import { deliverFailedRunReport, recordHeldFailureReport } from "./failed-run-report.js";
 import { PermissionWaits } from "./permission-wait.js";
 import { RunReplyCapture, type OnRunReplyAnswer } from "./reply-capture.js";
 import { idleRefreshInterval, StreamEventBudget } from "./stream-event-budget.js";
@@ -455,6 +456,10 @@ export class DaemonDispatchLifecycle {
   ): Promise<TriggerProviderReactionState> {
     const provider = this.findProviderForTriggerContext(run.triggerContext);
     if (provider === undefined) return run.reactionState;
+    if (await this.holdsReplies(run)) {
+      await recordHeldReaction(this.options.database, run, "accepted");
+      return run.reactionState;
+    }
     return notifyDispatchAccepted({
       provider,
       triggerContext: run.triggerContext,
@@ -468,6 +473,10 @@ export class DaemonDispatchLifecycle {
   ): Promise<TriggerProviderReactionState> {
     const provider = this.findProviderForTriggerContext(run.triggerContext);
     if (provider === undefined) return run.reactionState;
+    if (await this.holdsReplies(run)) {
+      await recordHeldReaction(this.options.database, run, "started");
+      return run.reactionState;
+    }
     return notifyAgentExecutionStarted({
       provider,
       triggerContext: run.triggerContext,
@@ -480,6 +489,7 @@ export class DaemonDispatchLifecycle {
     if (run.outcome !== "accepted" || run.status === "running") return null;
     const provider = this.findProviderForTriggerContext(run.triggerContext);
     if (provider === undefined) return run.reactionState;
+    if (await this.holdsReplies(run)) return this.recordHeldTerminal(run);
     if (run.status === "canceled") {
       if (provider.onWorkflowRunCanceled === undefined) return run.reactionState;
       return provider.onWorkflowRunCanceled(run.triggerContext, run.reactionState);
@@ -505,6 +515,24 @@ export class DaemonDispatchLifecycle {
     // Last, so a retry of an earlier step does not post it twice.
     await deliverFailedRunReport(this.options.database, provider, run, reason);
     return reaction;
+  }
+
+  private holdsReplies(run: AcceptedTriggerRunRecord): Promise<boolean> {
+    return this.options.database.heldReplies.holds(run.organizationId, run.id);
+  }
+
+  private async recordHeldTerminal(run: AcceptedTriggerRunRecord) {
+    const { database } = this.options;
+    if (run.status === "succeeded") {
+      await recordHeldReaction(database, run, "succeeded");
+    } else if (run.status !== "canceled") {
+      const reason =
+        run.failureReason ??
+        (run.status === "timed_out" ? "workflow_timed_out" : "workflow_failed");
+      await recordHeldReaction(database, run, "failed", reason);
+      await recordHeldFailureReport(database, run);
+    }
+    return run.reactionState;
   }
 
   private async claimFailedDurableDispatch(

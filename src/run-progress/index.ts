@@ -16,10 +16,23 @@ import {
   type MessageScope,
   repairAt,
 } from "./writer.js";
+import { sourceDestination } from "../held-replies/source.js";
+import { testOf } from "../reruns/delivery.js";
 
 export type { ProgressProvider } from "./types.js";
 
 const BATCH_SIZE = 500;
+
+function recordHeldProgress(database: ProgressStore, run: AcceptedTriggerRunRecord) {
+  return database.heldReplies.record({
+    organizationId: run.organizationId,
+    runId: run.id,
+    kind: "progress",
+    dedupeKey: "progress",
+    destination: sourceDestination(run.triggerContext),
+    body: "A progress comment, edited as the run works",
+  });
+}
 
 interface ProgressReporterOptions {
   database: ProgressStore;
@@ -112,17 +125,25 @@ export class ProgressReporter {
       )
         return;
       const name = progressProviderName(receipt);
-      if (name === undefined) return;
-      if (!this.providers().has(name)) return;
-      const row = await database.insertRunProgressMessageIfAbsent({
-        ...scope,
-        provider: name,
-        now: new Date(this.clock.now()),
-      });
-      if (row !== undefined) this.schedule.track(row, this.clock.now());
+      if (name === undefined || !this.providers().has(name)) return;
+      if (testOf(receipt.deliveryId)?.held === true) await recordHeldProgress(database, run);
+      else await this.openMessage(scope, name);
     } catch {
       this.report("opt_in_failed", scope);
     }
+  }
+
+  private async openMessage(
+    scope: MessageScope,
+    provider: NonNullable<ReturnType<typeof progressProviderName>>,
+  ): Promise<void> {
+    const now = this.clock.now();
+    const row = await this.options.database.insertRunProgressMessageIfAbsent({
+      ...scope,
+      provider,
+      now: new Date(now),
+    });
+    if (row !== undefined) this.schedule.track(row, this.clock.now());
   }
 
   private async restore(): Promise<void> {
