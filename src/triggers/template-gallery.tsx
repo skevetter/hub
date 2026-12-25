@@ -18,6 +18,7 @@ import {
 } from "./configuration/templates.js";
 import type { TemplateValues, WorkflowTemplate } from "./configuration/workflow-templates.js";
 import { TemplateDialog } from "./template-dialog.js";
+import type { TemplateHost } from "./template-models.js";
 
 /** Enough to choose from without pushing the form off the screen. */
 const SHOWN_FIRST = 4;
@@ -27,12 +28,14 @@ export function TemplateGallery({
   form,
   connections,
   storedKeys,
+  host,
   onChange,
   onYaml,
 }: {
   form: TriggerFormValue;
   connections: TemplateContext["connections"];
   storedKeys: TemplateContext["storedKeys"];
+  host: TemplateHost;
   onChange: (form: TriggerFormValue) => void;
   onYaml: (yaml: string) => void;
 }) {
@@ -67,19 +70,54 @@ export function TemplateGallery({
           />
         ))}
       </RecordList>
-      <Button type="button" variant="outline" size="sm" onClick={toggleAll} aria-expanded={all}>
-        {all ? "Show fewer templates" : `Show all ${String(TEMPLATE_GALLERY.length)} templates`}
-      </Button>
+      <ShowAll shown={all} onToggle={toggleAll} />
       {asking === undefined ? null : (
-        <TemplateDialog
+        <AskingDialog
           template={asking}
-          defaults={templateDefaults(form, context())}
-          name={templateName(form.name, asking.id)}
+          form={form}
+          context={context()}
+          host={host}
           onClose={close}
           onFilled={onYaml}
         />
       )}
     </Card>
+  );
+}
+
+function ShowAll({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
+  return (
+    <Button type="button" variant="outline" size="sm" onClick={onToggle} aria-expanded={shown}>
+      {shown ? "Show fewer templates" : `Show all ${String(TEMPLATE_GALLERY.length)} templates`}
+    </Button>
+  );
+}
+
+/** The chosen template's questions, starting from what the editor already knows. */
+function AskingDialog({
+  template,
+  form,
+  context,
+  host,
+  onClose,
+  onFilled,
+}: {
+  template: WorkflowTemplate;
+  form: TriggerFormValue;
+  context: TemplateContext;
+  host: TemplateHost;
+  onClose: () => void;
+  onFilled: (yaml: string) => void;
+}) {
+  return (
+    <TemplateDialog
+      template={template}
+      defaults={templateDefaults(form, context)}
+      name={templateName(form.name, template.id)}
+      host={host}
+      onClose={onClose}
+      onFilled={onFilled}
+    />
   );
 }
 

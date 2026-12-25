@@ -5957,6 +5957,18 @@ const browserProviderSnapshot = [
     modes: [{ id: "full-access", label: "Full access" }],
     defaultModeId: "full-access",
   },
+  {
+    provider: "claude",
+    status: "ready",
+    enabled: true,
+    label: "Claude",
+    models: [
+      { provider: "claude", id: "claude-sonnet-5-6", label: "Sonnet 5.6", thinkingOptions: [] },
+      { provider: "claude", id: "claude-haiku-4-5", label: "Haiku 4.5", thinkingOptions: [] },
+    ],
+    modes: [{ id: "acceptEdits", label: "Accept edits" }],
+    defaultModeId: "acceptEdits",
+  },
 ] as const;
 
 interface ExecutionCapability {

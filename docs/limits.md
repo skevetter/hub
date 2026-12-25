@@ -66,12 +66,14 @@ Paseo 0.22.4 daemon with a nearly empty user configuration. Four characters are 
 | Lean, with `mcp__paseo` disallowed  | 7,300         | 12,300 | 22,700        |
 
 A model Claude Code does not know by name, and older Claude Code versions, get a longer system
-prompt and longer tool descriptions. A large instruction file on the daemon host adds to every row.
+prompt and longer tool descriptions. A large instruction file, plugins and hooks on the daemon host
+add to every row, and on a well-used host they can be most of the request.
 
 What moves the cost, largest first:
 
 - **The model.** A step's `agent.model` sets it. Use a small model for short work such as triage,
-  planning or a summary.
+  planning or a summary. A Claude template on a new trigger asks which model each step should use
+  once a daemon and working directory are filled in.
 - **Turns.** Each one sends the context again. Put what the agent needs in the prompt, such as
   `include_failed_logs` for a CI failure, so it does not spend turns fetching it.
 - **What the agent starts with.** The options above. `setting-sources: user` still loads the

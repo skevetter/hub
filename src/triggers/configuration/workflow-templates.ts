@@ -114,11 +114,34 @@ function fieldErrors(
   return errors;
 }
 
+/** A Claude agent the template starts: where it is in the document, and the step's name. */
+export interface TemplateAgent {
+  step: string;
+  path: (string | number)[];
+}
+
+export function templateAgents(template: WorkflowTemplate): TemplateAgent[] {
+  const document = parseDocument(template.yaml);
+  const claude = (path: (string | number)[]) =>
+    document.getIn([...path, "agent", "provider"]) === "claude";
+  if (claude(["run"])) return [{ step: "run", path: ["run"] }];
+  const steps = document.get("steps");
+  if (!isSeq(steps)) return [];
+  return steps.items.flatMap((_item, index) => {
+    const path = ["steps", index];
+    return claude(path) ? [{ step: String(document.getIn([...path, "id"])), path }] : [];
+  });
+}
+
+/** The models a reader picked, by step. A step without one keeps the daemon's default. */
+export type TemplateModels = Partial<Record<string, string>>;
+
 /** The document with every placeholder replaced, keeping its comments. */
 export function fillWorkflowTemplate(
   template: WorkflowTemplate,
   values: TemplateValues,
   name: string = template.id,
+  models: TemplateModels = {},
 ): FilledTemplate {
   const errors = fieldErrors(template, values);
   if (Object.keys(errors).length > 0) return { status: "invalid", errors };
@@ -144,6 +167,10 @@ export function fillWorkflowTemplate(
     },
   });
   document.set("name", name);
+  for (const { step, path } of templateAgents(template)) {
+    const model = models[step];
+    if (model !== undefined) document.setIn([...path, "agent", "model"], model);
+  }
   return { status: "ok", yaml: document.toString({ lineWidth: 0 }) };
 }
 
