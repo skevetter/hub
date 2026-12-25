@@ -1913,9 +1913,46 @@ export class DaemonDispatchLifecycle {
     await this.waitForPendingStreamHandlers(executionId);
     const execution = await this.options.database.findAgentExecutionById(executionId);
     if (!isActiveExecution(execution)) return;
+    await this.stopBlockedTurn(execution).catch((error: unknown) => {
+      this.report(error, "daemon.execution.permission-wait.stop", { executionId });
+    });
+    await this.waitForPendingStreamHandlers(executionId);
     await this.failAgentExecution(executionId, reason).catch((error: unknown) => {
       this.report(error, "daemon.execution.permission-wait", { executionId });
     });
+  }
+
+  /**
+   * Ends the turn while the execution still listens: a turn reports what it cost as it ends, and
+   * archiving the workspace first would end it without a report.
+   */
+  private async stopBlockedTurn(execution: AgentExecutionRecord): Promise<void> {
+    const { daemonId, daemonAgentId } = execution;
+    if (daemonId === null || daemonAgentId === null) return;
+    const connection = this.options.connectionForDaemon(daemonId);
+    if (connection === undefined) return;
+    await this.recallReport(execution.id, daemonAgentId, connection.history);
+    // One agent turn can serve several queued prompts, which must go on.
+    if (await this.hasOtherActiveSessionExecution(execution)) return;
+    // An interrupt is addressed to the agent; the workspace only matters to an archive.
+    await connection.agents.control(daemonAgentId, "", "interrupt");
+  }
+
+  private async recallReport(
+    executionId: string,
+    agentId: string,
+    history: DaemonConnection["history"],
+  ): Promise<void> {
+    if (history === undefined || this.agentReports.read(executionId) !== undefined) return;
+    try {
+      const page = await history.timeline(agentId, { direction: "tail", limit: 50 });
+      this.agentReports.recall(
+        executionId,
+        page.entries.map((entry) => entry.item),
+      );
+    } catch (error) {
+      this.report(error, "daemon.execution.report.recall", { executionId });
+    }
   }
 
   /** Starts following turn ends for an opted-in execution; events before this are not counted. */

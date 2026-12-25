@@ -69,7 +69,7 @@ Branch, workflow, job and step names are written by whoever pushed the code. Tre
 
 ## Where the reply goes
 
-With the reply turned on (`reply_message: true`), `hub.reply` comments on the pull request GitHub
+With the reply turned on (`outputs: { github.reply: { max: 1 } }` on the step), `hub.reply` comments on the pull request GitHub
 links to the run. A run with no pull request, such as a push to the default branch, gets a comment
 on its commit instead, which the App's `Contents` permission covers. A run from a fork gets no
 reply.
@@ -123,7 +123,8 @@ Hub posts nothing by default. With `report_on_failure: true` (**Post findings fr
 run** in the form), a run that fails or runs out of time gets one comment with what the agent had
 said, on the pull request, or on the commit when there is none. A run from a fork gets none. The
 text is posted in a code block, so it mentions nobody. It is kept in Hub's memory while the agent
-runs, so a run that outlives a Hub restart may have nothing to post.
+runs; if Hub restarted meanwhile, a run stopped on a permission request reads it back from the
+daemon, and a run that reaches a time limit may have nothing to post.
 
 ## Install dependencies first
 
