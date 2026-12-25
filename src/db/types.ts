@@ -1690,6 +1690,11 @@ export interface Database
     reactionState: JsonValue | null,
   ): Promise<AcceptedTriggerRunRecord | undefined>;
   recoverWorkflowDeadlines(now: Date): Promise<readonly WorkflowDeadlineRecovery[]>;
+  /**
+   * Keeps what the agent of a timed-out execution had said. A deadline is settled here with only
+   * its reason, and the words are in the Hub process that was following the agent.
+   */
+  recordTimedOutAgentReport(executionId: string, report: string): Promise<void>;
   /** `excludedRunIds` are runs a live watcher is already handling, which need no wakeup. */
   recoverWorkflowWakeups(now: Date, excludedRunIds?: readonly string[]): Promise<void>;
   markProviderEventDropped(

@@ -67,6 +67,7 @@ export type QualifierKey =
   | "workflows"
   | "max_consecutive_failures"
   | "include_failed_logs"
+  | "report_on_failure"
   | "number"
   | "review_states"
   | "project"
@@ -310,6 +311,14 @@ const EVENTS = {
         label: "Include failed job logs",
         description:
           "Add the last 200 log lines of up to 3 failed jobs to the event. Anyone who can change the code or the workflow can write those lines.",
+        required: false,
+      },
+      {
+        key: "report_on_failure",
+        kind: "flag",
+        label: "Post findings from an unfinished run",
+        description:
+          "When a run fails or runs out of time, comment with what the agent had said, on the pull request or commit.",
         required: false,
       },
       INPUTS,

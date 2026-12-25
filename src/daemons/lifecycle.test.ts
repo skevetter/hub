@@ -1031,7 +1031,11 @@ describe("dispatch retries transient failures", () => {
         throw new Error("not used");
       },
       reactions: { createReaction: async () => null, deleteReaction: async () => {} },
-      comments: { findIssueCommentByMarker, createIssueComment },
+      comments: {
+        findIssueCommentByMarker,
+        createIssueComment,
+        createCommitComment: async () => ({ id: 0 }),
+      },
       billingUrlForOrganization: async () => "https://hub.test/settings/billing",
     });
     const failure = new DaemonDispatchFailure(GITHUB_BILLING_DENIAL);

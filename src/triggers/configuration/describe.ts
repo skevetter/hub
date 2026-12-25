@@ -228,6 +228,11 @@ function describeAudience(
     : undefined;
 }
 
+const FLAG_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
+  include_failed_logs: "with failed job logs",
+  report_on_failure: "posting findings from unfinished runs",
+};
+
 function describeQualifier(
   { key, label }: QualifierDefinition,
   value: NonNullable<Filters>[QualifierDefinition["key"]],
@@ -236,7 +241,8 @@ function describeQualifier(
   if (value === undefined || value === "") return undefined;
   const name = label.toLowerCase();
   if (key === "number") return `for number ${JSON.stringify(value)}`;
-  if (key === "include_failed_logs") return value === true ? "with failed job logs" : undefined;
+  const flag = FLAG_DESCRIPTIONS[key];
+  if (flag !== undefined) return value === true ? flag : undefined;
   if (key === "max_consecutive_failures") {
     return `up to ${JSON.stringify(value)} failures in a row per branch`;
   }

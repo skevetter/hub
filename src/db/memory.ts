@@ -3502,6 +3502,10 @@ class MemoryDatabase implements Database {
     return run === undefined ? undefined : { stepRun: step, run };
   }
 
+  async recordTimedOutAgentReport(): Promise<void> {
+    throw new Error("recordTimedOutAgentReport needs the Postgres database");
+  }
+
   async completeWorkflowAgentExecution(input: WorkflowAgentCompletionInput) {
     const execution = this.readAgentExecution(input.executionId);
     if (this.executionPayloadExpired(execution) || input.abortIf?.() === true)

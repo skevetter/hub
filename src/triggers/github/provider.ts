@@ -21,7 +21,8 @@ import {
 } from "../failure-notice.js";
 import type { Conversation } from "../continuation.js";
 import { formatInvocationRejection, type InvocationParseResult } from "../invocation.js";
-import type { GitHubCommentClient } from "./reply.js";
+import { postFailedRunComment, type FailedRunCommentClient } from "./failed-run-comment.js";
+import { githubReplyTarget } from "./reply.js";
 import { billingNoticeSince, executionLimitNoticeMarker } from "./billing-notice.js";
 import { matchGitHubInvocations } from "./match.js";
 import {
@@ -251,6 +252,8 @@ export interface GitHubTriggerContext {
   target: { installationId: number; repository: string };
   event: GitHubMergeData;
   reactionSubject: GitHubReactionSubject | null;
+  /** The trigger asked for a comment with the agent's words when a run fails. */
+  reportOnFailure?: true;
 }
 
 interface GitHubReactionState {
@@ -261,7 +264,7 @@ interface GitHubReactionState {
 interface GitHubTriggerProviderOptions {
   configurationStoreForProject: (projectId: string) => ProjectConfigurationStore;
   reactions: GitHubReactionClient;
-  comments?: Pick<GitHubCommentClient, "createIssueComment" | "findIssueCommentByMarker">;
+  comments?: FailedRunCommentClient;
   billingUrlForOrganization?: (organizationId: string) => Promise<string>;
   workflowRuns?: GitHubWorkflowRunClient;
   /** Lets review triggers ignore the Hub's own replies. */
@@ -317,6 +320,9 @@ export function createGitHubTriggerProvider(
       );
       return null;
     },
+    async onFailedRunReport(triggerContext, failed) {
+      await reportFailedRun(options, triggerContext, failed);
+    },
     async onMachineTerminated(triggerContext, _reason, reactionState) {
       return reactToLifecycle(options.reactions, triggerContext, "-1", reactionState);
     },
@@ -356,6 +362,9 @@ async function matchTrigger(
         target: { installationId: event.installationId, repository: event.repo },
         event: data,
         reactionSubject: reactionSubjectForEvent(event),
+        ...(wantsFailureReport(stored.configuration.triggers, triggerName)
+          ? { reportOnFailure: true as const }
+          : {}),
       };
       const match = {
         conversation: githubConversation(event),
@@ -422,6 +431,32 @@ async function guardWorkflowRun<
     });
     return "configuration_unavailable" as const;
   }
+}
+
+function wantsFailureReport(
+  triggers: readonly CompiledTriggerConfig[],
+  triggerName: string,
+): boolean {
+  return (
+    triggers.find((trigger) => trigger.name === triggerName)?.filters?.report_on_failure === true
+  );
+}
+
+async function reportFailedRun(
+  options: GitHubTriggerProviderOptions,
+  triggerContext: GitHubTriggerContext,
+  failed: { triggerRunId: string; reason: string; report: string },
+): Promise<void> {
+  if (triggerContext.reportOnFailure !== true) return;
+  const target = githubReplyTarget(triggerContext);
+  if (target === null) return;
+  if (options.comments === undefined) throw new Error("GitHub comment client unavailable");
+  await postFailedRunComment(options.comments, {
+    installationId: triggerContext.target.installationId,
+    repository: triggerContext.target.repository,
+    target,
+    ...failed,
+  });
 }
 
 function wantsLogs(triggers: readonly CompiledTriggerConfig[], triggerName: string): boolean {
