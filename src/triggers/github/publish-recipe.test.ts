@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "vitest";
@@ -90,7 +90,7 @@ describe("the documented push step", () => {
     assert.equal(result.stdout, "hub/ci-fix-10");
     assert.equal(branches(), "hub/ci-fix-10\nmain");
     assert.equal(head(), failed);
-    assert.throws(() => readFileSync(marker));
+    assert.equal(existsSync(marker), false);
   });
 
   it.each([
