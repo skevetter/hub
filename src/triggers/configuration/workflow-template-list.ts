@@ -7,6 +7,7 @@ import {
   FROM_BASE_BRANCH,
   githubToken,
   indent,
+  installScript,
   NEEDS,
   pushScript,
   UNATTENDED,
@@ -27,6 +28,9 @@ const step = (...parts: string[]) => indent(parts.join("\n"), 4);
 
 const script = (text: string) => `script: |\n${indent(text, 2)}`;
 
+const install = (ref: string) => `- id: install
+${step(script(installScript(ref)), "max_runtime: 10m")}`;
+
 const fixFailingCi: WorkflowTemplate = {
   id: "fix-failing-ci",
   title: "Fix failing CI",
@@ -37,7 +41,7 @@ const fixFailingCi: WorkflowTemplate = {
     NEEDS.claude,
     NEEDS.checkout,
     NEEDS.gh,
-    "Node on the daemon host, and the repository's dependencies already installed in the checkout",
+    NEEDS.install,
     NEEDS.scripts,
     NEEDS.push,
     NEEDS.workflows,
@@ -55,6 +59,7 @@ on:
 ${ONE_AT_A_TIME}
 ${TARGET}
 steps:
+  ${install("HEAD")}
   - id: fix
 ${step(
   claudeAgent(),
@@ -174,7 +179,7 @@ const implementIssue: WorkflowTemplate = {
     NEEDS.claude,
     NEEDS.checkout,
     NEEDS.gh,
-    "Node on the daemon host, and the repository's dependencies already installed in the checkout",
+    NEEDS.install,
     NEEDS.scripts,
     NEEDS.push,
     NEEDS.workflows,
@@ -190,6 +195,7 @@ on:
 ${ONE_AT_A_TIME}
 ${TARGET}
 steps:
+  ${install('"{{BASE_BRANCH}}"')}
   - id: implement
 ${step(
   claudeAgent(),
@@ -397,7 +403,7 @@ const pushWaitFix: WorkflowTemplate = {
     NEEDS.claude,
     NEEDS.checkout,
     NEEDS.gh,
-    "Node on the daemon host, and the repository's dependencies already installed in the checkout",
+    NEEDS.install,
     NEEDS.scripts,
     NEEDS.push,
     NEEDS.workflows,
@@ -412,8 +418,12 @@ inputs:
     type: string
     required: true
 ${ONE_AT_A_TIME}
+# Checked before each step: a run which has spent this much stops there.
+limits:
+  run_cost_usd: 5
 ${TARGET}
 steps:
+  ${install('"{{BASE_BRANCH}}"')}
   - id: work
 ${step(
   claudeAgent(),
@@ -436,7 +446,11 @@ ${step(
 )}
   - id: push
 ${step(
-  script(pushScript(`${TASK_BRANCH}\n${FROM_BASE_BRANCH}`, { requireCommit: true })),
+  script(
+    pushScript(`${TASK_BRANCH}\n${FROM_BASE_BRANCH}`, {
+      failWithoutCommit: "there is no new commit",
+    }),
+  ),
   "max_runtime: 5m",
 )}
   - id: ci
@@ -476,9 +490,12 @@ ${step(
   ${CI_FAILED}
 ${step(
   script(
-    pushScript(`${TASK_BRANCH}
+    pushScript(
+      `${TASK_BRANCH}
 git -C "$clean" fetch -q --no-tags "$remote" "$fix"
-from=$(git -C "$clean" rev-parse FETCH_HEAD)`),
+from=$(git -C "$clean" rev-parse FETCH_HEAD)`,
+      { failWithoutCommit: "CI is still failing, and the fix step made no commit" },
+    ),
   ),
   "max_runtime: 5m",
 )}
@@ -492,13 +509,7 @@ const fixUntilGreen: WorkflowTemplate = {
   description:
     "Like Push, wait for CI, fix once, but it checks CI up to three times. If the third check still fails, it pushes one last fix and the run does not finish.",
   needs: pushWaitFix.needs,
-  yaml: `${pushWaitFix.yaml.replace("name: push-wait-fix", "name: fix-until-green").replace(
-    ONE_AT_A_TIME,
-    `${ONE_AT_A_TIME}
-# Checked before each step: a run which has spent this much stops there.
-limits:
-  run_cost_usd: 5`,
-  )}    repeat:
+  yaml: `${pushWaitFix.yaml.replace("name: push-wait-fix", "name: fix-until-green")}    repeat:
       from: ci
       while: "\${{ steps.ci.outputs.conclusion == 'failure' }}"
       max: 3
@@ -595,6 +606,7 @@ on:
 ${ONE_AT_A_TIME}
 ${TARGET}
 steps:
+  ${install('"{{BASE_BRANCH}}"')}
   - id: update
 ${step(
   claudeAgent().replace(

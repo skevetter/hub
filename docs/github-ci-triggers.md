@@ -257,6 +257,12 @@ The trigger editor offers **Fix failing CI**, **Implement a labelled issue** and
 dependency update**, which write the steps on this page into a new trigger. **Review a pull
 request** and **Do what a comment asks** write an agent with a read-only token.
 
+The templates that push start with an `install` step running the install command you give. It
+checks out the base branch (the default branch for **Fix failing CI**) and runs `git clean -fdx`
+first, so install scripts never come from a commit an agent or an event chose, and untracked and
+ignored files in the checkout are deleted. A change that adds a dependency cannot be installed
+during the run.
+
 Their Claude agents also start lean, which lowers what a run costs. These provider options do it,
 and you can add them to any Claude step:
 
