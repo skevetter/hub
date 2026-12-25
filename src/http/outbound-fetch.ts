@@ -14,6 +14,10 @@ export function isRedirectStatus(status: number): boolean {
   return REDIRECT_STATUSES.has(status);
 }
 
+/**
+ * Follows redirects that stay on the same origin and refuses the rest. A caller that asks for
+ * `redirect: "manual"` gets the redirect back unfollowed and decides what to do with its target.
+ */
 export function outboundSameOriginFetch(request: typeof fetch): typeof fetch {
   return async (input, init) => {
     const options = { ...init, redirect: "manual" } as const;
@@ -25,7 +29,8 @@ export function outboundSameOriginFetch(request: typeof fetch): typeof fetch {
         throw new Error("Unexpected followed redirect");
       }
       const location = isRedirectStatus(response.status) ? response.headers.get("location") : null;
-      if (location === null) return refuseUnfollowedMethodChange(response, current, options);
+      if (location === null || init?.redirect === "manual")
+        return refuseUnfollowedMethodChange(response, current, options);
 
       discardRedirectBody(response);
       if (hops >= MAX_REDIRECT_HOPS) throw new Error("Too many redirects");

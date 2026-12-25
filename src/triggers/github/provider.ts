@@ -467,7 +467,10 @@ function wantsLogs(triggers: readonly CompiledTriggerConfig[], triggerName: stri
 
 /** A trigger that did not ask for logs gets none, though another trigger on the event did. */
 function withoutLogs(run: GitHubWorkflowRunData): GitHubWorkflowRunData {
-  return { ...run, failed_jobs: run.failed_jobs.map(({ log_tail: _log, ...job }) => job) };
+  return {
+    ...run,
+    failed_jobs: run.failed_jobs.map(({ log_tail: _log, log_missing: _missing, ...job }) => job),
+  };
 }
 
 function overFailureLimit<Match extends { invocation: InvocationParseResult }>(
