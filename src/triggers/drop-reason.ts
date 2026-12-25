@@ -62,7 +62,7 @@ export const DROP_REASON_LABELS: Record<DropReasonFilter, string> = {
 export function dropReasonGroup(
   reason: Exclude<DisplayedDropReason, typeof GITHUB_LIFECYCLE_RECEIPT>,
 ): DropReasonGroup {
-  return reason === "no_project_route" || reason === "no_trigger_for_source" ? "routing" : reason;
+  return reason === "no_project_route" ? "routing" : reason;
 }
 
 export function displayedDropReason(reason: string): DisplayedDropReason {
