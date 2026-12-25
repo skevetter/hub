@@ -736,3 +736,28 @@ test.each([
   unwatch();
   agents.close();
 });
+
+test("hands reported usage to its own listeners without adding stream events", async () => {
+  const agents = connect([]);
+  const events: AgentEvent[] = [];
+  const readings: unknown[] = [];
+  agents.watchUsage("agent", (reading) => readings.push(reading));
+  await agents.watch("agent", (event) => events.push(event));
+  events.length = 0;
+  readings.length = 0;
+  agents.receive({
+    type: "session",
+    message: {
+      type: "agent_stream",
+      payload: {
+        agentId: "agent",
+        timestamp: new Date().toISOString(),
+        event: { type: "usage_updated", provider: "codex", usage: { inputTokens: 7 } },
+      },
+    },
+  });
+  expect(events).toEqual([]);
+  expect(readings).toEqual([
+    { kind: "usage_updated", provider: "codex", usage: { inputTokens: 7 } },
+  ]);
+});

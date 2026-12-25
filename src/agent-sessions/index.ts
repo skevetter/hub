@@ -18,6 +18,7 @@ import {
   deriveAgentExecutionCompletionToken,
   hashAgentExecutionCompletionToken,
 } from "../agent-executions/completion-token.js";
+import type { UsageReading } from "../daemons/usage-meter.js";
 import type { AgentSessionRecord } from "./types.js";
 export type { AgentSessionRecord, AgentSessionAction } from "./types.js";
 
@@ -27,6 +28,7 @@ interface DispatchInput {
   connection: AgentConnection;
   createOptions: () => Promise<DaemonCreateAgentOptions>;
   onEvent: (event: AgentEvent) => void;
+  onUsage?: (reading: UsageReading) => void;
   /** Called just before the prompt is sent to the daemon, the one step that is not repeatable. */
   beforePromptSend?: () => void;
 }
@@ -262,12 +264,13 @@ export class AgentSessions {
       intent: LaunchMachineIntent;
       connection: AgentConnection;
       onEvent: (event: AgentEvent) => void;
+      onUsage?: (reading: UsageReading) => void;
       beforePromptSend?: () => void;
     },
     agentId: string,
     startupTimeoutMs: number,
   ): Promise<() => void> {
-    const unsubscribe = await input.connection.watch(agentId, input.onEvent);
+    const unsubscribe = await watchAgent(input.connection, agentId, input.onEvent, input.onUsage);
     try {
       const execution = await this.requireActiveExecution(input.executionId);
       if (execution.deadlineAt !== null && execution.deadlineAt.getTime() <= this.now()) {
@@ -504,4 +507,26 @@ export function sessionLock(
   session: Pick<AgentSessionRecord, "id" | "projectId" | "continuationKey">,
 ): string {
   return `agent-session:${session.continuationKey === null ? session.id : deriveSessionId(session.projectId, session.continuationKey)}`;
+}
+
+/** Watches an agent's events and, when asked, the usage it reports. */
+export async function watchAgent(
+  connection: AgentConnection,
+  agentId: string,
+  onEvent: (event: AgentEvent) => void,
+  onUsage: ((reading: UsageReading) => void) | undefined,
+): Promise<() => void> {
+  // Listening first catches what the daemon held before the prompt, which `watch` reads.
+  const stopUsage = onUsage && connection.watchUsage?.(agentId, onUsage);
+  try {
+    const unsubscribe = await connection.watch(agentId, onEvent);
+    if (stopUsage === undefined) return unsubscribe;
+    return () => {
+      stopUsage();
+      unsubscribe();
+    };
+  } catch (error) {
+    stopUsage?.();
+    throw error;
+  }
 }

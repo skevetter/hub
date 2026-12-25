@@ -1,0 +1,48 @@
+/** How agent usage reads on screen. Every cost is the agent's own estimate, so it says "About". */
+
+export interface UsageFigures {
+  inputTokens: number | null;
+  cachedInputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+}
+
+export const COST_NOT_REPORTED = "Not reported";
+
+const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
+export function formatCost(costUsd: number | null): string {
+  if (costUsd === null) return COST_NOT_REPORTED;
+  return costUsd < 0.01 ? "Under $0.01" : `About ${dollars.format(costUsd)}`;
+}
+
+export function formatTokens({
+  inputTokens,
+  cachedInputTokens,
+  outputTokens,
+}: UsageFigures): string {
+  const parts = [
+    inputTokens === null ? null : `${compact.format(inputTokens)} input`,
+    cachedInputTokens === null || cachedInputTokens === 0
+      ? null
+      : `${compact.format(cachedInputTokens)} cached`,
+    outputTokens === null ? null : `${compact.format(outputTokens)} output`,
+  ].filter((part) => part !== null);
+  return parts.length === 0 ? "Not reported" : parts.join(" · ");
+}
+
+/** Sums what was reported; `null` only when nothing was. */
+export function totalUsage(usages: readonly (UsageFigures | null)[]): UsageFigures {
+  const sum = (field: keyof UsageFigures) =>
+    usages.reduce<number | null>((total, usage) => {
+      const value = usage?.[field] ?? null;
+      return value === null ? total : (total ?? 0) + value;
+    }, null);
+  return {
+    inputTokens: sum("inputTokens"),
+    cachedInputTokens: sum("cachedInputTokens"),
+    outputTokens: sum("outputTokens"),
+    costUsd: sum("costUsd"),
+  };
+}

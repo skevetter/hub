@@ -19,6 +19,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { ExecutionUsage } from "../daemons/usage-meter.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import type { JsonValue } from "../config/compiler.js";
 import { INVITATION_ROLES, ORGANIZATION_ROLES } from "../auth/organization-contract.js";
@@ -1125,6 +1126,7 @@ export const agentExecutions = pgTable(
     outputDeliveryAttempts: jsonb("output_delivery_attempts").notNull().default({}),
     launchIntent: jsonb("launch_intent"),
     usedTemporaryCredentials: boolean("used_temporary_credentials"),
+    usage: jsonb().$type<ExecutionUsage>(),
     launchIntentExpiredAt: timestamp("launch_intent_expired_at", { withTimezone: true }),
     launchRunId: uuid("launch_run_id"),
     launchAgent: jsonb("launch_agent").$type<PayloadAgentSummary>(),

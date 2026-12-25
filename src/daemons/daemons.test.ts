@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { expect, afterAll, afterEach, beforeAll, beforeEach, describe, it, vi } from "vitest";
+import { idleRefreshInterval } from "./stream-event-budget.js";
 import { DaemonDispatchFailure } from "./index.js";
 import { DaemonDispatchLifecycle } from "./lifecycle.js";
 import { DaemonResponseLostError } from "./protocol.js";
@@ -1716,7 +1717,8 @@ describe("daemon enrollment and execution", () => {
     assert.equal(afterActivity.status, "running");
     assert.equal(
       afterActivity.idleDeadlineAt?.getTime(),
-      beforeActivity.idleDeadlineAt!.getTime() + 4 * 60_000,
+      // The refresh stores the deadline one refresh interval late.
+      beforeActivity.idleDeadlineAt!.getTime() + 4 * 60_000 + idleRefreshInterval(5 * 60_000),
     );
   });
 

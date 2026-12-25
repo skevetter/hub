@@ -6,6 +6,7 @@ import {
 import type { RunTimeline } from "../run-timeline/index.js";
 import { DaemonAgentError, DaemonFrameNotSentError } from "./agents/index.js";
 import { AgentSessions, AgentSessionError } from "../agent-sessions/index.js";
+import { UsageRecorder } from "./usage-recorder.js";
 import type { AgentConnection, AgentEvent } from "./agents/index.js";
 import {
   buildExecutionCapabilityMcpServer,
@@ -73,6 +74,7 @@ import { inferredTurnEndResult, TURN_END_SETTLE_MS, TurnEndTracker } from "./tur
 import { AgentReports } from "./agent-report.js";
 import { PermissionWaits } from "./permission-wait.js";
 import { RunReplyCapture, type OnRunReplyAnswer } from "./reply-capture.js";
+import { idleRefreshInterval, StreamEventBudget } from "./stream-event-budget.js";
 import { DisconnectSweep } from "./disconnect-sweep.js";
 import { ExecutionRecovery, type ExecutionRecoveryHost } from "./execution-recovery.js";
 
@@ -228,11 +230,13 @@ export class DaemonDispatchLifecycle {
   private readonly turnEndTimers = new Map<string, () => void>();
   private readonly turnEndRuns = new Set<Promise<void>>();
   private readonly agentReports = new AgentReports();
+  private readonly streamEvents = new StreamEventBudget();
   private readonly permissionWaits = new PermissionWaits(
     (callback, delayMs) => this.scheduleDeadline(callback, delayMs),
     (executionId, reason) => this.failAwaitingPermission(executionId, reason),
   );
   private readonly replyCapture: RunReplyCapture | undefined;
+  private readonly usage: UsageRecorder;
   private disconnectSweep: DisconnectSweep | undefined;
   private stopping = false;
   private stopRecoveryTimer: (() => void) | undefined;
@@ -241,6 +245,9 @@ export class DaemonDispatchLifecycle {
 
   constructor(private readonly options: DaemonDispatchLifecycleOptions) {
     this.finishCalls = options.finishCalls ?? new FinishCallRegistry();
+    this.usage = new UsageRecorder(options.database, (error, executionId) =>
+      this.report(error, "daemon.session.usage", { executionId }),
+    );
     this.executionCapabilities = options.executionCapabilities ?? new OutputExecutorRegistry();
     this.providersByName = new Map(
       (options.providers ?? []).map((provider) => [provider.name, provider]),
@@ -276,6 +283,7 @@ export class DaemonDispatchLifecycle {
       observeSessionEvent: (executionId, daemonId, event) =>
         this.observeSessionEvent(executionId, daemonId, event),
       releaseExecutionResources: (executionId) => this.releaseExecutionResources(executionId),
+      observeUsage: (executionId, reading) => this.usage.observe(executionId, reading),
       turnEnd: (executionId) => this.turnEnds.get(executionId),
       settleTurnEnd: (executionId, tracker) => this.settleTurnEnd(executionId, tracker),
     };
@@ -393,6 +401,7 @@ export class DaemonDispatchLifecycle {
     this.turnEnds.clear();
     this.permissionWaits.clearAll();
     this.agentReports.clearAll();
+    this.streamEvents.clear();
     this.replyCapture?.stop();
     this.startedExecutions.clear();
     await Promise.allSettled([
@@ -839,6 +848,7 @@ export class DaemonDispatchLifecycle {
       return;
     }
     assertIdleRefreshEvent(event);
+    if (this.streamEvents.coversIdleRefresh(executionId, event.type, observedAt)) return;
     await this.refreshAgentIdleDeadline(executionId, observedAt);
   }
 
@@ -893,7 +903,7 @@ export class DaemonDispatchLifecycle {
         observedAt,
       });
       await this.acknowledgeAgentExecutionHubAction(executionId, event.agentId, observedAt);
-    } else if (event.event.type === "timeline") {
+    } else if (event.event.type === "timeline" && this.streamEvents.awaitsArchive(executionId)) {
       await this.acknowledgeAgentExecutionHubAction(executionId, event.agentId, observedAt);
     }
   }
@@ -985,6 +995,7 @@ export class DaemonDispatchLifecycle {
       observedAt,
       processedAt,
     );
+    this.streamEvents.noteStatusWrite(executionId, execution, updated);
     await this.armOrExpireExecution(executionId, updated, processedAt);
   }
 
@@ -1045,13 +1056,14 @@ export class DaemonDispatchLifecycle {
       await this.expireExecutionAtCurrentDeadline(executionId, false);
       return false;
     }
+    const idleTimeoutMs = execution.launchIntent?.idleTimeoutMs ?? DEFAULT_AGENT_IDLE_TIMEOUT_MS;
     if (execution.idleDeadlineAt === null) {
+      this.streamEvents.noteIdleRefresh(executionId, observedAt, idleTimeoutMs);
       return true;
     }
-    const idleTimeoutMs = execution.launchIntent?.idleTimeoutMs ?? DEFAULT_AGENT_IDLE_TIMEOUT_MS;
     const idleDeadlineAt = new Date(
       Math.min(
-        observedAt.getTime() + idleTimeoutMs,
+        observedAt.getTime() + idleTimeoutMs + idleRefreshInterval(idleTimeoutMs),
         execution.deadlineAt?.getTime() ?? Number.POSITIVE_INFINITY,
       ),
     );
@@ -1062,6 +1074,7 @@ export class DaemonDispatchLifecycle {
       processedAt,
     );
     if (isTerminalExecutionStatus(updated.status)) return false;
+    this.streamEvents.noteIdleRefresh(executionId, observedAt, idleTimeoutMs);
     await this.armOrExpireExecution(executionId, updated, processedAt);
     return true;
   }
@@ -1131,6 +1144,7 @@ export class DaemonDispatchLifecycle {
       ) {
         continue;
       }
+      this.streamEvents.awaitArchive(execution.id);
       const connection = this.options.connectionForDaemon(execution.daemonId);
       if (connection !== undefined) {
         await this.recovery.subscribe(execution.id, execution.daemonId, connection);
@@ -1262,6 +1276,7 @@ export class DaemonDispatchLifecycle {
     this.finishCalls.release(executionId);
 
     const { execution } = transition;
+    if (execution.hubAction === "archive") this.streamEvents.awaitArchive(executionId);
     if (this.hasRunReplyCapture(executionId))
       await this.completeRunReplyCapture(execution, options.completedByAgent === true);
     if (!defersArchiveAcknowledgement(execution, options)) {
@@ -1725,6 +1740,7 @@ export class DaemonDispatchLifecycle {
             },
           ),
         onEvent: (event) => this.observeSessionEvent(input.executionId, input.daemonId, event),
+        onUsage: (reading) => this.usage.observe(input.executionId, reading),
       })
       .catch(async (error: unknown) => {
         const execution = await this.options.database.findAgentExecutionById(input.executionId);
@@ -1736,6 +1752,8 @@ export class DaemonDispatchLifecycle {
     this.executionSubscriptions.get(input.executionId)?.();
     this.executionSubscriptions.set(input.executionId, dispatched.unsubscribe);
     await this.startAgentExecution(input.executionId);
+    // Also reached on recovery, whose first event must be written.
+    this.streamEvents.forgetIdleRefresh(input.executionId);
     await this.armLiveExecutionDeadline(input.executionId);
     return dispatched.agentId;
   }
@@ -1991,6 +2009,7 @@ export class DaemonDispatchLifecycle {
 
   /** Resolves once every daemon event already received for the execution has been handled. */
   async waitForPendingStreamHandlers(executionId: string): Promise<void> {
+    await this.usage.settled(executionId);
     await this.pendingStreamHandlersByExecution.get(executionId)?.catch(() => undefined);
   }
 
@@ -2065,6 +2084,7 @@ export class DaemonDispatchLifecycle {
     this.clearTurnEnd(executionId);
     this.permissionWaits.clear(executionId);
     this.agentReports.clear(executionId);
+    this.streamEvents.release(executionId);
     this.finishCalls.release(executionId);
   }
 
