@@ -19,6 +19,8 @@ Hub exposes organization-scoped operator operations under `/api/v1`:
 | Answer a waiting approval                   | `runs:dispatch`          | `POST /api/v1/runs/{id}/steps/{stepId}/decision` |
 | Issue a short-lived daemon enrollment token | `daemons:enroll`         | `POST /api/v1/daemons/enrollment-tokens`         |
 
+Agents can use the same operations as [MCP tools](mcp.md).
+
 Create a scoped API key in the Hub dashboard or approve `paseo hub login` in the browser, then send the resulting organization credential as `Authorization: Bearer <credential>`. CLI credentials carry all current operator scopes, are stored server-side only as verifiers, and can be revoked under Settings, API keys, CLI logins. They are not daemon credentials and cannot call the hooks endpoint.
 
 The available API key scopes are `projects:read`, `configuration:validate`, `configuration:install`,
