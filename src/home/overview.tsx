@@ -4,10 +4,10 @@ import { HomeNeedsYou } from "./needs-you-figures.js";
 import { HomeRuns } from "./runs-chart.js";
 
 /** What the page is for: does anything need a person, what ran, and how are runs going. */
-export function HomeOverview({ data, base }: { data: HomeSnapshot; base: string }) {
+export function HomeOverview({ data }: { data: HomeSnapshot }) {
   return (
     <>
-      <HomeNeedsYou data={data} base={base} />
+      <HomeNeedsYou data={data} />
       <HomeLatestRuns runs={data.runs} organizationSlug={data.organization.slug} />
       <HomeRuns days={data.runDays} />
     </>

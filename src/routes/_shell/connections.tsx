@@ -1,4 +1,4 @@
-/* oxlint-disable typescript-eslint/no-unsafe-type-assertion -- the generated route type cannot express a server-resolved organization slug */
+import { useMemo } from "react";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useActiveAccount } from "../../auth/active-account.js";
 import { connectionReturnSearchSchema } from "../../connections/result-contract.js";
@@ -15,12 +15,8 @@ export const Route = createFileRoute("/_shell/connections")({
 
 function ConnectionsLanding() {
   const account = useActiveAccount();
+  const organizationSlug = account.organization.slug;
+  const params = useMemo(() => ({ organizationSlug }), [organizationSlug]);
   const search = Route.useSearch();
-  return (
-    <Navigate
-      to={`/o/${account.organization.slug}/connections` as never}
-      search={search as never}
-      replace
-    />
-  );
+  return <Navigate to="/o/$organizationSlug/connections" params={params} search={search} replace />;
 }

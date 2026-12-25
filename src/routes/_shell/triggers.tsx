@@ -1,4 +1,4 @@
-/* oxlint-disable typescript-eslint/no-unsafe-type-assertion -- the generated route type cannot express a server-resolved organization slug */
+import { useMemo } from "react";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useActiveAccount } from "../../auth/active-account.js";
 
@@ -6,5 +6,7 @@ export const Route = createFileRoute("/_shell/triggers")({ component: TriggerSho
 
 function TriggerShortcut() {
   const account = useActiveAccount();
-  return <Navigate to={`/o/${account.organization.slug}/triggers` as never} replace />;
+  const organizationSlug = account.organization.slug;
+  const params = useMemo(() => ({ organizationSlug }), [organizationSlug]);
+  return <Navigate to="/o/$organizationSlug/triggers" params={params} replace />;
 }

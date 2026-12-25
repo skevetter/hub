@@ -1,6 +1,5 @@
-/* oxlint-disable typescript-eslint/no-unsafe-type-assertion -- the generated route type cannot express a server-resolved organization slug */
 import { useSnapshotQuery } from "../../queries/index.js";
-import { useCallback, useState } from "react";
+import { useMemo, useCallback, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -62,6 +61,7 @@ function BillingContent({
   slug: string;
   openPlans: boolean;
 }) {
+  const params = useMemo(() => ({ organizationSlug: slug }), [slug]);
   const { subscription, plans, canManage } = overview;
   const action = planPickerAction({ canManage, subscription, plans });
   // The picker only opens on arrival when there is one to open: a member who follows the link
@@ -77,7 +77,9 @@ function BillingContent({
     <>
       <PageHeader title="Billing">
         <Button variant="outline" size="sm" asChild>
-          <Link to={`/o/${slug}/settings/usage` as never}>View usage</Link>
+          <Link to="/o/$organizationSlug/settings/usage" params={params}>
+            View usage
+          </Link>
         </Button>
       </PageHeader>
       <Section title="Plan">

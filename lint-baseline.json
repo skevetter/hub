@@ -135,9 +135,6 @@
     "src/billing/public-catalog.test.ts": {
       "typescript(no-non-null-assertion)": 1
     },
-    "src/billing/ui/panel.tsx": {
-      "hub-ratchet(oxlint-disable)": 1
-    },
     "src/cli-authorizations/cli-authorizations.integration.test.ts": {
       "typescript(no-non-null-assertion)": 1
     },
@@ -289,11 +286,8 @@
     "src/execution-authority/index.test.ts": {
       "typescript(no-non-null-assertion)": 1
     },
-    "src/home/needs-you-figures.tsx": {
-      "hub-ratchet(oxlint-disable)": 1
-    },
     "src/home/panel.tsx": {
-      "hub-ratchet(oxlint-disable)": 2
+      "hub-ratchet(oxlint-disable)": 1
     },
     "src/home/queries.integration.test.ts": {
       "typescript(no-non-null-assertion)": 5
@@ -466,18 +460,6 @@
     },
     "src/receipt-retention/retention.integration.test.ts": {
       "typescript(no-non-null-assertion)": 1
-    },
-    "src/routes/_shell/connections.tsx": {
-      "hub-ratchet(oxlint-disable)": 1
-    },
-    "src/routes/_shell/index.tsx": {
-      "hub-ratchet(oxlint-disable)": 1
-    },
-    "src/routes/_shell/o/$organizationSlug/settings/index.tsx": {
-      "hub-ratchet(oxlint-disable)": 1
-    },
-    "src/routes/_shell/triggers.tsx": {
-      "hub-ratchet(oxlint-disable)": 1
     },
     "src/routes/api/v1/interactive-sessions/$sessionId/events.ts": {
       "hub-ratchet(@ts-ignore)": 1
