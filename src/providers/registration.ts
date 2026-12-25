@@ -91,16 +91,24 @@ export interface ProviderAttachmentRegistration {
 export interface ProviderRegistration {
   configurationSnapshot?: { version: number; callbackOrigin: string };
   connection: ProviderConnectionRegistration;
-  integration?: ProviderIntegrationRegistration;
+  integration?: ProviderIntegrationRegistration | undefined;
   requestCredential?: ProviderRequestCredential | undefined;
   alertSender?: ProviderAlertSender | undefined;
   triggerProviders: readonly TriggerProviderFactory[];
   sources: readonly TriggerSource[];
   outputs: readonly ProviderOutputRegistration[];
-  integrationTools?: IntegrationToolHandlers;
+  integrationTools?: IntegrationToolHandlers | undefined;
   requests: readonly ProviderRequestRegistration[];
-  attachment?: ProviderAttachmentRegistration;
+  attachment?: ProviderAttachmentRegistration | undefined;
   progressProvider?: ProgressProvider | undefined;
   linearRunReplyWriter?: LinearRunReplyWriter | undefined;
   slackDelivery?: { status(): SlackDeliveryStatus; retry(): Promise<void> } | undefined;
 }
+
+/**
+ * A registration that stands in for another one, so it has to say what it does with every capability.
+ * Adding a capability to ProviderRegistration breaks the build until each stand-in forwards it.
+ */
+export type ForwardedProviderRegistration = {
+  [K in keyof Omit<ProviderRegistration, "configurationSnapshot">]-?: ProviderRegistration[K];
+};
