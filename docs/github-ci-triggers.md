@@ -251,6 +251,29 @@ steps:
   `from_users` and the daemon's permission to run scripts.
 - With no new commit, the push step fails and no pull request is opened.
 
+## Templates and lean runs
+
+The trigger editor offers **Fix failing CI**, **Implement a labelled issue** and **Weekly
+dependency update**, which write the steps on this page into a new trigger. **Review a pull
+request** and **Do what a comment asks** write an agent with a read-only token.
+
+Their Claude agents also start lean, which lowers what a run costs. These provider options do it,
+and you can add them to any Claude step:
+
+```yaml
+options:
+  disallowedTools: [Skill, Task]
+  extraArgs:
+    setting-sources: user
+    strict-mcp-config: null
+    disable-slash-commands: null
+    tools: Bash,Read,Edit,Write,Glob,Grep
+```
+
+`strict-mcp-config` loads only the MCP servers the trigger names and Hub's own, not the ones set up
+for the daemon's user. `disable-slash-commands` leaves out skills, and `tools` limits the built-in
+tools. The user's `CLAUDE.md`, plugins' hooks and settings still load.
+
 ## Failed job logs
 
 An agent limited to its checkout has no network, so it cannot open the job's URL. With

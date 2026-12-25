@@ -55,6 +55,8 @@ export function createPublicOperations(
     stopRun: stopRun.bind(undefined, context),
     decideStep: decideStep.bind(undefined, context),
     rerunRun: rerunRun.bind(undefined, context),
+    listTriggerTestEvents: listTriggerTestEvents.bind(undefined, context),
+    startTriggerTest: startTriggerTest.bind(undefined, context),
     listRuns: listRuns.bind(undefined, context),
     getRun: getRun.bind(undefined, context),
     dispatchManualRun: dispatchManualRun.bind(undefined, context),
@@ -369,6 +371,44 @@ async function rerunRun(
       input.id,
       // Without a key every request is its own run.
       input.idempotencyKey ?? randomUUID(),
+    );
+  } catch (error) {
+    return storageUnavailableOrThrow(error);
+  }
+}
+
+async function listTriggerTestEvents(
+  { capabilities }: OperationContext,
+  authorization: PublicAuthorization,
+  { name }: Parameters<Operation<"listTriggerTestEvents">>[1],
+): ReturnType<Operation<"listTriggerTestEvents">> {
+  if (capabilities.testRuns === undefined) return { status: "infrastructure_unavailable" };
+  try {
+    return await capabilities.testRuns.events(
+      rerunActor(authorization, capabilities.verifiedActorEmailRequired === true),
+      name,
+    );
+  } catch (error) {
+    return storageUnavailableOrThrow(error);
+  }
+}
+
+async function startTriggerTest(
+  { capabilities }: OperationContext,
+  authorization: PublicAuthorization,
+  input: Parameters<Operation<"startTriggerTest">>[1],
+): ReturnType<Operation<"startTriggerTest">> {
+  if (capabilities.testRuns === undefined) return { status: "infrastructure_unavailable" };
+  try {
+    return await capabilities.testRuns.start(
+      rerunActor(authorization, capabilities.verifiedActorEmailRequired === true),
+      input.name,
+      {
+        ...(input.receipt_id === undefined ? {} : { receiptId: input.receipt_id }),
+        postReplies: input.post_replies,
+        // Without a key every request is its own run.
+        requestKey: input.idempotencyKey ?? randomUUID(),
+      },
     );
   } catch (error) {
     return storageUnavailableOrThrow(error);

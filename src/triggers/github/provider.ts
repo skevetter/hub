@@ -345,7 +345,9 @@ async function matchTrigger(
     options.appSlug,
   );
   if (typeof matches === "string") return matches;
-  const guarded = await guardWorkflowRun(options, event, stored.configuration.triggers, matches);
+  const { preview, unfiltered } = externalTrigger;
+  const guard = { event, triggers: stored.configuration.triggers, preview, unfiltered };
+  const guarded = await guardWorkflowRun(options, guard, matches);
   if (typeof guarded === "string") return guarded;
   return guarded.matches.map(
     ({ triggerName, invocation }): TriggerProviderMatch<GitHubTriggerContext> => {
@@ -388,12 +390,21 @@ async function guardWorkflowRun<
   Match extends { triggerName: string; invocation: InvocationParseResult },
 >(
   options: GitHubTriggerProviderOptions,
-  event: NormalizedGitHubEvent,
-  triggers: readonly CompiledTriggerConfig[],
+  {
+    event,
+    triggers,
+    preview,
+    unfiltered,
+  }: {
+    event: NormalizedGitHubEvent;
+    triggers: readonly CompiledTriggerConfig[];
+    preview?: true | undefined;
+    unfiltered?: true | undefined;
+  },
   matches: readonly Match[],
 ) {
   const run = readWorkflowRun(event);
-  if (run === undefined) return { matches, workflowRun: undefined };
+  if (run === undefined || preview === true) return { matches, workflowRun: undefined };
   const client = options.workflowRuns;
   if (client === undefined) throw new Error("GitHub workflow run client unavailable");
   const target = {
@@ -412,13 +423,14 @@ async function guardWorkflowRun<
           limit: Math.max(...matches.map(limitFor)),
         })
       : 0;
-    const allowed = matches.filter((match) => failures <= limitFor(match));
+    const within = (match: Match) => unfiltered === true || failures <= limitFor(match);
+    const allowed = matches.filter(within);
     const logs = allowed.some(({ triggerName }) => wantsLogs(triggers, triggerName));
     const failedJobs = allowed.length > 0 ? await client.listFailedJobs({ ...target, logs }) : [];
     return {
       // A match over its limit still becomes a run, a rejected one, so activity says why.
       matches: matches.map((match) =>
-        failures <= limitFor(match) ? match : overFailureLimit(match, limitFor(match)),
+        within(match) ? match : overFailureLimit(match, limitFor(match)),
       ),
       workflowRun: workflowRunData(run, event.repositoryId, failures, failedJobs),
     };

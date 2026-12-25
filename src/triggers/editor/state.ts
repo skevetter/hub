@@ -1,3 +1,4 @@
+import { parseTriggerDocument } from "../configuration/document.js";
 import { useMemo, useState, type ChangeEvent } from "react";
 import {
   newStepFormValue,
@@ -91,7 +92,7 @@ export function useTriggerEditorState({
     // would say the same thing twice in less useful words.
     blocked: legacy || drafting ? undefined : blocked,
     canEditAsForm: mode === "form" || drafting || other.status === "editable",
-    yamlOnly: trigger !== null && initialProjection.status === "yaml_only",
+    yamlOnly: isYamlOnly(trigger, initialProjection, other, yaml),
     setYaml,
     setForm,
     switchMode,
@@ -225,6 +226,23 @@ export function describeUnprojectedEditor(form: TriggerFormValue, yaml: string) 
       ? "a script"
       : firstStep(form).agent || "the selected agent";
   return `When ${triggerEventClause(form.event)}, run ${action} on ${target}.`;
+}
+
+/** A valid document the form cannot show, such as a template's, is not a broken one. */
+function isYamlOnly(
+  trigger: BrowserTrigger | null,
+  initialProjection: ReturnType<typeof projectTriggerForm>,
+  other: EditorProjection,
+  yaml: string,
+): boolean {
+  if (trigger !== null && initialProjection.status === "yaml_only") return true;
+  if (other.status !== "yaml_only") return false;
+  try {
+    parseTriggerDocument(yaml);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function editorDocumentError({

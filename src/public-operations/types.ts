@@ -1,6 +1,7 @@
 import type { ApprovalDecision } from "../workflows/wait-output.js";
 import type { DecideWaitStep, WaitDecisionResult } from "../workflows/wait-step.js";
 import type { RerunResult, RunReruns } from "../reruns/rerun.js";
+import type { TestEventList, TestResult, TestRuns } from "../test-runs/service.js";
 import type { ListRunsQuery, ListRunsResult, ReadRunResult, RunReads } from "./runs.js";
 import type { OperationAuthorization } from "../auth/api-keys.js";
 import type { StopRun, StopRunResult } from "../triggers/run-stop.js";
@@ -236,6 +237,19 @@ export interface PublicOperations {
     authorization: PublicAuthorization,
     input: DecideStepInput,
   ): Promise<DecideStepResult>;
+  listTriggerTestEvents?(
+    authorization: PublicAuthorization,
+    input: { name: string },
+  ): Promise<TestEventList | InfrastructureUnavailable>;
+  startTriggerTest?(
+    authorization: PublicAuthorization,
+    input: {
+      name: string;
+      receipt_id?: string | undefined;
+      post_replies: boolean;
+      idempotencyKey?: string | undefined;
+    },
+  ): Promise<TestResult | InfrastructureUnavailable>;
   rerunRun?(
     authorization: PublicAuthorization,
     input: { id: string; idempotencyKey?: string | undefined },
@@ -322,6 +336,7 @@ export interface PublicOperationCapabilities {
   stopRun?: StopRun;
   decideWaitStep?: DecideWaitStep;
   runReruns?: RunReruns;
+  testRuns?: TestRuns;
   runReads?: RunReads;
   triggerForOrganization?(organizationId: string): {
     list(): Promise<readonly PublicTrigger[]>;

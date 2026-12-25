@@ -1054,6 +1054,7 @@ function triggerDashboardFor(
         stopRun: hub.stopRun,
         decideWaitStep: hub.decideWaitStep,
         ...(hub.runReruns === null ? {} : { runReruns: hub.runReruns }),
+        ...(hub.testRuns === null ? {} : { testRuns: hub.testRuns }),
         dispatchManualRun: hub.dispatchManualRun,
         verifiedActorEmailRequired: options.verifiedActorEmailRequired === true,
         databaseQuery: options.databaseQuery,

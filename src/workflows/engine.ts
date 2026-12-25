@@ -63,6 +63,7 @@ import type {
   TriggerDispatchOutcome,
   TriggerEventName,
   TriggerHandler,
+  ExternalTrigger,
   TriggerProvider,
   TriggerProviderMatch,
   AcceptedTriggerProviderMatch,
@@ -89,6 +90,7 @@ import type { RequestCredentials } from "./request-credentials.js";
 import { WaitStepRuntime, type WaitDecisionRequest, type WaitDecisionResult } from "./wait-step.js";
 import { RequestStepRuntime } from "./request-step.js";
 import { CONCURRENCY_GROUP_INVALID_REASON, ConcurrencyGate } from "./concurrency.js";
+import { testOf } from "../reruns/delivery.js";
 import { LimitsGate, RUN_COST_LIMIT_REASON } from "../limits/gate.js";
 import { storedLimits, type CompiledLimits } from "../config/limits.js";
 import { canControlRun, type RunStopActor, type StopRunResult } from "../triggers/run-stop.js";
@@ -652,6 +654,16 @@ export class DurableWorkflowEngine {
     return { providerEventReceiptId: trigger.providerEventReceiptId };
   }
 
+  /** What the providers make of a stored event, without recording anything about it. */
+  async previewMatches(trigger: ExternalTrigger) {
+    const selection = await collectProviderMatches(
+      this.options.providers ?? [],
+      trigger,
+      async () => false,
+    );
+    return selection ?? { matches: [], dropReason: "no_trigger_for_source" as const };
+  }
+
   /**
    * Starts a run for a match the caller has already decided on, without asking any provider or
    * filter. Running a past run again is the one such caller.
@@ -781,6 +793,7 @@ export class DurableWorkflowEngine {
         projectId: trigger.projectId,
         revisionId: admission.configurationRevisionId,
         limits: admission.limits,
+        test: testOf(trigger.deliveryId) !== undefined,
       },
       async (rejection) => {
         if (rejection === undefined) {
@@ -2584,7 +2597,7 @@ function terminalReactionState(run: TriggerRunRecord): JsonValue | null {
 
 async function collectProviderMatches(
   providers: readonly TriggerProvider[],
-  trigger: DurableProviderEvent,
+  trigger: ExternalTrigger,
   receiptMarked: () => Promise<boolean>,
 ): Promise<{
   matches: readonly TriggerProviderMatch[];

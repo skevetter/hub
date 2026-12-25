@@ -7,6 +7,7 @@ import { classifyFailure, respondWithFailure } from "../failures/index.js";
 import { respondRefusing } from "./refusal.js";
 import type { BrowserStopResult } from "./run-stop.js";
 import type { RerunCheck, RerunResult } from "../reruns/rerun.js";
+import type { TestEventList, TestResult } from "../test-runs/service.js";
 import { getApplication } from "../server/runtime.js";
 import { PAGE_SIZES } from "../components/app/page-size.js";
 import { activityFiltersSchema, droppedActivityFiltersSchema } from "./activity-query.js";
@@ -160,6 +161,51 @@ export const rerunRun = createServerFn({ method: "POST" })
       return respondWithFailure(error, triggerContext("run.rerun", data.organizationSlug), {
         fallback: "Hub couldn't run this again.",
       });
+    }
+  });
+
+const testScopeSchema = scopeSchema.extend({ triggerId: z.uuid() });
+
+export const triggerTestEvents = createServerFn({ method: "GET" })
+  .validator(testScopeSchema)
+  .handler(async ({ data }): Promise<Result<TestEventList>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      const request = getRequest();
+      return respondOk(await dashboard.testEvents(request, data.organizationSlug, data.triggerId));
+    } catch (error) {
+      return respondWithFailure(
+        error,
+        triggerContext("trigger.test.events", data.organizationSlug),
+        {
+          fallback: "Hub couldn't list the events for this test.",
+        },
+      );
+    }
+  });
+
+export const startTriggerTest = createServerFn({ method: "POST" })
+  .validator(
+    testScopeSchema.extend({
+      receiptId: z.uuid().optional(),
+      postReplies: z.boolean(),
+      requestKey: z.uuid(),
+    }),
+  )
+  .handler(async ({ data }): Promise<Result<TestResult>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      return respondOk(await dashboard.startTest(getRequest(), data));
+    } catch (error) {
+      return respondWithFailure(
+        error,
+        triggerContext("trigger.test.start", data.organizationSlug),
+        {
+          fallback: "Hub couldn't start the test.",
+        },
+      );
     }
   });
 

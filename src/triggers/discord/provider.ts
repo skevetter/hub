@@ -142,7 +142,7 @@ async function matchDiscordTrigger(
     return "no_trigger_for_source";
   const botClientId = options.bot.getSelfUserId();
   const matchedTriggers = matchDiscordTriggers(
-    stored.configuration,
+    { triggers: stored.configuration.triggers, unfiltered: externalTrigger.unfiltered },
     event,
     botClientId,
     externalTrigger.connectionId,
@@ -198,6 +198,7 @@ function buildDiscordMatch({
     readDiscordInvocationParserMessage(event, botClientId, compiledTrigger.filters),
   );
   if (
+    externalTrigger.unfiltered !== true &&
     invocation.status === "accepted" &&
     !matchesInputFilters(invocation.inputs, compiledTrigger.filters?.inputs)
   ) {

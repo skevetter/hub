@@ -45,8 +45,8 @@ export function HomeLatestRuns({
   );
 }
 
-function runDetail({ source, provider, agent }: Run): string {
-  const from = runSourceLabel(source, provider);
+function runDetail({ source, provider, agent, test }: Run): string {
+  const from = runSourceLabel(source, provider, test);
   if (agent === null) return from;
   return `${from}, ${[agent.provider, agent.model].filter(Boolean).join("/")}`;
 }

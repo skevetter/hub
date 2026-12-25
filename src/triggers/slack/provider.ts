@@ -161,7 +161,7 @@ async function matchSlackTrigger(
     ? await enrichSlackAuthor(rawEvent, trigger.organizationId, options.client)
     : rawEvent;
   const matchedTriggers = matchSlackTriggers(
-    stored.configuration,
+    { triggers: stored.configuration.triggers, unfiltered: trigger.unfiltered },
     event,
     botUserId,
     trigger.connectionId,
@@ -219,6 +219,7 @@ function buildSlackMatch({
     readSlackInvocationParserMessage(rawEvent, botUserId, compiledTrigger.filters),
   );
   if (
+    trigger.unfiltered !== true &&
     invocation.status === "accepted" &&
     !matchesInputFilters(invocation.inputs, compiledTrigger.filters?.inputs)
   ) {

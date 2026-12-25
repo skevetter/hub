@@ -51,7 +51,7 @@ import type {
 } from "./daemons/lifecycle.js";
 import type { TriggerProviderFactory, TriggerProviderResources } from "./providers/registration.js";
 import type { TriggerHandler, TriggerProvider, TriggerSource } from "./triggers/index.js";
-import { createRunControls, type RunControls } from "./run-controls.js";
+import { createRunControls, runControlsOf, type RunControls } from "./run-controls.js";
 import {
   createManualTriggerSource,
   dispatchManualTrigger,
@@ -386,9 +386,6 @@ function createAppRuntime(
     agentValidator,
     workflowEngine,
     daemons,
-    stopRun,
-    decideWaitStep,
-    runReruns,
     dispatchManualRun,
   } = dependencies;
   return {
@@ -396,9 +393,7 @@ function createAppRuntime(
     interactiveSessions,
     connectionForDaemon,
     agentValidator,
-    stopRun,
-    decideWaitStep,
-    runReruns,
+    ...runControlsOf(dependencies),
     dispatchManualRun,
     resourceCounts: () => appResourceCounts(options, daemonModule),
     processWorkflowOutbox: () => workflowEngine.processAvailable(),
@@ -617,9 +612,7 @@ function createAppPublicApi(
       webhookOptions: options.webhookOptions,
     }),
     runOperations: {
-      stopRun: dependencies.stopRun,
-      decideWaitStep: dependencies.decideWaitStep,
-      runReruns: dependencies.runReruns,
+      ...runControlsOf(dependencies),
       dispatchManualRun: async (request) =>
         publicOperations?.dispatchResolvedManualRun(request) ?? {
           status: "infrastructure_unavailable",
@@ -637,6 +630,7 @@ function createAppPublicOperations(
     stopRun,
     decideWaitStep,
     runReruns,
+    testRuns,
   }: AppPublicOperationDependencies,
 ) {
   if (options.database === null || manualSource === undefined || daemonAgentValidator === null) {
@@ -650,6 +644,7 @@ function createAppPublicOperations(
       stopRun,
       decideWaitStep,
       ...(runReruns === null ? {} : { runReruns }),
+      ...(testRuns === null ? {} : { testRuns }),
       runReads: createRunReads(database),
       triggerForOrganization: (organizationId) =>
         createOrganizationTriggerOperations(
