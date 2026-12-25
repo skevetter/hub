@@ -1780,6 +1780,16 @@ function resolveStepEnvironment(
 type StepEnvironment = ReturnType<typeof resolveStepEnvironment>["environment"];
 type StepAgent = ReturnType<typeof materializeAgent>;
 
+/** What the step's agent is given beyond its prompt. */
+function stepGrants({ env, github, tools, mcpServers }: StepIntentOptions["step"]) {
+  return {
+    ...(env === undefined ? {} : { env }),
+    ...(github === undefined ? {} : { github }),
+    ...(tools === undefined ? {} : { tools }),
+    ...(mcpServers === undefined ? {} : { mcpServers }),
+  };
+}
+
 function buildAgentLaunchIntent(
   options: StepIntentOptions,
   environmentName: string,
@@ -1802,9 +1812,7 @@ function buildAgentLaunchIntent(
         ? {}
         : { worktree: materializeExecutionWorktree(environment.worktree, executionId) }),
     },
-    ...(step.env === undefined ? {} : { env: step.env }),
-    ...(step.github === undefined ? {} : { github: step.github }),
-    ...(step.mcpServers === undefined ? {} : { mcpServers: step.mcpServers }),
+    ...stepGrants(step),
     ...(step.title === undefined
       ? {}
       : { title: renderExecutionTemplate(step.title, executionId) }),

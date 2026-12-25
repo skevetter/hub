@@ -5,6 +5,11 @@ import type { Database } from "../../db/types.js";
 import { replyOutputTool } from "../../execution-capabilities/outputs.js";
 import { logger } from "../../logger.js";
 import { reportFailure } from "../../failures/index.js";
+import {
+  IntegrationToolError,
+  type IntegrationToolCall,
+  type IntegrationToolHandlers,
+} from "../../integration-tools/index.js";
 import { createDiscordRegistration } from "../../providers/discord/index.js";
 import { createGitHubRegistration } from "../../providers/github/index.js";
 import {
@@ -358,8 +363,27 @@ export class DynamicProviderRuntime implements ProviderRuntimeOwner {
       outputs: [this.stableOutput(provider, slot)],
       requests: this.stableRequests(provider, slot),
       ...(provider === "slack" || provider === "discord"
-        ? { attachment: this.stableAttachment(provider, slot) }
+        ? {
+            attachment: this.stableAttachment(provider, slot),
+            integrationTools: this.stableIntegrationTools(provider, slot),
+          }
         : {}),
+    };
+  }
+
+  private stableIntegrationTools(
+    provider: "slack" | "discord",
+    slot: Slot,
+  ): IntegrationToolHandlers {
+    return {
+      [provider]: (input: IntegrationToolCall) => {
+        const active = slot.active;
+        const handler = active?.registration.integrationTools?.[provider];
+        if (active === undefined || handler === undefined) {
+          throw new IntegrationToolError("The integration is unavailable.");
+        }
+        return this.withLease(active, () => handler(input));
+      },
     };
   }
 

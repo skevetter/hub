@@ -1,4 +1,9 @@
 import { executionLinkUrl } from "../agent-executions/link.js";
+import {
+  callIntegrationTool,
+  IntegrationToolError,
+  type IntegrationToolHandlers,
+} from "../integration-tools/index.js";
 import type { ErrorObject } from "ajv";
 import { type CallToolRequest, createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -33,6 +38,7 @@ interface ExecutionCapabilityOptions {
   publicBaseUrl?: string;
   database: Database;
   outputs: OutputExecutorRegistry;
+  integrationTools?: IntegrationToolHandlers;
   completeExecution(input: {
     executionId: string;
     token: string;
@@ -106,11 +112,7 @@ async function callSessionTool(
   if (typeof executionId !== "string" || !z.uuid().safeParse(executionId).success)
     return toolFailure("A valid executionId is required");
   const execution = await options.database.findAgentExecutionById(executionId);
-  if (
-    !execution ||
-    execution.agentSessionId !== session.id ||
-    (execution.status !== "spawning" && execution.status !== "running")
-  ) {
+  if (!execution || !isLiveInSession(execution, session)) {
     return toolFailure("Execution is not live in this agent session");
   }
   const outputs = options.outputs.materialize(
@@ -125,6 +127,15 @@ async function callSessionTool(
     toolName: call.params.name,
     args,
   });
+}
+
+function isLiveInSession(execution: AgentExecutionRecord, session: AgentSessionRecord): boolean {
+  return (
+    execution.agentSessionId === session.id &&
+    execution.organizationId === session.organizationId &&
+    execution.projectId === session.projectId &&
+    (execution.status === "spawning" || execution.status === "running")
+  );
 }
 
 function sessionCompletionToken(secret: string | undefined, executionId: string): string {
@@ -248,7 +259,11 @@ function createMcpServer(
   materializedOutputs: readonly MaterializedOutputCapability[],
 ): McpServer["server"] {
   const server = createCapabilityMcpServer("paseo-hub-execution");
-  const tools = executionToolDefinitions(execution.launchIntent?.outputSchema, materializedOutputs);
+  const tools = executionToolDefinitions(
+    execution.launchIntent?.outputSchema,
+    materializedOutputs,
+    execution.launchIntent?.tools,
+  );
   server.setRequestHandler("tools/list", () => ({ tools: [...tools] }));
   server.setRequestHandler("tools/call", (request) =>
     callExecutionTool({
@@ -283,6 +298,8 @@ async function callExecutionTool({
   toolName,
   args,
 }: ExecutionToolCallOptions) {
+  const integration = await integrationToolResult(options, execution, toolName, args);
+  if (integration !== undefined) return integration;
   const tool = executionToolDefinitions(
     execution.launchIntent?.outputSchema,
     materializedOutputs,
@@ -300,6 +317,33 @@ async function callExecutionTool({
   return output === undefined
     ? toolFailure(`Tool ${toolName} not found`)
     : executeOutputCall({ options, execution, toolName, output, args });
+}
+
+/** The granted chat tool's result, or undefined when the name is not one this run was granted. */
+async function integrationToolResult(
+  options: ExecutionCapabilityOptions,
+  execution: AgentExecutionRecord,
+  toolName: string,
+  args: Record<string, unknown>,
+) {
+  try {
+    const integration = await callIntegrationTool({
+      name: toolName,
+      organizationId: execution.organizationId,
+      grants: execution.launchIntent?.tools,
+      handlers: options.integrationTools,
+      args,
+    });
+    return integration === undefined ? undefined : toolSuccess(JSON.stringify(integration.value));
+  } catch (error) {
+    if (error instanceof IntegrationToolError) return toolFailure(error.message);
+    const failure = reportFailure(error, {
+      operation: "execution_capability.integration_tool",
+      component: "execution_capabilities",
+      executionId: execution.id,
+    });
+    return toolFailure(withReference("The integration request failed.", failure.requestId));
+  }
 }
 
 /**

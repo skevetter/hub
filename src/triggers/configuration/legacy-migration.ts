@@ -206,6 +206,7 @@ function stepGrants(step: CompiledAgentStep) {
           },
         }),
     ...(step.mcpServers === undefined ? {} : { mcp_servers: structuredClone(step.mcpServers) }),
+    ...(step.tools === undefined ? {} : { tools: structuredClone(step.tools) }),
   };
 }
 

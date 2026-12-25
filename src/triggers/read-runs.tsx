@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { EmptyState } from "../components/app/empty-state.js";
 import { FailureAlert } from "../components/app/failure-alert.js";
+import { Figure, Figures } from "../components/app/figure.js";
 import { LoadingLine } from "../components/app/loading.js";
 import { RecordList, RecordRow } from "../components/app/record-list.js";
 import { RelativeTime } from "../components/app/relative-time.js";
@@ -10,6 +11,7 @@ import { StateBlock } from "../components/app/state-block.js";
 import { runListState } from "../components/app/state-label.js";
 import { PHONE_LINK } from "../components/app/phone-link.js";
 import { TwoLine } from "../components/app/two-line.js";
+import { RunDuration } from "./activity-table.js";
 import { respondOk, type Result } from "../contract/respond.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { triggerActivityPage, type TriggerActivityPage } from "./functions.js";
@@ -37,12 +39,30 @@ export function TriggerReadRuns(scope: TriggerReadScope) {
     queryKey: triggerReadRunsKey(scope),
     queryFn: ({ signal }) => readTriggerRuns(load, scope, signal),
   });
-  const description =
-    snapshot.data === undefined ? undefined : formatRunCounts(snapshot.data.counts);
   return (
-    <Section title="Recent runs" {...(description === undefined ? {} : { description })}>
+    <Section title="Recent runs">
+      {snapshot.data === undefined ? null : <DailyFigures counts={snapshot.data.counts} />}
       <TriggerRunsContent snapshot={snapshot} organizationSlug={scope.organizationSlug} />
     </Section>
+  );
+}
+
+/** How the last 24 hours went, set big. Nothing to count means nothing is set. */
+function DailyFigures({ counts: { total, failed } }: { counts: RecentRuns }) {
+  if (total === 0) return null;
+  return (
+    <Figures label="Runs in the last 24 hours">
+      <Figure value={String(total)} unit={total === 1 ? "run" : "runs"}>
+        In the last 24 hours.
+      </Figure>
+      <Figure
+        value={String(failed)}
+        unit="did not finish"
+        tone={failed > 0 ? "attention" : undefined}
+      >
+        {failed === 0 ? "Nothing to check." : "Failed or timed out."}
+      </Figure>
+    </Figures>
   );
 }
 
@@ -77,7 +97,7 @@ function TriggerRunsContent({
 function TriggerRun({ run, organizationSlug }: { run: RunRow; organizationSlug: string }) {
   const lead = runBlock(run);
   const link = recentRunLink(organizationSlug, run.id);
-  const time = receivedTime(run.receivedAt);
+  const time = runTimes(run);
   return (
     <RecordRow lead={lead}>
       <TwoLine primary={link} secondary={time} />
@@ -89,8 +109,20 @@ function runBlock(run: RunRow) {
   return <StateBlock state={runListState(run.status)} />;
 }
 
-function receivedTime(value: string) {
-  return <RelativeTime value={value} />;
+/** When the run arrived, then how long it took where that is known. */
+function runTimes(run: RunRow) {
+  const timed = run.status === "running" || run.completedAt !== null;
+  return (
+    <>
+      <RelativeTime value={run.receivedAt} />
+      {timed ? (
+        <>
+          {run.status === "running" ? ", running for " : ", took "}
+          <RunDuration run={run} />
+        </>
+      ) : null}
+    </>
+  );
 }
 
 function recentRunLink(organizationSlug: string, runId: string) {
@@ -124,10 +156,6 @@ export function RunLink({
 
 function runLinkParams(organizationSlug: string, runId: string) {
   return { organizationSlug, runId };
-}
-
-function formatRunCounts({ total, succeeded, failed }: RecentRuns): string {
-  return `Last 24 hours: ${total} total, ${succeeded} succeeded, ${failed} did not finish.`;
 }
 
 async function readTriggerRuns(
