@@ -167,6 +167,12 @@ function projectEditorEvent(
     ...(sharedFields.length === 0 ? {} : { sharedFields }),
   };
   const { target, steps, shorthand } = normalizeSteps(trigger);
+  if (typeof target.daemon !== "string") {
+    return {
+      status: "yaml_only",
+      reason: "A list of daemons can only be edited in YAML.",
+    };
+  }
   const projected = projectSteps(steps);
   if (projected === undefined) {
     return { status: "yaml_only", reason: "Agent choices can only be edited in YAML." };
@@ -408,7 +414,11 @@ function removeAdvancedFilters(
     previous,
     next,
     sameProvider,
-  }: { previous: TriggerFormValue; next: TriggerFormValue; sameProvider: boolean },
+  }: {
+    previous: TriggerFormValue;
+    next: TriggerFormValue;
+    sameProvider: boolean;
+  },
 ): void {
   for (const key of previous.advancedFilters ?? []) {
     if (sameProvider && carriedGitHubText(next, key)) continue;
@@ -679,7 +689,10 @@ function parseEditorDocument(
   return projectUnknownFilters(raw, document) ?? editorSchemaError(parsed.error);
 }
 
-function editorSchemaError(error: z.ZodError): { success: false; error: string } {
+function editorSchemaError(error: z.ZodError): {
+  success: false;
+  error: string;
+} {
   const [issue] = error.issues;
   if (issue === undefined)
     throw new TypeError("Cannot read properties of undefined (reading 'path')");

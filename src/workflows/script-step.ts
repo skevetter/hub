@@ -67,6 +67,8 @@ export interface ScriptStepLaunch {
   step: CompiledScriptStep;
   stepRun: WorkflowStepRunRecord;
   daemonId: string;
+  /** The daemon was picked from a list, so the finished step records which. */
+  chosenFromSeveral?: true;
   cwd: string;
   /** Another step of this run has already started, so the source has been told. */
   runAlreadyStarted: boolean;
@@ -453,6 +455,7 @@ export class ScriptStepRuntime {
       exit_code: result.exitCode,
       output_tail: result.outputTail,
       truncated: result.truncated,
+      ...chosenDaemonRecord(launch),
       ...(result.cleanup === undefined ? {} : { cleanup: cleanupRecord(daemonId, result.cleanup) }),
     }).catch((finishError: unknown) =>
       this.options.report(finishError, "workflow.script.finish", { triggerRunId: run.id }),
@@ -595,6 +598,10 @@ function isObject(value: unknown): value is object {
 
 function triggerKey(run: AcceptedTriggerRunRecord): string {
   return `${run.projectId}\0${run.configuredTriggerName}`;
+}
+
+function chosenDaemonRecord({ chosenFromSeveral, daemonId }: ScriptStepLaunch) {
+  return chosenFromSeveral === true ? { daemon_id: daemonId } : {};
 }
 
 function cleanupRecord(daemonId: string, target: ScriptCleanupTarget): ScriptStepCleanup {
