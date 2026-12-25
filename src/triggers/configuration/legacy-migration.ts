@@ -424,6 +424,17 @@ function authoredEventTriggers(
       ...(authored.concurrency === undefined
         ? {}
         : { concurrency: { ...authored.concurrency, scope: authored.name } }),
+      ...(authored.limits === undefined
+        ? {}
+        : {
+            limits: {
+              authored: authored.limits,
+              scope: authored.name,
+              runNames: events.map((_, position) =>
+                internalEventName(authored.name, position, named),
+              ),
+            },
+          }),
       filters: compileEventFilters(event, definition),
       steps: authoredSteps(steps),
     };

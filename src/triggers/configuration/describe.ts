@@ -1,3 +1,4 @@
+import { dollars } from "../../config/limits.js";
 import {
   isAlias,
   isMap,
@@ -81,13 +82,31 @@ export function describeTrigger(
     : "the configured daemon";
   const action = describeSteps(steps, literal, shorthand);
   const excluded = blocked.length === 0 ? "" : `, while ${lowerFirst(joinClauses(blocked))}`;
-  return `${joinClauses(eligible)}, run ${action} on ${daemon}${excluded}.${replyClause(document, literal)}`;
+  return `${joinClauses(eligible)}, run ${action} on ${daemon}${excluded}.${replyClause(document, literal)}${limitsClause(document, literal)}`;
 }
 
 function replyClause(document: TriggerDocument, literal: Literal): string {
   return document.reply_message === true && literal(["reply_message"])
     ? " Post the agent's final reply on the source Linear issue after a successful run."
     : "";
+}
+
+function limitsClause({ limits }: TriggerDocument, literal: Literal): string {
+  if (limits === undefined || !literal(["limits"])) return "";
+  const daily = [
+    ...(limits.daily_cost_usd === undefined ? [] : [dollars(limits.daily_cost_usd)]),
+    ...(limits.daily_runs === undefined ? [] : [`${String(limits.daily_runs)} runs`]),
+  ];
+  const parts = [
+    ...(daily.length === 0 ? [] : [`stops after ${daily.join(" or ")} in 24 hours`]),
+    ...(limits.run_cost_usd === undefined
+      ? []
+      : [`stops a run at ${dollars(limits.run_cost_usd)}`]),
+    ...(limits.consecutive_failures === undefined
+      ? []
+      : [`pauses after ${String(limits.consecutive_failures)} failures in a row`]),
+  ];
+  return ` It ${parts.join("; ")}.`;
 }
 
 function describeEvent(

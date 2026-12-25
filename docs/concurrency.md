@@ -37,3 +37,5 @@ left to finish, and the newer one waits for it.
 
 A limit applies to runs accepted after it was saved. Editing it does not change runs already
 accepted.
+
+To stop a trigger which overspends or keeps failing, see [limits](limits.md).

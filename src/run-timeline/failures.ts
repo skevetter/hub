@@ -1,5 +1,6 @@
 import { PERMISSION_REQUIRED_PREFIX } from "../daemons/permission-wait.js";
 import { decodeEntitlementDenialFailureReason } from "../entitlements/denial.js";
+import { RUN_COST_LIMIT_REASON } from "../limits/gate.js";
 import { APPROVAL_REJECTED_REASON, CHECKS_UNAVAILABLE_REASON } from "../workflows/wait-output.js";
 import { REQUEST_INTERRUPTED_REASON } from "../workflows/request-step-reasons.js";
 
@@ -13,6 +14,7 @@ const PHRASES = {
   credentials_unavailable: "access for the run was not available",
   configuration_error: "the trigger configuration could not be applied",
   limit_reached: "the organization's run limit was reached",
+  cost_limit_reached: "the run reached its cost limit",
   permission_required: "the agent needed a permission nobody could grant",
   script_timeout: "the script reached its time limit",
   script_interrupted: "the script was interrupted by a restart",
@@ -52,6 +54,7 @@ const REASONS: Readonly<Record<string, FixedFailureCode>> = {
   workflow_value_evaluation_failed: "configuration_error",
   workflow_condition_evaluation_failed: "configuration_error",
   concurrency_group_invalid: "configuration_error",
+  [RUN_COST_LIMIT_REASON]: "cost_limit_reached",
   "script interrupted: Hub restarted while it was running": "script_interrupted",
   "This Hub cannot run scripts: it has no daemon terminal channel.": "script_unavailable",
   [REQUEST_INTERRUPTED_REASON]: "request_interrupted",

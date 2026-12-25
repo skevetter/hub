@@ -11,6 +11,7 @@ import type {
   ListProjectsResult,
   ListTriggersResult,
   DecideStepResult,
+  ResumeTriggerResult,
   PublicOperations,
   ValidateConfigurationResult,
   ValidateTriggerResult,
@@ -38,6 +39,8 @@ import {
   RunStepPathSchema,
   DecideStepRequestSchema,
   DecidedStepSchema,
+  ResumedTriggerSchema,
+  TriggerNamePathSchema,
   StoppedRunSchema,
   ListRunsQuerySchema,
   RunListSchema,
@@ -50,6 +53,7 @@ export type PublicOperationId =
   | "listTriggers"
   | "validateTrigger"
   | "installTrigger"
+  | "resumeTrigger"
   | "listProjects"
   | "listConfigurationResources"
   | "listSetupResources"
@@ -70,7 +74,7 @@ export interface PublicOperationDefinition {
   method: "get" | "post";
   path: string;
   scope: OperationScope;
-  pathSchema?: typeof RunStopPathSchema | typeof RunStepPathSchema;
+  pathSchema?: typeof RunStopPathSchema | typeof RunStepPathSchema | typeof TriggerNamePathSchema;
   querySchema?: typeof ListRunsQuerySchema;
   requestSchema?:
     | typeof InstallConfigurationRequestSchema
@@ -92,6 +96,7 @@ export interface PublicOperationDefinition {
     | typeof ReceivedWebhookSchema
     | typeof StoppedRunSchema
     | typeof RerunRunSchema
+    | typeof ResumedTriggerSchema
     | typeof RunListSchema
     | typeof RunDetailSchema;
   successStatus: 200 | 201 | 202;
@@ -108,6 +113,7 @@ export interface PublicOperationDefinition {
     | "manual-run"
     | "run-stop"
     | "step-decision"
+    | "trigger-resume"
     | "run-rerun"
     | "run-list"
     | "run-detail"
@@ -135,6 +141,7 @@ export interface PublicOperationDefinition {
     | IssueEnrollmentTokenResult
     | StopRunResult
     | DecideStepResult
+    | ResumeTriggerResult
     | ListRunsResult
     | RerunResult
     | ReadRunResult
@@ -208,6 +215,31 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
     },
     invoke: (operations, authorization, input) =>
       operations.installTrigger(authorization, TriggerYamlRequestSchema.parse(input)),
+  },
+  {
+    id: "resumeTrigger",
+    method: "post",
+    path: "/api/v1/triggers/{name}/resume",
+    pathSchema: TriggerNamePathSchema,
+    scope: "configuration:install",
+    successSchema: ResumedTriggerSchema,
+    successStatus: 200,
+    resultMapping: "trigger-resume",
+    summary: "Resume a paused trigger",
+    description:
+      "Ends the pause `limits.consecutive_failures` put on a trigger. `resumed` is false when it was not paused.",
+    tag: "Triggers",
+    responses: {
+      200: "The trigger is not paused.",
+      401: "The bearer credential is missing, malformed, or revoked.",
+      403: "The bearer credential lacks configuration:install.",
+      404: "The organization has no trigger of that name.",
+      500: "The operation failed unexpectedly.",
+      503: "Hub authentication or storage is unavailable.",
+    },
+    invoke: (operations, authorization, input) =>
+      operations.resumeTrigger?.(authorization, TriggerNamePathSchema.parse(input).name) ??
+      Promise.resolve({ status: "infrastructure_unavailable" }),
   },
   {
     id: "listProjects",

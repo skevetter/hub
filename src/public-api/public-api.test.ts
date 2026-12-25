@@ -425,6 +425,7 @@ describe("generated public OpenAPI", () => {
       "/api/v1/triggers",
       "/api/v1/triggers/install",
       "/api/v1/triggers/validate",
+      "/api/v1/triggers/{name}/resume",
     ]);
     const expectations = {
       "/api/v1/configurations/install": [
@@ -442,6 +443,10 @@ describe("generated public OpenAPI", () => {
       "/api/v1/setup-resources": ["configuration:validate", ["200", "401", "403", "500", "503"]],
       "/api/v1/triggers": ["configuration:validate", ["200", "401", "403", "500", "503"]],
       "/api/v1/projects": ["projects:read", ["200", "401", "403", "500", "503"]],
+      "/api/v1/triggers/{name}/resume": [
+        "configuration:install",
+        ["200", "401", "403", "404", "500", "503"],
+      ],
       "/api/v1/manual-runs": [
         "runs:dispatch",
         ["200", "400", "401", "403", "404", "409", "413", "500", "503"],

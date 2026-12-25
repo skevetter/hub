@@ -86,6 +86,8 @@ import type { RequestCredentials } from "./request-credentials.js";
 import { WaitStepRuntime, type WaitDecisionRequest, type WaitDecisionResult } from "./wait-step.js";
 import { RequestStepRuntime } from "./request-step.js";
 import { CONCURRENCY_GROUP_INVALID_REASON, ConcurrencyGate } from "./concurrency.js";
+import { LimitsGate, RUN_COST_LIMIT_REASON } from "../limits/gate.js";
+import type { CompiledLimits } from "../config/limits.js";
 import { canControlRun, type RunStopActor, type StopRunResult } from "../triggers/run-stop.js";
 import { DEFAULT_SCRIPT_LIMITS, type ScriptLimits } from "./script-limits.js";
 import {
@@ -136,6 +138,12 @@ type ScriptLaunchSource = Pick<
 type AgentWakeup = Omit<PreparedWorkflowWakeup, "step"> & {
   step: CompiledAgentStep;
 };
+
+interface AcceptedRunTiming {
+  configurationRevisionId: string;
+  createdAt: Date;
+  compiledTrigger: CompiledProjectConfiguration["triggers"][number];
+}
 
 interface LinkWorkflowStepOptions {
   database: Database;
@@ -217,6 +225,7 @@ export class DurableWorkflowEngine {
   private readonly requests: RequestStepRuntime | undefined;
   private readonly waits: WaitStepRuntime | undefined;
   private readonly concurrency: ConcurrencyGate | undefined;
+  private readonly limits: LimitsGate | undefined;
   private readonly background = new Set<Promise<void>>();
   private readonly reactions = new ReactionQueue();
   private workerTimer: NodeJS.Timeout | undefined;
@@ -246,6 +255,7 @@ export class DurableWorkflowEngine {
     this.requests = runtimes.requests;
     this.waits = runtimes.waits;
     this.concurrency = runtimes.concurrency;
+    this.limits = runtimes.limits;
   }
 
   private createStepRuntimes(database: Database | null) {
@@ -255,6 +265,7 @@ export class DurableWorkflowEngine {
         requests: undefined,
         waits: undefined,
         concurrency: undefined,
+        limits: undefined,
       };
     }
     return {
@@ -262,6 +273,7 @@ export class DurableWorkflowEngine {
       requests: this.createRequestRuntime(database),
       waits: this.createWaitRuntime(database),
       concurrency: this.createConcurrencyGate(database),
+      limits: new LimitsGate(database.limits, () => this.now()),
     };
   }
 
@@ -697,13 +709,80 @@ export class DurableWorkflowEngine {
     acceptedMatch: AcceptedTriggerProviderMatch,
     timing: { configurationRevisionId: string; createdAt: Date },
   ): Promise<boolean> {
-    const { configurationRevisionId, createdAt } = timing;
     const configuration = asProjectConfiguration(parseCompiledHubConfig(acceptedMatch.hubConfig));
     const compiledTrigger = configuration.triggers.find(
       (candidate) => candidate.name === acceptedMatch.triggerName,
     );
     if (compiledTrigger === undefined)
       throw new Error(`compiled trigger not found: ${acceptedMatch.triggerName}`);
+    const { limits } = compiledTrigger;
+    if (limits !== undefined && this.limits !== undefined) {
+      return this.admitLimitedRun(database, trigger, acceptedMatch, {
+        ...timing,
+        compiledTrigger,
+        limits,
+      });
+    }
+    return this.startAcceptedRun(database, trigger, acceptedMatch, { ...timing, compiledTrigger });
+  }
+
+  private async admitLimitedRun(
+    database: Database,
+    trigger: DurableProviderEvent,
+    match: AcceptedTriggerProviderMatch,
+    admission: AcceptedRunTiming & { limits: CompiledLimits },
+  ): Promise<boolean> {
+    // A delivery seen before keeps its first answer, whatever the limits say now.
+    const earlier = await database.findTriggerRunForReceipt(
+      trigger.organizationId,
+      trigger.projectId,
+      trigger.providerEventReceiptId,
+      match.triggerName,
+    );
+    if (earlier !== undefined) {
+      return earlier.outcome === "rejected"
+        ? false
+        : this.startAcceptedRun(database, trigger, match, admission);
+    }
+    const gate = this.limits;
+    if (gate === undefined) throw new Error("workflow engine invariant: limits are not configured");
+    return gate.admit(
+      {
+        projectId: trigger.projectId,
+        revisionId: admission.configurationRevisionId,
+        limits: admission.limits,
+      },
+      async (rejection) => {
+        if (rejection === undefined) {
+          return this.startAcceptedRun(database, trigger, match, admission);
+        }
+        const rejected = await database.createRejectedTriggerRun(
+          {
+            organizationId: trigger.organizationId,
+            projectId: trigger.projectId,
+            configurationRevisionId: admission.configurationRevisionId,
+            providerEventReceiptId: trigger.providerEventReceiptId,
+            configuredTriggerName: match.triggerName,
+            prompt: match.invocation.prompt,
+            inputs: match.invocation.inputs,
+            triggerContext: match.triggerContext,
+            outputContext: match.outputContext,
+            rejection,
+            createdAt: admission.createdAt,
+          },
+          "acknowledge",
+        );
+        return "receiptReplay" in rejected;
+      },
+    );
+  }
+
+  private async startAcceptedRun(
+    database: Database,
+    trigger: DurableProviderEvent,
+    acceptedMatch: AcceptedTriggerProviderMatch,
+    { configurationRevisionId, createdAt, compiledTrigger }: AcceptedRunTiming,
+  ): Promise<boolean> {
     const runDeadline = new Date(createdAt.getTime() + compiledTrigger.maxRuntimeMs);
     // Accepting a trigger reserves nothing: a trigger can skip every step, and multi-step
     // workflows create several executions. Metering happens per execution, at creation time
@@ -1356,12 +1435,28 @@ export class DurableWorkflowEngine {
     }
     const step = trigger.steps[next.ordinal];
     if (step === undefined) throw new Error(`compiled step missing for ${next.stepId}`);
+    if (next.status === "pending" && (await this.failOverRunCost(reconciledRun, trigger, step.id)))
+      return undefined;
     return {
       ...pending,
       next,
       step,
       recoverPreHandoffDispatch,
     };
+  }
+
+  /** `limits.run_cost_usd`: a run which spent it takes no further step. */
+  private async failOverRunCost(
+    run: AcceptedWorkflowRun,
+    trigger: CompiledProjectConfiguration["triggers"][number],
+    stepId: string,
+  ): Promise<boolean> {
+    const database = this.options.database;
+    if (database === null || (await this.limits?.spentRunLimit(run.id, trigger.limits)) !== true)
+      return false;
+    const failed = await database.failWorkflowRun(run.id, "failed", RUN_COST_LIMIT_REASON, stepId);
+    if (failed?.transitioned === true) await this.notifyWorkflowRunTerminal(failed.run);
+    return true;
   }
 
   private async buildStepIntentOrFail(
@@ -1620,6 +1715,21 @@ export class DurableWorkflowEngine {
         triggerRunId: run.id,
       });
     }
+    try {
+      await this.pauseAfter(run);
+    } catch (error) {
+      this.report(error, "workflow.limits.pause", { triggerRunId: run.id });
+    }
+  }
+
+  private async pauseAfter(run: AcceptedTriggerRunRecord): Promise<void> {
+    if (this.limits === undefined) return;
+    if (run.status !== "failed" && run.status !== "timed_out") return;
+    const { configuration } = await this.configurationForRun(run);
+    const trigger = configuration.triggers.find(
+      (candidate) => candidate.name === run.configuredTriggerName,
+    );
+    await this.limits.settled(run, trigger?.limits);
   }
 
   private async deliverWorkflowRunAccepted(run: AcceptedTriggerRunRecord): Promise<void> {
