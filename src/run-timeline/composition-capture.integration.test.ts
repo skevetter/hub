@@ -4,7 +4,7 @@ import { afterEach, describe, it, vi } from "vitest";
 import { createApplicationRuntime } from "../application-runtime.js";
 import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { Database } from "../db/types.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import {
   createActiveProjectConfiguration,
   enrollTestDaemon,
@@ -226,7 +226,7 @@ describe("optional capture application composition", () => {
       const runtime = await createApplicationRuntime({
         database,
         auth: null,
-        entitlements: createUnlimitedEntitlementsService(),
+        entitlements: unlimitedEntitlementsFor(database),
         billing: null,
         daemonConnections: {
           connection: (id) => (id === TEST_DAEMON_ID ? connection : undefined),

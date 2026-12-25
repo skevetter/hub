@@ -83,7 +83,7 @@ export async function enrollTestDaemon(
   await database.enrollDaemon({
     tokenVerifier,
     daemonId,
-    idempotencyKey: `runner-idempotency-${organizationId}`,
+    idempotencyKey: `runner-idempotency-${organizationId}-${daemonId}`,
     serverId: "server-1",
     daemonPublicKey: "public-key",
     credentialVerifier: "credential-verifier",

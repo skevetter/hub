@@ -198,8 +198,7 @@
         "src/e2e/**",
         "src/test-utils/**",
         "src/**/test-utils/**",
-        "src/**/test-utils.ts",
-        "src/db/memory.ts"
+        "src/**/test-utils.ts"
       ],
       "rules": { "typescript/no-non-null-assertion": "off" }
     },

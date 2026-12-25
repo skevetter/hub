@@ -1,4 +1,5 @@
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createDatabase } from "../../db/pg.js";
+import { postgresDatabaseRuntime } from "../../db/runtime/index.js";
 import { RunTimelineBus } from "../bus.js";
 import { RunTimeline } from "../index.js";
 import { RunTimelineReconciler } from "../reconcile.js";
@@ -8,7 +9,9 @@ import { RunTimelineQueue } from "../queue.js";
 
 const mode = process.argv[2];
 if (mode === "reconciliation") {
-  const database = createMemoryDatabase();
+  // Never connected: the sweeper's first pass is a minute away, and only its timer is under test.
+  const { runtime, locks } = await postgresDatabaseRuntime("postgres://127.0.0.1:1/unused");
+  const database = createDatabase(runtime, locks);
   const options = {
     bus: new RunTimelineBus(),
     scrub: createTimelineScrubber(),

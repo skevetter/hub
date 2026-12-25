@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { z } from "zod";
-import { createMemoryDatabase } from "../../../db/memory.js";
 import type {
   Database,
   LinearConnectionRecord,
@@ -121,6 +120,19 @@ function fixtureConnectionClient(
   });
 }
 
+/** One refresh at a time per organization, as the database's advisory lock gives. */
+function oneAtATimePerKey() {
+  const tails = new Map<string, Promise<unknown>>();
+  return <T>(key: string, work: () => Promise<T>): Promise<T> => {
+    const next = (tails.get(key) ?? Promise.resolve()).then(work);
+    tails.set(
+      key,
+      next.catch(() => undefined),
+    );
+    return next;
+  };
+}
+
 export function linearAgentFixture(
   respond: (operation: string, call: GraphqlCall) => unknown = () => {
     throw new Error("Unexpected GraphQL operation");
@@ -133,7 +145,7 @@ export function linearAgentFixture(
   const lookups: string[] = [];
   const refreshTokens: string[] = [];
   const approved = new Set([a.id, b.id]);
-  const locks = createMemoryDatabase();
+  const refreshInTurn = oneAtATimePerKey();
   const options = {
     hubBaseUrl: "https://hub.example.test",
     authorize: async ({ id }: { id: string }) => approved.has(id),
@@ -145,7 +157,7 @@ export function linearAgentFixture(
       id: string,
       operation: LinearConnectionRefreshOperation<T>,
     ) {
-      return locks.withLinearConnectionRefresh(id, () =>
+      return refreshInTurn(id, () =>
         operation(connections.get(id), async (tokens) => {
           const current = connections.get(id);
           assert.ok(current);

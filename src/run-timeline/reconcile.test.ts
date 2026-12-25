@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, it, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { createDatabase } from "../db/pg.js";
 import { embeddedDatabaseRuntime } from "../db/runtime/index.js";
 import type { Database, WorkflowStepRunRecord } from "../db/types.js";
@@ -30,7 +30,7 @@ interface Harness {
 }
 
 async function memoryHarness(): Promise<Harness> {
-  const database = createMemoryDatabase({ organizationIds: [ORGANIZATION] });
+  const database = await createTestDatabase({ organizationIds: [ORGANIZATION] });
   const project = await database.createProject({
     organizationId: ORGANIZATION,
     name: "Reconciliation",
@@ -803,14 +803,12 @@ describe("timeline reconciler lifecycle", () => {
     const { database } = harness;
     const reached = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    const list = database.listUnsealedTerminalRuns.bind(database);
-    const spy = vi
-      .spyOn(database, "listUnsealedTerminalRuns")
-      .mockImplementation(async (...args) => {
-        reached.resolve();
-        await release.promise;
-        return list(...args);
-      });
+    // No query runs, so the only timers counted are the reconciler's.
+    const spy = vi.spyOn(database, "listUnsealedTerminalRuns").mockImplementation(async () => {
+      reached.resolve();
+      await release.promise;
+      return [];
+    });
     vi.useFakeTimers();
     const { reconciler } = components(database);
     try {

@@ -13,7 +13,7 @@ import type { AuthServer } from "../auth/server.js";
 import { TestDaemon } from "../daemons/test-utils/hub-harness.js";
 import { createDatabase } from "../db/pg.js";
 import { embeddedDatabaseRuntime } from "../db/runtime/index.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import { createFetchServer } from "../http/node-server.js";
 import { DaemonAgents } from "../daemons/agents/index.js";
 import { beginProductionShutdown, startProductionRuntime } from "../index.js";
@@ -365,7 +365,7 @@ async function embeddedHub() {
       const address = server.address();
       assert.ok(address && typeof address === "object");
       const origin = "http://127.0.0.1:" + address.port;
-      const entitlements = createUnlimitedEntitlementsService();
+      const entitlements = unlimitedEntitlementsFor(database);
       runtime = await startApplication(() =>
         createApplicationRuntime({
           database,

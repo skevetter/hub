@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { it, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { it } from "vitest";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 import { OrganizationTriggerStore } from "../triggers/store.js";
@@ -9,8 +9,17 @@ const organizationId = "fixture";
 const userId = "user";
 const now = new Date("2026-11-22T10:00:00Z");
 
+// Runs that share a time are listed by id, so these sort the way their names do.
+const RUN_IDS = {
+  a: "00000000-0000-4000-8000-00000000000a",
+  before: "00000000-0000-4000-8000-00000000000b",
+  edge: "00000000-0000-4000-8000-00000000000e",
+  old: "00000000-0000-4000-8000-00000000000f",
+  z: "00000000-0000-4000-8000-0000000000ff",
+};
+
 async function runFixture() {
-  const db = createMemoryDatabase({
+  const db = await createTestDatabase({
     memberships: [
       {
         userId,
@@ -40,11 +49,12 @@ run:
   const revision = await db.findActiveProjectConfiguration(projectId);
   assert.ok(revision);
   const configurationRevisionId = revision.id;
-  async function addRun(id: string, createdAt: Date) {
+  async function addRun(name: keyof typeof RUN_IDS, createdAt: Date) {
+    const id = RUN_IDS[name];
     const receipt = await db.persistManualEvent({
       organizationId,
       projectId,
-      deliveryId: id,
+      deliveryId: name,
       source: "manual.run",
       payload: {},
       receivedAt: createdAt,
@@ -84,8 +94,8 @@ it("keeps the run order, inclusive cutoff, and current row status", async () => 
       status,
     ]),
     [
-      ["z", "running"],
-      ["a", "running"],
+      [RUN_IDS.z, "running"],
+      [RUN_IDS.a, "running"],
     ],
   );
   assert.deepEqual(
@@ -94,9 +104,9 @@ it("keeps the run order, inclusive cutoff, and current row status", async () => 
       status,
     ]),
     [
-      ["z", "running"],
-      ["a", "running"],
-      ["edge", "succeeded"],
+      [RUN_IDS.z, "running"],
+      [RUN_IDS.a, "running"],
+      [RUN_IDS.edge, "succeeded"],
     ],
   );
   assert.deepEqual(await db.listOrganizationRunsSince("another-org", cutoff, 10), []);
@@ -115,44 +125,16 @@ it("summarizes a trigger's window and its newest run whatever the window", async
       triggerId,
       total: 2,
       failed: 1,
-      latest: { id: "z", status: "running", createdAt: now },
+      latest: { id: RUN_IDS.z, status: "running", createdAt: now },
     },
   ]);
   assert.deepEqual(await db.summarizeTriggerRuns(organizationId, new Date(+now + 1)), [
-    { triggerId, total: 0, failed: 0, latest: { id: "z", status: "running", createdAt: now } },
+    {
+      triggerId,
+      total: 0,
+      failed: 0,
+      latest: { id: RUN_IDS.z, status: "running", createdAt: now },
+    },
   ]);
   assert.deepEqual(await db.summarizeTriggerRuns("another-org", cutoff), []);
-});
-
-it("passes over workflow steps once for one or several recent runs", async () => {
-  const { db, addRun } = await runFixture();
-  const cutoff = new Date(+now - 86400_000);
-  await addRun("recent", now);
-  for (let index = 0; index < 1000; index += 1) {
-    await addRun(`archived-${String(index)}`, new Date(+now - 60 * 86400_000 - index));
-  }
-
-  const steps: unknown = Object.getOwnPropertyDescriptor(db, "workflowStepRuns")?.value;
-  assert.ok(steps instanceof Map);
-  assert.equal(steps.size, 1001);
-  const passes = vi.spyOn(steps, "values");
-  try {
-    const runs = await db.listOrganizationRunsSince(organizationId, cutoff, 50);
-    assert.deepEqual(
-      runs.map(({ id }) => id),
-      ["recent"],
-    );
-    assert.equal(passes.mock.calls.length, 1);
-
-    await addRun("another", new Date(+now - 5000));
-    passes.mockClear();
-    const twoRuns = await db.listOrganizationRunsSince(organizationId, cutoff, 50);
-    assert.deepEqual(
-      twoRuns.map(({ id }) => id),
-      ["recent", "another"],
-    );
-    assert.equal(passes.mock.calls.length, 1);
-  } finally {
-    passes.mockRestore();
-  }
 });

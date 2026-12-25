@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import { turnEndFixture, type TurnEndFixtureOptions } from "./turn-end-fixture.js";
 
-function open(options: Partial<TurnEndFixtureOptions> = {}) {
+async function open(options: Partial<TurnEndFixtureOptions> = {}) {
   const organizationId = "org-fixture";
   return turnEndFixture({
-    database: createMemoryDatabase({ organizationIds: [organizationId] }),
+    database: await createTestDatabase({ organizationIds: [organizationId] }),
     organizationId,
     ...options,
   });
@@ -19,7 +19,9 @@ describe("turn-end fixture boundaries", () => {
       const { execution, step } = await fixture.dispatch();
       expect(step).toBe(undefined);
       expect((await fixture.execution(execution.id)).status).toBe("running");
-      await expect(fixture.execution("missing")).rejects.toThrow("execution is missing");
+      await expect(fixture.execution("00000000-0000-4000-8000-000000000000")).rejects.toThrow(
+        "execution is missing",
+      );
     } finally {
       await fixture.lifecycle.stop();
     }

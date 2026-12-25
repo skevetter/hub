@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Writable } from "node:stream";
 import { describe, it } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { respondWithFailure } from "../failures/index.js";
 import { createLogger } from "../logger.js";
 import {
@@ -43,16 +43,16 @@ async function saveWith(
   validator: DaemonAgentConfigurationValidator,
   yaml = TRIGGER,
 ): Promise<Error> {
-  const database = createMemoryDatabase({ organizationIds: ["org"] });
+  const database = await createTestDatabase({ organizationIds: ["org"] });
   await database.issueEnrollmentToken({
-    id: "token",
+    id: "2f8c3159-74da-4e6b-903c-5d9eaf416003",
     verifier: "token-verifier",
     organizationId: "org",
     expiresAt: new Date("2026-08-29T22:00:00.000Z"),
     consumedAt: null,
   });
   await database.enrollDaemon({
-    daemonId: "daemon-00000000",
+    daemonId: "3a9d426a-85eb-4f7c-a14d-6eafb0527104",
     idempotencyKey: "daemon-key",
     suggestedSlug: "devbox",
     tokenVerifier: "token-verifier",

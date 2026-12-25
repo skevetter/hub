@@ -10,7 +10,7 @@ import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { ManualTriggerInput } from "../triggers/manual/schema.js";
 import type { TriggerProvider } from "../triggers/index.js";
 import { createManualTriggerSource, dispatchManualTrigger } from "../triggers/manual/source.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import { createDispatcherWithEngine } from "./index.js";
 
 const PROJECT_ID = "00000000-0000-4000-8000-000000000001";
@@ -22,7 +22,7 @@ describe("manual trigger durable workflow boundary", () => {
     const source = createManualTriggerSource(database);
     const { handler } = createDispatcherWithEngine({
       database,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(database),
       providers: [noMatchingProvider()],
       configurationRevisionId: revision.id,
     });
@@ -62,7 +62,7 @@ describe("manual trigger durable workflow boundary", () => {
     const dispatches: string[] = [];
     const { handler, engine } = createDispatcherWithEngine({
       database,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(database),
       providers: [matchingProvider(configuration, revision.id)],
       configurationRevisionId: revision.id,
       dispatchLaunchMachineIntent: async (intent) => {

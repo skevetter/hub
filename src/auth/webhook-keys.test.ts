@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { z } from "zod";
 import { embeddedDatabaseRuntime, type DatabaseRuntime } from "../db/runtime/index.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import {
   apiKeyActorSchema,
   apiKeyAllowedTriggersSchema,
@@ -1348,7 +1348,7 @@ run:
     return createAuthServer({
       database: runtime,
       locks: authLocks,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(createDatabase(runtime, authLocks)),
       secret: "webhook-key-test-auth-secret-at-least-32-characters",
       baseURL: ORIGIN,
       webhookSigning,

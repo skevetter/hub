@@ -4,7 +4,7 @@ import { describe, it } from "vitest";
 import { z } from "zod";
 import type { OrganizationAccessValue } from "../../auth/organization-access.js";
 import type { AuthServer } from "../../auth/server.js";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import type { StartConnectionAttemptInput } from "../../db/types.js";
 import { createActiveProjectConfiguration } from "../../test-utils/project-configuration.js";
 import { isAcceptedTriggerProviderMatch } from "../../triggers/index.js";
@@ -13,7 +13,7 @@ import { createLinearRegistration } from "./index.js";
 
 describe("Linear registration", () => {
   it("constructs the complete Linear slice and starts OAuth with a protected state", async () => {
-    const database = createMemoryDatabase({
+    const database = await createTestDatabase({
       memberships: [
         {
           userId: "user",
@@ -68,9 +68,9 @@ describe("Linear registration", () => {
     assert.notEqual(attempt?.stateVerifier, state);
   });
 
-  it("does not construct partial behavior when Linear is not configured", () => {
+  it("does not construct partial behavior when Linear is not configured", async () => {
     const registration = createLinearRegistration({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: new RegistrationAuth(),
       applicationBaseUrl: "https://hub.test",
       publicBaseUrl: "https://hub.test",
@@ -88,7 +88,7 @@ describe("Linear registration", () => {
   });
 
   it("rejects an insecure direct connection start before auth or attempt persistence", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     let attempts = 0;
     database.startConnectionAttempt = () => {
       attempts += 1;
@@ -115,9 +115,9 @@ describe("Linear registration", () => {
     assert.equal(auth.organizationAccessReads, 0);
   });
 
-  it("requires reconnection for missing authority or an expired non-refreshable token", () => {
+  it("requires reconnection for missing authority or an expired non-refreshable token", async () => {
     const registration = createLinearRegistration({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: null,
       applicationBaseUrl: "https://hub.test",
       publicBaseUrl: "https://hub.test",
@@ -131,7 +131,7 @@ describe("Linear registration", () => {
         slack: [],
         linear: [
           {
-            id: "linear-connection",
+            id: "5b9d3a52-6f0e-4a0b-9d57-2f9d3f6f1c02",
             organizationId: "org",
             slug: "acme-linear",
             providerApplicationId: "client",
@@ -149,7 +149,7 @@ describe("Linear registration", () => {
     );
 
     const expired = {
-      id: "linear-connection",
+      id: "5b9d3a52-6f0e-4a0b-9d57-2f9d3f6f1c02",
       organizationId: "org",
       slug: "acme-linear",
       providerApplicationId: "client",
@@ -188,9 +188,8 @@ describe("Linear registration", () => {
   });
 
   it("deduplicates a repeated delegated webhook delivery into one run", async () => {
-    const database = createMemoryDatabase();
-    database.findLinearConnection = async () => ({
-      id: "linear-connection",
+    const connection = {
+      id: "5b9d3a52-6f0e-4a0b-9d57-2f9d3f6f1c02",
       organizationId: "org",
       slug: "workspace",
       providerApplicationId: "client",
@@ -201,7 +200,12 @@ describe("Linear registration", () => {
       refreshToken: "refresh-token",
       accessTokenExpiresAt: null,
       scopes: ["read", "comments:create", "app:assignable", "app:mentionable"],
+    };
+    const database = await createTestDatabase({
+      organizationIds: ["org"],
+      linearConnections: [connection],
     });
+    database.findLinearConnection = async () => connection;
     const { project, revision, store } = await createActiveProjectConfiguration(
       database,
       {
@@ -230,7 +234,7 @@ describe("Linear registration", () => {
     await database.activateProjectConfigurationRevision(project.id, revision.id, [
       {
         provider: "linear",
-        connectionId: "linear-connection",
+        connectionId: "5b9d3a52-6f0e-4a0b-9d57-2f9d3f6f1c02",
         resourceId: "linear-project",
         triggerName: "assignment",
       },
@@ -295,11 +299,11 @@ describe("Linear registration", () => {
   });
 
   it("drops an under-scoped compact event before attempting issue hydration", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     database.findLinearConnection = async (linearOrganizationId) =>
       linearOrganizationId === "linear-org"
         ? {
-            id: "linear-connection",
+            id: "5b9d3a52-6f0e-4a0b-9d57-2f9d3f6f1c02",
             organizationId: "org",
             slug: "acme-linear",
             providerApplicationId: "client",

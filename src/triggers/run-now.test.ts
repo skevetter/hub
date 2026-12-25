@@ -4,7 +4,7 @@ import { createHubApplication } from "../app.js";
 import type { AuthServer } from "../auth/server.js";
 import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { logger } from "../logger.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 import { TriggerDashboard, type TriggerDashboardOptions } from "./dashboard.js";
@@ -85,7 +85,7 @@ async function harness() {
   const application = createHubApplication({
     database,
     publicApi: { status: "unavailable" },
-    entitlements: createUnlimitedEntitlementsService(),
+    entitlements: unlimitedEntitlementsFor(database),
   });
   return { database, application };
 }
