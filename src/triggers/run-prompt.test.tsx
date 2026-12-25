@@ -21,13 +21,17 @@ describe("run prompt", () => {
     assert.match(markup, /Review &lt;b&gt;this&lt;\/b&gt; change/u);
     assert.doesNotMatch(markup, /<b>this/u);
     assert.match(markup, /aria-label="Copy prompt"/u);
-    assert.doesNotMatch(markup, /No prompt was recorded/u);
+    assert.doesNotMatch(markup, /started without a message/u);
   });
 
   it.each([
     ["webhook.received", null, "Prompts are not shown for webhook runs."],
     ["manual.run", EXPIRED_AT, "The prompt expired under this Hub&#x27;s retention policy."],
-    ["manual.run", null, "No prompt was recorded for this run."],
+    [
+      "github.workflow_run",
+      null,
+      "This run started without a message. Its agents follow the prompts in the trigger.",
+    ],
   ])("says why there is no prompt for %s expiring %s", (source, payloadExpiredAt, line) => {
     const markup = show({ source, payloadExpiredAt });
     assert.ok(markup.includes(line), line);

@@ -9,7 +9,7 @@ export function promptAbsence(run: Pick<Run, "source" | "payloadExpiredAt">): st
     return "The prompt expired under this Hub's retention policy.";
   }
   if (run.source === "webhook.received") return "Prompts are not shown for webhook runs.";
-  return "No prompt was recorded for this run.";
+  return "This run started without a message. Its agents follow the prompts in the trigger.";
 }
 
 export function RunPromptSection({ run }: { run: Run }) {
