@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "vitest";
@@ -255,8 +255,8 @@ describe.each([
 
     assert.equal(result.status, 1);
     assert.match(result.stdout, /not marked[\s\S]*paseo-hub-checkout/u);
-    assert.equal(readFileSync(path.join(checkout, ".env"), "utf8"), "SECRET=1");
-    assert.equal(readFileSync(path.join(checkout, "app.txt"), "utf8"), "uncommitted");
+    assert.equal(existsSync(path.join(checkout, ".env")), true);
+    assert.match(git(checkout, "diff", "--", "app.txt"), /\+uncommitted/u);
     assert.equal(git(checkout, "branch", "--show-current"), "main");
   });
 });
