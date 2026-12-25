@@ -640,6 +640,61 @@ function printUnfinished({ passed, reportDir, title, print }) {
   return unfinished;
 }
 
+const MAX_NAMED_FAILURES = 20;
+const MAX_ERROR_LINES = 15;
+
+/** Failed tests of one report entry. A suite or hook failure has no test entry to name. */
+function failedTests(entry, logHeaders) {
+  const tests = (entry?.assertionResults ?? [])
+    .filter(({ status }) => status === "failed")
+    .map((item) => ({
+      name: item.fullName || item.title || "(unnamed test)",
+      error: (item.failureMessages ?? []).map((text) => withoutStack(text ?? "")).join("\n"),
+    }));
+  if (tests.length > 0) return tests;
+  const error = [entry?.message ?? "", ...logHeaders].filter((text) => text.trim() !== "");
+  return error.length === 0 ? [] : [{ name: "(suite or hook)", error: error.join("\n") }];
+}
+
+/**
+ * Log lines naming each failed test of a file with its error. Every error line is prefixed, so
+ * test output cannot start a workflow command.
+ */
+export function failureDetails(entry, logHeaders = []) {
+  const tests = failedTests(entry, logHeaders);
+  const lines = tests.slice(0, MAX_NAMED_FAILURES).flatMap(({ name, error }) => {
+    const message = messageLines(error.replace(ANSI_PATTERN, ""));
+    const shown = message.slice(0, MAX_ERROR_LINES).map((text) => `      | ${text}`);
+    const cut = message.length - shown.length;
+    if (cut > 0) shown.push(`      | (${cut} more lines)`);
+    return [`    x ${plainLine(name)}`].concat(shown);
+  });
+  const hidden = tests.length - MAX_NAMED_FAILURES;
+  if (hidden > 0) lines.push(`    (${hidden} more failed tests)`);
+  return lines;
+}
+
+/** Prints each failed file, its failed tests and their errors, redacted like the artifacts. */
+async function printFailures({ result, root, title, print, scrubber }) {
+  if (result.failedFiles.length === 0) return;
+  // The last log that mentions a file is its latest run.
+  const headers = new Map();
+  for (const path of result.logs) {
+    if (!path) continue;
+    const text = await readFile(path, "utf8").catch(() => "");
+    for (const [file, list] of logFailureHeaders(text)) headers.set(file, list);
+  }
+  const entries = new Map(
+    (result.report?.testResults ?? []).map((entry) => [relative(root, entry.name), entry]),
+  );
+  for (const file of result.failedFiles) {
+    print(`  ${title}: ${plainLine(file)}`);
+    for (const line of failureDetails(entries.get(file), headers.get(file))) {
+      print(redactText(line, scrubber));
+    }
+  }
+}
+
 /** Runs one shard (or the built-only group), prints annotations, writes artifacts. Returns the exit code. */
 export async function runShardJob(options) {
   const {
@@ -665,11 +720,11 @@ export async function runShardJob(options) {
   });
   print(line);
   if (result.diagnostic) print(`  ${title}: ${plainLine(result.diagnostic)}`);
-  for (const file of result.failedFiles) print(`  ${title}: ${plainLine(file)}`);
+  const scrubber = { values: sensitiveValues(options.env, options.host), roots: rootPaths(root) };
+  await printFailures({ result, root, title, print, scrubber });
   const unfinished = printUnfinished({ passed, reportDir, title, print });
   for (const annotation of retryAnnotations(result)) print(annotation);
   const exitCode = result.tooManyRetries ? 1 : result.exitCode;
-  const scrubber = { values: sensitiveValues(options.env, options.host), roots: rootPaths(root) };
   if (reportDir) {
     const summary = summaryRecord({
       title,
