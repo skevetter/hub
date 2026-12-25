@@ -1,5 +1,6 @@
 import { readScriptStepHandle, readScriptStepResult } from "./script-output.js";
 import { parkWorkflowWakeup } from "./wakeup.js";
+import { finishedSessionRotates } from "../agent-sessions/credentials.js";
 import { chooseDaemon, type DaemonChoiceTarget, type ListedDaemon } from "./daemon-choice.js";
 import {
   DEFAULT_MAINTENANCE_INTERVAL_MS,
@@ -1512,14 +1513,9 @@ export class DurableWorkflowEngine {
     const { daemons, ...environment } = resolved.environment;
     if (daemons === undefined) return { ...resolved, daemonPlacement: undefined };
     const database = requireWorkflowDatabase(this.options.database);
-    const key = stepContinuationKey(options);
-    const session =
-      key === undefined || key === null
-        ? undefined
-        : await database.findAgentSessionByKey(run.projectId, key);
     const chosen = chooseDaemon(resolved.environment, {
       dispatchable: this.options.dispatchableDaemonIds?.(),
-      sessionDaemonId: session?.daemonId,
+      sessionDaemonId: await this.conversationDaemonId(options),
       previousDaemonId: await this.previousDaemonId(run.id, options.trigger, step, daemons),
     });
     const name =
@@ -1533,6 +1529,20 @@ export class DurableWorkflowEngine {
         this.options.dispatchableDaemonIds?.(),
       ),
     };
+  }
+
+  /**
+   * The daemon holding the conversation the step continues. A session whose agent the dispatch
+   * replaces holds no conversation to stay beside.
+   */
+  private async conversationDaemonId(options: StepIntentOptions): Promise<string | undefined> {
+    const database = requireWorkflowDatabase(this.options.database);
+    const key = stepContinuationKey(options);
+    if (key === undefined || key === null) return undefined;
+    const session = await database.findAgentSessionByKey(options.run.projectId, key);
+    if (session === undefined) return undefined;
+    const replaced = finishedSessionRotates(await database.listAgentSessionExecutions(session.id));
+    return replaced ? undefined : session.daemonId;
   }
 
   /** The listed daemon the latest earlier step of this run ran on. */
