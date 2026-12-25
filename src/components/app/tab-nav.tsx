@@ -22,7 +22,7 @@ export function TabNav({ label, items }: { label: string; items: readonly TabNav
     select: (matches) => trimPathRight(matches.at(-1)?.pathname ?? ""),
   });
   return (
-    <nav aria-label={label} className="mb-6 flex flex-wrap gap-4 border-b">
+    <nav aria-label={label} className="mb-6 flex flex-wrap gap-4 border-b max-md:gap-x-3">
       {items.map((item) => {
         const active =
           pathname === item.to || (item.subtree === true && pathname.startsWith(`${item.to}/`));
@@ -32,7 +32,7 @@ export function TabNav({ label, items }: { label: string; items: readonly TabNav
             to={item.to}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "relative -mb-px inline-flex h-9 items-center border-b text-sm transition-colors duration-150 max-md:after:absolute max-md:after:top-0 max-md:after:-inset-x-2 max-md:after:-bottom-2.5",
+              "relative -mb-px inline-flex h-9 items-center border-b text-sm transition-colors duration-150 max-md:after:absolute max-md:after:top-0 max-md:after:-inset-x-1.5 max-md:after:-bottom-2.5",
               active
                 ? "border-foreground text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground",
@@ -53,7 +53,7 @@ export function TabNav({ label, items }: { label: string; items: readonly TabNav
  */
 export function TabNavSkeleton({ tabs = 3 }: { tabs?: number }) {
   return (
-    <div aria-hidden="true" className="mb-6 flex flex-wrap gap-4 border-b">
+    <div aria-hidden="true" className="mb-6 flex flex-wrap gap-4 border-b max-md:gap-x-3">
       {Array.from({ length: tabs }, (_, index) => (
         <span
           key={index}
