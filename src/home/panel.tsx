@@ -1,5 +1,4 @@
 /* oxlint-disable eslint-plugin-react-perf/jsx-no-new-function-as-prop, eslint-plugin-react-perf/jsx-no-new-object-as-prop, eslint-plugin-react-perf/jsx-no-jsx-as-prop -- one screen binds one snapshot; a row's action and status are that row's own slots */
-/* oxlint-disable typescript-eslint/no-unsafe-type-assertion -- generated routes cannot express server-resolved organization URLs */
 import { useSnapshotQuery, type Snapshot } from "../queries/index.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -152,14 +151,14 @@ function HomeContent({
   data: HomeSnapshot;
   onFinished: () => void;
 }) {
-  const base = `/o/${data.organization.slug}`;
+  const organizationSlug = data.organization.slug;
   return (
     <>
-      <HomeOverview data={data} base={base} />
+      <HomeOverview data={data} />
       {data.checklistCompletedAt === null ? (
         <HomeChecklist
           snapshot={data}
-          base={base}
+          organizationSlug={organizationSlug}
           accountId={accountId}
           operator={operator}
           profiles={profiles}
@@ -167,24 +166,17 @@ function HomeContent({
           onFinished={onFinished}
         />
       ) : null}
-      <ThingsToTry
-        snapshot={data}
-        base={base}
-        profiles={profiles}
-        canManageProfiles={canManageProfiles}
-      />
+      <ThingsToTry snapshot={data} profiles={profiles} canManageProfiles={canManageProfiles} />
     </>
   );
 }
 
 function ThingsToTry({
   snapshot,
-  base,
   profiles,
   canManageProfiles,
 }: {
   snapshot: HomeSnapshot;
-  base: string;
   profiles: ProfileAvailability;
   canManageProfiles: boolean;
 }) {
@@ -211,7 +203,7 @@ function ThingsToTry({
           label="Where to try it"
           value={surface.key}
           options={options}
-          onChange={(value) => setSelected(value as TrySurfaceKey)}
+          onChange={(value) => setSelected(surfaces.find(({ key }) => key === value)?.key ?? null)}
         />
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p className="min-w-0 flex-1 basis-64 wrap-anywhere text-sm text-muted-foreground">
@@ -219,7 +211,7 @@ function ThingsToTry({
           </p>
           {surface.next === undefined ? null : (
             <Button asChild variant="outline" size="sm">
-              <Link to={`${base}/${surface.next.path}` as never}>{surface.next.label}</Link>
+              <SurfaceLink organizationSlug={snapshot.organization.slug} next={surface.next} />
             </Button>
           )}
         </div>
@@ -227,6 +219,47 @@ function ThingsToTry({
       </Card>
     </Section>
   );
+}
+
+function SurfaceLink({
+  organizationSlug,
+  next: { label, path },
+  ...props
+}: {
+  organizationSlug: string;
+  next: NonNullable<TrySurface["next"]>;
+}) {
+  if (path === "connections" || isSessionPath(path)) {
+    return (
+      <Link {...props} to={`/o/$organizationSlug/${path}`} params={{ organizationSlug }}>
+        {label}
+      </Link>
+    );
+  }
+  if (path === "triggers/new/edit") {
+    return (
+      <Link
+        {...props}
+        to="/o/$organizationSlug/triggers/$triggerId/edit"
+        params={{ organizationSlug, triggerId: "new" }}
+      >
+        {label}
+      </Link>
+    );
+  }
+  return (
+    <Link
+      {...props}
+      to="/o/$organizationSlug/triggers/$triggerId"
+      params={{ organizationSlug, triggerId: path.slice("triggers/".length) }}
+    >
+      {label}
+    </Link>
+  );
+}
+
+function isSessionPath(path: string): path is "sessions/new" | "sessions/profiles" {
+  return path === "sessions/new" || path === "sessions/profiles";
 }
 
 function TryExamples({ surface }: { surface: TrySurface }) {
@@ -249,7 +282,7 @@ function TryExamples({ surface }: { surface: TrySurface }) {
 
 function HomeChecklist({
   snapshot,
-  base,
+  organizationSlug,
   accountId,
   operator,
   profiles,
@@ -257,7 +290,7 @@ function HomeChecklist({
   onFinished,
 }: {
   snapshot: HomeSnapshot;
-  base: string;
+  organizationSlug: string;
   accountId: string;
   operator: boolean;
   profiles: ProfileAvailability;
@@ -289,7 +322,7 @@ function HomeChecklist({
         <GetStarted
           checklist={checklist}
           snapshot={snapshot}
-          base={base}
+          organizationSlug={organizationSlug}
           accountId={accountId}
           operator={operator}
           profiles={profiles}
@@ -358,7 +391,7 @@ function useFinishHomeSetup(organization: HomeSnapshot["organization"], onFinish
 function GetStarted({
   checklist,
   snapshot,
-  base,
+  organizationSlug,
   accountId,
   operator,
   profiles,
@@ -366,7 +399,7 @@ function GetStarted({
 }: {
   checklist: ChecklistState;
   snapshot: HomeSnapshot;
-  base: string;
+  organizationSlug: string;
   accountId: string;
   operator: boolean;
   profiles: ProfileAvailability;
@@ -404,7 +437,7 @@ function GetStarted({
             <StepRow
               key={step.key}
               {...stepPresentation(step, snapshot, {
-                base,
+                organizationSlug,
                 operator,
                 origin,
                 profiles,
@@ -458,7 +491,7 @@ const TO_DO = { label: "To do", tone: "neutral" } as const;
 
 /** What the page knows that the snapshot does not: where it is, who is reading, and from where. */
 interface StepContext {
-  base: string;
+  organizationSlug: string;
   operator: boolean;
   profiles: ProfileAvailability;
   /** The organization capability that also decides who can create triggers. */
@@ -472,17 +505,18 @@ function stepPresentation(
   snapshot: HomeSnapshot,
   context: StepContext,
 ): StepPresentation {
-  if (step.key === "app") return appStep(step.state, snapshot, context.base, context.operator);
+  if (step.key === "app")
+    return appStep(step.state, snapshot, context.organizationSlug, context.operator);
   if (step.key === "daemon") return daemonStep(step.state, snapshot, context.origin);
   if (step.key === "trigger") return triggerStep(step.state, snapshot, context);
   if (step.key === "profile") return profileStep(step.state, context);
   if (step.key === "session") return sessionStep(step.state, context);
-  return runStep(step.state, snapshot, context.base);
+  return runStep(step.state, snapshot, context.organizationSlug);
 }
 
 function profileStep(
   state: Extract<ChecklistStep, { key: "profile" }>["state"],
-  { base, profiles, canManageProfiles }: StepContext,
+  { organizationSlug, profiles, canManageProfiles }: StepContext,
 ): StepPresentation {
   const title = "Create a session profile";
   if (state === "done" && typeof profiles === "number") {
@@ -506,7 +540,9 @@ function profileStep(
       ? {
           action: (
             <Button asChild variant="outline" size="sm">
-              <Link to={`${base}/sessions/profiles` as never}>Create a profile</Link>
+              <Link to="/o/$organizationSlug/sessions/profiles" params={{ organizationSlug }}>
+                Create a profile
+              </Link>
             </Button>
           ),
         }
@@ -518,7 +554,10 @@ function profileLabel(count: number): string {
   return count === 1 ? "1 active profile" : `${String(count)} active profiles`;
 }
 
-function sessionStep(state: "done" | "pending", { base, profiles }: StepContext): StepPresentation {
+function sessionStep(
+  state: "done" | "pending",
+  { organizationSlug, profiles }: StepContext,
+): StepPresentation {
   const title = "Start a session";
   if (state === "done") return { title, hint: "You started or joined a session.", status: DONE };
   return {
@@ -529,7 +568,9 @@ function sessionStep(state: "done" | "pending", { base, profiles }: StepContext)
       ? {
           action: (
             <Button asChild variant="outline" size="sm">
-              <Link to={`${base}/sessions/new` as never}>New session</Link>
+              <Link to="/o/$organizationSlug/sessions/new" params={{ organizationSlug }}>
+                New session
+              </Link>
             </Button>
           ),
         }
@@ -537,10 +578,26 @@ function sessionStep(state: "done" | "pending", { base, profiles }: StepContext)
   };
 }
 
+function ConnectionsAction({
+  organizationSlug,
+  label,
+}: {
+  organizationSlug: string;
+  label: string;
+}) {
+  return (
+    <Button asChild variant="outline" size="sm">
+      <Link to="/o/$organizationSlug/connections" params={{ organizationSlug }}>
+        {label}
+      </Link>
+    </Button>
+  );
+}
+
 function appStep(
   state: Extract<ChecklistStep, { key: "app" }>["state"],
   snapshot: HomeSnapshot,
-  base: string,
+  organizationSlug: string,
   operator: boolean,
 ): StepPresentation {
   const title = SETUP_STEP_TITLES.app;
@@ -558,11 +615,7 @@ function appStep(
       title,
       hint: `${connected} connected. ${authorizationHint}`,
       status: { label: "Needs authorization", tone: "warning" },
-      action: (
-        <Button asChild variant="outline" size="sm">
-          <Link to={`${base}/connections` as never}>Open connections</Link>
-        </Button>
-      ),
+      action: <ConnectionsAction organizationSlug={organizationSlug} label="Open connections" />,
     };
   }
   if (state === "setup") {
@@ -587,11 +640,7 @@ function appStep(
     title,
     hint: authorizationHint || "Linear, GitHub, Slack, or Discord: the place events come from.",
     status: TO_DO,
-    action: (
-      <Button asChild variant="outline" size="sm">
-        <Link to={`${base}/connections` as never}>Connect an app</Link>
-      </Button>
-    ),
+    action: <ConnectionsAction organizationSlug={organizationSlug} label="Connect an app" />,
   };
 }
 
@@ -631,7 +680,7 @@ function daemonStep(
 function triggerStep(
   state: Extract<ChecklistStep, { key: "trigger" }>["state"],
   snapshot: HomeSnapshot,
-  { base, canManageProfiles: canManage }: StepContext,
+  { organizationSlug, canManageProfiles: canManage }: StepContext,
 ): StepPresentation {
   const title = SETUP_STEP_TITLES.trigger;
   if (state === "done") {
@@ -650,7 +699,12 @@ function triggerStep(
     status: TO_DO,
     action: (
       <Button asChild variant="outline" size="sm">
-        <Link to={`${base}/triggers/new/edit` as never}>New trigger</Link>
+        <Link
+          to="/o/$organizationSlug/triggers/$triggerId/edit"
+          params={{ organizationSlug, triggerId: "new" }}
+        >
+          New trigger
+        </Link>
       </Button>
     ),
   };
@@ -659,7 +713,7 @@ function triggerStep(
 function runStep(
   state: Extract<ChecklistStep, { key: "run" }>["state"],
   snapshot: HomeSnapshot,
-  base: string,
+  organizationSlug: string,
 ): StepPresentation {
   const title = SETUP_STEP_TITLES.run;
   const latest = snapshot.runs[0];
@@ -674,7 +728,9 @@ function runStep(
       status: DONE,
       action: (
         <Button asChild variant="outline" size="sm">
-          <Link to={`${base}/activity` as never}>View activity</Link>
+          <Link to="/o/$organizationSlug/activity" params={{ organizationSlug }}>
+            View activity
+          </Link>
         </Button>
       ),
     };

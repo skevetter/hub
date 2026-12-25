@@ -34,23 +34,28 @@ vi.mock("@tanstack/react-start", async (importOriginal) => ({
 }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({
-    to,
+    to: route,
+    params = {},
     search,
     children,
     "aria-label": label,
   }: {
     to: string;
+    params?: Record<string, string>;
     search?: Record<string, string>;
     children: ReactNode;
     "aria-label"?: string;
-  }) => (
-    <a
-      href={search === undefined ? to : `${to}?${new URLSearchParams(search).toString()}`}
-      {...(label === undefined ? {} : { "aria-label": label })}
-    >
-      {children}
-    </a>
-  ),
+  }) => {
+    const to = route.replace(/\$(\w+)/gu, (_, name: string) => params[name] ?? "");
+    return (
+      <a
+        href={search === undefined ? to : `${to}?${new URLSearchParams(search).toString()}`}
+        {...(label === undefined ? {} : { "aria-label": label })}
+      >
+        {children}
+      </a>
+    );
+  },
 }));
 vi.mock("../projects/context.js", () => ({
   useRouteTenant: () => ({

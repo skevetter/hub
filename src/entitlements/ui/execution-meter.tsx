@@ -1,5 +1,5 @@
 /* oxlint-disable typescript-eslint/no-unsafe-type-assertion -- the usage and billing routes are addressed by a server-resolved organization slug */
-import { useCallback } from "react";
+import { useMemo, useCallback } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Gauge } from "lucide-react";
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "../../components/ui/sidebar.js";
@@ -60,6 +60,9 @@ export function ExecutionMeter() {
     if (isMobile) setOpenMobile(false);
   }, [isMobile, setOpenMobile]);
 
+  const organizationSlug = tenant.organization.slug;
+  const params = useMemo(() => ({ organizationSlug }), [organizationSlug]);
+
   if (meter === undefined) return null;
   const label = executionMeterLabel(meter);
   return (
@@ -67,7 +70,8 @@ export function ExecutionMeter() {
       <SidebarMenuItem>
         <SidebarMenuButton asChild tooltip={label}>
           <Link
-            to={`/o/${tenant.organization.slug}/settings/usage` as never}
+            to="/o/$organizationSlug/settings/usage"
+            params={params}
             aria-label={label}
             onClick={navigate}
           >

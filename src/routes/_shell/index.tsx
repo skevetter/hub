@@ -1,4 +1,4 @@
-/* oxlint-disable typescript-eslint/no-unsafe-type-assertion -- the generated route type cannot express a server-resolved organization slug */
+import { useMemo } from "react";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useActiveAccount } from "../../auth/active-account.js";
 
@@ -8,5 +8,7 @@ export const Route = createFileRoute("/_shell/")({
 
 function DashboardLanding() {
   const account = useActiveAccount();
-  return <Navigate to={`/o/${account.organization.slug}/home` as never} replace />;
+  const organizationSlug = account.organization.slug;
+  const params = useMemo(() => ({ organizationSlug }), [organizationSlug]);
+  return <Navigate to="/o/$organizationSlug/home" params={params} replace />;
 }

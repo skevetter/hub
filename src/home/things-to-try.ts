@@ -11,6 +11,14 @@ export interface TryExample {
   prompt: string;
 }
 
+/** A page under the organization. */
+export type SurfacePath =
+  | "connections"
+  | "sessions/new"
+  | "sessions/profiles"
+  | "triggers/new/edit"
+  | `triggers/${string}`;
+
 export interface TrySurface {
   key: TrySurfaceKey;
   label: string;
@@ -19,7 +27,7 @@ export interface TrySurface {
   /** Ready now, one step of setup away, or blocked on something the reader may not be able to do. */
   readiness: "ready" | "setup" | "blocked";
   /** The one thing still missing, as a link to where it is made. Absent when nothing is. */
-  next?: { label: string; path: string };
+  next?: { label: string; path: SurfacePath };
   examples: readonly TryExample[];
 }
 

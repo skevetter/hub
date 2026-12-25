@@ -1,4 +1,4 @@
-/* oxlint-disable typescript-eslint/no-unsafe-type-assertion -- generated routes cannot express server-resolved organization URLs */
+import { useMemo } from "react";
 import { Link } from "@tanstack/react-router";
 
 import { Figure, Figures } from "../components/app/figure.js";
@@ -7,7 +7,7 @@ import { FAILED_RUN_FILTER } from "../triggers/run-status.js";
 import type { HomeSnapshot } from "./dashboard.js";
 import { needsYou, type NeedsYou } from "./needs-you.js";
 
-const FAILED_RUNS_SEARCH = { status: FAILED_RUN_FILTER };
+const FAILED_RUNS_SEARCH = { status: FAILED_RUN_FILTER } as const;
 
 const LINK = `text-link underline underline-offset-4 ${PHONE_LINK}`;
 
@@ -15,28 +15,30 @@ function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many;
 }
 
-export function HomeNeedsYou({ data, base }: { data: HomeSnapshot; base: string }) {
+export function HomeNeedsYou({ data }: { data: HomeSnapshot }) {
   const found = needsYou(data);
+  const organizationSlug = data.organization.slug;
+  const params = useMemo(() => ({ organizationSlug }), [organizationSlug]);
   return (
     <Figures label="Needs you" columns={5}>
-      <ApprovalsFigure found={found} base={base} />
-      <FailingFigure found={found} base={base} />
-      <AppsFigure found={found} base={base} />
-      <DaemonsFigure found={found} base={base} />
-      <StoppedFigure found={found} base={base} />
+      <ApprovalsFigure found={found} params={params} />
+      <FailingFigure found={found} params={params} />
+      <AppsFigure found={found} params={params} />
+      <DaemonsFigure found={found} params={params} />
+      <StoppedFigure found={found} params={params} />
     </Figures>
   );
 }
 
 interface FigureProps {
   found: NeedsYou;
-  base: string;
+  params: { organizationSlug: string };
 }
 
 /** How many waiting runs are linked by name before the rest are only counted. */
 const LISTED_APPROVALS = 3;
 
-function ApprovalsFigure({ found: { approvals }, base }: FigureProps) {
+function ApprovalsFigure({ found: { approvals }, params }: FigureProps) {
   const more = approvals.length - LISTED_APPROVALS;
   return (
     <Figure
@@ -49,9 +51,12 @@ function ApprovalsFigure({ found: { approvals }, base }: FigureProps) {
       ) : (
         <>
           {approvals.slice(0, LISTED_APPROVALS).map(({ runId, triggerName }) => (
-            <Link key={runId} to={`${base}/activity/${runId}` as never} className={`mr-2 ${LINK}`}>
-              {triggerName}
-            </Link>
+            <RunLink
+              key={runId}
+              organizationSlug={params.organizationSlug}
+              runId={runId}
+              name={triggerName}
+            />
           ))}
           {more > 0 ? `and ${String(more)} more` : null}
         </>
@@ -60,7 +65,24 @@ function ApprovalsFigure({ found: { approvals }, base }: FigureProps) {
   );
 }
 
-function FailingFigure({ found: { failing }, base }: FigureProps) {
+function RunLink({
+  organizationSlug,
+  runId,
+  name,
+}: {
+  organizationSlug: string;
+  runId: string;
+  name: string;
+}) {
+  const params = useMemo(() => ({ organizationSlug, runId }), [organizationSlug, runId]);
+  return (
+    <Link to="/o/$organizationSlug/activity/$runId" params={params} className={`mr-2 ${LINK}`}>
+      {name}
+    </Link>
+  );
+}
+
+function FailingFigure({ found: { failing }, params }: FigureProps) {
   return (
     <Figure
       value={String(failing)}
@@ -71,8 +93,9 @@ function FailingFigure({ found: { failing }, base }: FigureProps) {
         "Last runs all finished."
       ) : (
         <Link
-          to={`${base}/activity` as never}
-          search={FAILED_RUNS_SEARCH as never}
+          to="/o/$organizationSlug/activity"
+          params={params}
+          search={FAILED_RUNS_SEARCH}
           className={LINK}
         >
           Review runs
@@ -82,7 +105,7 @@ function FailingFigure({ found: { failing }, base }: FigureProps) {
   );
 }
 
-function AppsFigure({ found: { unauthorizedApps }, base }: FigureProps) {
+function AppsFigure({ found: { unauthorizedApps }, params }: FigureProps) {
   const count = unauthorizedApps.length;
   return (
     <Figure
@@ -95,7 +118,7 @@ function AppsFigure({ found: { unauthorizedApps }, base }: FigureProps) {
       ) : (
         <>
           {unauthorizedApps.join(", ")}.{" "}
-          <Link to={`${base}/connections` as never} className={LINK}>
+          <Link to="/o/$organizationSlug/connections" params={params} className={LINK}>
             Open connections
           </Link>
         </>
@@ -113,7 +136,7 @@ function daemonProblems({ offline, cannotExecute }: NeedsYou["daemons"]): string
     .join(", ");
 }
 
-function DaemonsFigure({ found: { daemons }, base }: FigureProps) {
+function DaemonsFigure({ found: { daemons }, params }: FigureProps) {
   return (
     <Figure
       value={String(daemons.total)}
@@ -125,7 +148,7 @@ function DaemonsFigure({ found: { daemons }, base }: FigureProps) {
       ) : (
         <>
           {daemonProblems(daemons)}.{" "}
-          <Link to={`${base}/daemons` as never} className={LINK}>
+          <Link to="/o/$organizationSlug/daemons" params={params} className={LINK}>
             View daemons
           </Link>
         </>
@@ -134,7 +157,22 @@ function DaemonsFigure({ found: { daemons }, base }: FigureProps) {
   );
 }
 
-function StoppedFigure({ found: { stopped }, base }: FigureProps) {
+function TriggerLink({
+  organizationSlug,
+  triggerId,
+}: {
+  organizationSlug: string;
+  triggerId: string;
+}) {
+  const params = useMemo(() => ({ organizationSlug, triggerId }), [organizationSlug, triggerId]);
+  return (
+    <Link to="/o/$organizationSlug/triggers/$triggerId" params={params} className={LINK}>
+      Open trigger
+    </Link>
+  );
+}
+
+function StoppedFigure({ found: { stopped }, params }: FigureProps) {
   const [first] = stopped;
   return (
     <Figure
@@ -148,12 +186,13 @@ function StoppedFigure({ found: { stopped }, base }: FigureProps) {
         <>
           {first.name} matched {String(first.previousMatches)} the week before and none since
           {stopped.length > 1 ? `, and ${String(stopped.length - 1)} more` : ""}.{" "}
-          <Link
-            to={`${base}/triggers${stopped.length === 1 ? `/${first.id}` : ""}` as never}
-            className={LINK}
-          >
-            {stopped.length === 1 ? "Open trigger" : "View triggers"}
-          </Link>
+          {stopped.length === 1 ? (
+            <TriggerLink organizationSlug={params.organizationSlug} triggerId={first.id} />
+          ) : (
+            <Link to="/o/$organizationSlug/triggers" params={params} className={LINK}>
+              View triggers
+            </Link>
+          )}
         </>
       )}
     </Figure>

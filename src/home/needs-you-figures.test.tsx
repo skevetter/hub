@@ -19,9 +19,15 @@ const links = vi.hoisted(
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof Router>()),
-  Link: (props: { to: string; search?: Record<string, string>; children: ReactNode }) => {
-    links.push(props);
-    return <a href={props.to}>{props.children}</a>;
+  Link: (props: {
+    to: string;
+    params: Record<string, string>;
+    search?: Record<string, string>;
+    children: ReactNode;
+  }) => {
+    const to = props.to.replace(/\$(\w+)/gu, (_, name: string) => props.params[name] ?? "");
+    links.push({ ...props, to });
+    return <a href={to}>{props.children}</a>;
   },
 }));
 vi.mock("../triggers/functions.js", async (importOriginal) => ({
@@ -63,7 +69,7 @@ const failing: HomeSnapshot = {
 describe("Home Review runs link on the real router", () => {
   it("passes the route and the filter apart, and Activity opens filtered from them", async () => {
     links.length = 0;
-    renderToStaticMarkup(<HomeNeedsYou data={failing} base="/o/acme" />);
+    renderToStaticMarkup(<HomeNeedsYou data={failing} />);
     const review = links.find(({ children }) => children === "Review runs");
     assert.equal(review?.to, "/o/acme/activity");
     assert.deepEqual(review?.search, { status: "unsuccessful" });
