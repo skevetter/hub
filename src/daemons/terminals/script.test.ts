@@ -130,6 +130,7 @@ test("a terminal that vanishes before the marker fails with a clear reason", asy
     exitCode: null,
     outputTail: "starting",
     failureReason: TERMINAL_ENDED_MESSAGE,
+    lostTerminal: { failedCaptures: 0, secondsSinceCapture: 0, linesSeen: 1 },
   });
   expect(daemon.killed).toEqual(["terminal-1"]);
 });
@@ -531,6 +532,9 @@ test("a capture that keeps failing for a terminal the daemon no longer lists end
     exitCode: null,
     failureReason: TERMINAL_ENDED_MESSAGE,
   });
+  expect(result.lostTerminal).toMatchObject({ captures: 0, linesSeen: 0 });
+  expect(result.lostTerminal?.failedCaptures).toBeGreaterThan(0);
+  expect(result.lostTerminal?.lastCaptureError).toBe("DaemonTerminalError");
   // Well before the ten-minute deadline would have freed the slot.
   expect(clock.time).toBeLessThan(10_000);
   expect(daemon.killAttempts).toEqual(["terminal-1"]);

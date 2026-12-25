@@ -13,6 +13,8 @@ import { DirectoryUse } from "../daemons/directory-use.js";
 import type { ExecutionAuthority } from "../execution-authority/index.js";
 import {
   ScriptRunAborted,
+  TERMINAL_ENDED_MESSAGE,
+  type ScriptRunResult,
   type ScriptCleanupTarget,
   type ScriptRunInput,
   type ScriptStepRunner,
@@ -569,6 +571,7 @@ export class ScriptStepRuntime {
       );
       return;
     }
+    this.reportLostTerminal(launch, result.lostTerminal);
     const reason =
       result.status === "timed_out"
         ? timeoutReason(step.maxRuntimeMs, timeoutMs)
@@ -582,6 +585,19 @@ export class ScriptStepRuntime {
     }).catch((finishError: unknown) =>
       this.options.report(finishError, "workflow.script.finish", { triggerRunId: run.id }),
     );
+  }
+
+  /** The daemon does not say how a terminal ended, so log what Hub saw of it. */
+  private reportLostTerminal(
+    { run, step }: ScriptStepLaunch,
+    history: ScriptRunResult["lostTerminal"],
+  ): void {
+    if (history === undefined) return;
+    this.options.report(new Error(TERMINAL_ENDED_MESSAGE), "workflow.script.terminal-ended", {
+      triggerRunId: run.id,
+      stepId: step.id,
+      ...history,
+    });
   }
 
   private terminalRecorder(

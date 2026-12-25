@@ -286,6 +286,9 @@ databases. So the step refuses to run until you mark a checkout that only this t
 touch "$(git rev-parse --git-dir)/paseo-hub-checkout"
 ```
 
+The checkout must be a full clone. Git cannot push from a shallow one, so the `install` and push
+steps refuse it. `git fetch --unshallow` makes it full.
+
 **Review a pull request** and **Do what a comment asks** force nothing: their agents are told to stop
 if the checkout has uncommitted changes. A change that adds a dependency cannot be installed during
 a run.
