@@ -5,7 +5,8 @@ import {
 } from "../db/stop-interrupt.js";
 import type { RunTimeline } from "../run-timeline/index.js";
 import { DaemonAgentError, DaemonFrameNotSentError } from "./agents/index.js";
-import { AgentSessions, AgentSessionError } from "../agent-sessions/index.js";
+import { AgentSessions, AgentSessionError, watchAgent } from "../agent-sessions/index.js";
+import { UsageRecorder } from "./usage-recorder.js";
 import type { AgentConnection, AgentEvent } from "./agents/index.js";
 import {
   buildExecutionCapabilityMcpServer,
@@ -234,6 +235,7 @@ export class DaemonDispatchLifecycle {
     (executionId, reason) => this.failAwaitingPermission(executionId, reason),
   );
   private readonly replyCapture: RunReplyCapture | undefined;
+  private readonly usage: UsageRecorder;
   private disconnectSweep: DisconnectSweep | undefined;
   private stopping = false;
   private stopRecoveryTimer: (() => void) | undefined;
@@ -242,6 +244,9 @@ export class DaemonDispatchLifecycle {
 
   constructor(private readonly options: DaemonDispatchLifecycleOptions) {
     this.finishCalls = options.finishCalls ?? new FinishCallRegistry();
+    this.usage = new UsageRecorder(options.database, (error, executionId) =>
+      this.report(error, "daemon.session.usage", { executionId }),
+    );
     this.executionCapabilities = options.executionCapabilities ?? new OutputExecutorRegistry();
     this.providersByName = new Map(
       (options.providers ?? []).map((provider) => [provider.name, provider]),
@@ -1261,8 +1266,14 @@ export class DaemonDispatchLifecycle {
     } catch (error) {
       this.report(error, "run.timeline.capture", { executionId });
     }
-    const unsubscribe = await connection.agents.watch(execution.daemonAgentId, (event) =>
-      this.observeSessionEvent(executionId, daemonId, event),
+    const unsubscribe = await watchAgent(
+      connection.agents,
+      execution.daemonAgentId,
+      (event) => this.observeSessionEvent(executionId, daemonId, event),
+      // Reconnecting is not the start of the execution, so what the agent holds is no baseline.
+      (reading) => {
+        if (reading.kind !== "before_prompt") this.usage.observe(executionId, reading);
+      },
     );
     this.executionSubscriptions.get(executionId)?.();
     this.executionSubscriptions.set(executionId, unsubscribe);
@@ -1821,6 +1832,7 @@ export class DaemonDispatchLifecycle {
             },
           ),
         onEvent: (event) => this.observeSessionEvent(input.executionId, input.daemonId, event),
+        onUsage: (reading) => this.usage.observe(input.executionId, reading),
       })
       .catch(async (error: unknown) => {
         const execution = await this.options.database.findAgentExecutionById(input.executionId);
@@ -2081,6 +2093,7 @@ export class DaemonDispatchLifecycle {
 
   /** Resolves once every daemon event already received for the execution has been handled. */
   async waitForPendingStreamHandlers(executionId: string): Promise<void> {
+    await this.usage.settled(executionId);
     await this.pendingStreamHandlersByExecution.get(executionId)?.catch(() => undefined);
   }
 

@@ -1,3 +1,4 @@
+import type { ExecutionUsage } from "../daemons/usage-meter.js";
 import type { AlertStore } from "../alerts/store.js";
 import type { StoredKeyStore } from "../stored-keys/store.js";
 import type { RunStatusFilter } from "../triggers/run-status.js";
@@ -224,6 +225,18 @@ export interface MachineRecord {
   specs: unknown;
 }
 
+export interface TriggerUsageRecord {
+  triggerName: string;
+  /** Runs that started an agent. */
+  runs: number;
+  /** How many of those runs have an agent with no reported cost. */
+  runsWithoutCost: number;
+  inputTokens: number | null;
+  cachedInputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+}
+
 export interface AgentExecutionRecord {
   payloadCompletion?: PayloadCompletion | null;
   agentSessionId: string | null;
@@ -250,6 +263,8 @@ export interface AgentExecutionRecord {
   outputDeliveryAttempts: Readonly<Record<string, AgentExecutionOutputAttempt>>;
   launchIntent: LaunchMachineIntent | null;
   usedTemporaryCredentials?: boolean | null;
+  /** What the agent reported using; absent or `null` when it reported nothing. */
+  usage?: ExecutionUsage | null;
   launchIntentExpiredAt?: Date | null;
   launchRunId?: string | null;
   launchAgent?: PayloadAgentSummary | null;
@@ -1814,6 +1829,9 @@ export interface Database
     completionTokenHash: string,
   ): Promise<AgentExecutionRecord>;
   findAgentExecutionById(id: string): Promise<AgentExecutionRecord | undefined>;
+  recordAgentExecutionUsage(executionId: string, usage: ExecutionUsage): Promise<void>;
+  /** Agent usage of the organization's runs created since `since`, one row per trigger name. */
+  usageByTrigger(organizationId: string, since: Date): Promise<TriggerUsageRecord[]>;
   findAgentExecutionForOrganization(
     organizationId: string,
     id: string,

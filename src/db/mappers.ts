@@ -196,6 +196,7 @@ export function toAgentExecutionRecord(row: AgentExecutionRow): AgentExecutionRe
     outputDeliveryAttempts: toOutputDeliveryAttempts(row.output_delivery_attempts),
     launchIntent: row.launch_intent,
     usedTemporaryCredentials: row.used_temporary_credentials ?? null,
+    usage: row.usage ?? null,
     launchIntentExpiredAt: row.launch_intent_expired_at ?? null,
     launchRunId: row.launch_run_id ?? null,
     launchAgent: row.launch_agent ?? null,

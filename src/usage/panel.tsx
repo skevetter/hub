@@ -16,6 +16,7 @@ import { StatusPill } from "../components/app/status-pill.js";
 import type { EntitlementChangeSource } from "../db/types.js";
 import { useRouteTenant } from "../projects/context.js";
 import type { UsageDashboard, UsageMeasure } from "./dashboard.js";
+import { formatCost, formatTokens } from "./format.js";
 import { usageSnapshot } from "./functions.js";
 import { overLimit } from "./limits.js";
 
@@ -34,6 +35,18 @@ const HISTORY_COLUMNS: readonly DataColumn[] = [
   { header: "Who" },
   { header: "When", align: "end" },
 ];
+// Kept in step with `AGENT_USAGE_DAYS`, which the server-only dashboard module owns.
+const AGENT_USAGE_TITLE = "Agent usage, last 30 days";
+const AGENT_USAGE_COLUMNS: readonly DataColumn[] = [
+  { header: "Trigger", fill: true },
+  { header: "Runs" },
+  { header: "Tokens" },
+  { header: "Estimated cost", align: "end" },
+];
+const AGENT_USAGE_EMPTY = {
+  title: "No agent runs",
+  description: "Triggers that run an agent appear here with what they used.",
+};
 const HISTORY_EMPTY = {
   title: "No changes yet",
   description: "Limit changes to this organization appear here.",
@@ -98,6 +111,9 @@ function UsageContent({ snapshot }: { snapshot: Snapshot }) {
           </DataRow>
         </DataTable>
       </Section>
+      <Section title={AGENT_USAGE_TITLE}>
+        <AgentUsage triggers={snapshot.triggers} />
+      </Section>
       <Section title={HISTORY_TITLE}>
         <History history={snapshot.history} />
       </Section>
@@ -106,6 +122,39 @@ function UsageContent({ snapshot }: { snapshot: Snapshot }) {
 }
 
 const LIMITS_EMPTY = { title: "No limits" };
+
+function AgentUsage({ triggers }: { triggers: Snapshot["triggers"] }) {
+  return (
+    <>
+      <p className="mb-3 max-w-prose text-sm text-muted-foreground">
+        Costs are each agent's own estimate at list prices, not a bill. Some agents, Codex among
+        them, report tokens but no cost.
+      </p>
+      <DataTable
+        label="Agent usage by trigger"
+        columns={AGENT_USAGE_COLUMNS}
+        isEmpty={triggers.length === 0}
+        empty={AGENT_USAGE_EMPTY}
+      >
+        {triggers.map((trigger) => (
+          <DataRow key={trigger.triggerName}>
+            <DataCell>{trigger.triggerName}</DataCell>
+            <DataCell muted>{trigger.runs}</DataCell>
+            <DataCell muted>{formatTokens(trigger)}</DataCell>
+            <DataCell>
+              {formatCost(trigger.costUsd)}
+              {trigger.costUsd === null || trigger.runsWithoutCost === 0 ? null : (
+                <span className="block text-xs text-muted-foreground">
+                  {trigger.runsWithoutCost} of {trigger.runs} runs not fully reported
+                </span>
+              )}
+            </DataCell>
+          </DataRow>
+        ))}
+      </DataTable>
+    </>
+  );
+}
 
 /**
  * Grandfathering means an over-limit organization keeps everything it has and only loses the
@@ -164,6 +213,9 @@ function UsageLoading() {
       <PageHeader title="Usage" />
       <Section title={LIMITS_TITLE}>
         <DataTableSkeleton label="Limits" columns={LIMIT_COLUMNS} />
+      </Section>
+      <Section title={AGENT_USAGE_TITLE}>
+        <DataTableSkeleton label="Agent usage by trigger" columns={AGENT_USAGE_COLUMNS} rows={2} />
       </Section>
       <Section title={HISTORY_TITLE}>
         <DataTableSkeleton label="History" columns={HISTORY_COLUMNS} rows={2} />

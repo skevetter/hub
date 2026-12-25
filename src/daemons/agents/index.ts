@@ -11,6 +11,8 @@ import {
   HubExecutionAgentSnapshotSchema,
 } from "../../hub/protocol.js";
 import type { DaemonCreateAgentOptions } from "../protocol.js";
+import type { UsageReading } from "../usage-meter.js";
+import { snapshotUsage, streamUsage } from "./usage.js";
 import { DaemonResponseLostError } from "../protocol.js";
 
 const SnapshotSchema = z.object({
@@ -79,6 +81,11 @@ export interface AgentConnection {
     listener: (event: AgentEvent) => void,
     authorize?: () => Promise<boolean>,
   ): Promise<() => void>;
+  /**
+   * What `watch` leaves out: the usage the agent reports. Listens only, so register before
+   * `watch` to receive what the agent held before the next prompt.
+   */
+  watchUsage?(agentId: string, listener: (reading: UsageReading) => void): () => void;
 }
 
 const EnvelopeSchema = z.object({
@@ -112,6 +119,7 @@ export class DaemonAgents implements AgentConnection, AgentHistory {
     { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }
   >();
   private readonly listeners = new Map<string, Set<(event: AgentEvent) => void>>();
+  private readonly usageListeners = new Map<string, Set<(reading: UsageReading) => void>>();
   private observing = false;
   constructor(
     private readonly sendFrame: (frame: string) => void,
@@ -150,6 +158,8 @@ export class DaemonAgents implements AgentConnection, AgentHistory {
       return true;
     }
     if (type === "agent_stream") {
+      const usage = streamUsage(payload);
+      if (usage) this.emitUsage(usage.agentId, usage.reading);
       const stream = StreamSchema.safeParse(payload);
       if (stream.success)
         this.emit(stream.data.agentId, {
@@ -172,6 +182,7 @@ export class DaemonAgents implements AgentConnection, AgentHistory {
     for (const pending of this.pending.values()) pending.reject(new DaemonResponseLostError());
     this.pending.clear();
     this.listeners.clear();
+    this.usageListeners.clear();
   }
 
   async create(
@@ -320,6 +331,15 @@ export class DaemonAgents implements AgentConnection, AgentHistory {
     this.assertOpen();
     return unsubscribe;
   }
+  watchUsage(agentId: string, listener: (reading: UsageReading) => void): () => void {
+    const listeners = this.usageListeners.get(agentId) ?? new Set();
+    listeners.add(listener);
+    this.usageListeners.set(agentId, listeners);
+    return () => {
+      listeners.delete(listener);
+      if (listeners.size === 0) this.usageListeners.delete(agentId);
+    };
+  }
   private addListener(agentId: string, listener: (event: AgentEvent) => void): () => void {
     const listeners = this.listeners.get(agentId) ?? new Set();
     listeners.add(listener);
@@ -335,12 +355,17 @@ export class DaemonAgents implements AgentConnection, AgentHistory {
     listener: (event: AgentEvent) => void,
   ): void {
     const agent = SnapshotSchema.safeParse(response["agent"]);
-    if (agent.success && agent.data.id === agentId)
+    if (agent.success && agent.data.id === agentId) {
+      this.emitUsage(agentId, {
+        kind: "before_prompt",
+        usage: snapshotUsage(response["agent"]),
+      });
       listener({
         type: "agent_snapshot",
         agent: agent.data,
         timestamp: this.now().toISOString(),
       });
+    }
   }
   private handleSnapshotFailure(error: unknown): void {
     if (this.closed || error instanceof DaemonResponseLostError) throw error;
@@ -349,6 +374,9 @@ export class DaemonAgents implements AgentConnection, AgentHistory {
   }
   private emit(agentId: string, event: AgentEvent): void {
     for (const listener of this.listeners.get(agentId) ?? []) listener(event);
+  }
+  private emitUsage(agentId: string, reading: UsageReading): void {
+    for (const listener of this.usageListeners.get(agentId) ?? []) listener(reading);
   }
   private assertOpen(): void {
     if (this.closed) throw new DaemonFrameNotSentError();

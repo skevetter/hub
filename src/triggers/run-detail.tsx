@@ -16,6 +16,7 @@ import { runListState, runState, type StateTone } from "../components/app/state-
 import { StatusPill } from "../components/app/status-pill.js";
 import { SummaryPanel } from "../components/app/summary-panel.js";
 import { useRouteTenant } from "../projects/context.js";
+import { formatCost, formatTokens, totalUsage } from "../usage/format.js";
 import { useCrumbLabel } from "../navigation/crumb-label-context.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { runDetailSnapshot, stopRun } from "./functions.js";
@@ -582,9 +583,26 @@ function runSummaryRows({
     ...(completedAt === null
       ? []
       : [{ label: "Completed", value: <RelativeTime value={completedAt} /> }]),
+    ...runUsageRows(detail.steps),
     ...(run.failureReason === null || result.kind === "failed"
       ? []
       : [{ label: "Failure reason", value: run.failureReason }]),
+  ];
+}
+
+/** Nothing for a run without an agent; otherwise says what was and was not reported. */
+function runUsageRows(steps: RunDetailSnapshot["steps"]) {
+  const agents = steps.filter((step) => step.isAgent);
+  if (agents.length === 0) return [];
+  const total = totalUsage(agents.map((step) => step.usage ?? null));
+  const unpriced = agents.filter((step) => (step.usage?.costUsd ?? null) === null).length;
+  const note =
+    total.costUsd === null || unpriced === 0
+      ? ""
+      : `, without ${unpriced} of ${agents.length} steps that did not report one`;
+  return [
+    { label: "Estimated cost", value: `${formatCost(total.costUsd)}${note}` },
+    { label: "Tokens", value: formatTokens(total) },
   ];
 }
 

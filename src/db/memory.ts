@@ -5718,6 +5718,14 @@ class MemoryDatabase implements Database {
     return updated;
   }
 
+  async recordAgentExecutionUsage(): Promise<void> {
+    throw new Error("usage is not kept by the in-memory database");
+  }
+
+  async usageByTrigger(): Promise<never> {
+    throw new Error("usage is not kept by the in-memory database");
+  }
+
   async recordAgentExecutionHubAcknowledgement(
     executionId: string,
     acknowledgement: AgentExecutionHubAcknowledgementInput,

@@ -37,6 +37,7 @@ import {
   scanAuxiliaryPayloads,
   scanUnknownTemporaryCredentials,
 } from "./launch-payload-retention.js";
+import type { ExecutionUsage } from "../daemons/usage-meter.js";
 import type { AgentSessionRecord, ReducedAgentSessionOptions } from "../agent-sessions/types.js";
 import type { DaemonCreateAgentOptions } from "../daemons/protocol.js";
 import {
@@ -109,6 +110,7 @@ import { triggerProviderEvent } from "./trigger-list.js";
 import type {
   AgentExecutionOutputAttempt,
   AgentExecutionRecord,
+  TriggerUsageRecord,
   AttachmentProvider,
   AttachmentRecord,
   CancelTriggerRunInput,
@@ -228,6 +230,51 @@ const STEP_PAYLOAD_PROJECTION = `step.id, step.trigger_run_id, step.step_id, ste
 const OPEN_STEP_RUN = `select run.id, run.status from trigger_runs run join workflow_step_runs step
   on step.trigger_run_id = run.id where step.id = $1 and run.payload_expiry_state is null
   for share of run`;
+
+/** A run counts once, and is missing a cost when any of its agents reported none. */
+const USAGE_BY_TRIGGER = `with per_run as (
+    select run.id, run.configured_trigger_name as trigger_name,
+      bool_or((execution.usage->>'costUsd') is null) as without_cost,
+      sum((execution.usage->>'inputTokens')::numeric) as input_tokens,
+      sum((execution.usage->>'cachedInputTokens')::numeric) as cached_input_tokens,
+      sum((execution.usage->>'outputTokens')::numeric) as output_tokens,
+      sum((execution.usage->>'costUsd')::numeric) as cost_usd
+    from trigger_runs run
+    join workflow_step_runs step on step.trigger_run_id = run.id
+    join agent_executions execution on execution.id = step.agent_execution_id
+    where run.organization_id = $1 and run.created_at >= $2
+    group by run.id
+  )
+  select trigger_name, count(*) as runs,
+    count(*) filter (where without_cost) as runs_without_cost,
+    sum(input_tokens) as input_tokens, sum(cached_input_tokens) as cached_input_tokens,
+    sum(output_tokens) as output_tokens, sum(cost_usd) as cost_usd
+  from per_run
+  group by trigger_name
+  order by sum(cost_usd) desc nulls last, count(*) desc, trigger_name`;
+
+interface TriggerUsageRow extends QueryRow {
+  trigger_name: string;
+  runs: string;
+  runs_without_cost: string;
+  input_tokens: string | null;
+  cached_input_tokens: string | null;
+  output_tokens: string | null;
+  cost_usd: string | null;
+}
+
+function toTriggerUsageRecord(row: TriggerUsageRow): TriggerUsageRecord {
+  const number = (value: string | null) => (value === null ? null : Number(value));
+  return {
+    triggerName: row.trigger_name,
+    runs: Number(row.runs),
+    runsWithoutCost: Number(row.runs_without_cost),
+    inputTokens: number(row.input_tokens),
+    cachedInputTokens: number(row.cached_input_tokens),
+    outputTokens: number(row.output_tokens),
+    costUsd: number(row.cost_usd),
+  };
+}
 
 const RUN_STOP_OWNED = runExecutions(
   "run",
@@ -410,6 +457,7 @@ const EXECUTION_PAYLOAD_PROJECTION = `execution.id, execution.agent_session_id, 
   execution.launch_intent_expired_at, execution.launch_run_id, execution.launch_agent,
   execution.daemon_id, execution.daemon_agent_id,
   execution.workflow_step_run_id, execution.hub_action, execution.hub_action_completed_at,
+  execution.usage,
   execution.hub_action_ready_at, execution.hub_action_acknowledgements, execution.payload_completion,
   case when not fence.hidden then execution.result end as result,
   case when not fence.hidden then execution.trigger_context end as trigger_context,
@@ -3133,6 +3181,18 @@ class PgDatabase implements Database {
     } catch (error) {
       throw toDatabaseError(error);
     }
+  }
+
+  async recordAgentExecutionUsage(executionId: string, usage: ExecutionUsage): Promise<void> {
+    await query(this.pool, "update agent_executions set usage = $2 where id = $1", [
+      executionId,
+      JSON.stringify(usage),
+    ]);
+  }
+
+  async usageByTrigger(organizationId: string, since: Date): Promise<TriggerUsageRecord[]> {
+    const rows = await query<TriggerUsageRow>(this.pool, USAGE_BY_TRIGGER, [organizationId, since]);
+    return rows.rows.map(toTriggerUsageRecord);
   }
 
   async recordAgentExecutionHubAcknowledgement(
@@ -6224,6 +6284,7 @@ export interface AgentExecutionRow extends QueryRow {
   output_delivery_attempts: unknown;
   launch_intent: AgentExecutionRecord["launchIntent"];
   used_temporary_credentials?: boolean | null;
+  usage?: ExecutionUsage | null;
   launch_intent_expired_at?: Date | null;
   launch_run_id?: string | null;
   launch_agent?: AgentExecutionRecord["launchAgent"];

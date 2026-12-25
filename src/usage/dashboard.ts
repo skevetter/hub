@@ -1,9 +1,10 @@
 import type { AuthServer } from "../auth/server.js";
-import type { Database, EntitlementChangeSource } from "../db/types.js";
+import type { Database, EntitlementChangeSource, TriggerUsageRecord } from "../db/types.js";
 import type { EntitlementsService } from "../entitlements/service.js";
 import { resolveRouteTenant } from "../projects/access.js";
 
 const HISTORY_LIMIT = 20;
+const AGENT_USAGE_DAYS = 30;
 
 export interface UsageRouteScope {
   organizationSlug: string;
@@ -39,6 +40,8 @@ export interface UsageSnapshot {
   organization: { name: string; slug: string };
   limits: UsageLimitsView;
   history: UsageHistoryEntry[];
+  /** Agent usage per trigger over the last `AGENT_USAGE_DAYS`, most expensive first. */
+  triggers: TriggerUsageRecord[];
 }
 
 /**
@@ -58,11 +61,13 @@ export class UsageDashboard {
       organizationSlug: scope.organizationSlug,
     });
     const organizationId = tenant.organization.id;
-    const [record, seats, executions, history] = await Promise.all([
+    const since = new Date(Date.now() - AGENT_USAGE_DAYS * 24 * 60 * 60 * 1000);
+    const [record, seats, executions, history, triggers] = await Promise.all([
       this.entitlements.read(organizationId),
       this.entitlements.capUsage(organizationId, "seats"),
       this.entitlements.usage(organizationId, "executions.monthly"),
       this.entitlements.history(organizationId, HISTORY_LIMIT),
+      this.database.usageByTrigger(organizationId, since),
     ]);
     return {
       organization: { name: tenant.organization.name, slug: tenant.organization.slug },
@@ -71,6 +76,7 @@ export class UsageDashboard {
         canInviteMembers: record.effective.canInviteMembers,
         executionsMonthly: { used: executions.used, limit: executions.limit },
       },
+      triggers,
       history: history.map((change) => ({
         id: change.id,
         source: change.source,
