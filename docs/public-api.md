@@ -327,6 +327,9 @@ A mismatched or forbidden claim returns `403 actor_forbidden` without recording 
 Script actions require a bound API key. CLI credentials and unbound keys cannot start them.
 
 An object `input` maps its fields to declared typed inputs, and manual context is available through
+
+The app sends the same object: **Run now** on a manual trigger that declares inputs asks for them
+first, and for a prompt when a step reads `${{ paseo.prompt }}`, which it sends as `message`.
 `${{ paseo.context }}`. Unknown triggers and projects without an active configuration return `404`.
 Input errors remain `400 invalid_input`, unlike hooks' `422 invalid_input`. Manual filter mismatches
 retain `409 dispatch_conflict`; hooks instead accept them as filtered deliveries.
