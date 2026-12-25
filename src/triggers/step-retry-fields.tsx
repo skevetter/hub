@@ -37,7 +37,7 @@ export function StepRetryFields(props: StepFieldProps) {
       open={open}
       onOpenChange={setOpen}
       title="Retry"
-      description="Try this step again when it fails for a passing reason."
+      description="Try this step again when it fails for a passing reason. A retry may repeat what the first try did, such as a push, a comment or a call to another service."
     >
       <div className="grid gap-4">
         <RetryMaxField {...props} />

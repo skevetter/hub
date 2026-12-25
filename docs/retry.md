@@ -38,7 +38,11 @@ failure, so it does not retry one.
 `on: any` retries every failure and timeout of the step. Stopping the run, a rejected approval, the
 [trigger limits](limits.md) and the run's own deadline still end it.
 
-## Requests are sent at most once without `retry`
+## A retry can repeat an action
+
+Nothing is retried unless the step has `retry`. A failed attempt may already have pushed, commented
+or called another service before it failed, and the next one can do it again. Add `retry` only where
+that is acceptable.
 
 An interrupted or timed out `POST` may have reached the service. Add `retry` only to a request that
 is safe to send again, or that carries an idempotency key.
