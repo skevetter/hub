@@ -262,6 +262,22 @@ describe.each([
   });
 });
 
+describe("a shallow checkout", () => {
+  it.each(["install", "push"])("stops the %s step with the real reason", (step) => {
+    const { checkout, remote } = scene("implement-issue");
+    commit(checkout, "second.txt");
+    git(checkout, "push", "-q", remote, "main");
+    const shallow = `${checkout}-shallow`;
+    git(path.dirname(checkout), "clone", "-q", "--depth=1", `file://${remote}`, shallow);
+    writeFileSync(path.join(shallow, ".git/paseo-hub-checkout"), "");
+
+    const result = runScript("implement-issue", step, { checkout: shallow, remote });
+
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /shallow clone[\s\S]*git fetch --unshallow/u);
+  });
+});
+
 /** A Git server which refuses every request that does not carry the token. */
 async function privateRemote(root: string, token: string) {
   const expected = `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
