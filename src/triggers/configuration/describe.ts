@@ -175,7 +175,14 @@ function describeSteps(
   const names = steps.map((step, index) =>
     literal(["steps", index, "id"]) ? step.id : `step ${String(index + 1)}`,
   );
-  return `${String(steps.length)} steps (${together.format(names)})`;
+  const loops = steps.flatMap((step, index) => {
+    if (step.repeat === undefined) return [];
+    const from = steps.findIndex((candidate) => candidate.id === step.repeat?.from);
+    const range =
+      from === index ? names[index] : `${names[from] ?? "an earlier step"} to ${names[index]}`;
+    return [`, repeating ${range} up to ${String(step.repeat.max)} times`];
+  });
+  return `${String(steps.length)} steps (${together.format(names)})${loops.join("")}`;
 }
 
 function describeAction(

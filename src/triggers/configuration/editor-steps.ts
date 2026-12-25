@@ -1,5 +1,6 @@
 import { isMap, isSeq, parseDocument, type Document, type YAMLMap } from "yaml";
 import { expressionPaths, parseExpression } from "../../workflows/expression.js";
+import { MAX_REPEAT_PASSES, MIN_REPEAT_PASSES } from "../../config/repeat.js";
 import { ContinuationSchema } from "../continuation.js";
 import type { TriggerFieldErrors } from "./editor.js";
 import {
@@ -52,6 +53,7 @@ export type TriggerWaitKind = "approval" | "delay" | "github_checks";
 const DEFAULT_DELAY = "10m";
 
 export const DEFAULT_AGENT_MAX_RUNTIME = "2h";
+const DEFAULT_REPEAT_MAX = "3";
 
 export type TriggerStepField =
   | "id"
@@ -84,6 +86,10 @@ export type TriggerStepField =
   | "waitWorkflows"
   | "waitPoll"
   | "runIf"
+  | "repeatFrom"
+  | "repeatWhile"
+  | "repeatMax"
+  | "repeatExhausted"
   | "outputSchema";
 
 /** One step of the form: an agent prompt or a script, with the fields that step owns. */
@@ -129,6 +135,14 @@ export interface TriggerStepFormValue {
   waitPoll: string;
   /** The `if` expression: the step is skipped when it is false. Empty runs the step always. */
   runIf: string;
+  /** The first step of the range which runs again, ending at this one. Empty runs it once. */
+  repeatFrom: string;
+  /** The range runs again while this expression is true. */
+  repeatWhile: string;
+  /** The most passes through the range, as typed. */
+  repeatMax: string;
+  /** What happens when the last pass still wants another. */
+  repeatExhausted: "fail" | "continue";
   /** The JSON schema of the output the agent must write, as text. Empty means none. */
   outputSchema: string;
   sharedFields?: TriggerStepField[];
@@ -167,6 +181,10 @@ export function newStepFormValue(
     waitWorkflows: "",
     waitPoll: "",
     runIf: "",
+    repeatFrom: "",
+    repeatWhile: "",
+    repeatMax: DEFAULT_REPEAT_MAX,
+    repeatExhausted: "fail",
     outputSchema: "",
     ...overrides,
   };
@@ -189,7 +207,7 @@ function projectStep(
   step: TriggerAgentStep | TriggerScriptStep | TriggerWaitStep,
   origin: number,
 ): TriggerStepFormValue | undefined {
-  const common = { origin, id: step.id, runIf: step.if ?? "" };
+  const common = { origin, id: step.id, runIf: step.if ?? "", ...projectRepeat(step.repeat) };
   if (isWaitStep(step)) {
     // The form separates workflow names with commas, so a name holding one is edited as YAML.
     const workflows = step.wait.github_checks?.workflows ?? [];
@@ -208,6 +226,16 @@ function projectStep(
     ...common,
     agent: joinAgentId(step.agent.provider, step.agent.model),
   });
+}
+
+function projectRepeat(repeat: TriggerStep["repeat"]): Partial<TriggerStepFormValue> {
+  if (repeat === undefined) return {};
+  return {
+    repeatFrom: repeat.from,
+    repeatWhile: repeat.while,
+    repeatMax: String(repeat.max),
+    repeatExhausted: repeat.on_exhausted ?? "fail",
+  };
 }
 
 function projectWaitStep(
@@ -574,6 +602,7 @@ function oneStepErrors(
       : {}),
     ...actionErrors(step),
     ...runIfErrors(steps, index),
+    ...repeatErrors(steps, index),
     ...outputSchemaErrors(step),
   };
 }
@@ -631,6 +660,45 @@ function validateRunIfOrder(condition: string, earlier: readonly TriggerStepForm
       );
     }
   }
+}
+
+function repeatErrors(
+  steps: readonly TriggerStepFormValue[],
+  index: number,
+): Partial<Record<TriggerStepField, string>> {
+  const step = steps[index];
+  if (step === undefined || step.repeatFrom === "") return {};
+  const errors: Partial<Record<TriggerStepField, string>> = {};
+  const from = repeatRangeError(steps, index);
+  if (from !== undefined) errors.repeatFrom = from;
+  const passes = Number(step.repeatMax.trim());
+  if (!Number.isInteger(passes) || passes < MIN_REPEAT_PASSES || passes > MAX_REPEAT_PASSES) {
+    errors.repeatMax = `Passes must be a whole number from ${String(MIN_REPEAT_PASSES)} to ${String(MAX_REPEAT_PASSES)}.`;
+  }
+  const condition = conditionText(step.repeatWhile);
+  if (condition === undefined) errors.repeatWhile = "Say when the steps run again.";
+  else {
+    const invalid = refused(() => parseExpression(condition));
+    if (invalid !== undefined) errors.repeatWhile = invalid;
+  }
+  return errors;
+}
+
+/** A range starts at this step or an earlier one, and shares no step with another range. */
+function repeatRangeError(
+  steps: readonly TriggerStepFormValue[],
+  index: number,
+): string | undefined {
+  const start = (position: number) => {
+    const from = steps[position]?.repeatFrom ?? "";
+    return from === "" ? -1 : steps.slice(0, position + 1).findIndex((step) => step.id === from);
+  };
+  const from = start(index);
+  if (from < 0) {
+    return `Step "${steps[index]?.repeatFrom ?? ""}" is not this step or one before it.`;
+  }
+  const overlaps = steps.slice(from, index).some((_, offset) => start(from + offset) >= 0);
+  return overlaps ? "Another repeat already covers one of these steps." : undefined;
 }
 
 function conditionText(text: string): string | undefined {
@@ -720,7 +788,14 @@ export function stepDocument(
   shorthand: boolean,
 ): Record<string, unknown> {
   const runIf = conditionText(step.runIf);
-  const head = shorthand ? {} : { id: step.id, ...(runIf === undefined ? {} : { if: runIf }) };
+  const repeat = repeatDocument(step);
+  const head = shorthand
+    ? {}
+    : {
+        id: step.id,
+        ...(runIf === undefined ? {} : { if: runIf }),
+        ...(repeat === undefined ? {} : { repeat }),
+      };
   if (step.action === "script") {
     return {
       ...head,
@@ -730,6 +805,16 @@ export function stepDocument(
   }
   if (step.action === "wait") return waitStepDocument(head, step);
   return agentStepDocument(head, step, shorthand);
+}
+
+function repeatDocument(step: TriggerStepFormValue) {
+  if (step.repeatFrom === "") return undefined;
+  return {
+    from: step.repeatFrom,
+    while: step.repeatWhile,
+    max: Number(step.repeatMax.trim()),
+    ...(step.repeatExhausted === "continue" ? { on_exhausted: step.repeatExhausted } : {}),
+  };
 }
 
 function agentStepDocument(
@@ -879,6 +964,7 @@ function staysShorthand(
     only.action !== "wait" &&
     only.id === SHORTHAND_STEP_ID &&
     conditionText(only.runIf) === undefined &&
+    only.repeatFrom === "" &&
     (existingSchema || !addsSchema)
   );
 }
@@ -994,6 +1080,7 @@ export function patchStep(
   if (previous.runIf !== next.runIf) {
     setOptional(document, [...base, "if"], conditionText(next.runIf));
   }
+  patchRepeat(document, base, previous, next);
   patchOutputSchema(document, base, previous, next);
   if (next.action === "wait") {
     patchWaitStep(document, planned, next);
@@ -1010,6 +1097,33 @@ export function patchStep(
   }
   if (actionChanged) deleteIfPresent(document, [...base, "script"]);
   patchAgentStep(document, planned, next);
+}
+
+function patchRepeat(
+  document: Document,
+  base: YamlPath,
+  previous: TriggerStepFormValue,
+  next: TriggerStepFormValue,
+): void {
+  const path = [...base, "repeat"];
+  if (previous.repeatFrom === "" || next.repeatFrom === "") {
+    if (previous.repeatFrom !== next.repeatFrom) {
+      setOptional(document, path, repeatDocument(next));
+    }
+    return;
+  }
+  if (previous.repeatFrom !== next.repeatFrom) {
+    setIfChanged(document, [...path, "from"], next.repeatFrom);
+  }
+  if (previous.repeatWhile !== next.repeatWhile) {
+    setIfChanged(document, [...path, "while"], next.repeatWhile);
+  }
+  if (previous.repeatMax !== next.repeatMax) {
+    setIfChanged(document, [...path, "max"], Number(next.repeatMax.trim()));
+  }
+  if (previous.repeatExhausted !== next.repeatExhausted) {
+    setIfChanged(document, [...path, "on_exhausted"], next.repeatExhausted);
+  }
 }
 
 function patchOutputSchema(
@@ -1196,6 +1310,10 @@ export function stepOrderMetadata(
 const STEP_FIELD_PATHS: [TriggerStepField, ...string[]][] = [
   ["id", "id"],
   ["runIf", "if"],
+  ["repeatFrom", "repeat", "from"],
+  ["repeatWhile", "repeat", "while"],
+  ["repeatMax", "repeat", "max"],
+  ["repeatExhausted", "repeat", "on_exhausted"],
   ["outputSchema", "output"],
   ["agent", "agent", "provider"],
   ["agent", "agent", "model"],

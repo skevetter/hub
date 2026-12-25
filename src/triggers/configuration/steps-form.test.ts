@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { stepFormErrors } from "./editor-steps.js";
 import { compileTriggerDocument, parseTriggerDocument } from "./index.js";
 import {
   addStep,
@@ -527,7 +528,7 @@ describe("repeat in a form edit", () => {
       max: 3
 `;
 
-  it("keeps the repeat the form does not show", () => {
+  it("keeps a repeat it did not change, comment included", () => {
     const value = form(LOOP);
     const saved = patched(LOOP, withStep(value, 2, { prompt: "Fix it again." }));
 
@@ -535,5 +536,64 @@ describe("repeat in a form edit", () => {
     expect(saved).toContain('while: "${{ true }}" # until it passes');
     const [compiled] = compileTriggerDocument(saved).events;
     expect(compiled?.steps[2]?.repeat).toMatchObject({ from: "build", max: 3 });
+  });
+
+  it("reads the repeat, and writes only what changed", () => {
+    const value = form(LOOP);
+    expect(step(value, 2)).toMatchObject({
+      repeatFrom: "build",
+      repeatMax: "3",
+      repeatExhausted: "fail",
+    });
+
+    const saved = patched(
+      LOOP,
+      withStep(value, 2, { repeatMax: "5", repeatExhausted: "continue" }),
+    );
+
+    expect(saved).toContain('while: "${{ true }}" # until it passes');
+    const [compiled] = compileTriggerDocument(saved).events;
+    expect(compiled?.steps[2]?.repeat).toMatchObject({ max: 5, onExhausted: "continue" });
+  });
+
+  it("adds a repeat and takes it away", () => {
+    const added = patched(
+      STEPS,
+      withStep(form(STEPS), 2, { repeatFrom: "fix", repeatWhile: "${{ true }}" }),
+    );
+    expect(compileTriggerDocument(added).events[0]?.steps[2]?.repeat).toMatchObject({
+      from: "fix",
+      max: 3,
+    });
+
+    const removed = patched(added, withStep(form(added), 2, { repeatFrom: "" }));
+
+    expect(removed).not.toContain("repeat:");
+  });
+
+  it("writes a one-step run which repeats as a list", () => {
+    const value = withStep(form(RUN), 0, { repeatFrom: "run", repeatWhile: "${{ true }}" });
+
+    const [compiled] = compileTriggerDocument(patched(RUN, value)).events;
+
+    expect(compiled?.steps[0]?.repeat).toMatchObject({ from: "run" });
+  });
+
+  it("refuses a range which is stranded, overlapping or out of bounds", () => {
+    const value = withStep(form(LOOP), 1, {
+      repeatFrom: "fix",
+      repeatWhile: "",
+      repeatMax: "11",
+    });
+
+    expect(stepFormErrors(value.steps)).toMatchObject({
+      "steps.1.repeatFrom": 'Step "fix" is not this step or one before it.',
+      "steps.1.repeatWhile": "Say when the steps run again.",
+      "steps.1.repeatMax": "Passes must be a whole number from 2 to 10.",
+    });
+    const overlapping = withStep(form(LOOP), 1, { repeatFrom: "plan", repeatWhile: "${{ true }}" });
+    expect(stepFormErrors(overlapping.steps)["steps.2.repeatFrom"]).toBe(
+      "Another repeat already covers one of these steps.",
+    );
   });
 });
