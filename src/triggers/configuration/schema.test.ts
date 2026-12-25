@@ -137,6 +137,18 @@ it("refuses agent options on a script step and a worktree it cannot share", () =
   ).toEqual(["target", "worktree", "mode"]);
 });
 
+it("refuses an agent carried across runs when their worktrees are removed", () => {
+  expect(
+    issues({
+      target: { ...target, worktree: { mode: "branch-off", newBranch: "x", base: "main" } },
+      steps: [
+        { id: "s", script: "true" },
+        { ...agentStep("a"), continuation: { mode: "conversation" } },
+      ],
+    })?.[0]?.path,
+  ).toEqual(["steps", 1, "continuation"]);
+});
+
 it("accepts one worktree for the whole run when it names its base", () => {
   expect(
     issues({

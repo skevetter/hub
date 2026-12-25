@@ -603,6 +603,7 @@ function stepsIssues(
     issue(["target"], "steps needs a top-level target with a daemon and a cwd.");
   } else if (target.worktree !== undefined && steps.some(isScriptStep)) {
     sharedWorktreeIssues(target.worktree, issue);
+    worktreeContinuationIssues(steps, issue);
   }
   const seen = new Set<string>();
   for (const [index, step] of steps.entries()) {
@@ -628,6 +629,17 @@ function sharedWorktreeIssues(
     issue(
       ["target", "worktree", "base"],
       "With a script step the worktree needs a base: the branch each run starts from.",
+    );
+  }
+}
+
+/** An agent carried into a later run would be working in a directory which was removed. */
+function worktreeContinuationIssues(steps: readonly TriggerStep[], issue: IssueAdder): void {
+  for (const [index, step] of steps.entries()) {
+    if (!("continuation" in step) || step.continuation === undefined) continue;
+    issue(
+      ["steps", index, "continuation"],
+      "continuation does not work here: each run's worktree is removed when the run ends.",
     );
   }
 }

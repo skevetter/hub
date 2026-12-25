@@ -134,6 +134,7 @@ steps:
 - When the run ends, however it ends, Hub removes the directory, **with anything uncommitted in
   it**. A removal that fails is tried again when the daemon reconnects, when Hub restarts, and about
   once a minute. Push what you want to keep in a step.
+- `continuation` is refused, because the next run has another directory.
 - An agent step with `auto_archive: false` keeps the directory after the run. Remove it in Paseo.
 - A daemon that no longer has the worktree fails the step with `worktree_missing`. Hub does not
   make another for the same run; run the trigger again.
