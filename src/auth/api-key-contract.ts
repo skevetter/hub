@@ -46,13 +46,95 @@ export function defaultApiKeyActor(name: string): string {
     .slice(0, 63);
 }
 
+export const SIGNATURE_PROFILES = [
+  "github_sha256",
+  "hmac_sha256_hex",
+  "shared_token",
+  "stripe",
+  "standard_webhooks",
+] as const;
+export const signatureProfileSchema = z.enum(SIGNATURE_PROFILES);
+export type SignatureProfile = z.infer<typeof signatureProfileSchema>;
+
+/** `generated`: Hub made the secret. `provided`: the sender did, and a person pasted it here. */
+export const secretSourceSchema = z.enum(["generated", "provided"]);
+export type SecretSource = z.infer<typeof secretSourceSchema>;
+
+export function profileSecretSources(profile: SignatureProfile): readonly SecretSource[] {
+  if (profile === "github_sha256") return ["generated"];
+  if (profile === "stripe" || profile === "standard_webhooks") return ["provided"];
+  return ["generated", "provided"];
+}
+
+export function profileUsesHeader(profile: SignatureProfile): boolean {
+  return profile === "hmac_sha256_hex" || profile === "shared_token";
+}
+
+const RESERVED_HEADERS = new Set([
+  "authorization",
+  "cookie",
+  "host",
+  "content-length",
+  "x-paseo-signature",
+]);
+
+export const signatureHeaderSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9-]{1,64}$/u, "Use 1 to 64 letters, digits or hyphens")
+  .refine((name) => !RESERVED_HEADERS.has(name.toLowerCase()), "This header name is reserved");
+
+export const signaturePrefixSchema = z
+  .string()
+  .regex(/^[\x21-\x7e]{1,32}$/u, "Use up to 32 printable characters without spaces");
+
+/** A secret a sender made. No spaces, because a header value loses the ones at its ends. */
+export const providedSecretSchema = z
+  .string()
+  .regex(/^[\x21-\x7e]{8,512}$/u, "Use 8 to 512 printable characters without spaces");
+
+/** Standard Webhooks secrets are base64 bytes, usually written after `whsec_`. */
+export function standardWebhooksKey(secret: string): Uint8Array | undefined {
+  const text = secret.startsWith("whsec_") ? secret.slice("whsec_".length) : secret;
+  if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(text)) return undefined;
+  const bytes = Uint8Array.from(atob(text), (character) => character.charCodeAt(0));
+  return bytes.length >= 16 ? bytes : undefined;
+}
+
 export const webhookSigningAuthenticationSchema = z
   .object({
     mode: z.literal("hmac"),
-    profile: z.literal("github_sha256"),
+    profile: signatureProfileSchema,
     targetTriggerId: z.uuid(),
+    header: signatureHeaderSchema.optional(),
+    prefix: signaturePrefixSchema.optional(),
+    secretSource: secretSourceSchema.optional(),
+    secret: providedSecretSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((input, context) => {
+    const issue = (path: string, message: string) =>
+      context.addIssue({ code: "custom", path: [path], message });
+    const source = input.secretSource ?? "generated";
+    if (profileUsesHeader(input.profile) !== (input.header !== undefined)) {
+      issue("header", "Name a header for this profile, and only for one that needs it");
+    }
+    if (input.prefix !== undefined && input.profile !== "hmac_sha256_hex") {
+      issue("prefix", "Only a hex signature takes a prefix");
+    }
+    if (!profileSecretSources(input.profile).includes(source)) {
+      issue("secretSource", "This profile does not support that secret source");
+    }
+    if ((source === "provided") !== (input.secret !== undefined)) {
+      issue("secret", "Paste a secret only when the sender provides it");
+    }
+    if (
+      input.profile === "standard_webhooks" &&
+      input.secret !== undefined &&
+      standardWebhooksKey(input.secret) === undefined
+    ) {
+      issue("secret", "A Standard Webhooks secret is base64, usually starting with whsec_");
+    }
+  });
 
 export const apiKeyCreateSchema = apiKeyIdentitySchema
   .extend({
@@ -83,14 +165,20 @@ export const apiKeyCreateSchema = apiKeyIdentitySchema
       context.addIssue({
         code: "custom",
         path: ["scopes"],
-        message: "A GitHub signing key requires only the Send events scope",
+        message: "A signed webhook key requires only the Send events scope",
       });
       return z.NEVER;
     }
     return { ...input, actor, allowedTriggers: input.allowedTriggers ?? null };
   });
 
-export const webhookSigningSummarySchema = webhookSigningAuthenticationSchema.extend({
+export const webhookSigningSummarySchema = z.object({
+  mode: z.literal("hmac"),
+  profile: signatureProfileSchema,
+  targetTriggerId: z.uuid(),
+  header: z.string().nullable(),
+  prefix: z.string().nullable(),
+  secretSource: secretSourceSchema,
   currentVersionId: z.uuid().nullable(),
   previousVersionId: z.uuid().nullable(),
   previousAcceptUntil: z.iso.datetime().nullable(),
@@ -118,7 +206,8 @@ export const apiKeyCreateResultSchema = z.union([
         authentication: webhookSigningSummarySchema,
         allowedTriggers: z.tuple([z.string()]),
       }),
-      signingSecret: z.string().min(1),
+      /** Absent when the sender provided the secret. */
+      signingSecret: z.string().min(1).optional(),
     })
     .strict(),
   z
@@ -169,6 +258,10 @@ export const retireSigningSecretSchema = z
     id: z.uuid(),
     expectedPreviousVersionId: z.uuid(),
   })
+  .strict();
+
+export const replaceProvidedSecretSchema = z
+  .object({ id: z.uuid(), secret: providedSecretSchema })
   .strict();
 
 export type WebhookSigningAuthentication = z.infer<typeof webhookSigningAuthenticationSchema>;
