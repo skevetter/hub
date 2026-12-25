@@ -29,6 +29,7 @@ import {
   agentStepDescription,
   type StepAgentProps,
 } from "./step-fields.js";
+import { StepRepeatFields } from "./step-repeat-fields.js";
 import { StepWaitFields } from "./step-wait-fields.js";
 import {
   useFlaggedOpen,
@@ -220,6 +221,7 @@ export function StepCard(props: StepAgentProps & { hasDaemon: boolean; rows: Ste
         <StepLimitFields {...body} />
       </div>
       <StepConditionFields {...body} />
+      <StepRepeatFields {...body} />
     </Card>
   );
 }
