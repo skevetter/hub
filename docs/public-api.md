@@ -26,9 +26,10 @@ The available API key scopes are `projects:read`, `configuration:validate`, `con
 optional allowed trigger names further restrict it. Bearer hooks return `404 trigger_not_found`
 for unknown, disabled or disallowed targets, including an actor the trigger does not allow. A key
 without a bound actor returns `403 key_actor_required`. Expired keys
-return `401 unauthorized`. If GitHub SHA-256 is enabled, a separate
-HMAC-only signing key can call `POST /api/v1/hooks/{trigger}/signers/{keyId}`. It signs the
-exact JSON bytes, is bound to one trigger, and deduplicates the same body permanently per key.
+return `401 unauthorized`. If signed webhooks are enabled, a separate
+signing key can call `POST /api/v1/hooks/{trigger}/signers/{keyId}` with a GitHub, hex HMAC, shared
+token, Stripe or Standard Webhooks signature. It is bound to one trigger and records each delivery
+permanently per key.
 See [authenticated webhook triggers](webhooks.md) for setup, examples, rotation and limitations.
 
 `runs:read` permits listing runs, reading a run, and reading its timeline. It does not grant
@@ -120,6 +121,12 @@ these codes:
 | `trigger_disabled` | The trigger is off.                                                |
 | `inputs_changed`   | The trigger now declares inputs the run's values do not fit.       |
 | `not_allowed`      | This caller may not start the trigger.                             |
+
+## Resuming a paused trigger
+
+`POST /api/v1/triggers/{name}/resume`, with `configuration:install`, ends the pause a trigger's
+[`limits`](limits.md) put on it. The answer is `{ "resumed": true }`, or `false` when it was not
+paused.
 
 ## Run timeline capture
 

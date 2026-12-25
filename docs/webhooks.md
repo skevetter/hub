@@ -162,46 +162,97 @@ with urllib.request.urlopen(request, timeout=30) as response:
     print(response.read().decode("utf-8"))
 ```
 
-## GitHub SHA-256 signing keys
+## Signed webhooks
 
-When your operator enables GitHub SHA-256 for the organization, choose **GitHub SHA-256**
-under **Settings > API keys > Create API key**. Choose one existing enabled manual trigger
-and an actor allowed by its `from_users` filter. The key keeps that trigger's identity and
-name for its lifetime. To use a different trigger or replace a deleted trigger, create a new key.
+A sender that signs its requests needs no Bearer key. When your operator enables signed webhooks
+for the organization, choose **Signed webhook** under **Settings > API keys > Create API key**.
+Choose one existing enabled manual trigger and an actor allowed by its `from_users` filter. The key
+keeps that trigger's identity and name for its lifetime. To use a different trigger or replace a
+deleted trigger, create a new key.
 
-In GitHub's webhook settings, paste the **GitHub webhook URL** into **Payload URL**,
-choose `application/json` as the content type, and paste the **Signing secret** into **Secret**.
-Hub shows the secret once. The URL contains the public key UUID and can be copied separately.
-The trigger receives GitHub JSON as context. A native event without a `message` field
-has an empty prompt, so include `${{ paseo.context }}` where the workflow needs the data.
+Choose the **Service** you are connecting. It only fills in the fields below it, which you can
+change. Give the sender the **Webhook URL** shown after creation and have it send
+`application/json`. The trigger receives the JSON as context. A body without a `message` field has
+an empty prompt, so include `${{ paseo.context }}` where the workflow needs the data. A body that is
+not a JSON object, such as form data, is refused.
 
-| Route                                          | Authentication                                                                         |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `POST /api/v1/hooks/{trigger}`                 | Organization Bearer API key with `events:send` and a bound actor                       |
-| `POST /api/v1/hooks/{trigger}/signers/{keyId}` | GitHub SHA-256 signing key with `events:send`, a bound actor and one immutable trigger |
+| Route                                          | Authentication                                                                   |
+| ---------------------------------------------- | -------------------------------------------------------------------------------- |
+| `POST /api/v1/hooks/{trigger}`                 | Organization Bearer API key with `events:send` and a bound actor                 |
+| `POST /api/v1/hooks/{trigger}/signers/{keyId}` | A signing key with `events:send`, a bound actor and one immutable manual trigger |
 
-The signer route requires one `X-Hub-Signature-256: sha256=<64 lowercase hex digits>` header.
-Compute HMAC-SHA256 over the exact request bytes, using the full `paseo_whsec_...` string as
-the UTF-8 key. Sign the BOM, whitespace and final newline if present. Send identity-encoded
-UTF-8 JSON. The `Authorization` and `X-Paseo-Signature` headers are rejected on the signer
-route. Hub v1, SHA-1-only signing, dual authentication and other signed sender formats are unsupported.
+The signer route rejects the `Authorization` and `X-Paseo-Signature` headers.
 
-Hub uses the SHA-256 digest of the raw body to record a delivery permanently for the signing
-key. Reuse the exact bytes to retry. A duplicate returns `200` with `duplicate: true` and the
-original run identity or filtered result, even after secret rotation. No second run is created. If supplied, `Idempotency-Key` must equal `github-sha256:`
-followed by the lowercase raw-body SHA-256 hex digest. `X-GitHub-Delivery` and `X-GitHub-Event`
-are unsigned and have no effect on routing, authorization or deduplication.
+### Signature types
 
-GitHub signs the body without a timestamp, so Hub does not enforce a timestamp window. An unseen
-captured request can be accepted later
-while its secret remains eligible. Identical legitimate payloads collapse. Different bytes
-signed by an authorized sender count as a separate delivery. Replacing the entire key
-starts a new delivery history and generates a new secret.
+| Type              | What the sender sends                                                                    | Secret              |
+| ----------------- | ---------------------------------------------------------------------------------------- | ------------------- |
+| GitHub SHA-256    | `X-Hub-Signature-256: sha256=<hex HMAC-SHA256 of the body>`                              | Hub makes it        |
+| HMAC-SHA256 hex   | The header you name: an optional fixed prefix, then the lowercase hex HMAC of the body   | Either              |
+| Shared token      | The header you name, holding the secret itself                                           | Either              |
+| Stripe            | `Stripe-Signature: t=<unix>,v1=<hex HMAC of "<t>.<body>">`                               | The sender makes it |
+| Standard Webhooks | `webhook-id`, `webhook-timestamp`, `webhook-signature: v1,<base64 HMAC of id.time.body>` | The sender makes it |
 
-Invalid signatures, revoked keys and disabled signing return `401 unauthorized` without a
-Bearer challenge. Unavailable signing authentication returns `503 authentication_unavailable`.
-After valid authentication, a missing, disabled, changed or forbidden target returns
-`404 trigger_not_found`. The payload, size, rate and active-run limits below also apply.
+A HMAC-SHA256 hex header may hold several comma-separated values, and any one may match. Stripe and
+Standard Webhooks timestamps must be within 5 minutes of Hub's clock. Every HMAC covers the exact
+request bytes. A Standard Webhooks secret is the base64 text after `whsec_`; every other secret is
+used as written, including Stripe's `whsec_` prefix. A header name is 1 to 64 letters, digits or
+hyphens and cannot be `Authorization`, `Cookie`, `Host`, `Content-Length` or `X-Paseo-Signature`.
+
+A shared token does not sign the body: anyone who holds it can send anything. Use a signature where
+the sender offers one.
+
+### Sender setup
+
+| Service     | Type              | Header and prefix              | On the sender's side                                              |
+| ----------- | ----------------- | ------------------------------ | ----------------------------------------------------------------- |
+| [GitHub]    | GitHub SHA-256    |                                | Webhook settings: Payload URL, `application/json`, Secret         |
+| [GitLab]    | Standard Webhooks |                                | Generate a signing token in the webhook's settings, paste it here |
+| [GitLab]    | Shared token      | `X-Gitlab-Token`               | Paste Hub's secret into Secret token                              |
+| [Sentry]    | HMAC-SHA256 hex   | `Sentry-Hook-Signature`        | Internal integration: paste its client secret here                |
+| [Linear]    | HMAC-SHA256 hex   | `Linear-Signature`             | API settings, Webhooks: paste the signing secret here             |
+| [PagerDuty] | HMAC-SHA256 hex   | `X-PagerDuty-Signature`, `v1=` | Paste the secret returned when the subscription is created        |
+| [Gitea]     | HMAC-SHA256 hex   | `X-Gitea-Signature`            | Repository webhooks: URL and Hub's secret (also Forgejo)          |
+| [Bitbucket] | HMAC-SHA256 hex   | `X-Hub-Signature`, `sha256=`   | Repository webhooks: URL and Hub's secret                         |
+| Jira        | HMAC-SHA256 hex   | `X-Hub-Signature`, `sha256=`   | System, WebHooks: URL and Hub's secret                            |
+| [Stripe]    | Stripe            |                                | Add the URL as an endpoint, paste its `whsec_` secret here        |
+| [Standard]  | Standard Webhooks |                                | Paste the sender's `whsec_` secret here                           |
+
+[GitHub]: https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries
+[GitLab]: https://docs.gitlab.com/user/project/integrations/webhooks/
+[Sentry]: https://docs.sentry.io/integrations/integration-platform/webhooks/
+[Linear]: https://linear.app/docs/api/webhooks
+[PagerDuty]: https://developer.pagerduty.com/docs/verifying-signatures
+[Gitea]: https://docs.gitea.com/usage/webhooks
+[Bitbucket]: https://support.atlassian.com/bitbucket-cloud/docs/manage-webhooks/
+[Stripe]: https://docs.stripe.com/webhooks#verify-manually
+[Standard]: https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md
+
+### Secrets
+
+A secret Hub makes is a `paseo_whsec_...` string, shown once. A secret the sender makes is pasted
+into the form. Hub encrypts it with `PASEO_HUB_SECRETS_KEY`, never shows it again and cannot accept
+one without that setting.
+
+### Duplicates
+
+Hub records each delivery permanently for the signing key, so a retry returns `200` with
+`duplicate: true` and the original run identity or filtered result. No second run is created.
+A Standard Webhooks delivery is known by its signed `webhook-id`. Every other delivery is known by
+the SHA-256 of its raw body, so identical legitimate payloads collapse and different bytes count as
+a new delivery. Replacing the entire key starts a new delivery history.
+
+Stripe and Standard Webhooks bind a timestamp to the signature. The other types do not, so a
+captured request Hub never accepted can be accepted later while its secret remains eligible.
+On a GitHub SHA-256 key a supplied `Idempotency-Key` must equal `github-sha256:` followed by the
+lowercase raw-body SHA-256 hex digest. Other types ignore the header. `X-GitHub-Delivery` and
+`X-GitHub-Event` are unsigned and have no effect on routing, authorization or deduplication.
+
+Invalid or out-of-date signatures, revoked keys and disabled signing return `401 unauthorized`
+without a Bearer challenge. Unavailable signing authentication returns `503
+authentication_unavailable`. After valid authentication, a missing, disabled, changed or forbidden
+target returns `404 trigger_not_found`. The payload, size, rate and active-run limits below also
+apply.
 
 ### Send a GitHub-compatible request
 
@@ -231,7 +282,7 @@ console.log(await response.text());
 
 ### Rotate a signing secret
 
-Use the key's **Rotate signing secret** action and update GitHub. During the overlap, both
+For a secret Hub made, use the key's **Rotate signing secret** action and update the sender. During the overlap, both
 versions can authenticate. The default is one hour and the supported range is zero to 72 hours.
 Choose zero for immediate cutover after a compromise when no overlap is appropriate. Revoke the
 key if you need to invalidate both versions. In-flight requests that already passed
@@ -239,9 +290,16 @@ authentication may complete. Retire the previous version explicitly or wait unti
 before rotating again. If you lose a reveal response, reload the list to check its version, then
 rotate explicitly or revoke the key. The list and API never recover an issued secret.
 
+For a secret the sender made, rotate it on the sender and use **Replace secret**. The old secret
+stops at once, because the sender decides how the two overlap.
+
 Session-authenticated managers can create a signing key with
 `POST /api/auth/paseo/api-keys` using `organizationSlug`, `scopes: ["events:send"]`, a bound
-`actor`, and `authentication: { mode: "hmac", profile: "github_sha256", targetTriggerId }`.
+`actor`, and `authentication: { mode: "hmac", profile, targetTriggerId }`. `profile` is
+`github_sha256`, `hmac_sha256_hex`, `shared_token`, `stripe` or `standard_webhooks`. The hex and
+token types also take `header`, the hex type takes an optional `prefix`, and a sender-made secret
+is `secretSource: "provided"` with `secret`.
+`POST /api/auth/paseo/replace-api-key-provided-secret` takes `organizationSlug`, `id` and `secret`.
 Every session-authenticated key endpoint names the organization it acts on, in the body, or in the
 `organizationSlug` query parameter for `GET /api/auth/paseo/api-keys`. The caller must be a member
 of that organization with permission to manage API keys. A request without it returns
@@ -260,7 +318,8 @@ continues to work when signing is disabled.
 | Setting                                       | Value                                                                                               |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `PASEO_HUB_WEBHOOK_HMAC_ENABLED`              | `true` to enable webhook signatures. Defaults to `false`.                                           |
-| `PASEO_HUB_WEBHOOK_GITHUB_SIGNATURES_ENABLED` | `true` to enable GitHub SHA-256. Defaults to `false`.                                               |
+| `PASEO_HUB_WEBHOOK_GITHUB_SIGNATURES_ENABLED` | `true` to enable signed webhook keys of every type. Defaults to `false`.                            |
+| `PASEO_HUB_SECRETS_KEY`                       | At least 32 characters. Needed only to keep secrets that senders make.                              |
 | `PASEO_HUB_WEBHOOK_HMAC_ORGANIZATION_IDS`     | JSON array of eligible organization IDs. Defaults to an empty array.                                |
 | `PASEO_HUB_WEBHOOK_HMAC_KEYRING`              | Secret JSON object mapping up to two versioned key IDs to canonical base64 of 32 random bytes each. |
 | `PASEO_HUB_WEBHOOK_HMAC_ACTIVE_KEY_ID`        | Key ID used for new signing secret versions. Required when HMAC is enabled.                         |
@@ -344,8 +403,7 @@ Success uses `application/json`. Failures use RFC 9457 `application/problem+json
 
 Bearer delivery idempotency is scoped by organization, project and trigger name, with no expiry.
 Reuse an Idempotency-Key for the same event. Omitting that header on the Bearer route generates
-a random delivery identity. GitHub SHA-256 always deduplicates by signed body, even when the
-header is omitted.
+a random delivery identity. Signed deliveries follow the rules under [Duplicates](#duplicates).
 
 A duplicate still passes authentication, permissions, media type, UTF-8, envelope size, message,
 depth and object key limits, and rate limiting. Once a valid duplicate envelope is recognized,
@@ -371,25 +429,25 @@ key is how to discover whether the original event was accepted.
 
 ## Errors and troubleshooting
 
-| HTTP status | Code                         | What to check                                                                                                     |
-| ----------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `400`       | `invalid_json`               | Send valid, nonempty JSON when using application/json.                                                            |
-| `400`       | `invalid_request`            | Check Idempotency-Key characters and length, UTF-8 encoding, and nonempty text.                                   |
-| `401`       | `unauthorized`               | Check the API key or the GitHub signature and signing key. Invalid Bearer credentials receive a Bearer challenge. |
-| `403`       | `insufficient_scope`         | Create a key with events:send.                                                                                    |
-| `403`       | `key_actor_required`         | Use an API key with a bound actor, not a CLI credential or a legacy unbound key.                                  |
-| `404`       | `trigger_not_found`          | Check the organization, trigger name, enabled state, manual.run event, key restrictions and from_users audience.  |
-| `405`       | `method_not_allowed`         | Use POST. The response includes Allow: POST.                                                                      |
-| `409`       | `dispatch_conflict`          | Retry the same Bearer delivery key or the same signed body after a concurrent dispatch race.                      |
-| `413`       | `payload_too_large`          | Reduce the raw body or message to the limits below.                                                               |
-| `415`       | `unsupported_media_type`     | Use UTF-8 JSON or plain text for Bearer. Use identity-encoded UTF-8 JSON for GitHub SHA-256.                      |
-| `422`       | `invalid_input`              | Fix message type, declared input types, required fields or choices. The issues identify fields.                   |
-| `422`       | `invalid_body`               | Send a JSON object with finite numbers and stay within depth and object key limits.                               |
-| `429`       | `rate_limited`               | The sender's per-key bucket is empty. Honor Retry-After, rounded up to whole seconds.                             |
-| `429`       | `trigger_busy`               | Too many running runs for this trigger. Retry-After is 30 seconds.                                                |
-| `503`       | `infrastructure_unavailable` | Storage is unavailable. Retry with backoff.                                                                       |
-| `503`       | `authentication_unavailable` | The credential store is unavailable. Retry with backoff.                                                          |
-| `500`       | `internal_error`             | Use requestId to investigate the unexpected server failure; do not automatically retry.                           |
+| HTTP status | Code                         | What to check                                                                                                                  |
+| ----------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `400`       | `invalid_json`               | Send valid, nonempty JSON when using application/json.                                                                         |
+| `400`       | `invalid_request`            | Check Idempotency-Key characters and length, UTF-8 encoding, and nonempty text.                                                |
+| `401`       | `unauthorized`               | Check the API key, or the signature, its timestamp and the signing key. Invalid Bearer credentials receive a Bearer challenge. |
+| `403`       | `insufficient_scope`         | Create a key with events:send.                                                                                                 |
+| `403`       | `key_actor_required`         | Use an API key with a bound actor, not a CLI credential or a legacy unbound key.                                               |
+| `404`       | `trigger_not_found`          | Check the organization, trigger name, enabled state, manual.run event, key restrictions and from_users audience.               |
+| `405`       | `method_not_allowed`         | Use POST. The response includes Allow: POST.                                                                                   |
+| `409`       | `dispatch_conflict`          | Retry the same Bearer delivery key or the same signed body after a concurrent dispatch race.                                   |
+| `413`       | `payload_too_large`          | Reduce the raw body or message to the limits below.                                                                            |
+| `415`       | `unsupported_media_type`     | Use UTF-8 JSON or plain text for Bearer. Use identity-encoded UTF-8 JSON when signing.                                         |
+| `422`       | `invalid_input`              | Fix message type, declared input types, required fields or choices. The issues identify fields.                                |
+| `422`       | `invalid_body`               | Send a JSON object with finite numbers and stay within depth and object key limits.                                            |
+| `429`       | `rate_limited`               | The sender's per-key bucket is empty. Honor Retry-After, rounded up to whole seconds.                                          |
+| `429`       | `trigger_busy`               | Too many running runs for this trigger. Retry-After is 30 seconds.                                                             |
+| `503`       | `infrastructure_unavailable` | Storage is unavailable. Retry with backoff.                                                                                    |
+| `503`       | `authentication_unavailable` | The credential store is unavailable. Retry with backoff.                                                                       |
+| `500`       | `internal_error`             | Use requestId to investigate the unexpected server failure; do not automatically retry.                                        |
 
 ## Limits and operation
 

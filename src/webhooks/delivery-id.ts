@@ -17,12 +17,12 @@ export function bearerWebhookDeliveryId(
 export function signedWebhookDeliveryId(
   organizationId: string,
   credentialId: string,
-  bodyDigest: string,
+  digest: string,
 ): string {
   return (
     "public-signature-" +
     createHash("sha256")
-      .update(JSON.stringify([organizationId, credentialId, bodyDigest]))
+      .update(JSON.stringify([organizationId, credentialId, digest]))
       .digest("hex")
   );
 }

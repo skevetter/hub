@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, it } from "vitest";
 import { postgresDatabaseRuntime } from "../db/runtime/index.js";
 import { ageReceiptAndSettleRuns, drainReceiptSweep } from "../db/test-utils/receipt-expiry.js";
 import { NOW, OLD } from "../db/test-utils/receipt-proof-fixture.js";
-import { githubSignerUrl } from "../webhooks/contract.js";
+import { signerUrl } from "../webhooks/contract.js";
 import { ReceivedWebhookSchema } from "./contracts.js";
 import { testSigningSettings, webhookFixture } from "./test-utils/webhook-fixture.js";
 
@@ -85,7 +85,7 @@ describe("public webhook replay after production receipt expiry", () => {
     const body = '{"message":"signed private original","status":"failed"}';
     const send = (secret: string, deliveryId: string) =>
       hub.application.publicApi.handle(
-        new Request(githubSignerUrl("http://hub.test", target.name, signer.summary.id), {
+        new Request(signerUrl("http://hub.test", target.name, signer.summary.id), {
           method: "POST",
           body,
           headers: {

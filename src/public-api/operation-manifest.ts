@@ -11,6 +11,7 @@ import type {
   ListProjectsResult,
   ListTriggersResult,
   DecideStepResult,
+  ResumeTriggerResult,
   PublicOperations,
   ValidateConfigurationResult,
   ValidateTriggerResult,
@@ -20,7 +21,7 @@ import {
   DispatchedManualRunSchema,
   ReceivedWebhookSchema,
   ReceiveWebhookInputSchema,
-  ReceiveGitHubWebhookInputSchema,
+  ReceiveSignedWebhookInputSchema,
   EnrollmentTokenSchema,
   InstallConfigurationRequestSchema,
   InstalledConfigurationSchema,
@@ -38,6 +39,8 @@ import {
   RunStepPathSchema,
   DecideStepRequestSchema,
   DecidedStepSchema,
+  ResumedTriggerSchema,
+  TriggerNamePathSchema,
   StoppedRunSchema,
   ListRunsQuerySchema,
   RunListSchema,
@@ -50,6 +53,7 @@ export type PublicOperationId =
   | "listTriggers"
   | "validateTrigger"
   | "installTrigger"
+  | "resumeTrigger"
   | "listProjects"
   | "listConfigurationResources"
   | "listSetupResources"
@@ -62,7 +66,7 @@ export type PublicOperationId =
   | "listRuns"
   | "getRun"
   | "receiveWebhook"
-  | "receiveGitHubWebhook"
+  | "receiveSignedWebhook"
   | "issueEnrollmentToken";
 
 export interface PublicOperationDefinition {
@@ -70,7 +74,7 @@ export interface PublicOperationDefinition {
   method: "get" | "post";
   path: string;
   scope: OperationScope;
-  pathSchema?: typeof RunStopPathSchema | typeof RunStepPathSchema;
+  pathSchema?: typeof RunStopPathSchema | typeof RunStepPathSchema | typeof TriggerNamePathSchema;
   querySchema?: typeof ListRunsQuerySchema;
   requestSchema?:
     | typeof InstallConfigurationRequestSchema
@@ -92,10 +96,11 @@ export interface PublicOperationDefinition {
     | typeof ReceivedWebhookSchema
     | typeof StoppedRunSchema
     | typeof RerunRunSchema
+    | typeof ResumedTriggerSchema
     | typeof RunListSchema
     | typeof RunDetailSchema;
   successStatus: 200 | 201 | 202;
-  webhook?: "bearer" | "github_sha256";
+  webhook?: "bearer" | "signature";
   resultMapping:
     | "trigger-validation"
     | "triggers"
@@ -108,6 +113,7 @@ export interface PublicOperationDefinition {
     | "manual-run"
     | "run-stop"
     | "step-decision"
+    | "trigger-resume"
     | "run-rerun"
     | "run-list"
     | "run-detail"
@@ -135,6 +141,7 @@ export interface PublicOperationDefinition {
     | IssueEnrollmentTokenResult
     | StopRunResult
     | DecideStepResult
+    | ResumeTriggerResult
     | ListRunsResult
     | RerunResult
     | ReadRunResult
@@ -208,6 +215,31 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
     },
     invoke: (operations, authorization, input) =>
       operations.installTrigger(authorization, TriggerYamlRequestSchema.parse(input)),
+  },
+  {
+    id: "resumeTrigger",
+    method: "post",
+    path: "/api/v1/triggers/{name}/resume",
+    pathSchema: TriggerNamePathSchema,
+    scope: "configuration:install",
+    successSchema: ResumedTriggerSchema,
+    successStatus: 200,
+    resultMapping: "trigger-resume",
+    summary: "Resume a paused trigger",
+    description:
+      "Ends the pause `limits.consecutive_failures` put on a trigger. `resumed` is false when it was not paused.",
+    tag: "Triggers",
+    responses: {
+      200: "The trigger is not paused.",
+      401: "The bearer credential is missing, malformed, or revoked.",
+      403: "The bearer credential lacks configuration:install.",
+      404: "The organization has no trigger of that name.",
+      500: "The operation failed unexpectedly.",
+      503: "Hub authentication or storage is unavailable.",
+    },
+    invoke: (operations, authorization, input) =>
+      operations.resumeTrigger?.(authorization, TriggerNamePathSchema.parse(input).name) ??
+      Promise.resolve({ status: "infrastructure_unavailable" }),
   },
   {
     id: "listProjects",
@@ -389,23 +421,23 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
       operations.receiveWebhook(authorization, ReceiveWebhookInputSchema.parse(input)),
   },
   {
-    id: "receiveGitHubWebhook",
+    id: "receiveSignedWebhook",
     method: "post",
     path: "/api/v1/hooks/{trigger}/signers/{keyId}",
     scope: "events:send",
-    webhook: "github_sha256",
+    webhook: "signature",
     successSchema: ReceivedWebhookSchema,
     successStatus: 202,
     resultMapping: "webhook",
-    summary: "Receive a GitHub-signed webhook",
+    summary: "Receive a signed webhook",
     description:
-      "Requires an enabled GitHub SHA-256 signing key bound to one manual.run trigger. Sign the exact identity-encoded UTF-8 JSON body with HMAC-SHA256 using the full signing secret. Send X-Hub-Signature-256 as sha256= followed by 64 lowercase hex digits. The key id is public. GitHub delivery and event headers are unsigned and ignored for routing and deduplication. Exact bodies deduplicate permanently per key, including across secret rotation. An unseen captured body can be accepted later because the signature has no timestamp.",
+      "Requires an enabled signing key bound to one manual.run trigger. The key's profile decides how the identity-encoded UTF-8 JSON body is authenticated: GitHub SHA-256, a hex HMAC-SHA256 in a chosen header, a shared token in a chosen header, Stripe or Standard Webhooks. Stripe and Standard Webhooks timestamps must be within 5 minutes of Hub's clock. The key id is public. A Standard Webhooks delivery deduplicates permanently on its webhook-id; every other delivery deduplicates on its exact body.",
     tag: "Webhooks",
     responses: {
       200: "A duplicate delivery with the original run identity or original filtered result.",
       202: "A new delivery was dispatched or filtered.",
-      400: "invalid_json or invalid_request: malformed JSON, invalid UTF-8, or an idempotency key that differs from the body digest.",
-      401: "unauthorized: the GitHub signature is missing or invalid, the signing key is unavailable, or the feature is disabled.",
+      400: "invalid_json or invalid_request: malformed JSON, invalid UTF-8, or on a GitHub SHA-256 key an idempotency key that differs from the body digest.",
+      401: "unauthorized: the signature is missing, invalid or out of date, the signing key is unavailable, or the feature is disabled.",
       404: "trigger_not_found: no allowed, enabled manual trigger matches the immutable binding.",
       405: "method_not_allowed: use POST.",
       409: "dispatch_conflict: retry with the exact same body and valid signature.",
@@ -417,7 +449,7 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
       503: "authentication_unavailable or infrastructure_unavailable.",
     },
     invoke: (operations, authorization, input) =>
-      operations.receiveWebhook(authorization, ReceiveGitHubWebhookInputSchema.parse(input)),
+      operations.receiveWebhook(authorization, ReceiveSignedWebhookInputSchema.parse(input)),
   },
   {
     id: "stopRun",

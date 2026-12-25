@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dollars } from "../config/limits.js";
 import type { JsonPrimitive } from "../config/schema.js";
 
 export type InvocationInputType = "string" | "number" | "boolean";
@@ -34,7 +35,16 @@ export type InvocationRejection =
     }
   | { code: "invalid_default_choice"; inputName: string }
   /** Not about an input: the loop guard stopped a CI failure trigger from starting again. */
-  | { code: "consecutive_failures"; limit: number };
+  | { code: "consecutive_failures"; limit: number }
+  /** A trigger's own `limits` kept the run from starting. */
+  | LimitRejection;
+
+export interface LimitRejection {
+  code: "daily_cost_limit" | "daily_run_limit" | "trigger_paused";
+  /** The trigger as its author named it. */
+  trigger: string;
+  limit: number;
+}
 
 const JsonPrimitiveSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
@@ -75,6 +85,13 @@ export const InvocationRejectionSchema = z.discriminatedUnion("code", [
       limit: z.number().int(),
     })
     .strict(),
+  z
+    .object({
+      code: z.enum(["daily_cost_limit", "daily_run_limit", "trigger_paused"]),
+      trigger: z.string(),
+      limit: z.number(),
+    })
+    .strict(),
 ]);
 
 export function parseInvocationRejection(value: unknown): InvocationRejection {
@@ -88,10 +105,11 @@ export function parseInvocationInputs(value: unknown): InvocationInputs {
 
 /** Where a public API reports a rejection: the input it is about, when it is about one. */
 export function inputPath(rejection: InvocationRejection): string[] {
-  return rejection.code === "consecutive_failures" ? ["input"] : ["input", rejection.inputName];
+  return "inputName" in rejection ? ["input", rejection.inputName] : ["input"];
 }
 
 export function formatInvocationRejection(rejection: InvocationRejection): string {
+  if ("trigger" in rejection) return formatLimitRejection(rejection);
   switch (rejection.code) {
     case "invalid_choice":
       return `input ${rejection.inputName} must be one of the declared choices`;
@@ -110,6 +128,15 @@ export function formatInvocationRejection(rejection: InvocationRejection): strin
     default:
       throw new Error("unknown invocation rejection");
   }
+}
+
+function formatLimitRejection({ code, trigger, limit }: LimitRejection): string {
+  if (code === "trigger_paused") {
+    return `Not started: ${trigger} is paused after ${String(limit)} runs in a row did not finish`;
+  }
+  const runs = `${String(limit)} ${limit === 1 ? "run" : "runs"}`;
+  const reached = code === "daily_cost_limit" ? dollars(limit) : runs;
+  return `Not started: ${trigger} reached its limit of ${reached} in 24 hours`;
 }
 
 export type InvocationParseResult =

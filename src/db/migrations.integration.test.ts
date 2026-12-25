@@ -22,7 +22,7 @@ import { InstanceSetup } from "../instance-setup/index.js";
 import { UNLIMITED_PROVISIONING } from "../organizations/provisioning.js";
 import type { InstanceAuthPolicy } from "../auth/instance-policy.js";
 import { OrganizationApiKeys } from "../auth/api-keys.js";
-import { readWebhookSigningSettings } from "../auth/webhook-signatures.js";
+import { readSignatureClaim, readWebhookSigningSettings } from "../auth/webhook-signatures.js";
 import { API_KEY_SCOPES, type ApiKeyScope } from "../auth/api-key-contract.js";
 import type { OperationAuthenticator } from "../auth/operation-auth.js";
 import { EntitlementsService } from "../entitlements/service.js";
@@ -51,6 +51,8 @@ const ALERTS_MIGRATION = "0078_alerts";
 const STORED_KEYS_MIGRATION = "0079_stored_keys";
 const AGENT_USAGE_MIGRATION = "0080_agent_usage";
 const CONCURRENCY_MIGRATION = "0081_rare_stranger";
+const SIGNED_WEBHOOKS_MIGRATION = "0082_signed_webhooks";
+const TRIGGER_LIMITS_MIGRATION = "0083_ambitious_pride";
 async function journalEntry(index: number, tag: string) {
   const entry = (await readMigrationJournal()).entries[index];
   assert.ok(entry);
@@ -156,6 +158,8 @@ describe("database migration application", () => {
           [79, STORED_KEYS_MIGRATION],
           [80, AGENT_USAGE_MIGRATION],
           [81, CONCURRENCY_MIGRATION],
+          [82, SIGNED_WEBHOOKS_MIGRATION],
+          [83, TRIGGER_LIMITS_MIGRATION],
         ],
       );
       const baseline = (await journal()).rows;
@@ -220,6 +224,8 @@ describe("database migration application", () => {
         { hash: await migrationHash(STORED_KEYS_MIGRATION) },
         { hash: await migrationHash(AGENT_USAGE_MIGRATION) },
         { hash: await migrationHash(CONCURRENCY_MIGRATION) },
+        { hash: await migrationHash(SIGNED_WEBHOOKS_MIGRATION) },
+        { hash: await migrationHash(TRIGGER_LIMITS_MIGRATION) },
       ]);
       const [definition] = (await index(triggerIndex)).rows;
       assert.ok(definition);
@@ -324,6 +330,8 @@ describe("database migration application", () => {
       const storedKeys = await journalEntry(79, STORED_KEYS_MIGRATION);
       const agentUsage = await journalEntry(80, AGENT_USAGE_MIGRATION);
       const concurrency = await journalEntry(81, CONCURRENCY_MIGRATION);
+      const signedWebhooks = await journalEntry(82, SIGNED_WEBHOOKS_MIGRATION);
+      const triggerLimits = await journalEntry(83, TRIGGER_LIMITS_MIGRATION);
       const upgraded = [
         ...baseline,
         {
@@ -381,6 +389,14 @@ describe("database migration application", () => {
         {
           hash: await migrationHash(CONCURRENCY_MIGRATION),
           created_at: String(concurrency.when),
+        },
+        {
+          hash: await migrationHash(SIGNED_WEBHOOKS_MIGRATION),
+          created_at: String(signedWebhooks.when),
+        },
+        {
+          hash: await migrationHash(TRIGGER_LIMITS_MIGRATION),
+          created_at: String(triggerLimits.when),
         },
       ];
       await runtime.migrate();
@@ -639,7 +655,7 @@ describe("database migration application", () => {
         url,
         "select hash from drizzle.__drizzle_migrations order by id",
       );
-      assert.equal(migrated.rowCount, baseline.rows.length + 23);
+      assert.equal(migrated.rowCount, baseline.rows.length + 25);
       assert.deepEqual(migrated.rows, [
         ...baseline.rows,
         { hash: createHash("sha256").update(receiptMigration).digest("hex") },
@@ -665,6 +681,8 @@ describe("database migration application", () => {
         { hash: await migrationHash(STORED_KEYS_MIGRATION) },
         { hash: await migrationHash(AGENT_USAGE_MIGRATION) },
         { hash: await migrationHash(CONCURRENCY_MIGRATION) },
+        { hash: await migrationHash(SIGNED_WEBHOOKS_MIGRATION) },
+        { hash: await migrationHash(TRIGGER_LIMITS_MIGRATION) },
       ]);
       assert.deepEqual(
         (await poolQuery(url, "select home_checklist_completed_at from organization")).rows,
@@ -856,6 +874,8 @@ describe("database migration application", () => {
       { hash: await migrationHash(STORED_KEYS_MIGRATION) },
       { hash: await migrationHash(AGENT_USAGE_MIGRATION) },
       { hash: await migrationHash(CONCURRENCY_MIGRATION) },
+      { hash: await migrationHash(SIGNED_WEBHOOKS_MIGRATION) },
+      { hash: await migrationHash(TRIGGER_LIMITS_MIGRATION) },
     ]);
     assert.deepEqual(
       (
@@ -971,7 +991,11 @@ describe("database migration application", () => {
         );
       await runtime.query(parent, [id, ["events:send"], ["test"], "hmac", "github_sha256", target]);
       const created = await runtime.transaction((client) =>
-        keys.signing.createCurrent(client, "signing-a", id, target),
+        keys.signing.create(client, "signing-a", id, {
+          mode: "hmac",
+          profile: "github_sha256",
+          targetTriggerId: target,
+        }),
       );
       const storeVersion = `insert into organization_webhook_secrets
         (organization_id,api_key_id,slot,version_id,master_key_id,salt,accept_until) values ($1,$2,$3,$4,'local',$5,$6)`;
@@ -1002,6 +1026,7 @@ describe("database migration application", () => {
       ]);
       assert.equal(databaseDump.exitCode, 0);
       assert.ok(databaseDump.output.includes(id));
+      assert.ok(created.signingSecret !== undefined);
       assert.ok(!databaseDump.output.includes(created.signingSecret));
       assert.ok(!databaseDump.output.includes(settings.keyring.get("local")!.toString("base64")));
 
@@ -2869,6 +2894,17 @@ interface SigningRestoreOptions {
   settings: ReturnType<typeof readWebhookSigningSettings>;
 }
 
+function githubClaim(secret: string, body: Uint8Array) {
+  const signature = createHmac("sha256", secret).update(body).digest("hex");
+  const claim = readSignatureClaim(
+    { profile: "github_sha256", header: null, prefix: null },
+    new Headers({ "x-hub-signature-256": `sha256=${signature}` }),
+    new Date(),
+  );
+  assert.ok(claim);
+  return claim;
+}
+
 async function assertSigningRestore(options: SigningRestoreOptions): Promise<void> {
   const { postgres, originalUrl, keys, signerId, secret, settings } = options;
   const restoredName = "restored_signing_" + randomUUID().replaceAll("-", "");
@@ -2891,7 +2927,7 @@ async function assertSigningRestore(options: SigningRestoreOptions): Promise<voi
   try {
     await runtime.migrate();
     const body = Buffer.from('{"message":"restore check"}');
-    const signature = createHmac("sha256", secret).update(body).digest();
+    const signature = githubClaim(secret, body);
     const rehydrated = new OrganizationApiKeys(runtime, locks, settings);
     await rehydrated.signing.checkReadiness();
     assert.deepEqual(

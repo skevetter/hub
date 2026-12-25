@@ -18,6 +18,7 @@ import {
   apiKeySummarySchema,
   apiKeyCreateSchema,
   rotateSigningSecretSchema,
+  replaceProvidedSecretSchema,
   retireSigningSecretSchema,
   webhookSigningSummarySchema,
   revokeTriggerWebhookKeyPath,
@@ -343,6 +344,7 @@ export const listApiKeys = createServerFn({ method: "GET" })
       Result<{
         keys: z.infer<typeof apiKeySummarySchema>[];
         signingAvailability: "enabled" | "disabled" | "unavailable";
+        providedSecretsAvailable: boolean;
         cliCredentials: z.infer<typeof cliCredentialSummarySchema>[];
       }>
     > => {
@@ -365,6 +367,7 @@ export const listApiKeys = createServerFn({ method: "GET" })
             .object({
               keys: z.array(apiKeySummarySchema),
               signingAvailability: z.enum(["enabled", "disabled", "unavailable"]),
+              providedSecretsAvailable: z.boolean(),
               cliCredentials: z.array(cliCredentialSummarySchema),
             })
             .parse(await response.json()),
@@ -521,6 +524,22 @@ export const retireApiKeySigningSecret = createServerFn({ method: "POST" })
     return respondOk({});
   });
 
+export const replaceApiKeyProvidedSecret = createServerFn({ method: "POST" })
+  .validator(routeOrganizationInput(replaceProvidedSecretSchema))
+  .handler(async ({ data }): Promise<Result<Record<string, never>>> => {
+    const response = await sendAccountCommand(
+      "/api/auth/paseo/replace-api-key-provided-secret",
+      routeBody(data),
+    );
+    if (response instanceof AccountRequestError) {
+      return respondError({
+        message: "Hub did not confirm the replacement. Paste the new secret again.",
+      });
+    }
+    if (!response.ok) return signingResponseFailure(response);
+    return respondOk({});
+  });
+
 function routeBody<TInput extends object>(data: { organizationSlug: string; input: TInput }) {
   return { organizationSlug: data.organizationSlug, ...data.input };
 }
@@ -544,6 +563,7 @@ async function signingResponseFailure(response: Response) {
     api_key_unavailable: "This signing key is no longer available. Reload the key list.",
     trigger_not_found: "The selected manual trigger is unavailable. Reload the trigger list.",
     invalid_request: "Check the signing key details and try again.",
+    stored_keys_off: "Stored keys are off: set PASEO_HUB_SECRETS_KEY and restart Hub.",
   };
   const payload: unknown = await response.json().catch(() => null);
   const code = z.object({ error: z.string() }).safeParse(payload);

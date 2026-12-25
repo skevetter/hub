@@ -130,7 +130,8 @@ export type DispatchManualRunResult =
 export interface ReceiveWebhookInput {
   trigger: string;
   deliveryKey: string;
-  githubSignature?: { targetTriggerId: string; bodyDigest: string };
+  /** Set by the signer route. `digest` identifies the delivery: its body or its signed id. */
+  signature?: { targetTriggerId: string; digest: string };
   input: string;
   data?: Readonly<Record<string, unknown>>;
 }
@@ -204,6 +205,11 @@ export interface DecideStepInput {
 
 export type DecideStepResult = WaitDecisionResult | InfrastructureUnavailable;
 
+export type ResumeTriggerResult =
+  | { status: "resumed"; resumed: boolean }
+  | { status: "trigger_not_found" }
+  | InfrastructureUnavailable;
+
 export interface PublicOperations {
   listRuns?(authorization: PublicAuthorization, query: ListRunsQuery): Promise<ListRunsResult>;
   getRun?(authorization: PublicAuthorization, runId: string): Promise<ReadRunResult>;
@@ -228,6 +234,7 @@ export interface PublicOperations {
     authorization: PublicAuthorization,
     input: TriggerYamlInput,
   ): Promise<InstallTriggerResult>;
+  resumeTrigger?(authorization: PublicAuthorization, name: string): Promise<ResumeTriggerResult>;
   listProjects(authorization: PublicAuthorization): Promise<ListProjectsResult>;
   listConfigurationResources(
     authorization: PublicAuthorization,
@@ -303,6 +310,8 @@ export interface PublicOperationCapabilities {
   runReads?: RunReads;
   triggerForOrganization?(organizationId: string): {
     list(): Promise<readonly PublicTrigger[]>;
+    /** Undefined when no trigger has the name; false when it was not paused. */
+    resume(name: string, resumedBy: string): Promise<boolean | undefined>;
     validate(yaml: string): Promise<{ name: string }>;
     install(input: {
       yaml: string;

@@ -1,6 +1,8 @@
+import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { WebhookSecretStore } from "./webhook-secret-store.js";
+import { readSignatureClaim } from "./webhook-signatures.js";
 import type { DatabaseRuntime, QueryRow, TransactionHandle } from "../db/runtime/index.js";
 import type { Locks } from "../db/runtime/locks/index.js";
 
@@ -59,12 +61,19 @@ function store(rows: QueryRow[] = []) {
 describe("webhook signing store derivation", () => {
   it("writes the current version with the organization and key in their original positions", async () => {
     const { instance, query, transaction } = store();
-    const result = await instance.createCurrent(transaction, "org", "key", "trigger");
-    expect(result.signingSecret.startsWith("paseo_whsec_")).toBe(true);
+    const result = await instance.create(transaction, "org", "key", {
+      mode: "hmac",
+      profile: "github_sha256",
+      targetTriggerId: "trigger",
+    });
+    expect(result.signingSecret?.startsWith("paseo_whsec_")).toBe(true);
     expect(result.authentication).toEqual({
       mode: "hmac",
       profile: "github_sha256",
       targetTriggerId: "trigger",
+      header: null,
+      prefix: null,
+      secretSource: "generated",
       currentVersionId: result.authentication.currentVersionId,
       previousVersionId: null,
       previousAcceptUntil: null,
@@ -87,8 +96,14 @@ describe("webhook signing store derivation", () => {
   it("matches the legacy derived proof and denies a malformed proof", async () => {
     const { instance } = store([key]);
     const secret = "paseo_whsec_pIDTVUUhAkezxGDiOD-3yuvg73uwNTfDk3y0O1LMe80";
-    const proof = createHmac("sha256", secret).update(body).digest();
-    expect(await instance.verify("key", proof, body)).toEqual({
+    const signature = createHmac("sha256", secret).update(body).digest("hex");
+    const claim = readSignatureClaim(
+      { profile: "github_sha256", header: null, prefix: null },
+      new Headers({ "x-hub-signature-256": `sha256=${signature}` }),
+      new Date(),
+    );
+    assert(claim !== undefined);
+    expect(await instance.verify("key", claim, body)).toEqual({
       status: "authorized",
       signer: {
         kind: "apiKey",
@@ -101,7 +116,7 @@ describe("webhook signing store derivation", () => {
       },
       matchedSlot: "current",
     });
-    expect(await instance.verify("key", proof.subarray(1), body)).toEqual({
+    expect(await instance.verify("key", claim, Buffer.from("another body"))).toEqual({
       status: "unauthorized",
     });
   });
