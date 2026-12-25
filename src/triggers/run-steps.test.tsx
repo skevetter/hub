@@ -149,6 +149,15 @@ describe("activity run detail", () => {
     assert.doesNotMatch(markup, /x{65537}/u);
   });
 
+  it("links an agent step to its agent in Paseo once the daemon has named one", () => {
+    const linked = render({
+      ...detail,
+      steps: [{ ...step, isAgent: true, openPath: "/open/executions/abc" }],
+    });
+    assert.match(linked, /href="\/open\/executions\/abc"[^>]*>Open in Paseo</u);
+    assert.doesNotMatch(render({ ...detail, steps: [step] }), /Open in Paseo/u);
+  });
+
   it("shows an empty agent output explicitly", () => {
     const markup = render({
       ...detail,
