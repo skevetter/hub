@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "vitest";
@@ -235,6 +235,8 @@ describe.each([
       mode: 0o755,
     });
 
+    writeFileSync(path.join(checkout, ".git/paseo-hub-checkout"), "");
+
     const result = runScript(id, "install", { checkout, remote });
 
     assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -242,5 +244,19 @@ describe.each([
     assert.equal(existsSync(path.join(checkout, "agent.txt")), false);
     assert.equal(existsSync(path.join(checkout, "ignored.txt")), false);
     assert.equal(existsSync(marker), false);
+  });
+
+  it("touches nothing in a checkout nobody marked as the trigger's own", () => {
+    const { checkout, remote } = scene(id);
+    writeFileSync(path.join(checkout, ".env"), "SECRET=1");
+    writeFileSync(path.join(checkout, "app.txt"), "uncommitted");
+
+    const result = runScript(id, "install", { checkout, remote });
+
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /not marked[\s\S]*paseo-hub-checkout/u);
+    assert.equal(readFileSync(path.join(checkout, ".env"), "utf8"), "SECRET=1");
+    assert.equal(readFileSync(path.join(checkout, "app.txt"), "utf8"), "uncommitted");
+    assert.equal(git(checkout, "branch", "--show-current"), "main");
   });
 });
