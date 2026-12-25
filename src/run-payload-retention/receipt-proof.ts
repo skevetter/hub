@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { CompiledHubConfig } from "../config/compiler.js";
 import { parseManualReceiptReplayBinding } from "../db/receipt-replay.js";
+import { rerunOf } from "../reruns/delivery.js";
 import type { ManualReceiptReplayBinding, ProviderEventReceiptRecord } from "../db/types.js";
 import { classifyGitHubEvent } from "../triggers/github/classification.js";
 import { matchesNotification } from "../triggers/github-notifications/match.js";
@@ -154,7 +155,9 @@ function provePinnedReceipt(
     return { disposition: "fan_out_unresolved" };
   if (STOPS_BEFORE_ROUTING.has(receipt.droppedReason)) return { disposition: "drop_unproven" };
   try {
-    return proveRouted(receipt, branches, routes, revisionById);
+    return rerunOf(receipt.deliveryId) === undefined
+      ? proveRouted(receipt, branches, routes, revisionById)
+      : proveRerun(receipt, branches, routes);
   } catch {
     return { disposition: "fan_out_unresolved" };
   }
@@ -246,6 +249,29 @@ function proveRouted(
     return { disposition: receipt.droppedReason === null ? "pending_admission" : "drop_unproven" };
   }
   return { disposition: "eligible", binding };
+}
+
+/** A re-run evaluated no filters: its receipt was made for one run of one trigger. */
+function proveRerun(
+  receipt: ReceiptProofEvidence,
+  branches: readonly ReceiptProofBranch[],
+  routes: readonly PinnedRoute[],
+): ReceiptProof {
+  const [branch] = branches;
+  const [route] = routes;
+  if (branch === undefined) return { disposition: "pending_admission" };
+  if (branches.length !== 1 || routes.length !== 1 || branch.projectId !== route?.projectId)
+    return { disposition: "fan_out_unresolved" };
+  if (receipt.provider !== "manual") return { disposition: "eligible", binding: null };
+  return {
+    disposition: "eligible",
+    binding: {
+      projectId: branch.projectId,
+      configurationRevisionId: branch.configurationRevisionId,
+      triggerName: branch.configuredTriggerName,
+      triggerId: null,
+    },
+  };
 }
 
 function readRoutedEvidence(

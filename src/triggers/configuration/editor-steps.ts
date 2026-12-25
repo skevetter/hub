@@ -58,6 +58,8 @@ export type TriggerStepField =
   | "maxRuntime"
   | "idleTimeout"
   | "completeOnTurnEnd"
+  | "background"
+  | "autoArchive"
   | "githubConnection"
   | "githubRepositories"
   | "githubPermissions"
@@ -85,6 +87,10 @@ export interface TriggerStepFormValue {
   idleTimeout: string;
   /** Count a finished agent turn as done when the agent never calls finish_execution. */
   completeOnTurnEnd: boolean;
+  /** The agent is created hidden from Paseo's sidebar and notifications. */
+  background: boolean;
+  /** Paseo archives the agent once the run finishes. */
+  autoArchive: boolean;
   githubConnection: string;
   githubRepositories: string;
   githubPermissions: string;
@@ -115,6 +121,8 @@ export function newStepFormValue(
     maxRuntime: DEFAULT_AGENT_MAX_RUNTIME,
     idleTimeout: "10m",
     completeOnTurnEnd: false,
+    background: false,
+    autoArchive: true,
     githubConnection: "",
     githubRepositories: "",
     githubPermissions: "",
@@ -193,6 +201,8 @@ function projectAgentStep(
     maxRuntime: step.max_runtime,
     idleTimeout: step.idle_timeout,
     completeOnTurnEnd: step.complete_on_turn_end === true,
+    background: step.background,
+    autoArchive: step.auto_archive,
     ...projectGithub(step.github),
     tools: projectTools(step.tools),
     prompt: step.prompt,
@@ -597,10 +607,19 @@ export function stepDocument(
     max_runtime: step.maxRuntime.trim(),
     idle_timeout: step.idleTimeout.trim(),
     ...(step.completeOnTurnEnd ? { complete_on_turn_end: true } : {}),
+    ...visibilityDocument(step),
     ...(github === undefined ? {} : { github }),
     ...(tools === undefined ? {} : { tools }),
     prompt: step.prompt,
     ...(outputSchema === undefined ? {} : { output: { schema: outputSchema } }),
+  };
+}
+
+/** Only a setting that differs from its default is written. */
+function visibilityDocument({ background, autoArchive }: TriggerStepFormValue) {
+  return {
+    ...(background ? { background: true } : {}),
+    ...(autoArchive ? {} : { auto_archive: false }),
   };
 }
 
@@ -879,11 +898,27 @@ function patchAgentStep(
   if (changed("completeOnTurnEnd")) {
     setOptional(document, [...base, "complete_on_turn_end"], next.completeOnTurnEnd || undefined);
   }
+  patchVisibility(document, base, before, next);
   if (changed("githubConnection", "githubRepositories", "githubPermissions", "githubDuration")) {
     patchGitHubAuthority(document, base, next);
   }
   patchTools(document, base, before.tools, next.tools);
   if (changed("prompt")) setIfChanged(document, [...base, "prompt"], next.prompt);
+}
+
+/** Written only when the reader changed them, so a document that relies on the defaults still does. */
+function patchVisibility(
+  document: Document,
+  base: YamlPath,
+  before: TriggerStepFormValue,
+  next: TriggerStepFormValue,
+): void {
+  if (before.background !== next.background) {
+    setIfChanged(document, [...base, "background"], next.background);
+  }
+  if (before.autoArchive !== next.autoArchive) {
+    setIfChanged(document, [...base, "auto_archive"], next.autoArchive);
+  }
 }
 
 function patchAgentSettings(
@@ -955,6 +990,8 @@ const STEP_FIELD_PATHS: [TriggerStepField, ...string[]][] = [
   ["maxRuntime", "max_runtime"],
   ["idleTimeout", "idle_timeout"],
   ["completeOnTurnEnd", "complete_on_turn_end"],
+  ["background", "background"],
+  ["autoArchive", "auto_archive"],
   ["githubConnection", "github", "connection"],
   ["githubRepositories", "github", "repositories"],
   ["githubPermissions", "github", "permissions"],

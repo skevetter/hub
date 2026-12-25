@@ -108,9 +108,43 @@ function releaseWhenDone(instance: Instance): void {
   }
 }
 
+// Read when the worker first loads this module, before any test has installed fake timers.
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+
+/**
+ * Postgres arms timers of its own, such as a 10 second one that reports table statistics, and
+ * whether it does depends on how long ago it last reported. Inside a fake-timer test those would
+ * be counted and advanced along with the code under test. PGlite runs Postgres synchronously, so
+ * the real timers are in place for exactly that long.
+ */
+function withRealTimers<T>(run: () => T): T {
+  const installed = {
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+  };
+  Object.assign(globalThis, {
+    // A timer that fires runs Postgres again, which may arm the next one.
+    setTimeout: (callback: () => void, ms: number) =>
+      realSetTimeout(() => withRealTimers(callback), ms),
+    clearTimeout: realClearTimeout,
+  });
+  try {
+    return run();
+  } finally {
+    Object.assign(globalThis, installed);
+  }
+}
+
+function keepPostgresTimersReal(client: PGlite): void {
+  const execute = client.execProtocolRawSync.bind(client);
+  client.execProtocolRawSync = (message) => withRealTimers(() => execute(message));
+}
+
 async function openInstance(): Promise<Instance> {
   pool.snapshot ??= migratedSnapshot();
   const client = new PGlite({ loadDataDir: await pool.snapshot });
+  keepPostgresTimersReal(client);
   await client.waitReady;
   return { client };
 }

@@ -95,6 +95,7 @@ export function ConfirmAction({
   confirmDisabled = false,
   keepOpenOnConfirm = false,
   quiet = false,
+  refusal,
   open,
   onOpenChange,
   ...confirmation
@@ -103,6 +104,8 @@ export function ConfirmAction({
   busy?: boolean;
   /** A lesser action beside a primary one: no outline, so the two do not weigh the same. */
   quiet?: boolean;
+  /** Why it cannot be done. Shown in place of the description, and there is nothing to confirm. */
+  refusal?: ReactNode;
   confirmDisabled?: boolean;
   keepOpenOnConfirm?: boolean;
   open?: boolean;
@@ -123,6 +126,7 @@ export function ConfirmAction({
         busy={busy}
         confirmDisabled={confirmDisabled}
         keepOpenOnConfirm={keepOpenOnConfirm}
+        refusal={refusal}
       />
     </AlertDialog>
   );
@@ -149,11 +153,13 @@ function ConfirmBody({
   busy,
   confirmDisabled = false,
   keepOpenOnConfirm = false,
+  refusal,
 }: {
   confirmation: Confirmation;
   busy: boolean;
   confirmDisabled?: boolean;
   keepOpenOnConfirm?: boolean;
+  refusal?: ReactNode;
 }) {
   const {
     title,
@@ -174,19 +180,21 @@ function ConfirmBody({
     <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>{title}</AlertDialogTitle>
-        <AlertDialogDescription>{description}</AlertDialogDescription>
+        <AlertDialogDescription>{refusal ?? description}</AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogCancel type="button" disabled={busy}>
           {cancelLabel}
         </AlertDialogCancel>
-        <AlertDialogAction
-          variant={destructive ? "destructive" : "default"}
-          disabled={busy || confirmDisabled}
-          onClick={confirm}
-        >
-          {confirmLabel}
-        </AlertDialogAction>
+        {refusal === undefined ? (
+          <AlertDialogAction
+            variant={destructive ? "destructive" : "default"}
+            disabled={busy || confirmDisabled}
+            onClick={confirm}
+          >
+            {confirmLabel}
+          </AlertDialogAction>
+        ) : null}
       </AlertDialogFooter>
     </AlertDialogContent>
   );
