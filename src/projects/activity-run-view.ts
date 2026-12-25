@@ -11,6 +11,7 @@ import type {
   TriggerRunRecord,
   WorkflowStepRunRecord,
 } from "../db/types.js";
+import { rerunOf } from "../reruns/delivery.js";
 import { formatInvocationRejection } from "../triggers/invocation.js";
 import {
   decodeEntitlementDenialFailureReason,
@@ -45,6 +46,8 @@ export interface ActivityRunDetail {
     status: TriggerRunRecord["status"];
     failureReason: string | null;
     webhookSummary?: TriggerSummary;
+    /** The run whose event this one ran again. */
+    rerunOf?: string;
   };
   steps: {
     id: string;
@@ -118,6 +121,7 @@ export function activityRunDetailView(
       ...detailRunPayload(run, receipt, expired),
       receivedAt: receipt.receivedAt.toISOString(),
       configuredTriggerName: run.configuredTriggerName,
+      ...rerunOrigin(activity.receipt.deliveryId),
       createdAt: run.createdAt.toISOString(),
       completedAt: run.completedAt?.toISOString() ?? null,
       outcome: run.outcome,
@@ -231,4 +235,9 @@ export function jsonValue(value: unknown): JsonValue {
   if (typeof value === "object" && value !== null)
     return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, jsonValue(child)]));
   return null;
+}
+
+function rerunOrigin(deliveryId: string): { rerunOf?: string } {
+  const original = rerunOf(deliveryId);
+  return original === undefined ? {} : { rerunOf: original };
 }

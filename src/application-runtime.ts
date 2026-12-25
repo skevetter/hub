@@ -1051,6 +1051,7 @@ function triggerDashboardFor(
     ? null
     : new TriggerDashboard(options.database, options.auth, hub.agentValidator, {
         stopRun: hub.stopRun,
+        ...(hub.runReruns === null ? {} : { runReruns: hub.runReruns }),
         dispatchManualRun: hub.dispatchManualRun,
         verifiedActorEmailRequired: options.verifiedActorEmailRequired === true,
         databaseQuery: options.databaseQuery,

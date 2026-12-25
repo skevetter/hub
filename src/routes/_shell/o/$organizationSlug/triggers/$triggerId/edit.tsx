@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { TriggerEditorPanel } from "../../../../../../triggers/panel.js";
+import { TriggerEditorPanel } from "../../../../../../triggers/editor/panel.js";
 import { triggerSearchSchema } from "../../../../../../triggers/trigger-query.js";
 
 export const Route = createFileRoute("/_shell/o/$organizationSlug/triggers/$triggerId/edit")({
