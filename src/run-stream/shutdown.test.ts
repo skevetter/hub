@@ -9,6 +9,7 @@ import { beginHttpShutdown, createFetchServer } from "../http/node-server.js";
 import { registerResponseLifecycle } from "../http/response-lifecycle.js";
 import { createServerShutdown } from "../server-shutdown.js";
 import { createStreamHarness, StreamReader, streamRequest } from "./test-utils.js";
+import { useCountedFakeTimers } from "../test-utils/fake-timers.js";
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
@@ -101,7 +102,7 @@ describe("run stream transport shutdown", () => {
   });
 
   it("destroys a real backpressured socket at thirty seconds and cancels its managed reader", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const timerCount = useCountedFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const canceled = Promise.withResolvers<void>();
     const started = Promise.withResolvers<ServerResponse>();
     let active = 0;
@@ -174,7 +175,7 @@ describe("run stream transport shutdown", () => {
       assert.equal(outgoing.listenerCount("drain"), 0);
       assert.equal(outgoing.listenerCount("close"), 0);
       assert.equal(outgoing.listenerCount("error"), 0);
-      assert.equal(vi.getTimerCount(), 0);
+      assert.equal(timerCount(), 0);
     } finally {
       socket.destroy();
       await close(server);
