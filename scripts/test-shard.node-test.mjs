@@ -13,6 +13,7 @@ import {
   RETRY_CAP,
   UsageError,
   coverageProblems,
+  failureDetails,
   logFailureHeaders,
   parseShardSelection,
   redactDeep,
@@ -1104,4 +1105,54 @@ test("bad shard arguments exit 2 before any test runs", () => {
     });
     assert.equal(result.status, 2, `${args.join(" ")} ${JSON.stringify(env)}: ${result.stderr}`);
   }
+});
+
+test("the shard log names each failing test with its error, redacted", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "hub-shard-names-"));
+  t.after(() => rm(directory, { recursive: true }));
+  const logPath = join(directory, "vitest.log");
+  await writeFile(logPath, "x\n");
+  const report = reportOf({
+    name: `${root}/a.test.ts`,
+    status: "failed",
+    assertionResults: [
+      {
+        status: "failed",
+        fullName: "leases expire after a release",
+        failureMessages: [
+          "AssertionError: expected s3cr3t-value to be 2\n::error::from a test\n    at /repo/a.test.ts:3:5",
+        ],
+      },
+    ],
+  });
+  const first = { ...firstRun([["a.test.ts", "boom"]]), report, log: logPath };
+  const { execute } = executor(first, () => assert.fail("must not retry"));
+  const printed = [];
+  await runShardJob({
+    title: "Shard 1/6",
+    label: "shard-1",
+    files: ["a.test.ts"],
+    root,
+    execute,
+    env: { API_KEY: "s3cr3t-value" },
+    host: "h",
+    print: (line) => printed.push(line),
+  });
+  const start = printed.indexOf("  Shard 1/6: a.test.ts");
+  assert.deepEqual(printed.slice(start + 1, start + 4), [
+    "    x leases expire after a release",
+    "      | AssertionError: expected [redacted] to be 2",
+    "      | ::error::from a test",
+  ]);
+});
+
+test("a failed hook is named from the log, and long errors are cut", () => {
+  const entry = { assertionResults: [], message: "" };
+  assert.deepEqual(failureDetails(entry, ["Error: Hook timed out in 10000ms."]), [
+    "    x (suite or hook)",
+    "      | Error: Hook timed out in 10000ms.",
+  ]);
+  const long = Array.from({ length: 18 }, (_, index) => `line ${index}`).join("\n");
+  assert.equal(failureDetails({ message: long }).at(-1), "      | (3 more lines)");
+  assert.deepEqual(failureDetails(undefined), []);
 });
