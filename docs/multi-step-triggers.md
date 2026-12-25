@@ -55,7 +55,9 @@ target:
 Each step chooses its daemon when it is about to start:
 
 1. A step that continues a conversation goes to the daemon holding it, and waits for that daemon
-   if it is offline, even when the list no longer names it.
+   if it is offline, even when the list no longer names it. When Hub is about to
+   [start a fresh agent](run-payload-retention.md) for the conversation, there is nothing to stay
+   beside, and the step is placed by the rules below.
 2. Otherwise it stays on the daemon an earlier step of the run used, so it finds that step's files.
 3. Otherwise it takes the first listed daemon that can take work now.
 4. With none available it waits for any of them, checking every 30 seconds.
