@@ -112,10 +112,18 @@ printf '%s' "$fix"`;
  * Puts the checkout on a branch the user trusts and installs its dependencies, outside the agent's
  * sandbox. It never runs on a commit an agent or an event chose: install scripts would then run
  * with the daemon user's access. \`git clean -x\` removes anything an earlier run left behind.
+ * That also destroys work, so nothing runs until the checkout is marked as this trigger's own, by
+ * a file inside its Git directory, where neither a commit nor a clean can put or remove it.
  */
 export function installScript(ref: string): string {
   return `set -eu
 g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+marker=$(g rev-parse --absolute-git-dir)/paseo-hub-checkout
+[ -f "$marker" ] || {
+  echo "refused: this checkout is not marked as the trigger's own. Runs delete its uncommitted"
+  echo "changes and its untracked and ignored files. If that is safe, run: touch '$marker'"
+  exit 1
+}
 g fetch -q --no-tags https://github.com/{{REPOSITORY}}.git ${ref}
 g checkout -q --detach -f FETCH_HEAD
 g clean -qfdx
@@ -150,8 +158,9 @@ export function draftPullRequest(title: string, body: string): string {
 
 export const NEEDS = {
   claude: "A Claude agent on the daemon, and bubblewrap and socat on its host for the sandbox",
-  checkout:
-    "A checkout of the repository that only this trigger uses; runs discard changes and untracked files in it",
+  checkout: "A checkout of the repository that only this trigger uses, with nothing uncommitted",
+  marked:
+    'A checkout only this trigger uses: runs delete uncommitted, untracked and ignored files. No run starts until you run touch "$(git rev-parse --git-dir)/paseo-hub-checkout" in it',
   install: "Node on the daemon host, and whatever your install command uses",
   gh: "git and the GitHub CLI (gh) on the daemon host",
   scripts: "The daemon's permission for Hub to run scripts (workspace.read and workspace.write)",

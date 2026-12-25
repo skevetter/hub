@@ -443,7 +443,7 @@ describe("run timeline UI", () => {
     }
   });
 
-  it("shows a failure reason exactly once in Result or facts", () => {
+  it("shows a failure reason exactly once, under Result or the headline", () => {
     const base = runDetailFixture;
     const agent = base.steps[0];
     assert.ok(agent);
@@ -456,7 +456,6 @@ describe("run timeline UI", () => {
       };
       const markup = render(detail);
       assert.equal(markup.split("Unique failure reason").length - 1, 1);
-      assert.equal(/>Failure reason<\/dt>/u.test(markup), !isAgent);
       assert.equal(/>Result<\/h2>/u.test(markup), isAgent);
     }
   });

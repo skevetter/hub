@@ -16,6 +16,12 @@ import type { WorkflowTemplate } from "./workflow-templates.js";
 
 const prompt = (...parts: string[]) => `prompt: |-\n${indent(parts.join("\n"), 2)}`;
 
+/** For agents whose checkout no script has checked is theirs to reset. */
+const NO_FORCE = `First run \`git status --porcelain --untracked-files=no\`. If it prints anything, or Git
+refuses a checkout, the checkout holds someone's work: say so in your reply and stop. Never use
+checkout -f, git clean, git reset, git restore or git stash, and never delete a file you did not
+create.`;
+
 const TARGET = `target:
   daemon: "{{DAEMON}}"
   cwd: "{{CWD}}"`;
@@ -39,7 +45,7 @@ const fixFailingCi: WorkflowTemplate = {
   needs: [
     "A GitHub connection with Actions, Contents and Pull requests read, and the Workflow run event",
     NEEDS.claude,
-    NEEDS.checkout,
+    NEEDS.marked,
     NEEDS.gh,
     NEEDS.install,
     NEEDS.scripts,
@@ -147,9 +153,11 @@ ${indent(
       "If `gh pr view <number> --repo {{REPOSITORY}} --json isDraft` says it is a draft, finish",
       "without replying. It is reviewed when it is marked ready.",
       "",
+      NO_FORCE,
+      "",
       `1. \`${FETCH} origin "{{BASE_BRANCH}}"\`, then \`${FETCH} origin pull/<number>/head\`,`,
-      "   `git checkout --detach -f FETCH_HEAD` and `git clean -fd`. Check HEAD is the pull",
-      "   request's head commit, and read `git diff origin/{{BASE_BRANCH}}...HEAD`.",
+      "   and `git checkout --detach FETCH_HEAD`. Check HEAD is the pull request's head commit,",
+      "   and read `git diff origin/{{BASE_BRANCH}}...HEAD`.",
       "2. Read the description, and the repository's agent instructions from the base branch.",
       "3. For every changed function, open the whole file and its callers.",
       "4. Look for wrong behaviour and edge cases, broken callers, security problems, data loss",
@@ -177,7 +185,7 @@ const implementIssue: WorkflowTemplate = {
   needs: [
     "A GitHub connection with Contents read and Issues and Pull requests write",
     NEEDS.claude,
-    NEEDS.checkout,
+    NEEDS.marked,
     NEEDS.gh,
     NEEDS.install,
     NEEDS.scripts,
@@ -302,7 +310,8 @@ ${githubToken("contents: read\nissues: read\npull_requests: read\nactions: read"
       "",
       "Read the thread first: `gh issue view <number> --repo {{REPOSITORY}} --comments`, and for a",
       `pull request \`gh pr diff\`. Then \`${FETCH} origin "{{BASE_BRANCH}}"\` (or pull/<number>/head),`,
-      "`git checkout --detach -f FETCH_HEAD` and `git clean -fd`.",
+      "`git checkout --detach FETCH_HEAD`.",
+      NO_FORCE,
       "",
       "Answer a question from the code, with file paths and lines. Run only quick, targeted",
       "commands unless the request asks for more.",
@@ -401,7 +410,7 @@ const pushWaitFix: WorkflowTemplate = {
     "A GitHub connection with Actions and Contents read",
     "A workflow that runs on a push to any branch, or the wait ends with nothing to report",
     NEEDS.claude,
-    NEEDS.checkout,
+    NEEDS.marked,
     NEEDS.gh,
     NEEDS.install,
     NEEDS.scripts,
@@ -589,7 +598,7 @@ const weeklyDependencies: WorkflowTemplate = {
   needs: [
     "A GitHub connection with Contents read and Pull requests write",
     NEEDS.claude,
-    NEEDS.checkout,
+    NEEDS.marked,
     NEEDS.gh,
     "Your package registry in the sandbox's allowed hosts; the template lists the npm registry",
     NEEDS.scripts,
