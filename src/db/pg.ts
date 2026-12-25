@@ -62,6 +62,12 @@ import { AgentUsageRepository } from "../usage/store.js";
 import { queuedFlag, TRIGGER_CANCEL_REASONS } from "../triggers/run-queue.js";
 import { ConcurrencyRepository } from "../workflows/concurrency-store.js";
 import { LimitsRepository } from "../limits/store.js";
+import {
+  CapacityRepository,
+  claimRoomOnClient,
+  readNoRoomReason,
+  type FullDaemon,
+} from "../daemons/capacity-store.js";
 import { StoredKeyRepository } from "../stored-keys/store.js";
 import {
   acceptWorkflowRun,
@@ -674,6 +680,7 @@ class PgDatabase implements Database {
   readonly reruns;
   readonly concurrency;
   readonly limits;
+  readonly capacity;
   readonly timedOutReports;
   readonly executionAuthority;
   private readonly connections;
@@ -791,6 +798,7 @@ class PgDatabase implements Database {
     this.reruns = new RerunRepository(this.pool);
     this.concurrency = new ConcurrencyRepository(this.pool);
     this.limits = new LimitsRepository(this.pool);
+    this.capacity = new CapacityRepository(this.pool);
     this.timedOutReports = new TimedOutReportRepository(this.pool);
     this.executionAuthority = new ExecutionAuthorityRepository(this.pool);
     this.connections = new ConnectionRepository(this.pool, locks);
@@ -6925,6 +6933,8 @@ async function startWorkflowStepExecutionOnClient(
       created: false,
     };
   }
+  const room = input.room === undefined ? undefined : await claimRoomOnClient(client, input.room);
+  if (room?.full !== undefined) return refusedForRoom(step, room.full);
   const execution = await insertAgentExecutionOnClient(client, {
     ...input.execution,
     id: input.executionId,
@@ -6947,6 +6957,17 @@ async function startWorkflowStepExecutionOnClient(
     stepRun: toWorkflowStepRunRecord(updatedStep),
     execution: toAgentExecutionRecord(execution),
     created: true,
+    ...(room?.next === undefined ? {} : { nextForDaemon: room.next }),
+  };
+}
+
+/** The daemon has all the agents it may run, so nothing was created. */
+function refusedForRoom(step: WorkflowStepRunRow, daemonFull: FullDaemon) {
+  return {
+    stepRun: toWorkflowStepRunRecord(step),
+    execution: undefined,
+    created: false,
+    daemonFull,
   };
 }
 
@@ -7324,21 +7345,22 @@ async function timeoutWorkflowRunOnClient(
      returning id`,
     [run.id, observedAt],
   );
+  const reason = (await readNoRoomReason(client, run.id)) ?? "whole_run_timeout";
   await client.query(
     `update workflow_step_runs
-     set status = 'timed_out', failure_reason = 'whole_run_timeout',
+     set status = 'timed_out', failure_reason = $3,
          deadline_kind = 'whole_run', completed_at = $2
      where trigger_run_id = $1 and status in ('pending', 'running')`,
-    [run.id, observedAt],
+    [run.id, observedAt, reason],
   );
   await client.query(
     `update trigger_runs
      set status = 'timed_out', deadline_kind = 'whole_run',
-         failure_reason = 'whole_run_timeout', completed_at = $2,
+         failure_reason = $3, completed_at = $2,
          terminal_notification_pending_at = coalesce(terminal_notification_pending_at, $2),
          terminal_notification_lease_expires_at = null
      where id = $1 and status = 'running'`,
-    [run.id, observedAt],
+    [run.id, observedAt, reason],
   );
   await client.query(`delete from workflow_wakeups where trigger_run_id = $1`, [run.id]);
   return {

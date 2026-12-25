@@ -55,5 +55,7 @@ function daemon(slug: string, presence: BrowserDaemon["presence"]): BrowserDaemo
     lastSeenAt: "2026-11-20T18:00:00.000Z",
     registeredAt: "2026-11-20T18:00:00.000Z",
     permissions: [],
+    maxAgents: null,
+    agents: 0,
   };
 }

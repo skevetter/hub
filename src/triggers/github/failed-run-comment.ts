@@ -1,3 +1,4 @@
+import { isNoRoomReason } from "../../daemons/capacity-mark.js";
 import type { GitHubCommentClient, GitHubReplyTarget } from "./reply.js";
 
 const TIMEOUT_REASONS: ReadonlySet<string> = new Set([
@@ -26,7 +27,8 @@ interface FailedRunComment {
  * others wrote, so they must not mention anyone or render as links.
  */
 export function failedRunCommentBody(reason: string, report: string): string {
-  const cause = TIMEOUT_REASONS.has(reason) ? "ran out of time" : "stopped before it could finish";
+  const timedOut = TIMEOUT_REASONS.has(reason) || isNoRoomReason(reason);
+  const cause = timedOut ? "ran out of time" : "stopped before it could finish";
   const longest = Math.max(2, ...Array.from(report.matchAll(/`+/gu), ([run]) => run.length));
   const fence = "`".repeat(longest + 1);
   return `This run ${cause}. What the agent had said:\n\n${fence}text\n${report}\n${fence}`;

@@ -1020,6 +1020,8 @@ export const daemons = pgTable(
     daemonVersion: text("daemon_version"),
     lastCloseCode: integer("last_close_code"),
     lastCloseReason: text("last_close_reason"),
+    /** How many agents workflow steps may run here at once. Null for no limit. */
+    maxAgents: integer("max_agents"),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },

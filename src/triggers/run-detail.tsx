@@ -469,6 +469,13 @@ function renderPayloadNotice(expiredAt: RunDetailSnapshot["run"]["payloadExpired
 }
 
 function DaemonWaitNotice({ wait }: { wait: RunDaemonWait }) {
+  if (!("since" in wait)) {
+    return (
+      <PageAlert role="status" tone="neutral" title={`Waiting for room on ${wait.daemonSlug}`}>
+        {wait.agents} of {wait.limit} agents are running there. The run continues when one finishes.
+      </PageAlert>
+    );
+  }
   return (
     <PageAlert role="status" tone="neutral" title={`Waiting for daemon ${wait.daemonSlug}`}>
       It went offline <RelativeTime value={wait.since} />. The run continues when it reconnects.

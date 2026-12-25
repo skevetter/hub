@@ -407,9 +407,11 @@ export class TriggerDashboard {
   private async daemonWaitField(
     status: string,
     executions: Parameters<typeof readRunDaemonWait>[1],
+    triggerRunId: string,
   ) {
     if (status !== "running") return {};
-    const daemonWait = await readRunDaemonWait(this.database, executions);
+    const steps = await this.database.listWorkflowStepRunsForTriggerRun(triggerRunId);
+    const daemonWait = await readRunDaemonWait(this.database, executions, steps);
     return daemonWait === undefined ? {} : { daemonWait };
   }
 
@@ -584,7 +586,7 @@ export class TriggerDashboard {
       progressUnavailable: progress === undefined && timeline.expired,
       ...(reply === undefined ? {} : { reply: { state: reply.state, failure: reply.failure } }),
       progress: runProgressView(progress, activity.run),
-      ...(await this.daemonWaitField(timeline.status, executions)),
+      ...(await this.daemonWaitField(timeline.status, executions, runId)),
       ...(await this.concurrencyField(activity.run)),
       ...daemonChoiceField(executions),
     };
