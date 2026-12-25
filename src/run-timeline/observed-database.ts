@@ -15,6 +15,8 @@ export const OBSERVED_DATABASE_METHODS = [
   "succeedTriggerRun",
   "cancelTriggerRun",
   "recoverWorkflowDeadlines",
+  "saveOrganizationTrigger",
+  "deleteOrganizationTrigger",
 ] as const satisfies readonly (keyof Database)[];
 
 export interface ObservedDatabaseOptions {
@@ -119,11 +121,20 @@ function createWorkflowObservers(database: Database, options: ObservedDatabaseOp
     }
   }
 
-  return { after, steps: { reconcile, observeStep, observeExecution }, observeRecoveries };
+  function reconcileRuns(runs: readonly TriggerRunRecord[]): void {
+    for (const run of runs) reconcile(scopeFor(run));
+  }
+
+  return {
+    after,
+    steps: { reconcile, observeStep, observeExecution },
+    ends: { observeRecoveries, reconcileRuns },
+  };
 }
 
 function createOverrides(database: Database, options: ObservedDatabaseOptions): ObservedMethods {
-  const { after, steps, observeRecoveries } = createWorkflowObservers(database, options);
+  const { after, steps, ends } = createWorkflowObservers(database, options);
+  const { observeRecoveries, reconcileRuns } = ends;
   const { reconcile, observeStep, observeExecution } = steps;
   return {
     createWorkflowStepExecution: (input) =>
@@ -160,6 +171,12 @@ function createOverrides(database: Database, options: ObservedDatabaseOptions): 
       }),
     recoverWorkflowDeadlines: (now) =>
       after(database.recoverWorkflowDeadlines(now), observeRecoveries),
+    saveOrganizationTrigger: (input) =>
+      after(database.saveOrganizationTrigger(input), (saved) =>
+        reconcileRuns(saved.canceledRuns ?? []),
+      ),
+    deleteOrganizationTrigger: (...args) =>
+      after(database.deleteOrganizationTrigger(...args), reconcileRuns),
   };
 }
 

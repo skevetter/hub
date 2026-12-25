@@ -797,6 +797,16 @@ export class TriggerDashboard {
     return this.slackPicker.choices(connection);
   }
 
+  async unstartedRunCount(request: Request, organizationSlug: string, triggerId: string) {
+    const { tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+      organizationSlug,
+    });
+    if (!capabilitiesFor(tenant.membership.role).manageResources) {
+      throw new ProjectCommandError("forbidden");
+    }
+    return this.database.concurrency.countUnstarted(tenant.organization.id, triggerId);
+  }
+
   /** Any member may read what a trigger has used of its limits. */
   async limits(request: Request, organizationSlug: string, triggerId: string) {
     const { tenant } = await resolveRouteTenant(this.auth, this.database, request, {

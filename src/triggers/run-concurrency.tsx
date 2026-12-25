@@ -7,7 +7,7 @@ export function isWaiting(note: RunConcurrencyNote | undefined, status: string):
   return note?.state === "waiting" && status === "running";
 }
 
-/** What the trigger's concurrency limit did to this run, or `children` when it did nothing. */
+/** Why this run waited or was canceled before it started, or `children` when it did neither. */
 export function ConcurrencyNotice({
   note,
   status,
@@ -37,16 +37,43 @@ export function ConcurrencyNotice({
       </PageAlert>
     );
   }
-  if (note?.state === "replaced" && status === "canceled") {
-    return (
-      <PageAlert role="status" tone="neutral" title="Replaced by a newer run">
-        <a className={linkClassName} href={`${activityHref}/${encodeURIComponent(note.byRunId)}`}>
-          Open the run that replaced it
-        </a>
-      </PageAlert>
-    );
+  if (status !== "canceled" || note === undefined) return children;
+  if (note.state === "canceled_by_trigger") return <CanceledByTrigger cause={note.cause} />;
+  if (note.state === "replaced") {
+    return <Replaced {...{ linkClassName, activityHref }} byRunId={note.byRunId} />;
   }
   return children;
+}
+
+const CANCELED_TITLES = {
+  turned_off: "Canceled because the trigger was turned off",
+  deleted: "Canceled because the trigger was deleted",
+} as const;
+
+function CanceledByTrigger({ cause }: { cause: keyof typeof CANCELED_TITLES }) {
+  return (
+    <PageAlert role="status" tone="neutral" title={CANCELED_TITLES[cause]}>
+      The run had not started, so none of its steps ran.
+    </PageAlert>
+  );
+}
+
+function Replaced({
+  byRunId,
+  linkClassName,
+  activityHref,
+}: {
+  byRunId: string;
+  linkClassName: string;
+  activityHref: string;
+}) {
+  return (
+    <PageAlert role="status" tone="neutral" title="Replaced by a newer run">
+      <a className={linkClassName} href={`${activityHref}/${encodeURIComponent(byRunId)}`}>
+        Open the run that replaced it
+      </a>
+    </PageAlert>
+  );
 }
 
 function waitingTitle(ahead: number): string {
