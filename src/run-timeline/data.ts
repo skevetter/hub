@@ -87,9 +87,13 @@ export function prepareTimelineData(kind: TimelineKind, data: TimelineData): Tim
   return prepared;
 }
 
-/** A repeated step has one timeline lane per pass, so a later pass is not read as the first. */
-export function passStepId(stepId: string, iteration: number): string {
-  return iteration > 1 ? `${stepId}~${iteration}` : stepId;
+/**
+ * A step run more than once has one timeline lane for each pass and each attempt, so a later one
+ * is not read as the first.
+ */
+export function passStepId(stepId: string, iteration: number, attempt = 1): string {
+  const pass = iteration > 1 ? `${stepId}~${iteration}` : stepId;
+  return attempt > 1 ? `${pass}#${attempt}` : pass;
 }
 
 export function timelineStepId(value: string): string {

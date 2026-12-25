@@ -63,6 +63,8 @@ export interface ActivityRunDetail {
     ordinal: number;
     /** The pass of a repeated range this row belongs to; 1 for every other step. */
     iteration?: number;
+    /** Which try of the step this row is; above 1 only for a step with `retry`. */
+    attempt?: number;
     status: WorkflowStepRunRecord["status"];
     startedAt: string | null;
     output: JsonValue;
@@ -77,7 +79,7 @@ export interface ActivityRunDetail {
     /** Opens the step's agent; absent until the daemon has named one. */
     openPath?: string;
   }[];
-  /** The rows of earlier passes of a repeated run, oldest first. */
+  /** The rows of earlier passes and attempts, oldest first. */
   earlierSteps?: ActivityRunDetail["steps"];
 }
 
@@ -177,6 +179,7 @@ function activityStepDetailView(
     stepId: step.stepId,
     ordinal: step.ordinal,
     iteration: step.iteration,
+    attempt: step.attempt,
     status: step.status,
     startedAt: isoOrNull(step.startedAt),
     completedAt: isoOrNull(step.completedAt),

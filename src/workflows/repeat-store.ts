@@ -40,9 +40,11 @@ export class RepeatRepository implements RepeatStore {
       );
       if (run.rows.length === 0) return false;
       const rows = await client.query<PassRow>(
-        `select status from workflow_step_runs
-          where trigger_run_id = $1 and ordinal between $2 and $3 and iteration = $4
-          for update`,
+        `select distinct on (ordinal) status from (
+           select ordinal, attempt, status from workflow_step_runs
+            where trigger_run_id = $1 and ordinal between $2 and $3 and iteration = $4
+            for update
+         ) locked order by ordinal, attempt desc`,
         range,
       );
       const finished = rows.rows.every(
@@ -51,7 +53,9 @@ export class RepeatRepository implements RepeatStore {
       if (rows.rows.length !== toOrdinal - fromOrdinal + 1 || !finished) return false;
       const added = await client.query(
         `insert into workflow_step_runs (trigger_run_id, step_id, ordinal, iteration, status)
-         select trigger_run_id, step_id, ordinal, iteration + 1, 'pending' from workflow_step_runs
+         select distinct trigger_run_id, step_id, ordinal, iteration + 1,
+                'pending'
+           from workflow_step_runs
           where trigger_run_id = $1 and ordinal between $2 and $3 and iteration = $4
          on conflict (trigger_run_id, ordinal, iteration, attempt) do nothing
          returning id`,

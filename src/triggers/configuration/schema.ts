@@ -1,4 +1,5 @@
 import { AuthoredRepeatSchema } from "../../config/repeat.js";
+import { AuthoredRetrySchema } from "../../config/retry.js";
 import { REVIEW_STATES } from "../github/review-states.js";
 import { WORKFLOW_CONCLUSIONS } from "../github/workflow-conclusions.js";
 import { RecurrenceSchema } from "../schedule/recurrence.js";
@@ -201,20 +202,28 @@ const StepIdentitySchema = {
 };
 
 /** Continuation is opt-in per step: a step without one starts a new agent. */
+/** For a step which starts an agent, a script or a request: a wait has nothing to try again. */
+const StepRetrySchema = {
+  /** Tries a failed step again, for a passing reason unless `on: any`. */
+  retry: AuthoredRetrySchema.optional(),
+};
+
 export const TriggerAgentStepSchema = TriggerAgentRunSchema.omit({
   target: true,
 }).extend({
   ...StepIdentitySchema,
+  ...StepRetrySchema,
   continuation: ContinuationSchema.optional(),
 });
 
 export const TriggerScriptStepSchema = TriggerScriptRunSchema.omit({
   target: true,
-}).extend(StepIdentitySchema);
+}).extend({ ...StepIdentitySchema, ...StepRetrySchema });
 
 export const TriggerRequestStepSchema = z
   .object({
     ...StepIdentitySchema,
+    ...StepRetrySchema,
     request: HttpRequestSchema,
     max_runtime: z.string().min(1).default(DEFAULT_REQUEST_MAX_RUNTIME),
   })

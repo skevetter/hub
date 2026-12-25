@@ -1,3 +1,4 @@
+import { DaemonDisconnectedError } from "./disconnected-error.js";
 import {
   STOP_RECOVERY_BATCH_SIZE,
   stopInterruptMayHaveSent,
@@ -2725,6 +2726,10 @@ function toDaemonDispatchFailure(error: unknown): DaemonDispatchFailure {
 
   if (error instanceof DaemonSpawnAckTimeoutError) {
     return new DaemonDispatchFailure("daemon_timeout", { cause: error });
+  }
+
+  if (error instanceof DaemonDisconnectedError) {
+    return new DaemonDispatchFailure("daemon_disconnected", { cause: error });
   }
 
   return new DaemonDispatchFailure("internal", { cause: error });

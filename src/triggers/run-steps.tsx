@@ -1,8 +1,10 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { rangeAt, type RepeatRange } from "../config/repeat.js";
+import { retryDelayMs } from "../config/retry.js";
 import { CodeBlock } from "../components/app/copy-field.js";
 import { PHONE_LINK } from "../components/app/phone-link.js";
 import { cn } from "../lib/utils.js";
+import { formatDuration } from "../components/app/duration.js";
 import { DataCell, DataRow, DataTable } from "../components/app/data-table.js";
 import { Disclosure } from "../components/app/disclosure.js";
 import { RelativeTime } from "../components/app/relative-time.js";
@@ -21,6 +23,7 @@ import {
   type WaitingChecks,
 } from "../workflows/wait-output.js";
 import type { RunEvent } from "./run-events.js";
+import type { StepRetry } from "./run-passes.js";
 
 const OPEN_LINK = cn("block w-fit text-xs text-link underline underline-offset-4", PHONE_LINK);
 const OUTPUT_LIMIT = 64 * 1024;
@@ -35,6 +38,7 @@ const STEP_COLUMNS = [
 const EMPTY_STEPS = { title: "No steps" };
 const NO_STEPS: RunDetail["steps"] = [];
 const NO_RANGES: readonly RepeatRange[] = [];
+const NO_RETRIES: readonly StepRetry[] = [];
 const NO_EVENTS_BY_STEP: ReadonlyMap<string, RunEvent> = new Map();
 
 type Step = RunDetail["steps"][number];
@@ -44,12 +48,21 @@ export function RunSteps({
   events,
   terminal,
 }: {
-  /** The steps, and for a repeated run the finished passes and the ranges. */
-  detail: Pick<RunDetail, "steps" | "earlierSteps"> & { repeats?: readonly RepeatRange[] };
+  /** The steps, and for a run whose steps ran more than once, the earlier rows and why. */
+  detail: Pick<RunDetail, "steps" | "earlierSteps"> & {
+    repeats?: readonly RepeatRange[];
+    retries?: readonly StepRetry[];
+  };
   events: readonly RunEvent[];
   terminal: boolean;
 }) {
-  const { steps, earlierSteps = NO_STEPS, repeats = NO_RANGES } = detail;
+  const { steps, earlierSteps = NO_STEPS, repeats = NO_RANGES, retries = NO_RETRIES } = detail;
+  // A pass shows the last attempt of each step; the attempts before it sit under that row.
+  const passSteps = finalAttempts(earlierSteps, steps);
+  const attempts = useMemo(
+    () => ({ earlier: earlierSteps, retries, terminal }),
+    [earlierSteps, retries, terminal],
+  );
   const live = new Map<string, RunEvent>();
   for (const event of events)
     if (event.kind === "step_started" || event.kind === "step_finished")
@@ -64,9 +77,10 @@ export function RunSteps({
         live={live}
         terminal={terminal}
         showUsage={showUsage}
-        passNotes={passNotes(steps, earlierSteps, repeats)}
+        passNotes={passNotes(steps, passSteps, repeats)}
+        attempts={attempts}
       />
-      {earlierPasses(earlierSteps, repeats).map((pass) => (
+      {earlierPasses(passSteps, repeats).map((pass) => (
         <EarlierPass key={pass.key} title={pass.title} id={pass.key}>
           <StepTable
             label={pass.title}
@@ -74,6 +88,7 @@ export function RunSteps({
             live={NO_EVENTS_BY_STEP}
             terminal
             showUsage={showUsage}
+            attempts={attempts}
           />
         </EarlierPass>
       ))}
@@ -88,6 +103,28 @@ function EarlierPass({ id, title, children }: { id: string; title: string; child
       {children}
     </Disclosure>
   );
+}
+
+/** What the rows of the steps table need to say about attempts. */
+interface Attempts {
+  earlier: RunDetail["steps"];
+  retries: readonly StepRetry[];
+  terminal: boolean;
+}
+
+const samePass = (a: Step, b: Step) =>
+  a.ordinal === b.ordinal && (a.iteration ?? 1) === (b.iteration ?? 1);
+
+/** The rows of `earlier` which no later attempt of the same pass replaced. */
+function finalAttempts(earlier: RunDetail["steps"], current: RunDetail["steps"]) {
+  const rows = [...earlier, ...current];
+  return earlier.filter(
+    (step) => !rows.some((row) => samePass(row, step) && (row.attempt ?? 1) > (step.attempt ?? 1)),
+  );
+}
+
+function attemptsBefore(step: Step, { earlier }: Attempts) {
+  return earlier.filter((row) => samePass(row, step) && (row.attempt ?? 1) < (step.attempt ?? 1));
 }
 
 /** "Pass 2 of 3" by step row, for the steps of a range which has run more than once. */
@@ -131,6 +168,7 @@ function StepTable({
   terminal,
   showUsage,
   passNotes: notes,
+  attempts,
 }: {
   label: string;
   steps: RunDetail["steps"];
@@ -138,6 +176,7 @@ function StepTable({
   terminal: boolean;
   showUsage: boolean;
   passNotes?: ReadonlyMap<string, string>;
+  attempts: Attempts;
 }) {
   return (
     <DataTable
@@ -160,10 +199,12 @@ function StepTable({
             </DataCell>
             <DataCell>
               <StepName step={step} showUsage={showUsage} pass={notes?.get(step.id)} />
+              <StepAttempts step={step} attempts={attempts} />
             </DataCell>
             <DataCell muted>{time(started)}</DataCell>
             <DataCell muted>{time(completed)}</DataCell>
             <DataCell>
+              <RetryWait step={step} status={status} attempts={attempts} />
               <StepOutput step={step} status={status} />
               {event?.kind === "step_finished" &&
               typeof event.data["exitCode"] === "number" &&
@@ -176,6 +217,50 @@ function StepTable({
         );
       })}
     </DataTable>
+  );
+}
+
+/** "Attempt 2 of 3", and why and when each attempt before it failed. */
+function StepAttempts({ step, attempts }: { step: Step; attempts: Attempts }) {
+  const [open, setOpen] = useState(false);
+  const before = attemptsBefore(step, attempts);
+  if (before.length === 0) return null;
+  const retry = attempts.retries.find(({ ordinal }) => ordinal === step.ordinal);
+  const of = retry === undefined ? "" : ` of ${retry.max + 1}`;
+  return (
+    <>
+      <span className="block text-xs text-muted-foreground">
+        Attempt {step.attempt ?? 1}
+        {of}
+      </span>
+      <Disclosure
+        id={`attempts-${step.id}`}
+        open={open}
+        onOpenChange={setOpen}
+        title="Earlier attempts"
+      >
+        {before.map((row) => (
+          <span key={row.id} className="block text-xs">
+            Attempt {row.attempt ?? 1}: {row.failureReason ?? "failed"}, {time(row.completedAt)}
+          </span>
+        ))}
+      </Disclosure>
+    </>
+  );
+}
+
+/** Says how long a waiting attempt waits, and what it is waiting out. */
+function RetryWait({ step, status, attempts }: { step: Step; status: string; attempts: Attempts }) {
+  const attempt = step.attempt ?? 1;
+  const retry = attempts.retries.find(({ ordinal }) => ordinal === step.ordinal);
+  if (status !== "pending" || attempts.terminal || retry === undefined) return null;
+  const failed = attemptsBefore(step, attempts).find((row) => (row.attempt ?? 1) === attempt - 1);
+  if (failed === undefined) return null;
+  return (
+    <span className="block">
+      Retrying {formatDuration(retryDelayMs(retry, attempt - 1))} after the failure:{" "}
+      {failed.failureReason ?? "failed"}
+    </span>
   );
 }
 

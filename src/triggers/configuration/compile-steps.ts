@@ -5,6 +5,7 @@ import type {
   CompiledAgentStep,
   CompiledTrigger,
 } from "../../config/compiler.js";
+import { DEFAULT_RETRY_DELAY, retryDelayMs } from "../../config/retry.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { TriggerDocumentIssue } from "./document.js";
 import {
@@ -60,6 +61,7 @@ function requestStep(step: TriggerRequestStep): AuthoredStep {
     request: step.request,
     ...(step.if === undefined ? {} : { if: step.if }),
     ...repeatOf(step),
+    ...retryOf(step),
   };
 }
 
@@ -69,10 +71,11 @@ function requestStep(step: TriggerRequestStep): AuthoredStep {
  */
 export function defaultRunDeadline(steps: readonly TriggerStep[]): string {
   const [only] = steps;
-  if (steps.length === 1 && only !== undefined && !isDelay(only)) return stepMaxRuntime(only);
+  if (steps.length === 1 && only !== undefined && !isDelay(only) && retryPolicy(only) === undefined)
+    return stepMaxRuntime(only);
   const passes = repeatPasses(steps);
   const total = steps.reduce(
-    (sum, step, ordinal) => sum + stepRuntimeMs(step) * (passes[ordinal] ?? 1),
+    (sum, step, ordinal) => sum + attemptsRuntimeMs(step) * (passes[ordinal] ?? 1),
     0,
   );
   return `${String(Math.min(total, MAX_DURATION_MS))}ms`;
@@ -90,6 +93,39 @@ function repeatPasses(steps: readonly TriggerStep[]): number[] {
 
 function repeatOf({ repeat }: TriggerStep) {
   return repeat === undefined ? {} : { repeat };
+}
+
+function retryPolicy(step: TriggerStep) {
+  return "retry" in step ? step.retry : undefined;
+}
+
+function retryOf(step: TriggerStep) {
+  const retry = retryPolicy(step);
+  return retry === undefined ? {} : { retry };
+}
+
+/** The time one pass of a step may take: every attempt, and the waits between them. */
+function attemptsRuntimeMs(step: TriggerStep): number {
+  const runtime = stepRuntimeMs(step);
+  const retry = retryPolicy(step);
+  if (retry === undefined) return runtime;
+  const delayMs = retryDelay(step.id, retry.delay ?? DEFAULT_RETRY_DELAY);
+  let total = runtime;
+  for (let attempt = 1; attempt <= retry.max; attempt += 1)
+    total += runtime + retryDelayMs({ delayMs }, attempt);
+  return total;
+}
+
+function retryDelay(stepId: string, delay: string): number {
+  try {
+    return parseDurationMs(delay, `step ${stepId} retry delay`);
+  } catch (error) {
+    throw new HubConfigurationCompilationError(
+      ["triggers", "", "steps", stepId, "retry", "delay"],
+      error instanceof Error ? error.message : "invalid retry delay",
+      { cause: error },
+    );
+  }
 }
 
 function stepRuntimeMs(step: TriggerStep): number {
@@ -272,6 +308,7 @@ function scriptStep(step: TriggerScriptStep): AuthoredStep {
     script: step.script,
     ...(step.if === undefined ? {} : { if: step.if }),
     ...repeatOf(step),
+    ...retryOf(step),
   };
 }
 
@@ -298,6 +335,7 @@ function agentStep(step: TriggerAgentStep): AuthoredAgentStep {
     ...stepGrants(step),
     ...(step.if === undefined ? {} : { if: step.if }),
     ...repeatOf(step),
+    ...retryOf(step),
     ...(step.output === undefined ? {} : { output: step.output }),
     ...(allowOutputs.length === 0 ? {} : { allow_outputs: allowOutputs }),
     auto_archive: step.auto_archive,

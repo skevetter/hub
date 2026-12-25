@@ -19,7 +19,7 @@ export function explainedRunDetail(
   const stepView = (step: Step, index: number) => {
     const reply = agentReply(step, executions[index]);
     const usage = step.usage ?? null;
-    const pass = index < detail.steps.length ? "" : `[pass ${step.iteration}]`;
+    const pass = index < detail.steps.length ? "" : earlierLabel(step);
     const field = `steps.${step.stepId}${pass}`;
     note(`${field}.agentReply`, emptyReplyReason(step, reply, expiredAt));
     note(`${field}.usage`, emptyUsageReason(step));
@@ -29,6 +29,7 @@ export function explainedRunDetail(
       id: step.stepId,
       ordinal: step.ordinal,
       iteration: step.iteration ?? 1,
+      attempt: step.attempt ?? 1,
       status: step.status,
       startedAt: step.startedAt,
       completedAt: step.completedAt,
@@ -49,6 +50,11 @@ export function explainedRunDetail(
   const costUsd = costs.length === 0 ? null : costs.reduce((total, cost) => total + cost, 0);
   if (costUsd === null) note("costUsd", "no agent step of this run reported a cost");
   return { steps, costUsd, notes };
+}
+
+/** Tells an earlier row of a step apart from the current one in a note. */
+function earlierLabel({ iteration = 1, attempt = 1 }: Step): string {
+  return attempt > 1 ? `[pass ${iteration}, attempt ${attempt}]` : `[pass ${iteration}]`;
 }
 
 function agentReply(step: Step, execution: ExecutionResult | undefined): string | null {

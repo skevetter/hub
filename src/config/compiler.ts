@@ -10,6 +10,14 @@ import {
   type RepeatRange,
 } from "./repeat.js";
 import {
+  AuthoredRetrySchema,
+  CompiledRetrySchema,
+  DEFAULT_RETRY_DELAY,
+  MAX_RETRY_DELAY_MS,
+  MIN_RETRY_DELAY_MS,
+  type CompiledRetry,
+} from "./retry.js";
+import {
   eventDefinition,
   isEditorEvent,
   linearAudienceError,
@@ -253,6 +261,7 @@ const AgentStepSchema = z
     tools: IntegrationToolGrantsSchema.optional(),
     if: z.string().min(1).optional(),
     repeat: AuthoredRepeatSchema.optional(),
+    retry: AuthoredRetrySchema.optional(),
     output: z.object({ schema: JsonSchemaSchema }).strict().optional(),
     allow_outputs: z.array(AllowOutputSchema).optional(),
     auto_archive: z.boolean().optional(),
@@ -270,6 +279,7 @@ const ScriptStepSchema = z
     script: z.string().refine((script) => script.trim().length > 0, "script must not be blank"),
     if: z.string().min(1).optional(),
     repeat: AuthoredRepeatSchema.optional(),
+    retry: AuthoredRetrySchema.optional(),
   })
   .strict();
 
@@ -281,6 +291,7 @@ const RequestStepSchema = z
     request: HttpRequestSchema,
     if: z.string().min(1).optional(),
     repeat: AuthoredRepeatSchema.optional(),
+    retry: AuthoredRetrySchema.optional(),
   })
   .strict();
 
@@ -458,6 +469,7 @@ export interface CompiledAgentStep {
   /** Absent means off. A finished agent turn then completes the step without finish_execution. */
   completeOnTurnEnd?: boolean | undefined;
   repeat?: CompiledRepeat | undefined;
+  retry?: CompiledRetry | undefined;
 }
 
 /** A step that runs a shell script in a daemon terminal. It has no agent, prompt, or output. */
@@ -471,6 +483,7 @@ export interface CompiledScriptStep {
   condition?: Expression | undefined;
   output?: undefined;
   repeat?: CompiledRepeat | undefined;
+  retry?: CompiledRetry | undefined;
 }
 
 /** A step where Hub sends one HTTPS request. It runs on no daemon, so it has no environment. */
@@ -482,6 +495,7 @@ export interface CompiledRequestStep {
   condition?: Expression | undefined;
   output?: undefined;
   repeat?: CompiledRepeat | undefined;
+  retry?: CompiledRetry | undefined;
 }
 
 export type CompiledWait =
@@ -727,6 +741,7 @@ const CompiledAgentStepSchema = z
     background: z.boolean().default(false),
     completeOnTurnEnd: z.boolean().optional(),
     repeat: CompiledRepeatSchema.optional(),
+    retry: CompiledRetrySchema.optional(),
   })
   .strict();
 
@@ -739,6 +754,7 @@ const CompiledScriptStepSchema = z
     script: z.string().min(1),
     condition: z.custom<Expression>(isExpression).optional(),
     repeat: CompiledRepeatSchema.optional(),
+    retry: CompiledRetrySchema.optional(),
   })
   .strict();
 
@@ -750,6 +766,7 @@ const CompiledRequestStepSchema = z
     request: HttpRequestSchema,
     condition: z.custom<Expression>(isExpression).optional(),
     repeat: CompiledRepeatSchema.optional(),
+    retry: CompiledRetrySchema.optional(),
   })
   .strict();
 
@@ -999,7 +1016,7 @@ function compileStep(
   step: AuthoredStep,
   options: StepCompilationOptions,
 ): CompiledStep {
-  const compiled = compileStepAction(trigger, step, options);
+  const compiled = compileStepRetry(trigger, step, compileStepAction(trigger, step, options));
   const { repeat } = step;
   if (repeat === undefined) return compiled;
   const path = ["triggers", trigger.name, "steps", step.id, "repeat", "while"];
@@ -1012,6 +1029,25 @@ function compileStep(
       onExhausted: repeat.on_exhausted ?? "fail",
     },
   };
+}
+
+function compileStepRetry(
+  trigger: AuthoredTrigger,
+  step: AuthoredStep,
+  compiled: CompiledStep,
+): CompiledStep {
+  if (!("retry" in step) || step.retry === undefined) return compiled;
+  const { max, delay, on } = step.retry;
+  const delayMs = compileAt(["triggers", trigger.name, "steps", step.id, "retry", "delay"], () => {
+    const parsed = parseDurationMs(delay ?? DEFAULT_RETRY_DELAY, `step ${step.id} retry delay`);
+    if (parsed < MIN_RETRY_DELAY_MS || parsed > MAX_RETRY_DELAY_MS) {
+      throw new Error(`step ${step.id} retry delay must be between 5s and 1h`);
+    }
+    return parsed;
+  });
+  // The authored wait schema is strict, so no wait reaches here.
+  if (compiled.kind === "wait") return compiled;
+  return { ...compiled, retry: { max, delayMs, on: on ?? "transient" } };
 }
 
 function compileStepAction(

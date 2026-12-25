@@ -542,6 +542,7 @@ export const RunStepSchema = z
     id: z.string().describe("The step's id in the trigger document."),
     ordinal: z.number().int(),
     iteration: z.number().int().describe("The pass of a repeated range; 1 for every other step."),
+    attempt: z.number().int().describe("Which try of the step this is; above 1 only with retry."),
     status: z.enum([
       "pending",
       "running",

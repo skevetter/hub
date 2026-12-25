@@ -225,7 +225,7 @@ export class RunTimeline implements TimelineQueue {
           ? undefined
           : await this.database.findAgentExecutionById(step.agentExecutionId);
       const agent = step.dispatchIntent?.agent ?? execution?.launchIntent?.agent;
-      await this.append(scope, passStepId(stepId, step.iteration), step.startedAt, {
+      await this.append(scope, passStepId(stepId, step.iteration, step.attempt), step.startedAt, {
         kind: "step_started",
         type: step.agentExecutionId === null ? "script" : "agent",
         ...stepAgentSummary(agent),
