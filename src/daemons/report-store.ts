@@ -6,10 +6,26 @@ export interface TimedOutReportStore {
    * with only its reason, and the words are in the Hub process that was following the agent.
    */
   record(executionId: string, report: string): Promise<void>;
+  /**
+   * Keeps what the agent of a succeeded execution had said, for run reads. Only the execution's
+   * result holds it: the step's output, which later steps read, is unchanged. An inferred
+   * completion already holds the closing message as its output.
+   */
+  recordSucceeded(executionId: string, report: string): Promise<void>;
 }
 
 export class TimedOutReportRepository implements TimedOutReportStore {
   constructor(private readonly runtime: DatabaseRuntime) {}
+
+  async recordSucceeded(executionId: string, report: string): Promise<void> {
+    await this.runtime.query(
+      `update agent_executions
+       set result = result || jsonb_build_object('report', $2::text)
+       where id = $1 and status = 'succeeded' and not result ? 'report'
+         and result ->> 'completion' is distinct from 'inferred_from_turn_end'`,
+      [executionId, report],
+    );
+  }
 
   async record(executionId: string, report: string): Promise<void> {
     await this.runtime.transaction(async (client) => {

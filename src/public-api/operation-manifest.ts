@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { OperationScope } from "../auth/operation-auth.js";
 import type { StopRunResult } from "../triggers/run-stop.js";
 import type {
@@ -29,6 +30,8 @@ import {
   InstalledTriggerSchema,
   ProjectListSchema,
   TriggerListSchema,
+  TriggerSummaryListSchema,
+  ListTriggersQuerySchema,
   BulkTriggersRequestSchema,
   BulkTriggersResultSchema,
   ConfigurationResourcesSchema,
@@ -79,7 +82,7 @@ export interface PublicOperationDefinition {
   path: string;
   scope: OperationScope;
   pathSchema?: typeof RunStopPathSchema | typeof RunStepPathSchema | typeof TriggerNamePathSchema;
-  querySchema?: typeof ListRunsQuerySchema;
+  querySchema?: typeof ListRunsQuerySchema | typeof ListTriggersQuerySchema;
   requestSchema?:
     | typeof InstallConfigurationRequestSchema
     | typeof DispatchManualRunRequestSchema
@@ -87,6 +90,7 @@ export interface PublicOperationDefinition {
     | typeof DecideStepRequestSchema
     | typeof BulkTriggersRequestSchema;
   successSchema:
+    | z.ZodUnion<[typeof TriggerListSchema, typeof TriggerSummaryListSchema]>
     | typeof DecidedStepSchema
     | typeof BulkTriggersResultSchema
     | typeof InstalledTriggerSchema
@@ -163,20 +167,24 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
     method: "get",
     path: "/api/v1/triggers",
     scope: "configuration:validate",
-    successSchema: TriggerListSchema,
+    querySchema: ListTriggersQuerySchema,
+    successSchema: z.union([TriggerListSchema, TriggerSummaryListSchema]),
     successStatus: 200,
     resultMapping: "triggers",
     summary: "List triggers",
-    description: "Lists active organization triggers with their deployable YAML documents.",
+    description:
+      "Lists active organization triggers with their deployable YAML documents. `view=summary` leaves the YAML out and adds each trigger's event and, for a credential with runs:read, its last run.",
     tag: "Triggers",
     responses: {
       200: "The organization's active trigger documents.",
+      400: "A query parameter is invalid.",
       401: "The bearer credential is missing, malformed, or revoked.",
       403: "The bearer credential lacks configuration:validate.",
       500: "The operation failed unexpectedly.",
       503: "Hub authentication or storage is unavailable.",
     },
-    invoke: (operations, authorization) => operations.listTriggers(authorization),
+    invoke: (operations, authorization, input) =>
+      operations.listTriggers(authorization, ListTriggersQuerySchema.parse(input ?? {})),
   },
   {
     id: "validateTrigger",

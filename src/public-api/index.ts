@@ -45,6 +45,7 @@ import {
   InstalledTriggerSchema,
   ProjectListSchema,
   TriggerListSchema,
+  TriggerSummaryListSchema,
   BulkTriggersResultSchema,
   ConfigurationResourcesSchema,
   SetupResourcesSchema,
@@ -831,9 +832,9 @@ function runDetailResponse(requestId: string, result: ReadRunResult): Response {
 }
 
 function triggersResponse(requestId: string, result: ListTriggersResult): Response {
-  return result.status === "listed"
-    ? success(requestId, 200, TriggerListSchema, { triggers: result.triggers })
-    : infrastructureProblem(requestId);
+  if (result.status === "infrastructure_unavailable") return infrastructureProblem(requestId);
+  const schema = result.status === "listed" ? TriggerListSchema : TriggerSummaryListSchema;
+  return success(requestId, 200, schema, { triggers: result.triggers });
 }
 
 function triggerValidationResponse(requestId: string, result: ValidateTriggerResult): Response {
@@ -1337,6 +1338,7 @@ const webhookResultStatus: Record<
   issued: false,
   key_actor_required: true,
   listed: false,
+  summarized: false,
   project_not_found: false,
   run_not_found: false,
   step_not_waiting: false,
@@ -1527,6 +1529,7 @@ const stopRunProblemStatus: Record<
   issued: null,
   key_actor_required: null,
   listed: null,
+  summarized: null,
   project_not_found: null,
   resumed: null,
   run_not_found: 404,
@@ -1844,7 +1847,7 @@ function isProjectsResult(result: PublicOperationResult): result is ListProjects
 function isTriggersResult(result: PublicOperationResult): result is ListTriggersResult {
   return (
     result.status === "infrastructure_unavailable" ||
-    (result.status === "listed" && "triggers" in result)
+    ((result.status === "listed" || result.status === "summarized") && "triggers" in result)
   );
 }
 

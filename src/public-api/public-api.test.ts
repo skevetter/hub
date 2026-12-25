@@ -442,7 +442,7 @@ describe("generated public OpenAPI", () => {
         ["200", "401", "403", "500", "503"],
       ],
       "/api/v1/setup-resources": ["configuration:validate", ["200", "401", "403", "500", "503"]],
-      "/api/v1/triggers": ["configuration:validate", ["200", "401", "403", "500", "503"]],
+      "/api/v1/triggers": ["configuration:validate", ["200", "400", "401", "403", "500", "503"]],
       "/api/v1/triggers/bulk": [
         "configuration:install",
         ["200", "400", "401", "403", "500", "503"],
