@@ -1,3 +1,4 @@
+import type { CompiledConcurrency } from "../../config/concurrency.js";
 import { createHash } from "node:crypto";
 import { dump } from "js-yaml";
 import { compileHubBundle, type HubBundleFile } from "../../config/bundle.js";
@@ -187,6 +188,7 @@ function singleRunDocument(
       : { max_runtime: duration(trigger.maxRuntimeMs) }),
     ...(trigger.progressMessage === true ? { progress_message: true } : {}),
     ...(trigger.replyMessage === true ? { reply_message: true } : {}),
+    ...authoredConcurrency(trigger.concurrency),
     run: singleAgentRun(step, environment, outputs),
   };
 }
@@ -411,6 +413,9 @@ function authoredEventTriggers(
       max_runtime: authored.max_runtime ?? defaultRunDeadline(steps),
       ...(authored.progress_message === true ? { progress_message: true } : {}),
       ...(authored.reply_message === true ? { reply_message: true } : {}),
+      ...(authored.concurrency === undefined
+        ? {}
+        : { concurrency: { ...authored.concurrency, scope: authored.name } }),
       filters: compileEventFilters(event, definition),
       steps: authoredSteps(steps),
     };
@@ -442,4 +447,12 @@ export function serializeTriggerDocument(trigger: TriggerDocument): string {
 
 function internalEventName(name: string, index: number, named: number): string {
   return index === named ? name : `${name}-event-${String(index + 1)}`;
+}
+
+function authoredConcurrency(concurrency: CompiledConcurrency | undefined) {
+  if (concurrency === undefined) return {};
+  const { limit, group, whenFull } = concurrency;
+  return {
+    concurrency: { limit, ...(group === undefined ? {} : { group }), when_full: whenFull },
+  };
 }

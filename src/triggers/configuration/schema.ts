@@ -14,6 +14,7 @@ import {
   replyMessageError,
 } from "./events.js";
 import { AuthoredGitHubAuthoritySchema } from "../../config/github-authority.js";
+import { ConcurrencySchema } from "../../config/concurrency.js";
 import { McpServersSchema } from "../../config/mcp-servers.js";
 import { DEFAULT_REQUEST_MAX_RUNTIME, HttpRequestSchema } from "../../config/request-step.js";
 
@@ -353,6 +354,8 @@ export const TriggerDocumentSchema = z
     max_runtime: z.string().min(1).optional(),
     progress_message: z.boolean().optional(),
     reply_message: z.boolean().optional(),
+    /** How many runs of this trigger may go at once. Absent means any number. */
+    concurrency: ConcurrencySchema.optional(),
     /** One step, with its own target. Use `steps` for several. */
     run: TriggerRunSchema.optional(),
     /** The target every step shares. Only with `steps`. */

@@ -1,4 +1,5 @@
 import type { AlertStore } from "../alerts/store.js";
+import type { ConcurrencyStore } from "../workflows/concurrency-store.js";
 import type { StoredKeyStore } from "../stored-keys/store.js";
 import { wakeupDaemonUuid } from "./workflow-wakeups.js";
 import { chartDayKey } from "../home/runs-per-day.js";
@@ -1989,6 +1990,11 @@ class MemoryDatabase implements Database {
       }
     );
   }
+  get concurrency(): ConcurrencyStore {
+    const unsupported = () => Promise.reject(new Error("concurrency needs an SQL database"));
+    return { admit: unsupported, markSuperseded: unsupported, oldestWaiting: unsupported };
+  }
+
   get storedKeys(): StoredKeyStore {
     const unsupported = () => Promise.reject(new Error("stored keys need an SQL database"));
     return { list: unsupported, find: unsupported, save: unsupported, remove: unsupported };

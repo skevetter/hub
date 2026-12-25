@@ -68,6 +68,9 @@ sum of its steps' deadlines, up to the 24 hour limit every deadline has. Each st
 `max_runtime`, `idle_timeout` and `startup_timeout`. Any of them ending the run records
 `timed_out`.
 
+To stop several runs of one trigger from going at once, set a
+[concurrency limit](concurrency.md).
+
 ## Continuation
 
 Follow-up replies continue a step only when that step says so. In a `steps` list, an agent step without
