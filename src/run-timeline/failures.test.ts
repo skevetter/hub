@@ -30,6 +30,7 @@ const TABLE = [
     "workflow_configuration_revision_required",
     "workflow_value_evaluation_failed",
     "workflow_condition_evaluation_failed",
+    "concurrency_group_invalid",
   ].map(
     (reason) =>
       [reason, "configuration_error", "the trigger configuration could not be applied"] as const,

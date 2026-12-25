@@ -104,6 +104,9 @@ While an agent keeps working, Hub writes its idle deadline at most once every 15
 quarter of `idle_timeout` if that is shorter, and stores it that much later. An agent that goes
 quiet can therefore be timed out up to one such interval after `idle_timeout`.
 
+To stop several runs of one trigger from going at once, set a
+[concurrency limit](concurrency.md).
+
 ## Continuation
 
 Follow-up replies continue a step only when that step says so. In a `steps` list, an agent step without

@@ -57,6 +57,7 @@ import { deleteTrigger, listDeletedTriggers } from "./trigger-deletion.js";
 import { GitHubNotificationRepository } from "../triggers/github-notifications/index.js";
 import { AlertRepository } from "../alerts/store.js";
 import { AgentUsageRepository } from "../usage/store.js";
+import { ConcurrencyRepository } from "../workflows/concurrency-store.js";
 import { StoredKeyRepository } from "../stored-keys/store.js";
 import {
   acceptWorkflowRun,
@@ -458,7 +459,8 @@ async function stageRunPayload(client: QueryHandle, row: TriggerRunRow, now: Dat
   await client.query(
     `update trigger_runs set payload_expiry_state = 'expiring', payload_expired_at = $2,
       payload_summary = $3, prompt = '', inputs = '{}', values = '{}', trigger_context = '{}',
-      output_context = '{}', conversation = null, failure_reason = $4, rejection = $5
+      output_context = '{}', conversation = null, failure_reason = $4, rejection = $5,
+      concurrency_group = split_part(concurrency_group, ':', 1) || ':'
      where id = $1 and payload_expiry_state is null`,
     [
       run.id,
@@ -663,6 +665,7 @@ class PgDatabase implements Database {
   readonly agentUsage;
   readonly storedKeys;
   readonly reruns;
+  readonly concurrency;
   readonly executionAuthority;
   private readonly connections;
   private readonly triggerAcceptance;
@@ -776,6 +779,7 @@ class PgDatabase implements Database {
     this.agentUsage = new AgentUsageRepository(this.pool);
     this.storedKeys = new StoredKeyRepository(this.pool);
     this.reruns = new RerunRepository(this.pool);
+    this.concurrency = new ConcurrencyRepository(this.pool);
     this.executionAuthority = new ExecutionAuthorityRepository(this.pool);
     this.connections = new ConnectionRepository(this.pool, locks);
     this.triggerAcceptance = new ProviderEventAcceptanceRepository(
@@ -5330,6 +5334,9 @@ interface TriggerRunRow extends QueryRow {
   terminal_notification_next_attempt_at: Date | null;
   terminal_notification_abandoned_at: Date | null;
   rejection: unknown;
+  concurrency_group: string | null;
+  concurrency_started_at: Date | null;
+  superseded_by_run_id: string | null;
   created_at: Date;
   completed_at: Date | null;
 }
@@ -6111,6 +6118,9 @@ export function toTriggerRunRecord(row: TriggerRunRow): TriggerRunRecord {
     terminalNotificationAttempts: row.terminal_notification_attempts,
     terminalNotificationNextAttemptAt: row.terminal_notification_next_attempt_at,
     terminalNotificationAbandonedAt: row.terminal_notification_abandoned_at,
+    concurrencyGroup: row.concurrency_group,
+    concurrencyStartedAt: row.concurrency_started_at,
+    supersededByRunId: row.superseded_by_run_id,
     completedAt: row.completed_at,
   };
   return accepted;
