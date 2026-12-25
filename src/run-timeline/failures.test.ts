@@ -12,6 +12,7 @@ const TABLE = [
   ["workflow_timed_out", "run_timeout", "the run reached its time limit"],
   ["agent_interrupted", "agent_interrupted", "the agent stopped before it finished"],
   ["agent_execution_failed", "agent_failed", "the agent run failed"],
+  ["daemon_restarted", "daemon_restarted", "the daemon restarted while the agent was working"],
   ...["daemon_disconnected", "daemon_unreachable", "daemon_not_registered", "daemon_timeout"].map(
     (reason) => [reason, "host_unavailable", "the daemon could not be reached"] as const,
   ),

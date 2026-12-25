@@ -42,6 +42,8 @@ interface DispatchScope {
 }
 
 export class AgentSessionError extends Error {}
+/** The session's agent was found closed: after a reconnect, that is how a daemon restart looks. */
+export class AgentClosedError extends AgentSessionError {}
 
 /** Owns session selection, delivery, and cleanup under the same existing database lock. */
 export class AgentSessions {
@@ -233,7 +235,8 @@ export class AgentSessions {
       started: current.status === "running",
     };
     if (!agent.archivedAt && isInterrupted(agent.status, ownsState)) {
-      throw new AgentSessionError("agent_interrupted");
+      const Interrupted = agent.status === "closed" ? AgentClosedError : AgentSessionError;
+      throw new Interrupted("agent_interrupted");
     }
     if (agent.archivedAt) {
       await input.connection.restore(session.workspaceId, startupTimeoutMs);

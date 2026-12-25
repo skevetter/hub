@@ -326,6 +326,82 @@ describe("durable Hub action acknowledgement state", () => {
     },
   );
 
+  it.each([
+    { found: "closed", reason: "daemon_restarted" },
+    { found: "error", reason: "agent_interrupted" },
+  ] as const)(
+    "fails an execution whose agent is $found on reconnect with $reason",
+    async ({ found, reason }) => {
+      const database = await createTestDatabase();
+      const daemon = daemonRecord();
+      await enrollTestDaemon(database, "org-restart", daemon.id);
+      const seeded = await seedRun(database, "org-restart");
+      const intent: LaunchMachineIntent = {
+        kind: "launch_machine",
+        organizationId: "org-restart",
+        projectId: seeded.projectId,
+        triggerRunId: seeded.runId,
+        triggerName: "restart",
+        environmentName: "runner",
+        environment: {
+          kind: "daemon",
+          daemonId: daemon.id,
+          authoredSlug: daemon.slug,
+          cwd: "/repo",
+        },
+        agent: { provider: "codex" },
+        prompt: "Do the work",
+        allowOutputs: [],
+        autoArchive: false,
+        background: false,
+        triggerContext: {},
+        outputContext: {},
+        configurationRevisionId: seeded.revisionId,
+      };
+      await database.insertAgentExecution({
+        id: EXECUTION_ID,
+        organizationId: intent.organizationId,
+        projectId: intent.projectId,
+        machineId: null,
+        daemonId: daemon.id,
+        triggerContext: {},
+        outputContext: {},
+        configurationRevisionId: intent.configurationRevisionId,
+        launchIntent: intent,
+      });
+      await database.transitionAgentExecution(EXECUTION_ID, "running");
+      const agent = { id: AGENT_ID, workspaceId: "workspace-restart", status: found };
+      const connection: DaemonConnection = {
+        agents: {
+          create: async () => agent,
+          get: async () => agent,
+          restore: async () => true,
+          control: async () => {},
+          watch: async () => () => {},
+          send: async () => {},
+        },
+        getProviderSnapshot: async () => {
+          throw new Error("Provider catalog is not used");
+        },
+        refreshProviderSnapshot: async () => {},
+        validateAgentConfiguration: async () => ({ valid: true }),
+      };
+      const lifecycle = createDaemonDispatchLifecycle({
+        database,
+        connectionForDaemon: () => connection,
+        publicBaseUrl: "https://hub.test",
+        completionTokenSecret: "test-secret",
+      });
+      try {
+        await lifecycle.recoverDaemon(daemon);
+        const execution = await database.findAgentExecutionById(EXECUTION_ID);
+        assert.deepEqual(execution?.result, { status: "failed", reason });
+      } finally {
+        await lifecycle.stop();
+      }
+    },
+  );
+
   it("logs a daemon execution recovery failure exactly once", async () => {
     const canary = "daemon-lifecycle-secret-4c09";
     const database = await createTestDatabase();

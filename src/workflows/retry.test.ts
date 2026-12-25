@@ -296,6 +296,7 @@ describe("which failures are retried", () => {
     assert.deepEqual(passing.toSorted(), [
       "The daemon is not connected to this Hub, so it cannot run the script.",
       "daemon_disconnected",
+      "daemon_restarted",
       "daemon_timeout",
       "daemon_unreachable",
       REQUEST_INTERRUPTED_REASON,

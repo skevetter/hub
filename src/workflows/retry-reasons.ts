@@ -27,7 +27,12 @@ export const NEVER_RETRIED_REASONS: ReadonlySet<string> = new Set([
  */
 const TRANSIENT_REASONS: Readonly<Record<RetriedStepKind, ReadonlySet<string>>> = {
   // The daemon went away, or the launch never reached an agent. `daemon_timeout` is `startup_timeout`.
-  agent: new Set(["daemon_disconnected", "daemon_unreachable", "daemon_timeout"]),
+  agent: new Set([
+    "daemon_disconnected",
+    "daemon_restarted",
+    "daemon_unreachable",
+    "daemon_timeout",
+  ]),
   script: new Set([SCRIPT_DAEMON_OFFLINE_REASON]),
   request: new Set([REQUEST_INTERRUPTED_REASON]),
 };
