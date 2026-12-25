@@ -28,6 +28,11 @@ export interface LaunchMachineIntent {
   triggerName: string;
   environmentName: string;
   environment: DaemonEnvironmentTarget;
+  /**
+   * Set when the trigger lists several daemons: the list, and those ahead of the chosen one that
+   * could not take work. For the run's page; nothing dispatches from it.
+   */
+  daemonPlacement?: { listed: readonly string[]; unavailable: readonly string[] };
   env?: Readonly<Record<string, string>>;
   github?: CompiledGitHubAuthority;
   /** As authored: connection references stay unresolved, so no secret is stored with the run. */

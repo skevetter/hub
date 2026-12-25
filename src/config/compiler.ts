@@ -373,7 +373,11 @@ export interface CompiledAgentStep {
   tools?: IntegrationToolGrants | undefined;
   condition?: Expression | undefined;
   output?: { schema: JsonValue } | undefined;
-  allowOutputs: readonly { type: string; max?: number | undefined; required: boolean }[];
+  allowOutputs: readonly {
+    type: string;
+    max?: number | undefined;
+    required: boolean;
+  }[];
   autoArchive: boolean;
   background: boolean;
   /** Absent means off. A finished agent turn then completes the step without finish_execution. */
@@ -442,7 +446,14 @@ export type CompiledTriggerFilter = Readonly<
 >;
 
 export type CompiledEnvironment =
-  | (Extract<AuthoredEnvironment, { kind: "daemon" }> & { daemonId?: string | undefined })
+  | (Extract<AuthoredEnvironment, { kind: "daemon" }> & {
+      daemonId?: string | undefined;
+      /**
+       * Present only when a trigger lists several daemons, in order of preference. `daemon` and
+       * `daemonId` hold the first, so a reader of one target still sees a valid one.
+       */
+      daemons?: readonly { name: string; daemonId?: string | undefined }[] | undefined;
+    })
   | Exclude<AuthoredEnvironment, { kind: "daemon" }>;
 
 export interface CompiledTrigger {
@@ -531,6 +542,17 @@ const CompiledEnvironmentSchema = z.discriminatedUnion("kind", [
       kind: z.literal("daemon"),
       daemon: z.string().min(1),
       daemonId: z.string().min(1).optional(),
+      daemons: z
+        .array(
+          z
+            .object({
+              name: z.string().min(1),
+              daemonId: z.string().min(1).optional(),
+            })
+            .strict(),
+        )
+        .min(2)
+        .optional(),
       cwd: z.string().min(1),
       worktree: WorktreeTargetSchema.optional(),
     })
@@ -1004,7 +1026,11 @@ function compileAgentOutputOptions(step: AuthoredAgentStep) {
 /** A finished turn carries free text, so it cannot satisfy a declared output contract. */
 function assertTurnEndCompletionAllowed(
   stepId: string,
-  step: { enabled: boolean; structuredOutput: boolean; requiredOutputs: boolean },
+  step: {
+    enabled: boolean;
+    structuredOutput: boolean;
+    requiredOutputs: boolean;
+  },
 ): void {
   if (!step.enabled) return;
   if (step.structuredOutput) {

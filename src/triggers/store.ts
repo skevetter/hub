@@ -79,14 +79,17 @@ export class OrganizationTriggerStore {
     return revision;
   }
 
-  async save(input: SaveTriggerInput): Promise<OrganizationTriggerRecord> {
+  /** `warnings` says what the save could not check, such as a listed daemon that was offline. */
+  async save(
+    input: SaveTriggerInput,
+  ): Promise<OrganizationTriggerRecord & { warnings?: readonly string[] }> {
     const previousYaml = await this.activeYaml(input.triggerId);
     const prepared = await this.validate(
       input.yaml,
       previousYaml === undefined ? {} : { previousYaml },
     );
     const recurrence = prepared.compiled.authored.on["schedule.tick"]?.recurrence;
-    return this.database.saveOrganizationTrigger({
+    const saved = await this.database.saveOrganizationTrigger({
       organizationId: this.organizationId,
       ...(input.triggerId === undefined ? {} : { triggerId: input.triggerId }),
       ...(recurrence === undefined ? {} : { recurrence }),
@@ -104,6 +107,7 @@ export class OrganizationTriggerStore {
       createdByUserId: input.userId,
       routes: prepared.compiled.authored.enabled ? prepared.resolved.routes : [],
     });
+    return prepared.warnings.length === 0 ? saved : { ...saved, warnings: prepared.warnings };
   }
 
   /**
@@ -126,10 +130,11 @@ export class OrganizationTriggerStore {
     if (!resolved.success) {
       throw new TriggerDocumentError(authoredResolutionIssues(compiled.authored, resolved.issues));
     }
-    if (options.previousYaml === undefined || runtimeChanged(options.previousYaml, compiled)) {
-      await this.validateAgainstDaemon(compiled, resolved.configuration);
-    }
-    return { compiled, resolved };
+    const warnings =
+      options.previousYaml === undefined || runtimeChanged(options.previousYaml, compiled)
+        ? await this.validateAgainstDaemons(compiled, resolved.configuration)
+        : [];
+    return { compiled, resolved, warnings };
   }
 
   private async activeYaml(triggerId: string | undefined): Promise<string | undefined> {
@@ -139,55 +144,129 @@ export class OrganizationTriggerStore {
     return (await this.activeRevision(trigger)).yaml;
   }
 
-  private async validateAgainstDaemon(
+  /**
+   * Asks every listed daemon about every agent. A daemon that is not connected is skipped with a
+   * warning when another one answers; when none is connected there is nothing to check against,
+   * and the save is refused as it is for a single target.
+   */
+  private async validateAgainstDaemons(
     compiled: CompiledTriggerDocument,
     configuration: CompiledProjectConfiguration,
-  ): Promise<void> {
+  ): Promise<string[]> {
     const target = configuration.environments.find((environment) => environment.kind === "daemon");
     if (target === undefined) throw new Error("compiled trigger target is missing");
     const issues: TriggerDocumentIssue[] = [];
-    for (const { path, agent } of authoredAgents(compiled.authored)) {
-      if (!supportsUnattendedRuns(agent.provider)) {
-        issues.push({
-          path: [...path, "provider"],
-          message: unattendedProviderRefusal(agent.provider),
-        });
-        continue;
+    const agents = authoredAgents(compiled.authored).filter(({ path, agent }) => {
+      const refusal = unattendedRefusal(agent);
+      if (refusal !== undefined) {
+        issues.push({ path: [...path, refusal.field], message: refusal.message });
       }
-      const modeRefusal = unattendedModeRefusal(agent.provider, agent.mode);
-      if (modeRefusal !== undefined) {
-        issues.push({ path: [...path, "mode"], message: modeRefusal });
-        continue;
-      }
-      let verdict: Awaited<
-        ReturnType<DaemonAgentConfigurationValidator["validateAgentConfiguration"]>
-      >;
-      try {
-        verdict = await this.agentValidator.validateAgentConfiguration(target.daemonId, agent, {
-          cwd: target.cwd,
-        });
-      } catch (error) {
-        throw new TriggerDocumentError(
-          [
-            {
-              path: targetPath(compiled.authored, "daemon"),
-              message: daemonUnavailable(normalizeSteps(compiled.authored).target.daemon, error),
-            },
-          ],
-          daemonCheckFailure(error),
-        );
-      }
-      if (!verdict.valid) {
-        issues.push(
-          ...verdict.issues.map((issue) => ({
-            path: [...path, ...issue.path.map(authoredFieldName)],
-            message: issue.message,
-          })),
-        );
-      }
+      return refusal === undefined;
+    });
+    const listed = target.daemons ?? [{ name: target.daemon, daemonId: target.daemonId }];
+    const answers = await this.askDaemons(listed, agents, {
+      cwd: target.cwd,
+      path: targetPath(compiled.authored, "daemon"),
+    });
+    issues.push(...answers.issues);
+    const { offline } = answers;
+    const [first] = offline;
+    if (first !== undefined && offline.length === listed.length) {
+      throw daemonCheckError(first.path, first.name, first.error);
     }
     if (issues.length > 0) throw new TriggerDocumentError(issues);
+    return offline.map(({ name }) => `${name} is offline, so its agent settings were not checked.`);
   }
+
+  private async askDaemons(
+    listed: readonly { name: string; daemonId: string }[],
+    agents: ReturnType<typeof authoredAgents>,
+    target: { cwd: string; path: readonly (string | number)[] },
+  ) {
+    const several = listed.length > 1;
+    const issues: TriggerDocumentIssue[] = [];
+    const offline: OfflineDaemon[] = [];
+    for (const [index, { name, daemonId }] of listed.entries()) {
+      const path = several ? [...target.path, index] : target.path;
+      const refusing = several ? { path, name } : undefined;
+      try {
+        issues.push(...(await this.daemonIssues(daemonId, agents, target.cwd, refusing)));
+      } catch (error) {
+        const skippable = several && daemonFailureReason(error) === "daemon_not_connected";
+        if (!skippable) throw daemonCheckError(path, name, error);
+        offline.push({ name, path, error });
+      }
+    }
+    return { issues, offline };
+  }
+
+  /** What one daemon says is wrong with the agents. It throws when it cannot be asked. */
+  private async daemonIssues(
+    daemonId: string,
+    agents: ReturnType<typeof authoredAgents>,
+    cwd: string,
+    refusing: { path: readonly (string | number)[]; name: string } | undefined,
+  ): Promise<TriggerDocumentIssue[]> {
+    const issues: TriggerDocumentIssue[] = [];
+    for (const { path, agent } of agents) {
+      const verdict = await this.agentValidator.validateAgentConfiguration(daemonId, agent, {
+        cwd,
+      });
+      if (!verdict.valid) issues.push(...verdictIssues(verdict.issues, path, refusing));
+    }
+    return issues;
+  }
+}
+
+interface OfflineDaemon {
+  name: string;
+  path: readonly (string | number)[];
+  error: unknown;
+}
+
+/** Why no daemon could run this agent unattended, whatever its catalog says. */
+function unattendedRefusal(
+  agent: AuthoredAgent,
+): { field: "provider" | "mode"; message: string } | undefined {
+  if (!supportsUnattendedRuns(agent.provider)) {
+    return {
+      field: "provider",
+      message: unattendedProviderRefusal(agent.provider),
+    };
+  }
+  const message = unattendedModeRefusal(agent.provider, agent.mode);
+  return message === undefined ? undefined : { field: "mode", message };
+}
+
+/**
+ * A single target's refusal marks the agent's own field. With several daemons it marks the one
+ * that refused, and says which field.
+ */
+function verdictIssues(
+  issues: readonly TriggerDocumentIssue[],
+  agentPath: readonly (string | number)[],
+  refusing: { path: readonly (string | number)[]; name: string } | undefined,
+): TriggerDocumentIssue[] {
+  return issues.map((issue) => {
+    const field = [...agentPath, ...issue.path.map(authoredFieldName)];
+    return refusing === undefined
+      ? { path: field, message: issue.message }
+      : {
+          path: refusing.path,
+          message: `"${refusing.name}" refuses ${field.join(".")}: ${issue.message}`,
+        };
+  });
+}
+
+function daemonCheckError(
+  path: readonly (string | number)[],
+  slug: string,
+  error: unknown,
+): TriggerDocumentError {
+  return new TriggerDocumentError(
+    [{ path, message: daemonUnavailable(slug, error) }],
+    daemonCheckFailure(error),
+  );
 }
 
 /** Every agent the document may launch, each addressed by where it is written. */
@@ -216,9 +295,9 @@ function authoredResolutionIssues(
   issues: readonly TriggerDocumentIssue[],
 ): TriggerDocumentIssue[] {
   return issues.map((issue) => {
-    const [, resource, name, field] = issue.path;
+    const [, resource, name, field, ...index] = issue.path;
     return resource === "environments" && name === "target" && field === "daemon"
-      ? { ...issue, path: targetPath(trigger, "daemon") }
+      ? { ...issue, path: [...targetPath(trigger, "daemon"), ...index] }
       : issue;
   });
 }
