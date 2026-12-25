@@ -18,6 +18,8 @@ const SnapshotSchema = z.object({
   workspaceId: z.string(),
   status: HubExecutionAgentSnapshotSchema.shape.status,
   archivedAt: z.unknown().optional(),
+  pendingPermissions: z.array(z.unknown()).optional(),
+  lastError: z.string().optional(),
 });
 const StreamSchema = AgentStreamMessageSchema.shape.payload
   .pick({ agentId: true, timestamp: true, seq: true, epoch: true })
@@ -41,6 +43,7 @@ const TimelinePageSchema = FetchAgentTimelineResponseMessageSchema.shape.payload
         timestamp: true,
         seqStart: true,
         seqEnd: true,
+        turnMetrics: true,
       }),
     ),
   });

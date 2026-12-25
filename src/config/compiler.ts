@@ -130,6 +130,8 @@ const AuthoredTriggerFilterSchema = z
     workflows: z.array(z.string().min(1)).min(1).optional(),
     /** Stops a branch that keeps failing from starting run after run. */
     max_consecutive_failures: z.number().int().positive().max(50).optional(),
+    /** Adds the end of each failed job's log to the run's context. */
+    include_failed_logs: z.boolean().optional(),
     /** The one GitHub pull request or issue which may start a run. */
     number: z.number().int().positive().optional(),
     /** GitHub pull request review states which may start a run. */

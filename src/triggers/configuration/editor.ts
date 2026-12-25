@@ -67,6 +67,7 @@ import {
   type QualifierDefinition,
   type QualifierKey,
 } from "./events.js";
+import { authoredCount, authoredItemNumber } from "./editor-numbers.js";
 
 export {
   addStep,
@@ -845,27 +846,10 @@ function authoredQualifier(qualifier: QualifierDefinition, value: string | undef
     const entries = value.split("\n").filter((entry) => entry.trim() !== "");
     return entries.length === 0 ? undefined : entries;
   }
+  if (qualifier.kind === "flag") return value === "true" ? true : undefined;
   if (qualifier.kind === "count") return authoredCount(qualifier.label, value);
   if (qualifier.kind === "number") return authoredItemNumber(qualifier.label, value);
   return qualifier.kind === "inputs" ? authoredInputs(value) : authoredText(qualifier.key, value);
-}
-
-function authoredCount(label: string, value: string): number | undefined {
-  if (value.trim() === "") return undefined;
-  const count = Number(value);
-  if (!Number.isInteger(count) || count < 1 || count > 50) {
-    throw new Error(`${label} must be a whole number from 1 to 50.`);
-  }
-  return count;
-}
-
-function authoredItemNumber(label: string, value: string): number | undefined {
-  if (value.trim() === "") return undefined;
-  const number = Number(value);
-  if (!Number.isSafeInteger(number) || number < 1) {
-    throw new Error(`${label} must be a positive whole number.`);
-  }
-  return number;
 }
 
 function authoredText(key: QualifierKey, value: string): string | undefined {

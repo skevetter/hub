@@ -77,7 +77,7 @@ export function TriggerActivityTable({
 }
 
 /** A running run counts up. One that ended without a recorded time says nothing. */
-function RunDuration({ run }: { run: TriggerActivityPage["activity"][number] }) {
+export function RunDuration({ run }: { run: TriggerActivityPage["activity"][number] }) {
   const running = run.status === "running";
   if (!running && run.completedAt === null) return <span className="text-muted-foreground">-</span>;
   return (

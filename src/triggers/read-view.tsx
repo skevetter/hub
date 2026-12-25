@@ -294,10 +294,13 @@ function triggerState(trigger: Trigger): TriggerState {
 
 function TriggerFacts({ trigger }: { trigger: Trigger }) {
   const rows = triggerFactsRows(trigger);
+  // Its own height, or the rows spread out to match the long column beside them.
   return (
-    <Section title="Facts">
-      <SummaryPanel label="Trigger facts" rows={rows} inline />
-    </Section>
+    <div className="min-w-0 self-start">
+      <Section title="Facts">
+        <SummaryPanel label="Trigger facts" rows={rows} inline />
+      </Section>
+    </div>
   );
 }
 
