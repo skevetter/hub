@@ -1,0 +1,61 @@
+import type { AgentEvent } from "./agents/index.js";
+
+/** How much of what the agent said is kept, counted from the end. */
+export const MAX_REPORT_CHARS = 8_000;
+
+interface Said {
+  text: string;
+  messageId: string | undefined;
+  sequence: number;
+}
+
+interface Part {
+  text: string;
+  messageId: string | undefined;
+  sequence: number | undefined;
+}
+
+/**
+ * What each running agent has said, so a run that fails still shows what it found. An agent that
+ * is stopped never gets to send its own report. Kept in memory: a restart of Hub loses it.
+ */
+export class AgentReports {
+  private readonly said = new Map<string, Said>();
+
+  observe(executionId: string, event: AgentEvent): void {
+    if (event.type !== "agent_stream" || event.event.type !== "timeline") return;
+    const { type, text, messageId } = event.event.item;
+    if (type !== "assistant_message" || text === undefined) return;
+    this.add(executionId, { text, messageId, sequence: event.seq });
+  }
+
+  private add(executionId: string, part: Part): void {
+    const before = this.said.get(executionId) ?? { text: "", messageId: undefined, sequence: -1 };
+    const sequence = part.sequence ?? before.sequence;
+    if (part.sequence !== undefined && part.sequence <= before.sequence) return;
+    // Parts of one message join as they are; separate messages get a blank line between them.
+    const joins = part.messageId !== undefined && part.messageId === before.messageId;
+    const separator = joins || before.text === "" ? "" : "\n\n";
+    this.said.set(executionId, {
+      text: `${before.text}${separator}${part.text}`.slice(-MAX_REPORT_CHARS),
+      messageId: part.messageId,
+      sequence,
+    });
+  }
+
+  /** Text Postgres can store, or `undefined` when the agent said nothing. */
+  read(executionId: string): string | undefined {
+    const said = this.said.get(executionId)?.text.replaceAll("\u0000", "") ?? "";
+    // The round trip replaces a surrogate the cut left without its pair.
+    const text = Buffer.from(said, "utf8").toString("utf8").trim();
+    return text === "" ? undefined : text;
+  }
+
+  clear(executionId: string): void {
+    this.said.delete(executionId);
+  }
+
+  clearAll(): void {
+    this.said.clear();
+  }
+}

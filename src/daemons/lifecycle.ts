@@ -70,6 +70,7 @@ import { compileJsonSchema, formatJsonSchemaErrors } from "../workflows/json-sch
 import type { Logger } from "pino";
 import { isHubFinishExecutionToolName } from "../hub/protocol.js";
 import { inferredTurnEndResult, TURN_END_SETTLE_MS, TurnEndTracker } from "./turn-end.js";
+import { AgentReports } from "./agent-report.js";
 import { PermissionWaits } from "./permission-wait.js";
 import { RunReplyCapture, type OnRunReplyAnswer } from "./reply-capture.js";
 import { DisconnectSweep } from "./disconnect-sweep.js";
@@ -106,6 +107,8 @@ interface CompleteAgentExecutionOptions extends CompletionCallbackOptions {
 }
 
 interface FailAgentExecutionDetails {
+  /** What the agent had said, kept with the failure. */
+  report?: string;
   alreadyInterrupted?: boolean;
   lastInvalidOutput?: unknown;
   notifyProvider?: boolean;
@@ -225,6 +228,7 @@ export class DaemonDispatchLifecycle {
   private readonly turnEnds = new Map<string, TurnEndTracker>();
   private readonly turnEndTimers = new Map<string, () => void>();
   private readonly turnEndRuns = new Set<Promise<void>>();
+  private readonly agentReports = new AgentReports();
   private readonly permissionWaits = new PermissionWaits(
     (callback, delayMs) => this.scheduleDeadline(callback, delayMs),
     (executionId, reason) => this.failAwaitingPermission(executionId, reason),
@@ -319,6 +323,7 @@ export class DaemonDispatchLifecycle {
     this.turnEndTimers.clear();
     this.turnEnds.clear();
     this.permissionWaits.clearAll();
+    this.agentReports.clearAll();
     this.replyCapture?.stop();
     this.startedExecutions.clear();
     await Promise.allSettled([
@@ -1384,8 +1389,12 @@ export class DaemonDispatchLifecycle {
   ): Promise<AgentExecutionRecord | undefined> {
     const current = await this.options.database.findAgentExecutionById(executionId);
     if (current === undefined) throw new Error(`agent execution not found: ${executionId}`);
-    const { fields, workflow } = failedExecutionTransition(current, reason, details, () =>
-      this.now(),
+    const report = this.agentReports.read(executionId);
+    const { fields, workflow } = failedExecutionTransition(
+      current,
+      reason,
+      report === undefined ? details : { ...details, report },
+      () => this.now(),
     );
     const transition = await this.transitionTerminalAgentExecution(
       executionId,
@@ -1830,6 +1839,7 @@ export class DaemonDispatchLifecycle {
   private observeSessionEvent(executionId: string, daemonId: string, event: AgentEvent): void {
     this.replyCapture?.observe(executionId, event);
     this.permissionWaits.observe(executionId, event);
+    this.agentReports.observe(executionId, event);
     const turnEnd = this.turnEnds.get(executionId);
     if (turnEnd !== undefined) this.observeTurnEnd(executionId, turnEnd, event);
     const normalized =
@@ -2144,6 +2154,7 @@ export class DaemonDispatchLifecycle {
     if (this.replyCapture?.release(executionId) !== false) this.unsubscribeExecution(executionId);
     this.clearTurnEnd(executionId);
     this.permissionWaits.clear(executionId);
+    this.agentReports.clear(executionId);
     this.finishCalls.release(executionId);
   }
 
@@ -2482,6 +2493,7 @@ function failedExecutionTransition(
     ...(details.lastInvalidOutput === undefined
       ? {}
       : { lastInvalidOutput: details.lastInvalidOutput }),
+    ...(details.report === undefined ? {} : { report: details.report }),
   };
   const stepStatus = failedExecutionStepStatus(current, details, now);
   return {
