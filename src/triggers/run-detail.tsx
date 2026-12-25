@@ -621,7 +621,9 @@ function runSummaryRows({
       ? []
       : [{ label: "Completed", value: <RelativeTime value={completedAt} /> }]),
     ...runUsageRows(detail.steps),
-    ...(run.failureReason === null || result.kind === "failed"
+    ...(run.failureReason === null ||
+    result.kind === "failed" ||
+    detail.concurrency?.state === "canceled_by_trigger"
       ? []
       : [{ label: "Failure reason", value: run.failureReason }]),
   ];

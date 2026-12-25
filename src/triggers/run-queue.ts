@@ -16,7 +16,14 @@ export function queuedFlag(run: Parameters<typeof isQueuedRun>[0]): { queued?: t
 export type RunConcurrencyNote =
   | { state: "waiting"; ahead: number }
   | { state: "replaced"; byRunId: string }
-  | { state: "timed_out_waiting" };
+  | { state: "timed_out_waiting" }
+  | { state: "canceled_by_trigger"; cause: "turned_off" | "deleted" };
+
+/** The failure reason of a run canceled before it started, because its trigger went away. */
+export const TRIGGER_CANCEL_REASONS = {
+  turnedOff: "trigger_turned_off",
+  deleted: "trigger_deleted",
+} as const;
 
 interface LimitedRun {
   id: string;
@@ -24,6 +31,7 @@ interface LimitedRun {
   concurrencyGroup?: string | null | undefined;
   concurrencyStartedAt?: Date | null | undefined;
   supersededByRunId?: string | null | undefined;
+  failureReason?: string | null | undefined;
 }
 
 export async function readRunConcurrencyNote(
@@ -31,6 +39,12 @@ export async function readRunConcurrencyNote(
   run: LimitedRun,
 ): Promise<RunConcurrencyNote | undefined> {
   if (run.supersededByRunId != null) return { state: "replaced", byRunId: run.supersededByRunId };
+  if (run.failureReason === TRIGGER_CANCEL_REASONS.turnedOff) {
+    return { state: "canceled_by_trigger", cause: "turned_off" };
+  }
+  if (run.failureReason === TRIGGER_CANCEL_REASONS.deleted) {
+    return { state: "canceled_by_trigger", cause: "deleted" };
+  }
   if (isQueuedRun(run)) return { state: "waiting", ahead: await store.countAhead(run.id) };
   const waited = run.concurrencyGroup != null && !run.concurrencyStartedAt;
   return waited && run.status === "timed_out" ? { state: "timed_out_waiting" } : undefined;

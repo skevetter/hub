@@ -1,4 +1,5 @@
 import { stopCleanupStates } from "../triggers/run-stop.js";
+import { TRIGGER_BULK_ACTIONS, TRIGGER_BULK_LIMIT } from "../triggers/bulk-contract.js";
 import { extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 import {
@@ -234,6 +235,31 @@ export const TriggerListSchema = z
   .object({ triggers: z.array(TriggerExportSchema) })
   .strict()
   .openapi("TriggerList");
+
+export const BulkTriggersRequestSchema = z
+  .object({
+    action: z.enum(TRIGGER_BULK_ACTIONS),
+    names: z.array(z.string().min(1).max(200)).min(1).max(TRIGGER_BULK_LIMIT),
+  })
+  .strict()
+  .openapi("BulkTriggersRequest");
+
+export const BulkTriggersResultSchema = z
+  .object({
+    action: z.enum(TRIGGER_BULK_ACTIONS),
+    results: z.array(
+      z
+        .object({
+          id: z.uuid().nullable(),
+          name: z.string(),
+          status: z.enum(["done", "unchanged", "not_found", "failed"]),
+          message: z.string().nullable(),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
+  .openapi("BulkTriggersResult");
 
 export const ConfigurationResourcesSchema = z
   .object({

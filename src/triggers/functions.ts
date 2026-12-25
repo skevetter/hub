@@ -16,6 +16,11 @@ import type { TriggerStepsView } from "./step-view.js";
 import { isTenantRouteNotFoundError } from "../projects/access.js";
 
 import type { RunDetailSnapshot, RunEventPage } from "./run-events.js";
+import {
+  TRIGGER_BULK_ACTIONS,
+  TRIGGER_BULK_LIMIT,
+  type TriggerBulkResult,
+} from "./bulk-contract.js";
 const scopeSchema = z.object({ organizationSlug: z.string().trim().min(1).max(100) });
 const saveSchema = scopeSchema.extend({
   triggerId: z.uuid().optional(),
@@ -430,6 +435,25 @@ export const saveTrigger = createServerFn({ method: "POST" })
     }
   });
 
+export const unstartedRunCount = createServerFn({ method: "GET" })
+  .validator(scopeSchema.extend({ triggerIds: z.array(z.uuid()).max(TRIGGER_BULK_LIMIT) }))
+  .handler(async ({ data }): Promise<Result<{ count: number }>> => {
+    setResponseHeader("cache-control", "private, no-store");
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      const { organizationSlug, triggerIds } = data;
+      return respondOk({
+        count: await dashboard.unstartedRunCount(getRequest(), organizationSlug, triggerIds),
+      });
+    } catch (error) {
+      return respondRefusing(error, triggerContext("trigger.unstarted", data.organizationSlug), {
+        fallback: "Hub couldn't count this trigger's waiting runs.",
+        forbidden: "You don't have permission to manage triggers.",
+      });
+    }
+  });
+
 export const deleteTrigger = createServerFn({ method: "POST" })
   .validator(scopeSchema.extend({ triggerId: z.uuid() }))
   .handler(async ({ data }): Promise<Result<{ state: "complete" }>> => {
@@ -441,6 +465,28 @@ export const deleteTrigger = createServerFn({ method: "POST" })
     } catch (error) {
       return respondRefusing(error, triggerContext("trigger.delete", data.organizationSlug), {
         fallback: "Hub couldn't delete this trigger.",
+        forbidden: "You don't have permission to manage triggers.",
+      });
+    }
+  });
+
+export const bulkTriggers = createServerFn({ method: "POST" })
+  .validator(
+    scopeSchema.extend({
+      action: z.enum(TRIGGER_BULK_ACTIONS),
+      ids: z.array(z.uuid()).min(1).max(TRIGGER_BULK_LIMIT),
+    }),
+  )
+  .handler(async ({ data }): Promise<Result<{ results: TriggerBulkResult[] }>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      return respondOk({
+        results: await dashboard.bulk(getRequest(), data.organizationSlug, data),
+      });
+    } catch (error) {
+      return respondRefusing(error, triggerContext("trigger.bulk", data.organizationSlug), {
+        fallback: "Hub couldn't change these triggers.",
         forbidden: "You don't have permission to manage triggers.",
       });
     }

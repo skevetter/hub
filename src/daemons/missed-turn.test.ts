@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it, vi } from "vitest";
 import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { RunTimelineBus } from "../run-timeline/bus.js";
+import { RunTimeline } from "../run-timeline/index.js";
+import { createTimelineScrubber } from "../run-timeline/scrub.js";
 import type { AgentTimelinePage } from "./agents/index.js";
 import { readMissedTurn } from "./missed-turn.js";
 import { turnEndFixture, type TurnEndFixtureOptions } from "./test-utils/turn-end-fixture.js";
@@ -222,5 +225,36 @@ describe("a turn that ended while Hub was down", () => {
     } finally {
       await run.close();
     }
+  });
+});
+
+describe("the run timeline after a restart", () => {
+  it("is capturing again before the agent is watched", async () => {
+    const organizationId = "org-resume-timeline";
+    const database = await createTestDatabase({ organizationIds: [organizationId] });
+    const calls: string[] = [];
+    const timeline = new RunTimeline(database, {
+      bus: new RunTimelineBus(),
+      scrub: createTimelineScrubber(),
+      maxEvents: 500,
+      retentionDays: 30,
+    });
+    const resume = timeline.resume.bind(timeline);
+    vi.spyOn(timeline, "resume").mockImplementation((...input) => {
+      calls.push("resume");
+      resume(...input);
+    });
+    const fixture = await turnEndFixture({
+      database,
+      organizationId,
+      timeline,
+      duringSubscribe: () => calls.push("watch"),
+    });
+    await fixture.dispatch();
+    calls.length = 0;
+    await fixture.restart();
+    assert.deepEqual(calls.slice(0, 2), ["resume", "watch"]);
+    await fixture.lifecycle.stop();
+    await timeline.stop();
   });
 });

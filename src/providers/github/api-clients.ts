@@ -10,11 +10,11 @@ import { createGitHubCommentClient } from "./comment-client.js";
 export function createGitHubApiClients(
   appAuth: GitHubAuth,
   appSlug: string,
-  reactionClient?: GitHubReactionClient,
+  overrides: { reactionClient?: GitHubReactionClient; fetch?: typeof fetch } = {},
 ) {
   return {
-    reactions: reactionClient ?? createGitHubReactionClient(appAuth),
+    reactions: overrides.reactionClient ?? createGitHubReactionClient(appAuth),
     comments: createGitHubCommentClient(appAuth, appSlug),
-    workflowRuns: createGitHubWorkflowRunClient(appAuth),
+    workflowRuns: createGitHubWorkflowRunClient(appAuth, overrides.fetch),
   };
 }

@@ -1993,8 +1993,15 @@ export interface Database
   findOrganizationTriggerMigrationRevision(
     triggerId: string,
   ): Promise<OrganizationTriggerRevisionRecord | undefined>;
-  saveOrganizationTrigger(input: SaveOrganizationTriggerInput): Promise<OrganizationTriggerRecord>;
-  deleteOrganizationTrigger(organizationId: string, triggerId: string): Promise<void>;
+  /** `canceledRuns` holds the runs a save which turned the trigger off canceled. */
+  saveOrganizationTrigger(
+    input: SaveOrganizationTriggerInput,
+  ): Promise<OrganizationTriggerRecord & { canceledRuns?: readonly TriggerRunRecord[] }>;
+  /** Returns the runs which had not started, which it canceled. */
+  deleteOrganizationTrigger(
+    organizationId: string,
+    triggerId: string,
+  ): Promise<readonly TriggerRunRecord[]>;
   listDeletedOrganizationTriggers(
     organizationId: string,
   ): Promise<DeletedOrganizationTriggerRecord[]>;

@@ -2,6 +2,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { DataCell, DataRow, DataTable } from "../../components/app/data-table.js";
 import type { PageSize } from "../../components/app/page-size.js";
+import type { RowSelection } from "../../components/app/selection.js";
 import { StateBlock } from "../../components/app/state-block.js";
 import { enabledState } from "../../components/app/state-label.js";
 import { statusLabel } from "../../components/app/status-pill.js";
@@ -40,9 +41,12 @@ export function TriggerListTable({
   search,
   filtered,
   clear,
+  selection,
 }: Pick<TriggerListProps, "data" | "organizationSlug" | "search"> & {
   filtered: boolean;
   clear: ReactNode;
+  /** Set for a reader who may change triggers. */
+  selection?: ((trigger: BrowserTrigger) => RowSelection) | undefined;
 }) {
   const read = (triggerId: string) => ({
     to: "/o/$organizationSlug/triggers/$triggerId" as const,
@@ -54,6 +58,7 @@ export function TriggerListTable({
       label="Triggers"
       columns={TRIGGER_COLUMNS}
       isEmpty={data.triggers.length === 0}
+      selectable={selection !== undefined}
       empty={
         filtered
           ? { title: NO_FILTERED_TRIGGERS, action: clear }
@@ -65,7 +70,12 @@ export function TriggerListTable({
       }
     >
       {data.triggers.map((trigger) => (
-        <TriggerListRow key={trigger.id} trigger={trigger} target={read(trigger.id)} />
+        <TriggerListRow
+          key={trigger.id}
+          trigger={trigger}
+          target={read(trigger.id)}
+          selection={selection?.(trigger)}
+        />
       ))}
     </DataTable>
   );
@@ -116,13 +126,16 @@ interface TriggerRowTarget {
 function TriggerListRow({
   trigger,
   target,
+  selection,
 }: {
   trigger: BrowserTrigger;
   target: TriggerRowTarget;
+  selection: RowSelection | undefined;
 }) {
   const navigate = triggerListRoute.useNavigate();
   return (
     <DataRow
+      selection={selection}
       onSelect={() => {
         void navigate(target);
       }}

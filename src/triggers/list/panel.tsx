@@ -31,6 +31,7 @@ import {
   triggerListRoute,
   triggerPageTarget,
 } from "./table.js";
+import { TriggerBulkBar, TriggerBulkOutcome, useTriggerBulk } from "./bulk.js";
 import { TriggerListFilters } from "./filters.js";
 import { TriggerLoadError } from "../editor/panel.js";
 
@@ -201,6 +202,11 @@ function TriggerListResults({
   const older =
     data.nextCursor === null ? null : triggerPageTarget(organizationSlug, search, data.nextCursor);
   const controls = hasListControls({ rows: data.triggers.length, filtered, newer, older });
+  const bulk = useTriggerBulk({
+    organizationSlug,
+    page: JSON.stringify(search),
+    triggers: data.triggers,
+  });
   const clear = (
     <ClearListFilters
       target={triggerPageTarget(organizationSlug, { size: search.size })}
@@ -215,7 +221,10 @@ function TriggerListResults({
           {filtered && data.triggers.length > 0 ? clear : null}
         </TriggerListFilters>
       ) : null}
+      <TriggerBulkOutcome bulk={bulk} />
+      {data.canManage ? <TriggerBulkBar bulk={bulk} /> : null}
       <TriggerListTable
+        selection={data.canManage ? bulk.rowSelection : undefined}
         data={data}
         organizationSlug={organizationSlug}
         search={search}

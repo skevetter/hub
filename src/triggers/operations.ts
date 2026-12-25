@@ -1,6 +1,7 @@
 import type { Database } from "../db/types.js";
 import { resumeTrigger } from "../limits/status.js";
 import type { PublicOperationCapabilities } from "../public-operations/types.js";
+import { runTriggerBulkAction } from "./bulk.js";
 import type { OrganizationTriggerStore } from "./store.js";
 
 /** What the public API may do with an organization's triggers. */
@@ -12,6 +13,14 @@ export function createOrganizationTriggerOperations(
     async resume(name, resumedBy) {
       const trigger = (await store.list()).find((candidate) => candidate.name === name);
       return trigger === undefined ? undefined : resumeTrigger(database, trigger, resumedBy);
+    },
+    bulk(input) {
+      return runTriggerBulkAction(store, {
+        action: input.action,
+        targets: { names: input.names },
+        userId: input.userId,
+        sourceEvidence: credentialEvidence(input),
+      });
     },
     async list() {
       return Promise.all(
@@ -37,11 +46,7 @@ export function createOrganizationTriggerOperations(
         ...(existing === undefined ? {} : { triggerId: existing.id }),
         yaml: input.yaml,
         userId: null,
-        sourceEvidence: {
-          kind: input.credentialKind === "apiKey" ? "api-key" : "cli-credential",
-          credentialId: input.credentialId,
-          authoredFormat: "self_contained_trigger_v1",
-        },
+        sourceEvidence: credentialEvidence(input),
       });
       const revision = await store.activeRevision(trigger);
       return {
@@ -51,5 +56,17 @@ export function createOrganizationTriggerOperations(
         version: revision.version,
       };
     },
+  };
+}
+
+/** What a revision saved by a credential records about where it came from. */
+function credentialEvidence(input: {
+  credentialKind: "apiKey" | "cliCredential";
+  credentialId: string;
+}) {
+  return {
+    kind: input.credentialKind === "apiKey" ? "api-key" : "cli-credential",
+    credentialId: input.credentialId,
+    authoredFormat: "self_contained_trigger_v1",
   };
 }

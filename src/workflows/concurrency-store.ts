@@ -1,5 +1,6 @@
 import type { DatabaseRuntime, QueryRow } from "../db/runtime/index.js";
 import type { ConcurrencyMode } from "../config/concurrency.js";
+import { countUnstartedRuns } from "../db/unstarted-runs.js";
 
 /** The runs a limit is counted across: one trigger's, in one group. */
 export interface ConcurrencySlot {
@@ -17,7 +18,8 @@ export interface ConcurrencyRequest extends ConcurrencySlot {
 
 export type ConcurrencyVerdict =
   | { kind: "start" }
-  | { kind: "wait" }
+  /** `behind` says an older run of the slot is waiting too, so this one cannot start next. */
+  | { kind: "wait"; behind?: boolean }
   /** The run is the newest, and these are in its way. */
   | { kind: "supersede"; runIds: string[] };
 
@@ -29,6 +31,8 @@ export interface ConcurrencyStore {
   oldestWaiting(slot: ConcurrencySlot): Promise<string | undefined>;
   /** Unfinished runs of the same slot which a waiting run starts after. */
   countAhead(runId: string): Promise<number>;
+  /** Runs of one trigger which turning it off or deleting it would cancel. */
+  countUnstarted(organizationId: string, triggerId: string): Promise<number>;
 }
 
 interface MemberRow extends QueryRow {
@@ -45,10 +49,12 @@ export class ConcurrencyRepository implements ConcurrencyStore {
       await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
         `concurrency:${projectId}:${group}`,
       ]);
-      await client.query("update trigger_runs set concurrency_group = $2 where id = $1", [
-        runId,
-        group,
-      ]);
+      // Only on the first look: rewriting the same value would still write a new row.
+      await client.query(
+        `update trigger_runs set concurrency_group = $2
+         where id = $1 and concurrency_group is distinct from $2`,
+        [runId, group],
+      );
       // Oldest first, which is the order waiting runs start in.
       const { rows } = await client.query<MemberRow>(
         `select id, concurrency_started_at is not null as started from trigger_runs
@@ -86,6 +92,10 @@ export class ConcurrencyRepository implements ConcurrencyStore {
     return rows[0]?.id;
   }
 
+  countUnstarted(organizationId: string, triggerId: string): Promise<number> {
+    return countUnstartedRuns(this.runtime, organizationId, triggerId);
+  }
+
   async countAhead(runId: string): Promise<number> {
     const { rows } = await this.runtime.query<{ ahead: number }>(
       `select count(*)::int as ahead from trigger_runs waiting
@@ -113,9 +123,11 @@ function decide(members: MemberRow[], request: ConcurrencyRequest): ConcurrencyV
   if (started < request.limit && !olderWaiting) return { kind: "start" };
   const newestWaiting = members.findLast((member) => !member.started);
   if (request.whenFull !== "cancel_running" || newestWaiting?.id !== self.id) {
-    return { kind: "wait" };
+    return { kind: "wait", behind: olderWaiting };
   }
   // The newest `limit` runs stay; the rest make way for them.
   const runIds = members.slice(0, -request.limit).map((member) => member.id);
-  return runIds.length === 0 ? { kind: "wait" } : { kind: "supersede", runIds };
+  return runIds.length === 0
+    ? { kind: "wait", behind: olderWaiting }
+    : { kind: "supersede", runIds };
 }

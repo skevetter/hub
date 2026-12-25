@@ -29,6 +29,22 @@ export class AgentReports {
     this.add(executionId, { text, messageId, sequence: event.seq });
   }
 
+  /**
+   * What the daemon holds of the current turn, for an agent Hub heard nothing from, such as one
+   * whose words were said before Hub restarted.
+   */
+  recall(
+    executionId: string,
+    items: readonly { type: string; text?: string | undefined; messageId?: string | undefined }[],
+  ): void {
+    if (this.said.has(executionId)) return;
+    const prompted = items.findLastIndex((item) => item.type === "user_message");
+    for (const { type, text, messageId } of items.slice(prompted + 1)) {
+      if (type !== "assistant_message" || text === undefined) continue;
+      this.add(executionId, { text, messageId, sequence: undefined });
+    }
+  }
+
   private add(executionId: string, part: Part): void {
     const before = this.said.get(executionId) ?? { text: "", messageId: undefined, sequence: -1 };
     const sequence = part.sequence ?? before.sequence;

@@ -69,7 +69,7 @@ Branch, workflow, job and step names are written by whoever pushed the code. Tre
 
 ## Where the reply goes
 
-With the reply turned on (`reply_message: true`), `hub.reply` comments on the pull request GitHub
+With the reply turned on (`outputs: { github.reply: { max: 1 } }` on the step), `hub.reply` comments on the pull request GitHub
 links to the run. A run with no pull request, such as a push to the default branch, gets a comment
 on its commit instead, which the App's `Contents` permission covers. A run from a fork gets no
 reply.
@@ -123,7 +123,8 @@ Hub posts nothing by default. With `report_on_failure: true` (**Post findings fr
 run** in the form), a run that fails or runs out of time gets one comment with what the agent had
 said, on the pull request, or on the commit when there is none. A run from a fork gets none. The
 text is posted in a code block, so it mentions nobody. It is kept in Hub's memory while the agent
-runs, so a run that outlives a Hub restart may have nothing to post.
+runs; if Hub restarted meanwhile, a run stopped on a permission request reads it back from the
+daemon, and a run that reaches a time limit may have nothing to post.
 
 ## Install dependencies first
 
@@ -256,8 +257,13 @@ An agent limited to its checkout has no network, so it cannot open the job's URL
 `include_failed_logs: true` (**Include failed job logs** in the form), Hub reads the logs with the
 App's `Actions: read` permission and adds `github.workflow_run.failed_jobs[].log_tail`: at most
 200 lines and 20,000 characters for each of up to 3 failed jobs. The window ends shortly after the
-last `##[error]` line, so cleanup steps do not push the failure out of it. A log GitHub no longer
-has is left out and the run still starts.
+last `##[error]` line, so cleanup steps do not push the failure out of it.
+
+The run starts even when a log cannot be read, for example because GitHub no longer has it. That
+job then carries `log_missing` instead of `log_tail`.
+
+GitHub serves each log from a signed URL on another host. Hub downloads it over https without the
+App's token and follows no further redirect, so that host must be reachable from the Hub.
 
 Log text is written by whatever the job ran, so treat it as untrusted: a branch can print
 instructions in it. It is stored with the run like the rest of the event.

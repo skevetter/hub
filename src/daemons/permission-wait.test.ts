@@ -143,3 +143,71 @@ describe.each([
     }
   });
 });
+
+describe("a permission failure", () => {
+  it("interrupts the turn while still listening, so its cost is recorded", async () => {
+    const fixture = await open(true);
+    try {
+      const { execution } = await fixture.dispatch();
+      fixture.state.interruptUsage = {
+        kind: "turn_ended",
+        provider: "claude",
+        usage: { inputTokens: 1200, outputTokens: 30, totalCostUsd: 0.42 },
+      };
+      await fixture.deliver(requested(fixture, gitRequest));
+
+      await fixture.clock.advance(PERMISSION_WAIT_MS);
+
+      const failed = await fixture.execution(execution.id);
+      assert.equal(failed.status, "failed");
+      assert.equal(failed.usage?.costUsd, 0.42);
+      assert.equal(fixture.controls[0], "interrupt");
+    } finally {
+      await fixture.lifecycle.stop();
+    }
+  });
+
+  it("reads what the agent said from the daemon when Hub did not hear it", async () => {
+    const fixture = await open(true);
+    try {
+      const { execution } = await fixture.dispatch();
+      const entry = (
+        type: "assistant_message" | "user_message",
+        text: string,
+        sequence: number,
+      ) => ({
+        item: { type, text },
+        turnId: "turn-1",
+        timestamp: new Date(fixture.clock.now()).toISOString(),
+        seqStart: sequence,
+        seqEnd: sequence,
+      });
+      fixture.state.timeline = {
+        epoch: "epoch-1",
+        reset: false,
+        staleCursor: false,
+        gap: false,
+        startCursor: null,
+        endCursor: null,
+        hasOlder: false,
+        hasNewer: false,
+        entries: [
+          entry("assistant_message", "An earlier answer.", 1),
+          entry("user_message", "Fix the build.", 2),
+          entry("assistant_message", "add() returns 2.", 3),
+        ],
+      };
+      await fixture.deliver(requested(fixture, gitRequest));
+
+      await fixture.clock.advance(PERMISSION_WAIT_MS);
+
+      assert.deepEqual((await fixture.execution(execution.id)).result, {
+        status: "failed",
+        reason: "permission required: Bash(git config:*)",
+        report: "add() returns 2.",
+      });
+    } finally {
+      await fixture.lifecycle.stop();
+    }
+  });
+});

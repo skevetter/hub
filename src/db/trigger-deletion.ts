@@ -12,7 +12,7 @@ export async function deleteTrigger(
   client: QueryHandle,
   organizationId: string,
   triggerId: string,
-): Promise<void> {
+): Promise<{ runtimeProjectId: string | null }> {
   const deleted = await client.query<{ runtime_project_id: string | null }>(
     `update organization_triggers
         set deleted_at = clock_timestamp(), deleted_name = name, name = 'deleted:' || id,
@@ -28,6 +28,7 @@ export async function deleteTrigger(
     trigger.runtime_project_id,
   ]);
   await ScheduleRepository.synchronize(client, triggerId, undefined, new Date());
+  return { runtimeProjectId: trigger.runtime_project_id };
 }
 
 export async function listDeletedTriggers(

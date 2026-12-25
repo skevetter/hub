@@ -1,12 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 
 import { ConfirmAction } from "../components/app/confirm-action.js";
 import { toast } from "../components/app/toast-store.js";
 import { deleteTrigger } from "./functions.js";
 import type { TriggerReadScope } from "./read-runs.js";
+import { canceledRunsSentence, useUnstartedRunCount } from "./unstarted-runs.js";
 
 /** Deletes the trigger on screen, then leaves for the list, since its page no longer exists. */
 export function useDeleteTrigger({ organizationSlug, triggerId }: TriggerReadScope) {
@@ -32,13 +33,18 @@ export function useDeleteTrigger({ organizationSlug, triggerId }: TriggerReadSco
 
 export function DeleteTriggerButton({
   name,
+  scope,
   runner: { deletion },
 }: {
   name: string;
+  scope: TriggerReadScope;
   runner: ReturnType<typeof useDeleteTrigger>;
 }) {
   const { mutate } = deletion;
   const confirm = useCallback(() => mutate(), [mutate]);
+  const [open, setOpen] = useState(false);
+  const count = useUnstartedRunCount(scope.organizationSlug, [scope.triggerId], open);
+  const canceled = count === undefined ? "" : canceledRunsSentence(count);
   return (
     <ConfirmAction
       label="Delete"
@@ -46,7 +52,13 @@ export function DeleteTriggerButton({
       destructive
       busy={deletion.isPending}
       title={`Delete ${name}?`}
-      description="It stops running and leaves the trigger list. Its past runs stay in Activity. You can't undo this."
+      description={`It stops running and leaves the trigger list. ${canceled} Its past runs stay in Activity. You can't undo this.`.replace(
+        "  ",
+        " ",
+      )}
+      open={open}
+      onOpenChange={setOpen}
+      confirmDisabled={count === undefined}
       confirmLabel="Delete trigger"
       cancelLabel="Keep trigger"
       onConfirm={confirm}

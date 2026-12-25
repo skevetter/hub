@@ -24,6 +24,7 @@ import type {
   ReceiveWebhookResult,
   InstallConfigurationResult,
   InstallTriggerResult,
+  BulkTriggersResult,
   IssueEnrollmentTokenResult,
   ListProjectsResult,
   ListTriggersResult,
@@ -45,6 +46,7 @@ import {
   InstalledTriggerSchema,
   ProjectListSchema,
   TriggerListSchema,
+  BulkTriggersResultSchema,
   ConfigurationResourcesSchema,
   SetupResourcesSchema,
   ValidatedConfigurationSchema,
@@ -78,6 +80,7 @@ type PublicOperationResult =
   | ValidateTriggerResult
   | InstallTriggerResult
   | ListTriggersResult
+  | BulkTriggersResult
   | ListProjectsResult
   | ListConfigurationResourcesResult
   | ListSetupResourcesResult
@@ -647,6 +650,7 @@ const operationResponses = {
   "trigger-test": checkedResponse(isTestResult, testResponse, "invalid test result"),
   "run-list": checkedResponse(isRunListResult, runListResponse, "invalid run list result"),
   "run-detail": checkedResponse(isReadRunResult, runDetailResponse, "invalid run result"),
+  "trigger-bulk": checkedResponse(isBulkResult, bulkResponse, "invalid bulk result"),
   triggers: checkedResponse(
     isTriggersResult,
     triggersResponse,
@@ -731,6 +735,31 @@ function isDecideStepResult(result: PublicOperationResult): result is DecideStep
     "step_not_waiting",
     "infrastructure_unavailable",
   ].includes(result.status);
+}
+
+function isBulkResult(result: PublicOperationResult): result is BulkTriggersResult {
+  return ["applied", "forbidden", "infrastructure_unavailable"].includes(result.status);
+}
+
+function bulkResponse(requestId: string, result: BulkTriggersResult): Response {
+  switch (result.status) {
+    case "applied":
+      return success(requestId, 200, BulkTriggersResultSchema, {
+        action: result.action,
+        results: result.results,
+      });
+    case "forbidden":
+      return problem(requestId, {
+        status: 403,
+        code: "forbidden",
+        title: "Forbidden",
+        detail: "Deleting triggers needs a CLI login. Run `paseo hub login`.",
+      });
+    case "infrastructure_unavailable":
+      return infrastructureProblem(requestId);
+    default:
+      return assertNever(result);
+  }
 }
 
 function stepDecisionResponse(requestId: string, result: DecideStepResult): Response {
@@ -1280,6 +1309,7 @@ const webhookResultStatus: Record<
   boolean
 > = {
   actor_forbidden: true,
+  applied: false,
   configuration_not_found: false,
   conflict: false,
   credential_revoked: false,
@@ -1548,6 +1578,7 @@ const stopRunProblemStatus: Record<
   403 | 404 | null
 > = {
   actor_forbidden: null,
+  applied: null,
   configuration_not_found: null,
   conflict: null,
   credential_revoked: null,
