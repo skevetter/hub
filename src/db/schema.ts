@@ -631,10 +631,18 @@ export const triggerRuns = pgTable(
     payloadExpiryState: text("payload_expiry_state").$type<"expiring" | "expired">(),
     payloadSummary: jsonb("payload_summary").$type<RunPayloadSummary>(),
     rejection: jsonb(),
+    /** The trigger's name and rendered group, for a run its trigger limits. */
+    concurrencyGroup: text("concurrency_group"),
+    concurrencyStartedAt: timestamp("concurrency_started_at", { withTimezone: true }),
+    /** No foreign key, so retention can delete either run. */
+    supersededByRunId: uuid("superseded_by_run_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
   },
   (table) => [
+    index("trigger_runs_concurrency_idx")
+      .on(table.projectId, table.concurrencyGroup, table.createdAt)
+      .where(sql`${table.status} = 'running' and ${table.concurrencyGroup} is not null`),
     uniqueIndex("trigger_runs_id_organization_unique").on(table.id, table.organizationId),
     uniqueIndex("trigger_runs_receipt_project_configured_unique").on(
       table.providerEventReceiptId,
