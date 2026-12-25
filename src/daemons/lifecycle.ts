@@ -1963,8 +1963,9 @@ export class DaemonDispatchLifecycle {
   }
 
   /**
-   * Ends the turn while the execution still listens: a turn reports what it cost as it ends, and
-   * archiving the workspace first would end it without a report.
+   * Ends the turn while the execution still listens, ahead of the archive, so that anything an
+   * agent reports as its turn ends is heard. Claude on Paseo reports no cost for a turn it was
+   * interrupted in (#617).
    */
   private async stopBlockedTurn(execution: AgentExecutionRecord): Promise<void> {
     const { daemonId, daemonAgentId } = execution;

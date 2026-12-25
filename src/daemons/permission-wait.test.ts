@@ -145,22 +145,21 @@ describe.each([
 });
 
 describe("a permission failure", () => {
-  it("interrupts the turn while still listening, so its cost is recorded", async () => {
+  // What a Paseo daemon sends for an interrupted Claude turn: it ended, with no figures (#617).
+  it("interrupts the turn, and records no cost where the daemon reports none", async () => {
     const fixture = await open(true);
     try {
       const { execution } = await fixture.dispatch();
-      fixture.state.interruptUsage = {
-        kind: "turn_ended",
-        provider: "claude",
-        usage: { inputTokens: 1200, outputTokens: 30, totalCostUsd: 0.42 },
-      };
+      fixture.state.interruptUsage = { kind: "turn_ended", provider: "claude" };
       await fixture.deliver(requested(fixture, gitRequest));
 
       await fixture.clock.advance(PERMISSION_WAIT_MS);
 
       const failed = await fixture.execution(execution.id);
       assert.equal(failed.status, "failed");
-      assert.equal(failed.usage?.costUsd, 0.42);
+      // Unknown, which the run page says, and not a cost of zero.
+      assert.equal(failed.usage?.costUsd, null);
+      assert.equal(failed.usage?.inputTokens, null);
       assert.equal(fixture.controls[0], "interrupt");
     } finally {
       await fixture.lifecycle.stop();
