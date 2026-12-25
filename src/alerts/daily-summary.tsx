@@ -136,7 +136,7 @@ function SummaryFields({
 export function DailySummarySettings({ slug, view }: { slug: string; view: AlertSettingsView }) {
   const { draft, setDraft, save, send, submit, sendNow } = useSummaryForm(slug, view);
   const unavailable = view.destination === null;
-  const disabled = unavailable || save.isPending || send.isPending;
+  const disabled = save.isPending || send.isPending;
   return (
     <Section
       title="Daily summary"
@@ -146,18 +146,20 @@ export function DailySummarySettings({ slug, view }: { slug: string; view: Alert
           : "One message a day: the last 24 hours of runs, their cost and what needs you."
       }
     >
-      <form aria-label="Daily summary" onSubmit={submit} className="grid max-w-md gap-4">
-        <SummaryFailures save={save} send={send} />
-        <SummaryFields draft={draft} setDraft={setDraft} disabled={disabled} />
-        <FormActions>
-          <Button type="button" variant="outline" onClick={sendNow} disabled={disabled}>
-            Send now
-          </Button>
-          <Button type="submit" disabled={disabled}>
-            Save summary
-          </Button>
-        </FormActions>
-      </form>
+      {unavailable ? null : (
+        <form aria-label="Daily summary" onSubmit={submit} className="grid max-w-md gap-4">
+          <SummaryFailures save={save} send={send} />
+          <SummaryFields draft={draft} setDraft={setDraft} disabled={disabled} />
+          <FormActions>
+            <Button type="button" variant="outline" onClick={sendNow} disabled={disabled}>
+              Send now
+            </Button>
+            <Button type="submit" disabled={disabled}>
+              Save summary
+            </Button>
+          </FormActions>
+        </form>
+      )}
     </Section>
   );
 }
