@@ -108,6 +108,9 @@ test("captures the organization screens", async ({ hub, page }) => {
   await capture(page, "connections-populated");
   await open("triggers", "Triggers");
   await capture(page, "triggers");
+  await page.getByRole("link", { name: "deploy" }).first().click();
+  await expect(page.getByRole("button", { name: "Save alerts" })).toBeVisible();
+  await capture(page, "trigger-alerts");
   await open("activity", "Activity");
   await capture(page, "activity");
   await page.getByRole("link", { name: "deploy" }).first().click();
@@ -118,4 +121,7 @@ test("captures the organization screens", async ({ hub, page }) => {
   await page.goto(`${base}/settings`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await capture(page, "settings");
+  await page.goto(`${base}/settings/alerts`);
+  await expect(page.getByRole("button", { name: "Turn on" })).toBeVisible();
+  await capture(page, "alerts");
 });

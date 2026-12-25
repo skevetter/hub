@@ -50,7 +50,12 @@ export function useOrganizationSettingsItems({
   return useMemo<TabNavItem[]>(
     () => [
       { to: `${base}/team`, label: "Team" },
-      ...(manageResources ? [{ to: `${base}/api-keys`, label: "API keys" }] : []),
+      ...(manageResources
+        ? [
+            { to: `${base}/alerts`, label: "Alerts" },
+            { to: `${base}/api-keys`, label: "API keys" },
+          ]
+        : []),
       { to: `${base}/usage`, label: "Usage" },
       ...(billingShown ? [{ to: `${base}/billing`, label: "Billing" }] : []),
       { to: `${base}/profile`, label: "Profile" },

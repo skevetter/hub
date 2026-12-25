@@ -73,6 +73,7 @@ vi.mock("./delete-trigger.js", () => ({
 }));
 vi.mock("./read-steps.js", () => ({ TriggerReadSteps: () => null }));
 vi.mock("./read-invocation.js", () => ({ TriggerInvocation: () => null }));
+vi.mock("../alerts/trigger-alerts.js", () => ({ TriggerAlerts: () => null }));
 vi.mock("./configuration/describe.js", () => ({
   triggerEventClause: () => "an event arrives",
 }));

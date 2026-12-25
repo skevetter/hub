@@ -1,11 +1,13 @@
-import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
 import type { Root } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { describe, it, onTestFinished, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import type { Database } from "../db/types.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { manualReceipt, seedProject } from "../db/test-utils/seed-run.js";
 import * as replyFormat from "./format.js";
 import { LinearRunReplyWriter } from "./linear.js";
 import { yieldToEventLoop } from "./test-utils/event-loop.js";
@@ -53,13 +55,22 @@ function assertNoMentionNodes(tree: Root, index: number): void {
   }
 }
 
-async function fixture(options: { differentTarget?: boolean; canceled?: boolean } = {}) {
-  const database = createMemoryDatabase();
+interface FixtureOptions {
+  differentTarget?: boolean;
+  canceled?: boolean;
+  /** Shared by a test that builds many fixtures, so each does not hold a database of its own. */
+  database?: Database;
+}
+
+async function fixture(options: FixtureOptions = {}) {
+  const database = options.database ?? (await createTestDatabase());
+  // Its own organization, so a shared database does not meter one fixture's replies against another.
+  const organizationId = `org-${randomUUID()}`;
+  const project = await seedProject(database, organizationId);
   const { run } = await database.createAcceptedTriggerRun({
-    organizationId: "org",
-    projectId: "project",
-    configurationRevisionId: "revision",
-    providerEventReceiptId: randomUUID(),
+    organizationId,
+    ...project,
+    providerEventReceiptId: await manualReceipt(database, organizationId, project.projectId),
     configuredTriggerName: "answer",
     prompt: "",
     inputs: {},
@@ -180,12 +191,13 @@ describe("Linear reply writer", () => {
     ];
     const extensions = [gfm()];
     const mdastExtensions = [gfmFromMarkdown()];
+    const database = await createTestDatabase();
     for (let index = 0; index < 2_048; index += 1) {
       if (index % 16 === 0) await yieldToEventLoop();
       const atom = atoms[index % atoms.length]!;
       const pad = 3_290 + ((index * 1_831) % 221);
       const separator = index % 3 === 0 ? " " : "\n\n";
-      const { send, writes, delivery } = await fixture();
+      const { send, writes, delivery } = await fixture({ database });
       await send(`${"a".repeat(pad)}${separator}${atom}\n\n${"tail ".repeat(80)}`);
       const result = await delivery();
       assert.ok(
@@ -306,6 +318,7 @@ ${"line from the answer\n".repeat(250)}`;
 
   it("neutralizes generated mention forms across Markdown shapes in the posted body", async () => {
     pinFormatterClock();
+    const database = await createTestDatabase();
     for (let index = 0; index < markdownShapes.length; index += 1) {
       const shape = markdownShapes[index]!;
       const samples = [
@@ -316,7 +329,7 @@ ${"line from the answer\n".repeat(250)}`;
         `https://linear.app/team/%75sers/user-${index}`,
         `https://linear.app/team/agents/user-${index}`,
       ];
-      const { send, writes } = await fixture();
+      const { send, writes } = await fixture({ database });
       await send(["Safe answer.", ...samples.map(shape)].join("\n\n"));
       assert.equal(writes.length, 1, `Markdown shape ${index}`);
       assert.match(writes[0]!, /Safe answer\./u);

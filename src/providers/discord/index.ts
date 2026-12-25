@@ -31,6 +31,7 @@ import {
   type DiscordGuildIdentity,
 } from "./client.js";
 import { discordRequestCredential } from "./request-credential.js";
+import { discordAlertSender } from "./alert-sender.js";
 
 export interface DiscordRegistrationConfiguration {
   botToken: string;
@@ -133,8 +134,9 @@ function discordTokenUses(
   options: CreateDiscordRegistrationOptions,
   database: Database,
   botToken: string,
-): Pick<ProviderRegistration, "requestCredential" | "attachment"> {
+): Pick<ProviderRegistration, "requestCredential" | "attachment" | "alertSender"> {
   return {
+    alertSender: discordAlertSender({ database, botToken, fetch: options.fetch }),
     requestCredential: discordRequestCredential({ database, botToken, fetch: options.fetch }),
     attachment: {
       provider: "discord",

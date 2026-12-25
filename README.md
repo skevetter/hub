@@ -178,9 +178,9 @@ authorization remains enforced by the execution MCP server.
 
 ### Scoped Slack and Discord tools
 
-Open **Integration tools** in the trigger editor, select an integration, enter channel IDs, and
-choose **Read**, **Post**, or both. The same grants work in any trigger's `run.tools` block in
-`.paseo/triggers/*.yml`:
+A trigger's `run.tools`, or a step's `tools`, grants an agent Slack or Discord tools for chosen
+channels, whatever event starts it. Write it in the trigger editor's YAML view or in
+`.paseo/triggers/*.yml`, with **read**, **post**, or both:
 
 ```yaml
 run:
@@ -195,8 +195,7 @@ run:
       channels: ["123456789012345678"]
 ```
 
-Use the integration slug and channel IDs. Edit triggers whose grants use anchors or aliases in
-YAML. Discord thread and forum post access follows the
+Use the integration slug and channel IDs. Discord thread and forum post access follows the
 allowlist for their parent channel. Use a message URL or provide its channel and message IDs.
 To load older messages, pass the tool's returned pagination value to the next read. When a grant
 changes, use **New agent** or a new continuation

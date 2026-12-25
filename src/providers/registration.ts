@@ -49,6 +49,16 @@ export interface GitHubAuthorityRegistration {
   revoke(token: string): Promise<void>;
 }
 
+/** Posts one Hub alert to a channel of one of the organization's connections. */
+export interface ProviderAlertSender {
+  send(input: {
+    organizationId: string;
+    connectionId: string;
+    channelId: string;
+    text: string;
+  }): Promise<void>;
+}
+
 /** How a request step gets this provider's token, and the only hosts it may go to. */
 export interface ProviderRequestCredential {
   hosts: readonly string[];
@@ -83,6 +93,7 @@ export interface ProviderRegistration {
   connection: ProviderConnectionRegistration;
   integration?: ProviderIntegrationRegistration;
   requestCredential?: ProviderRequestCredential | undefined;
+  alertSender?: ProviderAlertSender | undefined;
   triggerProviders: readonly TriggerProviderFactory[];
   sources: readonly TriggerSource[];
   outputs: readonly ProviderOutputRegistration[];
