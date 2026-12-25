@@ -1794,7 +1794,9 @@ export class DaemonDispatchLifecycle {
    * is still current, only while nothing irreversible has happened. Creating the agent is safe to
    * repeat because its idempotency key is the session id. Sending the prompt is not known to be,
    * so once the send has started a failure is final. A lost response that outlasts the attempts
-   * is rethrown as it is, so the execution stays pending for reconnect recovery. Recovery passes
+   * is rethrown as it is, so the execution stays pending for reconnect recovery, which does send
+   * again under the same message id. Daemon 0.22.4 drops a message it already delivered (checked
+   * live on 2026-12-25: one prompt after a Hub restart mid-turn). Recovery passes
    * `ownConnectionOnly`: it also drops a database retry once its connection was replaced, because
    * the replacement runs its own recovery. A first dispatch keeps retrying, since nothing else
    * would finish it.
