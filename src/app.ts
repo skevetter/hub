@@ -52,6 +52,7 @@ import type {
 import type { TriggerProviderFactory, TriggerProviderResources } from "./providers/registration.js";
 import type { TriggerHandler, TriggerProvider, TriggerSource } from "./triggers/index.js";
 import type { StopRun } from "./triggers/run-stop.js";
+import { createEngineReruns, type RunReruns } from "./reruns/rerun.js";
 import {
   createManualTriggerSource,
   dispatchManualTrigger,
@@ -115,6 +116,8 @@ export interface HubRuntimeOptions {
 
 export interface HubRuntime {
   stopRun: StopRun;
+  /** Null without a database. */
+  runReruns: RunReruns | null;
   dispatchManualRun: DispatchResolvedManualRun;
   daemonModule: DaemonModule | null;
   interactiveSessions: InteractiveSessionCoordinator | null;
@@ -208,6 +211,7 @@ export function createHubApplication(options: HubRuntimeOptions): HubApplication
     configurationForProject: storeForProject,
     daemonAgentValidator: agentValidator,
     stopRun: workflowEngine.stopRun.bind(workflowEngine),
+    runReruns: createEngineReruns(options.database, workflowEngine),
   });
   const hub = createAppRuntime(options, {
     daemons,
@@ -376,7 +380,8 @@ interface RuntimeLifecycleDependencies {
 function createAppRuntime(
   options: HubRuntimeOptions,
   dependencies: RuntimeLifecycleDependencies &
-    Pick<HubRuntime, "connectionForDaemon" | "agentValidator" | "stopRun" | "dispatchManualRun">,
+    RunControls &
+    Pick<HubRuntime, "connectionForDaemon" | "agentValidator" | "dispatchManualRun">,
 ): HubRuntime {
   const {
     daemonModule,
@@ -386,6 +391,7 @@ function createAppRuntime(
     workflowEngine,
     daemons,
     stopRun,
+    runReruns,
     dispatchManualRun,
   } = dependencies;
   return {
@@ -394,6 +400,7 @@ function createAppRuntime(
     connectionForDaemon,
     agentValidator,
     stopRun,
+    runReruns,
     dispatchManualRun,
     resourceCounts: () => appResourceCounts(options, daemonModule),
     processWorkflowOutbox: () => workflowEngine.processAvailable(),
@@ -588,17 +595,19 @@ function createAgentValidator(
   };
 }
 
-interface AppPublicOperationDependencies {
+interface AppPublicOperationDependencies extends RunControls {
   manualSource: ManualSource;
   configurationForProject: HubApplication["configurationForProject"];
   daemonAgentValidator: DaemonAgentConfigurationValidator | null;
-  stopRun: HubRuntime["stopRun"];
 }
+
+/** What acts on an existing run, shared by the API and the dashboard. */
+type RunControls = Pick<HubRuntime, "stopRun" | "runReruns">;
 
 function createAppPublicApi(
   options: HubRuntimeOptions,
   dependencies: AppPublicOperationDependencies,
-): { publicApi: PublicApi; runOperations: Pick<HubRuntime, "stopRun" | "dispatchManualRun"> } {
+): { publicApi: PublicApi; runOperations: RunControls & Pick<HubRuntime, "dispatchManualRun"> } {
   const publicOperations = createAppPublicOperations(options, dependencies);
   return {
     publicApi: createPublicApi(options.publicApi, publicOperations, {
@@ -606,6 +615,7 @@ function createAppPublicApi(
     }),
     runOperations: {
       stopRun: dependencies.stopRun,
+      runReruns: dependencies.runReruns,
       dispatchManualRun: async (request) =>
         publicOperations?.dispatchResolvedManualRun(request) ?? {
           status: "infrastructure_unavailable",
@@ -621,6 +631,7 @@ function createAppPublicOperations(
     configurationForProject,
     daemonAgentValidator,
     stopRun,
+    runReruns,
   }: AppPublicOperationDependencies,
 ) {
   if (options.database === null || manualSource === undefined || daemonAgentValidator === null) {
@@ -632,6 +643,7 @@ function createAppPublicOperations(
     {
       verifiedActorEmailRequired: options.verifiedActorEmailRequired === true,
       stopRun,
+      ...(runReruns === null ? {} : { runReruns }),
       runReads: createRunReads(database),
       triggerForOrganization: (organizationId) =>
         createOrganizationTriggerOperations(

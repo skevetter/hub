@@ -498,6 +498,10 @@ export const RunDetailSchema = z
   .openapi("RunDetail");
 
 export const RunStopPathSchema = z.object({ id: z.uuid() });
+export const RerunRunInputSchema = z
+  .object({ id: z.uuid(), idempotencyKey: z.string().optional() })
+  .strict();
+export const RerunRunSchema = z.object({ runId: z.uuid() }).strict().openapi("RerunRun");
 export const StoppedRunSchema = z
   .object({
     runId: z.uuid(),
