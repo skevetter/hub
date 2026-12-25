@@ -16,10 +16,7 @@ export async function handleInteractiveSessionEvents({
   return runtime.stream.handle(request, params.sessionId);
 }
 
-export const Route = createFileRoute(
-  // @ts-ignore The route id is added by the TanStack route generator at build time.
-  "/api/v1/interactive-sessions/$sessionId/events",
-)({
+export const Route = createFileRoute("/api/v1/interactive-sessions/$sessionId/events")({
   server: {
     handlers: {
       GET: handleInteractiveSessionEvents,

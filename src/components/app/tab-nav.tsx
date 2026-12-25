@@ -1,4 +1,3 @@
-/* oxlint-disable typescript-eslint/no-unsafe-type-assertion -- tenant-scoped paths are assembled from server-resolved route metadata */
 import { Link, trimPathRight, useMatches } from "@tanstack/react-router";
 
 import { cn } from "../../lib/utils.js";
@@ -30,7 +29,7 @@ export function TabNav({ label, items }: { label: string; items: readonly TabNav
         return (
           <Link
             key={item.to}
-            to={item.to as never}
+            to={item.to}
             aria-current={active ? "page" : undefined}
             className={cn(
               "relative -mb-px inline-flex h-9 items-center border-b text-sm transition-colors duration-150 max-md:after:absolute max-md:after:top-0 max-md:after:-inset-x-2 max-md:after:-bottom-2.5",

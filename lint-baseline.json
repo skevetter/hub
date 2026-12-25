@@ -86,9 +86,6 @@
     "src/components/app/data-table.tsx": {
       "hub-ratchet(oxlint-disable)": 1
     },
-    "src/components/app/tab-nav.tsx": {
-      "hub-ratchet(oxlint-disable)": 1
-    },
     "src/config/bundle.test.ts": {
       "typescript(no-non-null-assertion)": 2
     },
@@ -115,9 +112,6 @@
     },
     "src/daemons/daemons.test.ts": {
       "typescript(no-non-null-assertion)": 3
-    },
-    "src/daemons/handoff.tsx": {
-      "hub-ratchet(oxlint-disable)": 1
     },
     "src/daemons/lifecycle.test.ts": {
       "typescript(no-non-null-assertion)": 1
@@ -215,12 +209,6 @@
     },
     "src/entitlements/denial.test.ts": {
       "typescript(no-non-null-assertion)": 2
-    },
-    "src/entitlements/ui/execution-meter.tsx": {
-      "hub-ratchet(oxlint-disable)": 1
-    },
-    "src/entitlements/ui/limits.tsx": {
-      "hub-ratchet(oxlint-disable)": 1
     },
     "src/execution-authority/index.test.ts": {
       "typescript(no-non-null-assertion)": 1
@@ -400,9 +388,6 @@
     "src/receipt-retention/retention.integration.test.ts": {
       "typescript(no-non-null-assertion)": 1
     },
-    "src/routes/api/v1/interactive-sessions/$sessionId/events.ts": {
-      "hub-ratchet(@ts-ignore)": 1
-    },
     "src/run-payload-retention/expiry.integration.test.ts": {
       "typescript(no-non-null-assertion)": 3
     },
@@ -492,12 +477,6 @@
     },
     "src/runtime-configuration/runtime-configuration.integration.test.ts": {
       "typescript(no-non-null-assertion)": 3
-    },
-    "src/shell/dashboard-shell.tsx": {
-      "hub-ratchet(oxlint-disable)": 1
-    },
-    "src/shell/navigation-group.tsx": {
-      "hub-ratchet(oxlint-disable)": 1
     },
     "src/surfaces/store.contract.ts": {
       "typescript(no-non-null-assertion)": 1
