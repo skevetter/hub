@@ -16,10 +16,10 @@ This guide covers repository operations for maintainers. Product usage belongs i
    the comparison base's. A fix that leaves the baseline higher passes and is reported, and the
    unused allowance stays until the baseline is lowered. Lower the baseline in its own change, and move the paths of
    a rename or move, with `npm run lint:ratchet -- --update`, which never raises a count.
-2. On pull requests, UI paths also trigger five browser shards, Hub integration paths
+2. On pull requests, UI paths also trigger six browser shards, Hub integration paths
    trigger Hub E2E, and workflow paths trigger workflow and shell lint. The required check
    checks the results for the jobs that apply.
-3. [Nightly](.github/workflows/nightly.yml) runs all five browser shards and Hub E2E
+3. [Nightly](.github/workflows/nightly.yml) runs all six browser shards and Hub E2E
    regardless of changed paths. It skips static checks, Docker smoke, unit shards, and
    workflow lint.
 
