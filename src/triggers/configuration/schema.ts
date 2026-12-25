@@ -16,6 +16,7 @@ import {
 import { AuthoredGitHubAuthoritySchema } from "../../config/github-authority.js";
 import { MAX_APPROVAL_MESSAGE_LENGTH } from "../../config/compiler.js";
 import { McpServersSchema } from "../../config/mcp-servers.js";
+import { leftoverPlaceholder } from "../../services/placeholders.js";
 import { DEFAULT_REQUEST_MAX_RUNTIME, HttpRequestSchema } from "../../config/request-step.js";
 
 type JsonPrimitive = string | number | boolean | null;
@@ -402,6 +403,22 @@ function issuePath(path: readonly PropertyKey[]): (string | number)[] {
   );
 }
 
+/** A request inserted from the service catalog is saved only once it has been filled in. */
+function refuseServicePlaceholders(steps: readonly TriggerStep[], context: z.RefinementCtx): void {
+  for (const [index, step] of steps.entries()) {
+    if (!isRequestStep(step)) continue;
+    for (const [field, value] of Object.entries(step.request)) {
+      const found = leftoverPlaceholder(value);
+      if (found === undefined) continue;
+      context.addIssue({
+        code: "custom",
+        path: ["steps", index, "request", field],
+        message: `Replace ${found}`,
+      });
+    }
+  }
+}
+
 export const TriggerDocumentSchema = z
   .object({
     name: z.string().regex(IDENTIFIER),
@@ -420,6 +437,7 @@ export const TriggerDocumentSchema = z
   })
   .strict()
   .superRefine((trigger, context) => {
+    refuseServicePlaceholders(trigger.steps ?? [], context);
     if (
       trigger.progress_message === true &&
       Object.keys(trigger.on).some((event) => !hasProgressDestination(event))

@@ -98,6 +98,9 @@ the turn failed or was canceled, the page no longer reaches the prompt, or the d
 record turn metrics.
 Keep `idle_timeout` above 2 seconds.
 
+A quiet agent can be timed out up to 15 seconds after `idle_timeout`, or a quarter of
+`idle_timeout` if that is shorter, because Hub does not rewrite the deadline for every event.
+
 ### Explicit finish wins
 
 The first writer wins. If the agent calls `finish_execution` before Hub completes the step, the

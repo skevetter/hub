@@ -3,7 +3,7 @@ import { describe, it } from "vitest";
 
 import { defaultSurface, thingsToTry } from "./things-to-try.js";
 
-const nothing = { connections: [], triggers: [], sessionStarted: null };
+const nothing = { connections: [], storedKeys: [], triggers: [], sessionStarted: null };
 const linear = {
   provider: "linear" as const,
   slug: "acme",

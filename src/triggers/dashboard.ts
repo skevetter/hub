@@ -260,7 +260,9 @@ export class TriggerDashboard {
     const now = this.options.now?.() ?? new Date();
     const canManage = capabilitiesFor(tenant.membership.role).manageResources;
     const viewer = this.runNowViewer(tenant.organization.id, account);
-    const [daemons, connections, triggerViews] = await Promise.all([
+    const [storedKeys, daemons, connections, triggerViews] = await Promise.all([
+      // Names and hosts only, and only to those who may change triggers.
+      canManage ? this.database.storedKeys.list(tenant.organization.id) : [],
       this.database.listDaemonsForOrganization(tenant.organization.id),
       this.database.organizationConnectionUsage(tenant.organization.id),
       Promise.all(
@@ -300,6 +302,7 @@ export class TriggerDashboard {
         )
         .map(({ id, slug, presence }) => ({ id, slug, presence })),
       connections: connectionViews(connections),
+      storedKeys: storedKeys.map(({ name, hosts }) => ({ name, hosts })),
     };
   }
   async runDetail(
