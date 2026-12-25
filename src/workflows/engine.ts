@@ -87,7 +87,7 @@ import { WaitStepRuntime, type WaitDecisionRequest, type WaitDecisionResult } fr
 import { RequestStepRuntime } from "./request-step.js";
 import { CONCURRENCY_GROUP_INVALID_REASON, ConcurrencyGate } from "./concurrency.js";
 import { LimitsGate, RUN_COST_LIMIT_REASON } from "../limits/gate.js";
-import type { CompiledLimits } from "../config/limits.js";
+import { storedLimits, type CompiledLimits } from "../config/limits.js";
 import { canControlRun, type RunStopActor, type StopRunResult } from "../triggers/run-stop.js";
 import { DEFAULT_SCRIPT_LIMITS, type ScriptLimits } from "./script-limits.js";
 import {
@@ -100,6 +100,8 @@ import {
 
 const DEFAULT_WAKEUP_LEASE_MS = 30_000;
 const DEFAULT_WORKER_INTERVAL_MS = 250;
+/** How soon a run waiting for an agent's cost looks again. */
+const COST_REPORT_POLL_MS = 1_000;
 const TRIGGER_CONTEXT_MATERIALIZER_UNAVAILABLE_REASON = "trigger_context_materializer_unavailable";
 const TRIGGER_CONTEXT_UNAVAILABLE_REASON = "trigger_context_unavailable";
 
@@ -1423,7 +1425,7 @@ export class DurableWorkflowEngine {
   private async selectPendingWorkflowStep(
     wakeup: WorkflowWakeupRecord,
     pending: PendingWorkflowStep,
-  ): Promise<PreparedWorkflowWakeup | undefined> {
+  ): Promise<PreparedWorkflowWakeup | "deferred" | undefined> {
     const { run: reconciledRun, trigger, steps } = pending;
     const recoverPreHandoffDispatch = wakeup.leasedBeforeClaim;
     const next =
@@ -1435,14 +1437,33 @@ export class DurableWorkflowEngine {
     }
     const step = trigger.steps[next.ordinal];
     if (step === undefined) throw new Error(`compiled step missing for ${next.stepId}`);
-    if (next.status === "pending" && (await this.failOverRunCost(reconciledRun, trigger, step.id)))
-      return undefined;
+    if (next.status === "pending") {
+      if (await this.deferForCost(wakeup, trigger)) return "deferred";
+      if (await this.failOverRunCost(reconciledRun, trigger, step.id)) return undefined;
+    }
     return {
       ...pending,
       next,
       step,
       recoverPreHandoffDispatch,
     };
+  }
+
+  /** Puts the next step off while `limits.run_cost_usd` cannot be checked yet. */
+  private async deferForCost(
+    wakeup: WorkflowWakeupRecord,
+    trigger: CompiledProjectConfiguration["triggers"][number],
+  ): Promise<boolean> {
+    const database = this.options.database;
+    const runId = wakeup.triggerRunId;
+    if (database === null || (await this.limits?.awaitingCost(runId, trigger.limits)) !== true)
+      return false;
+    const lease = wakeup.leaseExpiresAt;
+    if (lease !== null) {
+      const at = new Date(this.now().getTime() + COST_REPORT_POLL_MS);
+      await database.releaseWorkflowWakeup(runId, this.now(), lease, at);
+    }
+    return true;
   }
 
   /** `limits.run_cost_usd`: a run which spent it takes no further step. */
@@ -1715,21 +1736,22 @@ export class DurableWorkflowEngine {
         triggerRunId: run.id,
       });
     }
-    try {
-      await this.pauseAfter(run);
-    } catch (error) {
-      this.report(error, "workflow.limits.pause", { triggerRunId: run.id });
-    }
   }
 
+  /** `limits.consecutive_failures`, checked as each run ends rather than at the next event. */
   private async pauseAfter(run: AcceptedTriggerRunRecord): Promise<void> {
     if (this.limits === undefined) return;
     if (run.status !== "failed" && run.status !== "timed_out") return;
-    const { configuration } = await this.configurationForRun(run);
-    const trigger = configuration.triggers.find(
-      (candidate) => candidate.name === run.configuredTriggerName,
-    );
-    await this.limits.settled(run, trigger?.limits);
+    try {
+      const revision = await this.options.database?.findProjectConfigurationRevision(
+        run.projectId,
+        run.configurationRevisionId,
+      );
+      const limits = storedLimits(revision?.normalizedConfiguration, run.configuredTriggerName);
+      await this.limits.settled(run, limits);
+    } catch (error) {
+      this.report(error, "workflow.limits.pause", { triggerRunId: run.id });
+    }
   }
 
   private async deliverWorkflowRunAccepted(run: AcceptedTriggerRunRecord): Promise<void> {
@@ -1863,6 +1885,8 @@ export class DurableWorkflowEngine {
     run: ClaimedTerminalNotification,
     lease: TerminalNotificationLease,
   ): Promise<void> {
+    // Here because agent steps end runs without the engine, which only hears of it this way.
+    await this.pauseAfter(run);
     await this.options.timelineReconciler?.reconcileBeforeTerminal(run.organizationId, run.id);
     await this.deliverClaimedTerminalNotification(database, run, lease);
   }

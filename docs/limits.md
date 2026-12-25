@@ -39,6 +39,10 @@ it, so runs which are already going can take the total past `daily_cost_usd`.
 before the next step, with `run_cost_limit`. A step in progress is never interrupted, so one long
 step can spend past the limit.
 
+An agent reports its cost when its turn ends, which can be shortly after its step is done. The next
+step waits for that report, for up to two minutes. A cost which has not arrived by then counts as
+nothing.
+
 ## Failures in a row
 
 When the newest `consecutive_failures` finished runs all failed or timed out, the trigger is paused.
@@ -56,5 +60,19 @@ for a trigger whose daily limit is turning runs away.
 
 ## Rolling back
 
-The database change is additive. An older Hub cannot read a trigger which uses `limits`, or a run
-which a limit rejected, which matters only once someone has saved one.
+The database change is additive. A Hub from before limits (1.49.0 and earlier) cannot read a trigger
+which uses `limits`, or a run which a limit rejected. Rolling back to one needs both removed first:
+
+1. Save every trigger which has `limits` without them.
+2. Rewrite the rejected runs as the one rejection such a Hub knows. They keep their place in history,
+   with its wording about failures in a row instead of the limit which stopped them.
+
+   ```sql
+   update trigger_runs
+   set rejection = jsonb_build_object(
+     'code', 'consecutive_failures',
+     'limit', ceil((rejection->>'limit')::numeric)::int)
+   where rejection->>'code' in ('daily_cost_limit', 'daily_run_limit', 'trigger_paused');
+
+   delete from alert_deliveries where kind in ('trigger_paused', 'trigger_limit_reached');
+   ```
