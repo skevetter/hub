@@ -900,6 +900,12 @@ export const workflowStepRuns = pgTable(
     triggerRunId: uuid("trigger_run_id").notNull(),
     stepId: text("step_id").notNull(),
     ordinal: integer().notNull(),
+    /** The pass of a `repeat` range this row belongs to. */
+    iteration: integer().default(1).notNull(),
+    /** Reserved for retrying one step; nothing writes another value yet. */
+    attempt: integer().default(1).notNull(),
+    /** Set once this step's `repeat.while` has been answered. */
+    repeatDecided: boolean("repeat_decided").default(false).notNull(),
     status: text()
       .$type<
         "pending" | "running" | "succeeded" | "skipped" | "failed" | "timed_out" | "canceled"
@@ -917,8 +923,18 @@ export const workflowStepRuns = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true }),
   },
   (table) => [
-    uniqueIndex("workflow_step_runs_trigger_ordinal_unique").on(table.triggerRunId, table.ordinal),
-    uniqueIndex("workflow_step_runs_trigger_step_unique").on(table.triggerRunId, table.stepId),
+    uniqueIndex("workflow_step_runs_trigger_ordinal_unique").on(
+      table.triggerRunId,
+      table.ordinal,
+      table.iteration,
+      table.attempt,
+    ),
+    uniqueIndex("workflow_step_runs_trigger_step_unique").on(
+      table.triggerRunId,
+      table.stepId,
+      table.iteration,
+      table.attempt,
+    ),
     uniqueIndex("workflow_step_runs_agent_execution_unique")
       .on(table.agentExecutionId)
       .where(sql`${table.agentExecutionId} is not null`),

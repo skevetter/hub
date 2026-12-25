@@ -1,4 +1,15 @@
 import {
+  AuthoredRepeatSchema,
+  CompiledRepeatSchema,
+  MAX_STEP_EXECUTIONS,
+  rangeAt,
+  RepeatRangeError,
+  repeatRanges,
+  stepExecutions,
+  type CompiledRepeat,
+  type RepeatRange,
+} from "./repeat.js";
+import {
   eventDefinition,
   isEditorEvent,
   linearAudienceError,
@@ -241,6 +252,7 @@ const AgentStepSchema = z
     mcp_servers: McpServersSchema.optional(),
     tools: IntegrationToolGrantsSchema.optional(),
     if: z.string().min(1).optional(),
+    repeat: AuthoredRepeatSchema.optional(),
     output: z.object({ schema: JsonSchemaSchema }).strict().optional(),
     allow_outputs: z.array(AllowOutputSchema).optional(),
     auto_archive: z.boolean().optional(),
@@ -257,6 +269,7 @@ const ScriptStepSchema = z
     max_runtime: z.string().min(1),
     script: z.string().refine((script) => script.trim().length > 0, "script must not be blank"),
     if: z.string().min(1).optional(),
+    repeat: AuthoredRepeatSchema.optional(),
   })
   .strict();
 
@@ -267,6 +280,7 @@ const RequestStepSchema = z
     max_runtime: z.string().min(1),
     request: HttpRequestSchema,
     if: z.string().min(1).optional(),
+    repeat: AuthoredRepeatSchema.optional(),
   })
   .strict();
 
@@ -297,6 +311,7 @@ const WaitStepSchema = z
       })
       .strict(),
     if: z.string().min(1).optional(),
+    repeat: AuthoredRepeatSchema.optional(),
   })
   .strict();
 
@@ -442,6 +457,7 @@ export interface CompiledAgentStep {
   background: boolean;
   /** Absent means off. A finished agent turn then completes the step without finish_execution. */
   completeOnTurnEnd?: boolean | undefined;
+  repeat?: CompiledRepeat | undefined;
 }
 
 /** A step that runs a shell script in a daemon terminal. It has no agent, prompt, or output. */
@@ -454,6 +470,7 @@ export interface CompiledScriptStep {
   script: string;
   condition?: Expression | undefined;
   output?: undefined;
+  repeat?: CompiledRepeat | undefined;
 }
 
 /** A step where Hub sends one HTTPS request. It runs on no daemon, so it has no environment. */
@@ -464,6 +481,7 @@ export interface CompiledRequestStep {
   request: HttpRequest;
   condition?: Expression | undefined;
   output?: undefined;
+  repeat?: CompiledRepeat | undefined;
 }
 
 export type CompiledWait =
@@ -492,6 +510,7 @@ export interface CompiledWaitStep {
   wait: CompiledWait;
   condition?: Expression | undefined;
   output?: undefined;
+  repeat?: CompiledRepeat | undefined;
 }
 
 export type CompiledStep =
@@ -707,6 +726,7 @@ const CompiledAgentStepSchema = z
     autoArchive: z.boolean(),
     background: z.boolean().default(false),
     completeOnTurnEnd: z.boolean().optional(),
+    repeat: CompiledRepeatSchema.optional(),
   })
   .strict();
 
@@ -718,6 +738,7 @@ const CompiledScriptStepSchema = z
     maxRuntimeMs: z.number().int().positive().max(MAX_DURATION_MS),
     script: z.string().min(1),
     condition: z.custom<Expression>(isExpression).optional(),
+    repeat: CompiledRepeatSchema.optional(),
   })
   .strict();
 
@@ -728,6 +749,7 @@ const CompiledRequestStepSchema = z
     maxRuntimeMs: z.number().int().positive().max(MAX_REQUEST_RUNTIME_MS),
     request: HttpRequestSchema,
     condition: z.custom<Expression>(isExpression).optional(),
+    repeat: CompiledRepeatSchema.optional(),
   })
   .strict();
 
@@ -761,6 +783,7 @@ const CompiledWaitStepSchema = z
         .strict(),
     ]),
     condition: z.custom<Expression>(isExpression).optional(),
+    repeat: CompiledRepeatSchema.optional(),
   })
   .strict();
 
@@ -972,6 +995,26 @@ function compileConcurrency(
 }
 
 function compileStep(
+  trigger: AuthoredTrigger,
+  step: AuthoredStep,
+  options: StepCompilationOptions,
+): CompiledStep {
+  const compiled = compileStepAction(trigger, step, options);
+  const { repeat } = step;
+  if (repeat === undefined) return compiled;
+  const path = ["triggers", trigger.name, "steps", step.id, "repeat", "while"];
+  return {
+    ...compiled,
+    repeat: {
+      from: repeat.from,
+      while: compileAt(path, () => parseExpression(repeat.while)),
+      max: repeat.max,
+      onExhausted: repeat.on_exhausted ?? "fail",
+    },
+  };
+}
+
+function compileStepAction(
   trigger: AuthoredTrigger,
   step: AuthoredStep,
   options: StepCompilationOptions,
@@ -1487,10 +1530,13 @@ interface ExpressionContract {
   stepOrdinals: ReadonlyMap<string, number>;
   valueNames: ReadonlySet<string>;
   visiting: Set<string>;
+  ranges: readonly RepeatRange[];
 }
 
 interface ExpressionSite {
   ordinal: number;
+  /** Which step's repeat range `previous()` reads, when `ordinal` is moved past the step. */
+  rangeOrdinal?: number;
   path: string;
   authorityBearing?: boolean;
   contextAllowed?: boolean;
@@ -1508,12 +1554,15 @@ function validateExpressionContract(
     stepOrdinals: new Map(trigger.steps.map((step, ordinal) => [step.id, ordinal])),
     valueNames: new Set(Object.keys(trigger.values)),
     visiting: new Set<string>(),
+    ranges: compileRepeatRanges(triggerName, trigger),
   };
 
   for (const name of contract.valueNames) validateValue(contract, name);
   validateConcurrencyGroup(contract, triggerName);
   for (const [ordinal, step] of trigger.steps.entries()) {
-    validateStepExpressions(contract, step, ordinal, ["triggers", triggerName, "steps", step.id]);
+    const stepPath = ["triggers", triggerName, "steps", step.id];
+    validateStepExpressions(contract, step, ordinal, stepPath);
+    validateRepeatCondition(contract, step, ordinal, stepPath);
   }
   if (
     trigger.steps.some((step) => hasEnvironment(step) && step.environment.includes("${{")) &&
@@ -1521,6 +1570,51 @@ function validateExpressionContract(
   ) {
     throw new Error(`trigger ${triggerName} has no configured environments`);
   }
+}
+
+function compileRepeatRanges(triggerName: string, trigger: CompiledTrigger): RepeatRange[] {
+  const path = ["triggers", triggerName, "steps"];
+  let ranges: RepeatRange[];
+  try {
+    ranges = repeatRanges(trigger.steps);
+  } catch (error) {
+    if (!(error instanceof RepeatRangeError)) throw error;
+    throw new HubConfigurationCompilationError(
+      [...path, error.stepId, "repeat", "from"],
+      error.message,
+    );
+  }
+  const executions = stepExecutions(trigger.steps.length, ranges);
+  if (executions > MAX_STEP_EXECUTIONS) {
+    throw new HubConfigurationCompilationError(
+      path,
+      `the repeats allow ${String(executions)} step runs; a run may take at most ${String(MAX_STEP_EXECUTIONS)}`,
+    );
+  }
+  return ranges;
+}
+
+/** `repeat.while` is read after its step, so it may read that step and every one before it. */
+function validateRepeatCondition(
+  contract: ExpressionContract,
+  step: CompiledStep,
+  ordinal: number,
+  stepPath: readonly string[],
+): void {
+  const { repeat } = step;
+  if (repeat === undefined) return;
+  compileAt([...stepPath, "repeat", "while"], () => {
+    const readsEvent = expressionPaths(repeat.while).some(
+      (path) => path.namespace === "paseo" && (path.path === "prompt" || path.path === "context"),
+    );
+    if (readsEvent)
+      throw new Error("repeat.while may read step outputs, values and inputs, not the event text");
+    validateExpression(contract, repeat.while, {
+      ordinal: ordinal + 1,
+      rangeOrdinal: ordinal,
+      path: `step ${step.id} repeat.while`,
+    });
+  });
 }
 
 /** The group is read before any step has run, so only the event and its inputs exist. */
@@ -1815,6 +1909,9 @@ function validateValue(
   if (contract.visiting.has(name)) throw new Error(`value dependency cycle includes ${name}`);
   const expression = contract.trigger.values[name];
   if (expression === undefined) throw new Error(`value ${name} is unavailable`);
+  if (expressionPaths(expression).some((path) => path.namespace === "previous")) {
+    throw new Error(`value ${name} cannot use previous(): write it in the step that needs it`);
+  }
   contract.visiting.add(name);
   validateExpression(contract, expression, { ordinal, path: `value ${name}` });
   contract.visiting.delete(name);
@@ -1864,6 +1961,8 @@ function validateReference(
   } else if (reference.namespace === "values") {
     if (!contract.valueNames.has(reference.name))
       throw new Error(`${site.path} references undeclared value ${reference.name}`);
+  } else if (reference.namespace === "previous") {
+    validatePreviousReference(contract, reference, site);
   } else {
     validateStepReference(contract, reference, site);
   }
@@ -1893,6 +1992,37 @@ function validatePaseoReference(
   if (input === undefined) throw new Error(`${path} references undeclared input ${inputName}`);
   if (authorityBearing && input.choices === undefined) {
     throw new Error(`${path} uses input ${inputName} without finite choices`);
+  }
+}
+
+function validatePreviousReference(
+  contract: ExpressionContract,
+  reference: Extract<ExpressionPath, { namespace: "previous" }>,
+  site: ExpressionSite,
+): void {
+  const range = rangeAt(contract.ranges, site.rangeOrdinal ?? site.ordinal);
+  const referencedOrdinal = contract.stepOrdinals.get(reference.stepId);
+  if (
+    range === undefined ||
+    referencedOrdinal === undefined ||
+    rangeAt(contract.ranges, referencedOrdinal) !== range
+  ) {
+    throw new Error(
+      `${site.path} uses previous('${reference.stepId}'), which needs both steps inside one repeat range`,
+    );
+  }
+  if (site.authorityBearing) {
+    throw new Error(`${site.path} uses previous() in an authority-bearing field`);
+  }
+  const referenced = contract.trigger.steps[referencedOrdinal];
+  if (
+    referenced !== undefined &&
+    !recordsOwnOutput(referenced) &&
+    declaredOutputSchema(referenced) === undefined
+  ) {
+    throw new Error(
+      `${site.path} references output from step ${reference.stepId} without an output schema`,
+    );
   }
 }
 
