@@ -92,6 +92,32 @@ curl -sS -X POST -H "Authorization: Bearer $PASEO_HUB_KEY" \
 step that the key cannot see returns `404`. A CLI login whose user may not answer the run returns
 `403`. A step that is not waiting, including one already answered, returns `409 step_not_waiting`.
 
+## Running a run again
+
+`POST /api/v1/runs/{id}/rerun` (scope `runs:dispatch`) starts a new run from a finished run's
+stored event, against the same trigger as it is now, and answers `202` with `runId`. Filters are
+not evaluated again. Replies go to the original conversation, and credentials are minted fresh.
+The new run is linked to the original on both run pages.
+
+```sh
+curl -sS -X POST -H "Authorization: Bearer $PASEO_HUB_KEY" \
+  -H "Idempotency-Key: retry-1" "$PASEO_HUB_URL/api/v1/runs/$RUN_ID/rerun"
+```
+
+The same `Idempotency-Key` on the same run returns the same new run, with no time limit. A run
+this credential cannot read answers `404`. A run that cannot run again answers `409` with one of
+these codes:
+
+| Code               | Why                                                                |
+| ------------------ | ------------------------------------------------------------------ |
+| `run_active`       | The run has not finished. Stop it first.                           |
+| `run_rejected`     | The run was rejected before it started.                            |
+| `payload_expired`  | Retention removed the event.                                       |
+| `trigger_missing`  | The trigger was deleted or renamed, or no longer takes this event. |
+| `trigger_disabled` | The trigger is off.                                                |
+| `inputs_changed`   | The trigger now declares inputs the run's values do not fit.       |
+| `not_allowed`      | This caller may not start the trigger.                             |
+
 ## Run timeline capture
 
 With `PASEO_HUB_RUN_TIMELINE=true`, Hub stores projected run, step and agent lifecycle events, tool names and categories, permission waits, and terminal summaries. Assistant text, reasoning, tool arguments and results, permission details, and script output are never copied into the timeline. Script steps contribute their duration and exit code only.

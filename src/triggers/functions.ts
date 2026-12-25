@@ -5,6 +5,7 @@ import { respondError, respondOk, type Result } from "../contract/respond.js";
 import { classifyFailure, respondWithFailure } from "../failures/index.js";
 import { respondRefusing } from "./refusal.js";
 import type { BrowserStopResult } from "./run-stop.js";
+import type { RerunCheck, RerunResult } from "../reruns/rerun.js";
 import { getApplication } from "../server/runtime.js";
 import { PAGE_SIZES } from "../components/app/page-size.js";
 import { activityFiltersSchema, droppedActivityFiltersSchema } from "./activity-query.js";
@@ -119,6 +120,20 @@ export const decideRunStep = createServerFn({ method: "POST" })
     }
   });
 
+export const rerunCheck = createServerFn({ method: "GET" })
+  .validator(runScopeSchema)
+  .handler(async ({ data }): Promise<Result<RerunCheck>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      return respondOk(await dashboard.checkRerun(getRequest(), data.organizationSlug, data.runId));
+    } catch (error) {
+      return respondWithFailure(error, triggerContext("run.rerun.check", data.organizationSlug), {
+        fallback: "Hub couldn't check whether this run can run again.",
+      });
+    }
+  });
+
 const DECISION_REFUSALS = {
   forbidden: { status: 403, message: "You don't have permission to answer for this run." },
   run_not_found: { status: 404, message: "This run is unavailable." },
@@ -127,6 +142,20 @@ const DECISION_REFUSALS = {
     message: "This step is no longer waiting. Someone may have answered it already.",
   },
 } as const;
+
+export const rerunRun = createServerFn({ method: "POST" })
+  .validator(runScopeSchema.extend({ requestKey: z.uuid() }))
+  .handler(async ({ data }): Promise<Result<RerunResult>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      return respondOk(await dashboard.rerun(getRequest(), data));
+    } catch (error) {
+      return respondWithFailure(error, triggerContext("run.rerun", data.organizationSlug), {
+        fallback: "Hub couldn't run this again.",
+      });
+    }
+  });
 
 export const runManualTrigger = createServerFn({ method: "POST" })
   .validator(

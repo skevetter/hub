@@ -32,6 +32,8 @@ import {
   ValidatedConfigurationSchema,
   TriggerYamlRequestSchema,
   ValidatedTriggerSchema,
+  RerunRunInputSchema,
+  RerunRunSchema,
   RunStopPathSchema,
   RunStepPathSchema,
   DecideStepRequestSchema,
@@ -42,6 +44,7 @@ import {
   RunDetailSchema,
 } from "./contracts.js";
 import type { ListRunsResult, ReadRunResult } from "../public-operations/runs.js";
+import type { RerunResult } from "../reruns/rerun.js";
 
 export type PublicOperationId =
   | "listTriggers"
@@ -55,6 +58,7 @@ export type PublicOperationId =
   | "dispatchManualRun"
   | "stopRun"
   | "decideStep"
+  | "rerunRun"
   | "listRuns"
   | "getRun"
   | "receiveWebhook"
@@ -87,6 +91,7 @@ export interface PublicOperationDefinition {
     | typeof EnrollmentTokenSchema
     | typeof ReceivedWebhookSchema
     | typeof StoppedRunSchema
+    | typeof RerunRunSchema
     | typeof RunListSchema
     | typeof RunDetailSchema;
   successStatus: 200 | 201 | 202;
@@ -103,6 +108,7 @@ export interface PublicOperationDefinition {
     | "manual-run"
     | "run-stop"
     | "step-decision"
+    | "run-rerun"
     | "run-list"
     | "run-detail"
     | "webhook"
@@ -130,6 +136,7 @@ export interface PublicOperationDefinition {
     | StopRunResult
     | DecideStepResult
     | ListRunsResult
+    | RerunResult
     | ReadRunResult
     | { status: "infrastructure_unavailable" }
   >;
@@ -472,6 +479,34 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
         }) ?? Promise.resolve({ status: "infrastructure_unavailable" })
       );
     },
+  },
+  {
+    id: "rerunRun",
+    method: "post",
+    path: "/api/v1/runs/{id}/rerun",
+    pathSchema: RunStopPathSchema,
+    scope: "runs:dispatch",
+    successSchema: RerunRunSchema,
+    successStatus: 202,
+    resultMapping: "run-rerun",
+    summary: "Run a past run again",
+    description:
+      "Starts a new run from a finished run's stored event, against the same trigger as it is now. Filters are not evaluated again. Replies go to the original conversation. Send an Idempotency-Key header of 1 to 200 printable ASCII characters to make a retry return the same run.",
+    tag: "Runs",
+    responses: {
+      202: "The new run.",
+      400: "The run ID or Idempotency-Key is invalid.",
+      401: "The bearer credential is missing, malformed, or revoked.",
+      403: "The bearer credential lacks runs:dispatch.",
+      404: "No run with that ID is readable by this credential.",
+      409: "The run cannot run again: run_active, run_rejected, payload_expired, trigger_missing, trigger_disabled, inputs_changed, or not_allowed.",
+      429: "rate_limited: retry after the indicated delay.",
+      500: "The operation failed unexpectedly.",
+      503: "Hub authentication or storage is unavailable.",
+    },
+    invoke: (operations, authorization, input) =>
+      operations.rerunRun?.(authorization, RerunRunInputSchema.parse(input)) ??
+      Promise.resolve({ status: "infrastructure_unavailable" }),
   },
   {
     id: "listRuns",

@@ -1,15 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 
 import { ConfirmAction } from "../components/app/confirm-action.js";
-import { FailureAlert } from "../components/app/failure-alert.js";
+import { FailureAlert, type Failure } from "../components/app/failure-alert.js";
 import { Section } from "../components/app/section.js";
 import { StickyActions } from "../components/app/sticky-actions.js";
 import { Button } from "../components/ui/button.js";
 import { readWaitingStep, type ApprovalDecision } from "../workflows/wait-output.js";
 import { decideRunStep } from "./functions.js";
-import type { RunDetailSnapshot } from "./run-events.js";
+import type { RunDetailSnapshot, RunEventPage } from "./run-events.js";
 import { runDetailKey } from "./use-run-events.js";
 
 export interface PendingApproval {
@@ -45,7 +45,7 @@ export interface ApprovalProps {
   canDecide: boolean;
   busy: boolean;
   onDecide: Decide | undefined;
-  error?: Parameters<typeof FailureAlert>[0]["error"] | undefined;
+  error?: Failure | undefined;
 }
 
 export function RunApprovalSection({ approval, canDecide, busy, onDecide, error }: ApprovalProps) {
@@ -107,4 +107,76 @@ function DecisionButtons({ busy, onDecide }: { busy: boolean; onDecide: Decide }
       />
     </>
   );
+}
+
+export interface Answering {
+  decisionBusy: boolean;
+  onDecide: Decide | undefined;
+  decisionError?: Failure | undefined;
+}
+
+export function hasWaitingStep(steps: RunDetailSnapshot["steps"]) {
+  return steps.some(
+    (step) => step.status === "running" && readWaitingStep(step.output) !== undefined,
+  );
+}
+
+/** A step that started or ended after the page was read has output the page does not have yet. */
+function useStepEventRefresh(
+  detail: RunDetailSnapshot,
+  events: RunEventPage["events"],
+  organizationSlug: string,
+) {
+  const queryClient = useQueryClient();
+  const runId = detail.run.id;
+  const read = detail.timeline.events.at(-1)?.seq ?? 0;
+  const changed = events.reduce(
+    (latest, event) =>
+      event.kind === "step_started" || event.kind === "step_finished" ? event.seq : latest,
+    0,
+  );
+  useEffect(() => {
+    if (changed <= read) return;
+    void queryClient.invalidateQueries({ queryKey: runDetailKey(organizationSlug, runId) });
+  }, [changed, organizationSlug, queryClient, read, runId]);
+}
+
+/** What the page needs to answer the approval the run is waiting on. */
+export function useRunAnswer(
+  detail: RunDetailSnapshot,
+  state: RunEventPage,
+  organizationSlug: string,
+) {
+  useStepEventRefresh(detail, state.events, organizationSlug);
+  const decision = useStepDecision(organizationSlug, detail.run.id);
+  const sendDecision = decision.mutate;
+  const stepId = state.status === "running" ? pendingApproval(detail.steps)?.stepId : undefined;
+  const onDecide = useCallback(
+    (answer: ApprovalDecision) => {
+      if (stepId !== undefined) sendDecision({ stepId, decision: answer });
+    },
+    [sendDecision, stepId],
+  );
+  return {
+    onDecide,
+    decisionBusy: decision.isPending,
+    decisionError: decision.data?.status === "error" ? decision.data : decision.error,
+  };
+}
+
+/** The props of the approval the run is waiting on, or none once it has ended. */
+export function approvalProps(
+  detail: RunDetailSnapshot,
+  terminal: boolean,
+  answering: Answering,
+): ApprovalProps | undefined {
+  const approval = terminal ? undefined : pendingApproval(detail.steps);
+  if (approval === undefined) return undefined;
+  return {
+    approval,
+    canDecide: detail.canDecide === true,
+    busy: answering.decisionBusy,
+    onDecide: answering.onDecide,
+    error: answering.decisionError,
+  };
 }

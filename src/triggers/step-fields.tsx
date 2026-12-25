@@ -442,6 +442,33 @@ function StepContinuityFields(props: StepFieldProps) {
   );
 }
 
+/** Where the agent shows up in Paseo while and after it runs. */
+function StepVisibilityFields(props: StepFieldProps) {
+  const { form, index } = props;
+  const step = stepAt(form, index);
+  const update = stepUpdate(props);
+  return (
+    <>
+      <CheckboxField
+        id={stepFieldId("trigger-background", index)}
+        label="Run in background"
+        description="The agent stays out of Paseo's sidebar and notifications. To see it, turn on Show background in Paseo."
+        checked={step.background}
+        {...sharedYamlField(form, stepFieldKey(index, "background"))}
+        onChange={(checked) => update("background", checked)}
+      />
+      <CheckboxField
+        id={stepFieldId("trigger-auto-archive", index)}
+        label="Archive the agent after the run"
+        description="An agent that a later run in the same conversation shares is archived after the last one."
+        checked={step.autoArchive}
+        {...sharedYamlField(form, stepFieldKey(index, "autoArchive"))}
+        onChange={(checked) => update("autoArchive", checked)}
+      />
+    </>
+  );
+}
+
 function StepPromptFields(props: StepFieldProps) {
   const { form, index } = props;
   const step = stepAt(form, index);
@@ -466,6 +493,7 @@ function StepPromptFields(props: StepFieldProps) {
         {...sharedYamlField(form, stepFieldKey(index, "completeOnTurnEnd"))}
         onChange={(checked) => update("completeOnTurnEnd", checked)}
       />
+      <StepVisibilityFields {...props} />
       <Disclosure
         id={stepFieldId("trigger-provider-options", index)}
         open={optionsExpanded}

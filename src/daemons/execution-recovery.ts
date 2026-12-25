@@ -1,6 +1,6 @@
 import { DaemonAgentError } from "./agents/index.js";
 import type { AgentConnection, AgentEvent, AgentHistory } from "./agents/index.js";
-import { AgentSessionError } from "../agent-sessions/index.js";
+import { AgentSessionError, watchAgent } from "../agent-sessions/index.js";
 import type { AgentExecutionRecord, Database, DaemonRecord } from "../db/types.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import type { RunTimeline } from "../run-timeline/index.js";
@@ -9,6 +9,7 @@ import type { DaemonConnection } from "./protocol.js";
 import type { RunReplyCapture } from "./reply-capture.js";
 import type { TurnEndTracker } from "./turn-end.js";
 import { MISSED_TURN_TIMELINE_LIMIT, readMissedTurn, type MissedTurn } from "./missed-turn.js";
+import type { UsageReading } from "./usage-meter.js";
 
 const DAEMON_WAIT_WARN_MS = 10 * 60_000;
 
@@ -39,6 +40,7 @@ export interface ExecutionRecoveryHost {
   failExecution(executionId: string, error: unknown): Promise<void>;
   observeSessionEvent(executionId: string, daemonId: string, event: AgentEvent): void;
   releaseExecutionResources(executionId: string): void;
+  observeUsage(executionId: string, reading: UsageReading): void;
   turnEnd(executionId: string): TurnEndTracker | undefined;
   settleTurnEnd(executionId: string, tracker: TurnEndTracker): void;
 }
@@ -90,8 +92,14 @@ export class ExecutionRecovery {
     } catch (error) {
       this.host.report(error, "run.timeline.capture", { executionId });
     }
-    const unsubscribe = await connection.agents.watch(execution.daemonAgentId, (event) =>
-      this.host.observeSessionEvent(executionId, daemonId, event),
+    const unsubscribe = await watchAgent(
+      connection.agents,
+      execution.daemonAgentId,
+      (event) => this.host.observeSessionEvent(executionId, daemonId, event),
+      // Reconnecting is not the start of the execution, so what the agent holds is no baseline.
+      (reading) => {
+        if (reading.kind !== "before_prompt") this.host.observeUsage(executionId, reading);
+      },
     );
     this.host.subscriptions.get(executionId)?.();
     this.host.subscriptions.set(executionId, unsubscribe);

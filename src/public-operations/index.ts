@@ -1,7 +1,4 @@
-import { canControlRun } from "../triggers/run-stop.js";
-import type { WaitDecisionRequest } from "../workflows/wait-step.js";
-import { canRead } from "./runs.js";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { configurationValidationIssues } from "../configuration/validation-errors.js";
 import { ConfigurationActivationValidationError } from "../configuration/store.js";
 import { compileHubBundle, HubBundleError } from "../config/bundle.js";
@@ -23,6 +20,10 @@ import { TriggerDocumentError } from "../triggers/configuration/index.js";
 import { DEFAULT_WEBHOOK_OPTIONS, type WebhookOptions } from "../webhook-config.js";
 import { receiveWebhook as dispatchWebhook } from "./webhook.js";
 import { publicManualIdentity } from "./manual-replay.js";
+import { canRead } from "./runs.js";
+import { canControlRun } from "../triggers/run-stop.js";
+import type { WaitDecisionRequest } from "../workflows/wait-step.js";
+import type { RerunActor } from "../reruns/rerun.js";
 import { createManualRunDispatcher, type DispatchResolvedManualRun } from "./manual-dispatch.js";
 
 export function createPublicOperations(
@@ -51,6 +52,7 @@ export function createPublicOperations(
     installConfiguration: installConfiguration.bind(undefined, context),
     stopRun: stopRun.bind(undefined, context),
     decideStep: decideStep.bind(undefined, context),
+    rerunRun: rerunRun.bind(undefined, context),
     listRuns: listRuns.bind(undefined, context),
     getRun: getRun.bind(undefined, context),
     dispatchManualRun: dispatchManualRun.bind(undefined, context),
@@ -307,6 +309,24 @@ async function decideStep(
   }
 }
 
+async function rerunRun(
+  { capabilities }: OperationContext,
+  authorization: PublicAuthorization,
+  input: Parameters<Operation<"rerunRun">>[1],
+): ReturnType<Operation<"rerunRun">> {
+  if (capabilities.runReruns === undefined) return { status: "infrastructure_unavailable" };
+  try {
+    return await capabilities.runReruns.rerun(
+      rerunActor(authorization, capabilities.verifiedActorEmailRequired === true),
+      input.id,
+      // Without a key every request is its own run.
+      input.idempotencyKey ?? randomUUID(),
+    );
+  } catch (error) {
+    return storageUnavailableOrThrow(error);
+  }
+}
+
 function stepDecider(
   authorization: PublicAuthorization,
 ): Pick<WaitDecisionRequest, "decidedBy" | "mayDecide"> | undefined {
@@ -322,6 +342,42 @@ function stepDecider(
   return {
     decidedBy: user.email,
     mayDecide: (run) => canControlRun(actor, run),
+  };
+}
+
+function rerunActor(
+  authorization: PublicAuthorization,
+  verifiedEmailRequired: boolean,
+): RerunActor {
+  const shared = {
+    organizationId: authorization.organizationId,
+    canRead: (triggerName: string) => canRead(authorization, triggerName),
+  };
+  return authorization.kind === "apiKey"
+    ? { ...shared, ...keyRerunActor(authorization) }
+    : { ...shared, ...personRerunActor(authorization, verifiedEmailRequired) };
+}
+
+function keyRerunActor(authorization: PublicAuthorization) {
+  const bound = authorization.kind === "apiKey" ? authorization.actor : undefined;
+  return {
+    manager: true,
+    manualIdentity: () =>
+      Promise.resolve(bound == null ? undefined : publicManualIdentity(authorization, bound)),
+  };
+}
+
+function personRerunActor(authorization: PublicAuthorization, verifiedEmailRequired: boolean) {
+  const user = authorization.kind === "cliCredential" ? authorization.user : undefined;
+  const email = user?.email?.toLowerCase();
+  const usable = !verifiedEmailRequired || authorization.user?.emailVerified === true;
+  return {
+    ...(user === undefined ? {} : { userId: user.id }),
+    manager: user?.role === "owner" || user?.role === "admin",
+    manualIdentity: () =>
+      Promise.resolve(
+        email === undefined || !usable ? undefined : publicManualIdentity(authorization, email),
+      ),
   };
 }
 

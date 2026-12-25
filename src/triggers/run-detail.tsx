@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { StickyActions } from "../components/app/sticky-actions.js";
 import { DataCell, DataRow, DataTable, DataTableSkeleton } from "../components/app/data-table.js";
 import { FailureAlert, NoticeAlert, type Failure } from "../components/app/failure-alert.js";
 import { PageAlert } from "../components/app/page-alert.js";
 import { ConfirmAction } from "../components/app/confirm-action.js";
 import { FollowBottom } from "../components/app/follow-bottom.js";
 import { Duration } from "../components/app/duration.js";
+import { PHONE_LINK } from "../components/app/phone-link.js";
+import { cn } from "../lib/utils.js";
 import { Figure, Figures, type FigureTone } from "../components/app/figure.js";
 import { StateBlock } from "../components/app/state-block.js";
 import { PageHeader } from "../components/app/page.js";
@@ -16,9 +20,11 @@ import { runListState, runState, type StateTone } from "../components/app/state-
 import { StatusPill } from "../components/app/status-pill.js";
 import { SummaryPanel } from "../components/app/summary-panel.js";
 import { useRouteTenant } from "../projects/context.js";
+import { formatCost, formatTokens, totalUsage } from "../usage/format.js";
 import { useCrumbLabel } from "../navigation/crumb-label-context.js";
 import { useSnapshotQuery } from "../queries/index.js";
-import { runDetailSnapshot, stopRun } from "./functions.js";
+import { rerunCheck, rerunRun, runDetailSnapshot, stopRun } from "./functions.js";
+import { RunAgain, type RunRerunActions } from "./rerun-dialog.js";
 import type { RunDaemonWait } from "./run-daemon-wait.js";
 import type { RunConnection, RunDetailSnapshot, RunEventPage } from "./run-events.js";
 import { progressMessageIsSetting, progressMessageLabel } from "./run-progress-message.js";
@@ -26,14 +32,13 @@ import { RunPromptSection } from "./run-prompt.js";
 import { RunResultSection, runResult } from "./run-result.js";
 import { RunSteps } from "./run-steps.js";
 import {
-  pendingApproval,
+  approvalProps,
+  hasWaitingStep,
   RunApprovalSection,
   RunApprovalStickyActions,
-  useStepDecision,
-  type ApprovalProps,
-  type Decide,
+  useRunAnswer,
+  type Answering,
 } from "./run-approval.js";
-import { readWaitingStep, type ApprovalDecision } from "../workflows/wait-output.js";
 import { runSourceLabel } from "./run-source-label.js";
 import { RunTechnicalDetails } from "./run-technical-details.js";
 import {
@@ -57,6 +62,13 @@ const TIMELINE_COLUMNS = [
 ];
 const EMPTY_TIMELINE = { title: "No timeline events yet" };
 const NO_EVENTS: RunEventPage["events"] = [];
+const FINISHED_STATUSES: ReadonlySet<string> = new Set([
+  "succeeded",
+  "failed",
+  "timed_out",
+  "canceled",
+]);
+const RERUN_LINK = cn("text-link underline underline-offset-4", PHONE_LINK);
 
 export function RunDetailPanel({ runId }: { runId: string }) {
   const tenant = useRouteTenant();
@@ -156,63 +168,43 @@ function LiveRunDetail({
     () => (stoppedStatus === undefined ? state : { ...state, status: stoppedStatus }),
     [state, stoppedStatus],
   );
+  const rerun = useRunRerun(organizationSlug, runId);
   return (
     <RunDetailView
       detail={detail}
+      organizationSlug={organizationSlug}
+      rerun={rerun}
       timeline={timeline}
       connection={state.connection}
       stopBusy={stop.isPending}
       onStop={confirm}
       readStopImpact={readImpact}
       stopError={stop.data?.status === "error" ? stop.data : stop.error}
-      {...answering}
+      answering={answering}
     />
   );
 }
 
-function hasWaitingStep(steps: RunDetailSnapshot["steps"]) {
-  return steps.some(
-    (step) => step.status === "running" && readWaitingStep(step.output) !== undefined,
+function useRunRerun(organizationSlug: string, runId: string): RunRerunActions {
+  const check = useServerFn(rerunCheck);
+  const send = useServerFn(rerunRun);
+  const navigate = useNavigate();
+  return useMemo(
+    () => ({
+      check: () => check({ data: { organizationSlug, runId } }),
+      start: async (requestKey: string) => {
+        const result = await send({ data: { organizationSlug, runId, requestKey } });
+        if (result.status === "ok" && result.data.status === "rerun") {
+          await navigate({
+            to: "/o/$organizationSlug/activity/$runId",
+            params: { organizationSlug, runId: result.data.runId },
+          });
+        }
+        return result;
+      },
+    }),
+    [check, navigate, organizationSlug, runId, send],
   );
-}
-
-/** A step that started or ended after the page was read has output the page does not have yet. */
-function useStepEventRefresh(
-  detail: RunDetailSnapshot,
-  events: RunEventPage["events"],
-  organizationSlug: string,
-) {
-  const queryClient = useQueryClient();
-  const runId = detail.run.id;
-  const read = detail.timeline.events.at(-1)?.seq ?? 0;
-  const changed = events.reduce(
-    (latest, event) =>
-      event.kind === "step_started" || event.kind === "step_finished" ? event.seq : latest,
-    0,
-  );
-  useEffect(() => {
-    if (changed <= read) return;
-    void queryClient.invalidateQueries({ queryKey: runDetailKey(organizationSlug, runId) });
-  }, [changed, organizationSlug, queryClient, read, runId]);
-}
-
-/** What the page needs to answer the approval the run is waiting on. */
-function useRunAnswer(detail: RunDetailSnapshot, state: RunEventPage, organizationSlug: string) {
-  useStepEventRefresh(detail, state.events, organizationSlug);
-  const decision = useStepDecision(organizationSlug, detail.run.id);
-  const sendDecision = decision.mutate;
-  const stepId = state.status === "running" ? pendingApproval(detail.steps)?.stepId : undefined;
-  const onDecide = useCallback(
-    (answer: ApprovalDecision) => {
-      if (stepId !== undefined) sendDecision({ stepId, decision: answer });
-    },
-    [sendDecision, stepId],
-  );
-  return {
-    onDecide,
-    decisionBusy: decision.isPending,
-    decisionError: decision.data?.status === "error" ? decision.data : decision.error,
-  };
 }
 
 function awaitingRunReply(status: RunEventPage["status"], detail: RunDetailSnapshot) {
@@ -260,6 +252,8 @@ function useRunStop(
   return { stop, confirm, readImpact };
 }
 
+const NOT_ANSWERING: Answering = { decisionBusy: false, onDecide: undefined };
+
 export function RunDetailView({
   detail,
   timeline = detail.timeline,
@@ -268,14 +262,14 @@ export function RunDetailView({
   onStop,
   readStopImpact,
   stopError,
-  decisionBusy = false,
-  onDecide,
-  decisionError,
+  answering = NOT_ANSWERING,
+  organizationSlug = "",
+  rerun,
 }: {
   detail: RunDetailSnapshot;
-  decisionBusy?: boolean;
-  onDecide?: Decide;
-  decisionError?: Failure | undefined;
+  answering?: Answering;
+  organizationSlug?: string;
+  rerun?: RunRerunActions;
   timeline?: RunEventPage;
   connection?: RunConnection;
   stopBusy?: boolean;
@@ -284,12 +278,13 @@ export function RunDetailView({
   stopError?: Failure;
 }) {
   const { run } = detail;
-  const { events, rows, terminal, timing, result, summary } = useRunView(detail, timeline);
-  const approval = approvalProps(detail, terminal, {
-    busy: decisionBusy,
-    onDecide,
-    error: decisionError,
-  });
+  const { events, rows, terminal, timing, result, summary } = useRunView(
+    detail,
+    timeline,
+    organizationSlug,
+  );
+  const approval = approvalProps(detail, terminal, answering);
+  const again = runAgainPlacement(timeline.status, rerun, organizationSlug);
   return (
     <>
       <div className="min-w-0 max-w-full overflow-hidden [&_p]:break-words">
@@ -304,6 +299,7 @@ export function RunDetailView({
             onConfirm={onStop}
             readImpact={readStopImpact}
           />
+          {again.header}
         </PageHeader>
       </div>
       <RunNotices detail={detail} timeline={timeline} stopError={stopError} />
@@ -314,35 +310,48 @@ export function RunDetailView({
       <RunSteps steps={detail.steps} events={events} terminal={terminal} />
       <RunTechnicalDetails detail={detail} rows={rows} />
       {approval === undefined ? null : <RunApprovalStickyActions {...approval} />}
+      {again.bar}
     </>
   );
 }
 
 /** Everything the page derives from the run and its timeline. */
-function useRunView(detail: RunDetailSnapshot, timeline: RunEventPage) {
+function useRunView(detail: RunDetailSnapshot, timeline: RunEventPage, organizationSlug: string) {
   const events = timeline.expired ? NO_EVENTS : timeline.events;
   const rows = useMemo(
     () => timelineRows(events, timeline.droppedCount),
     [events, timeline.droppedCount],
   );
   const terminal = timeline.status !== "running";
+  return { events, rows, terminal, ...useRunFacts(detail, timeline, organizationSlug) };
+}
+
+function useRunFacts(detail: RunDetailSnapshot, timeline: RunEventPage, organizationSlug: string) {
   const timing = useMemo(() => runTiming(detail, timeline), [detail, timeline]);
   const result = useMemo(() => runResult(detail), [detail]);
   const summary = useMemo(
-    () => runSummaryRows({ detail, timing, result }),
-    [detail, timing, result],
+    () => runSummaryRows({ detail, organizationSlug, timing, result }),
+    [detail, organizationSlug, timing, result],
   );
-  return { events, rows, terminal, timing, result, summary };
+  return { timing, result, summary };
 }
 
-function approvalProps(
-  detail: RunDetailSnapshot,
-  terminal: boolean,
-  answering: Omit<ApprovalProps, "approval" | "canDecide">,
-): ApprovalProps | undefined {
-  const approval = terminal ? undefined : pendingApproval(detail.steps);
-  if (approval === undefined) return undefined;
-  return { approval, canDecide: detail.canDecide === true, ...answering };
+/**
+ * Where Run again goes: the page header, and for a run that did not finish, which is the one a
+ * phone reader came to run again, the bar above the phone's bottom bar instead.
+ */
+function runAgainPlacement(
+  status: string,
+  actions: RunRerunActions | undefined,
+  organizationSlug: string,
+) {
+  if (actions === undefined || !FINISHED_STATUSES.has(status)) return { header: null, bar: null };
+  const button = <RunAgain actions={actions} organizationSlug={organizationSlug} />;
+  if (status !== "failed" && status !== "timed_out") return { header: button, bar: null };
+  return {
+    header: <div className="hidden md:contents">{button}</div>,
+    bar: <StickyActions>{button}</StickyActions>,
+  };
 }
 
 /** The facts sit beside what was asked and answered, and follow it on a narrow screen. */
@@ -644,12 +653,54 @@ function figureTone(tone: StateTone): FigureTone | undefined {
   return tone === "attention" || tone === "live" ? tone : undefined;
 }
 
+function rerunRows(detail: RunDetailSnapshot, organizationSlug: string) {
+  const { run, reruns } = detail;
+  const href = (runId: string) =>
+    `/o/${encodeURIComponent(organizationSlug)}/activity/${encodeURIComponent(runId)}`;
+  return [
+    ...(run.rerunOf === undefined
+      ? []
+      : [
+          {
+            label: "Run again from",
+            value: (
+              <a className={RERUN_LINK} href={href(run.rerunOf)}>
+                Earlier run
+              </a>
+            ),
+          },
+        ]),
+    ...(reruns === undefined
+      ? []
+      : [
+          {
+            label: "Run again as",
+            value: (
+              <ul className="grid gap-1">
+                {reruns.map((rerun) => (
+                  <li key={rerun.runId}>
+                    <a className={RERUN_LINK} href={href(rerun.runId)}>
+                      <span>
+                        Run from <RelativeTime value={rerun.createdAt} />
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ),
+          },
+        ]),
+  ];
+}
+
 function runSummaryRows({
   detail,
+  organizationSlug,
   timing,
   result,
 }: {
   detail: RunDetailSnapshot;
+  organizationSlug: string;
   timing: ReturnType<typeof runTiming>;
   result: ReturnType<typeof runResult>;
 }) {
@@ -661,6 +712,7 @@ function runSummaryRows({
       : [{ label: "Event", value: run.webhookSummary.headline }]),
     { label: "Started", value: <RelativeTime value={startedAt} /> },
     ...runProviderRows(detail),
+    ...rerunRows(detail, organizationSlug),
     ...(run.repo ? [{ label: "Repository", value: run.repo }] : []),
     ...(Math.abs(Date.parse(startedAt) - Date.parse(run.receivedAt)) > 1000
       ? [{ label: "Received", value: <RelativeTime value={run.receivedAt} /> }]
@@ -668,9 +720,26 @@ function runSummaryRows({
     ...(completedAt === null
       ? []
       : [{ label: "Completed", value: <RelativeTime value={completedAt} /> }]),
+    ...runUsageRows(detail.steps),
     ...(run.failureReason === null || result.kind === "failed"
       ? []
       : [{ label: "Failure reason", value: run.failureReason }]),
+  ];
+}
+
+/** Nothing for a run without an agent; otherwise says what was and was not reported. */
+function runUsageRows(steps: RunDetailSnapshot["steps"]) {
+  const agents = steps.filter((step) => step.isAgent);
+  if (agents.length === 0) return [];
+  const total = totalUsage(agents.map((step) => step.usage ?? null));
+  const unpriced = agents.filter((step) => (step.usage?.costUsd ?? null) === null).length;
+  const note =
+    total.costUsd === null || unpriced === 0
+      ? ""
+      : `, without ${unpriced} of ${agents.length} steps that did not report one`;
+  return [
+    { label: "Estimated cost", value: `${formatCost(total.costUsd)}${note}` },
+    { label: "Tokens", value: formatTokens(total) },
   ];
 }
 

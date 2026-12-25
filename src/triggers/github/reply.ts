@@ -14,13 +14,28 @@ export const GitHubReplyOutputContextSchema = z.object({
   event: z.object({
     github: z.object({
       item: z.object({ number: z.number().int().positive() }).nullable(),
+      workflow_run: z.object({ head_sha: z.string().min(1), fork: z.boolean() }).optional(),
     }),
   }),
 });
 
+type GitHubReplyTarget = { issueNumber: number } | { commitSha: string };
+
+/**
+ * The pull request or issue the event names. A workflow run without one, such as a push to the
+ * default branch, is answered on its commit. A fork's run also names none, and gets no reply.
+ */
+function replyTarget({
+  item,
+  workflow_run: run,
+}: z.infer<typeof GitHubReplyOutputContextSchema>["event"]["github"]): GitHubReplyTarget | null {
+  if (item !== null) return { issueNumber: item.number };
+  return run === undefined || run.fork ? null : { commitSha: run.head_sha };
+}
+
 export function githubReplyAvailable(outputContext: unknown): boolean {
   const parsed = GitHubReplyOutputContextSchema.safeParse(outputContext);
-  return parsed.success && parsed.data.event.github.item !== null;
+  return parsed.success && replyTarget(parsed.data.event.github) !== null;
 }
 
 export interface GitHubReplyClient {
@@ -29,6 +44,13 @@ export interface GitHubReplyClient {
     owner: string;
     repo: string;
     issueNumber: number;
+    body: string;
+  }): Promise<{ id: number }>;
+  createCommitComment(input: {
+    installationId: number;
+    owner: string;
+    repo: string;
+    commitSha: string;
     body: string;
   }): Promise<{ id: number }>;
 }
@@ -67,20 +89,24 @@ export function createGitHubReplyExecutor(options: { client: GitHubReplyClient }
   return async function executeGitHubReply(input) {
     const args = GitHubReplyArgsSchema.parse(input.args);
     const context = GitHubReplyOutputContextSchema.parse(input.outputContext);
-    const item = context.event.github.item;
-    if (item === null) throw new Error("GitHub event has no issue or pull request to reply to");
+    const target = replyTarget(context.event.github);
+    if (target === null) throw new Error("GitHub event has no issue or pull request to reply to");
     const [owner, repo] = splitRepository(context.target.repository);
     const linkedContent = withExecutionLink(args.content, input.openInPaseoUrl);
-    await options.client.createIssueComment({
+    const comment = {
       installationId: context.target.installationId,
       owner,
       repo,
-      issueNumber: item.number,
       body:
         Buffer.byteLength(linkedContent) <= GITHUB_COMMENT_BYTE_LIMIT
           ? linkedContent
           : args.content,
-    });
+    };
+    if ("issueNumber" in target) {
+      await options.client.createIssueComment({ ...comment, issueNumber: target.issueNumber });
+    } else {
+      await options.client.createCommitComment({ ...comment, commitSha: target.commitSha });
+    }
   };
 }
 

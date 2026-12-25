@@ -1,5 +1,6 @@
 import type { ApprovalDecision } from "../workflows/wait-output.js";
 import type { DecideWaitStep, WaitDecisionResult } from "../workflows/wait-step.js";
+import type { RerunActor, RerunCheck, RerunResult, RunReruns } from "../reruns/rerun.js";
 import { SlackPickerService } from "./slack/picker-service.js";
 import type { AuthServer } from "../auth/server.js";
 import type { QueryResult } from "../db/runtime/index.js";
@@ -14,7 +15,7 @@ import type {
   TriggerRunRecord,
 } from "../db/types.js";
 import { readRunDaemonWait } from "./run-daemon-wait.js";
-import { canControlRun, type StopRun } from "./run-stop.js";
+import { canControlRun, type RunStopActor, type StopRun } from "./run-stop.js";
 import { resolveRouteTenant } from "../projects/access.js";
 import { ProjectCommandError } from "../projects/command-error.js";
 import { parseCompiledHubConfig } from "../config/compiler.js";
@@ -79,6 +80,7 @@ interface ActorEmailQuery {
 export interface TriggerDashboardOptions {
   stopRun?: StopRun;
   decideWaitStep?: DecideWaitStep;
+  runReruns?: RunReruns;
   dispatchManualRun?: DispatchResolvedManualRun;
   verifiedActorEmailRequired?: boolean;
   databaseQuery?: ActorEmailQuery | undefined;
@@ -316,7 +318,7 @@ export class TriggerDashboard {
       forMember,
     );
     if (detail === null) return null;
-    const controls = canControlRun(
+    const { canDecide, canAuthorizeStop } = this.runPermissions(
       {
         organizationId: tenant.organization.id,
         role: tenant.membership.role,
@@ -324,15 +326,74 @@ export class TriggerDashboard {
       },
       run,
     );
-    const canDecide = controls && this.options.decideWaitStep !== undefined;
-    const canAuthorizeStop = controls && this.options.stopRun !== undefined;
+    const reruns = await this.database.reruns.list(tenant.organization.id, runId);
     const stopDetails = shouldReadStopDetails(detail, canAuthorizeStop)
       ? await this.database.readRunStopDetails(tenant.organization.id, runId)
       : undefined;
     const canStop =
       canAuthorizeStop &&
       (detail.timeline.status === "running" || stopDetails?.retryAttemptId != null);
-    return { ...detail, canStop, canDecide, ...(stopDetails === undefined ? {} : { stopDetails }) };
+    return {
+      ...detail,
+      canStop,
+      canDecide,
+      ...(stopDetails === undefined ? {} : { stopDetails }),
+      ...(reruns.length === 0
+        ? {}
+        : {
+            reruns: reruns.map((rerun) => ({
+              runId: rerun.runId,
+              createdAt: rerun.createdAt.toISOString(),
+            })),
+          }),
+    };
+  }
+
+  private runPermissions(actor: RunStopActor, run: TriggerRunRecord) {
+    const controls = canControlRun(actor, run);
+    return {
+      canDecide: controls && this.options.decideWaitStep !== undefined,
+      canAuthorizeStop: controls && this.options.stopRun !== undefined,
+    };
+  }
+
+  async checkRerun(request: Request, organizationSlug: string, runId: string): Promise<RerunCheck> {
+    const actor = await this.rerunActor(request, organizationSlug);
+    return this.requireRunReruns().check(actor, runId);
+  }
+
+  async rerun(
+    request: Request,
+    {
+      organizationSlug,
+      runId,
+      requestKey,
+    }: { organizationSlug: string; runId: string; requestKey: string },
+  ): Promise<RerunResult> {
+    if (this.auth.rejectCookieMutation(request, { requireOrigin: true }) !== undefined) {
+      return { status: "refused", reason: "not_allowed" };
+    }
+    const actor = await this.rerunActor(request, organizationSlug);
+    return this.requireRunReruns().rerun(actor, runId, requestKey);
+  }
+
+  private requireRunReruns(): RunReruns {
+    if (this.options.runReruns === undefined) throw new Error("running again is unavailable");
+    return this.options.runReruns;
+  }
+
+  private async rerunActor(request: Request, organizationSlug: string): Promise<RerunActor> {
+    const { account, tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+      organizationSlug,
+    });
+    const viewer = this.runNowViewer(tenant.organization.id, account);
+    return {
+      organizationId: tenant.organization.id,
+      userId: account.account.id,
+      manager: capabilitiesFor(tenant.membership.role).manageResources,
+      canRead: () => true,
+      manualIdentity: async () => ((await viewer.emailAllowed()) ? viewer.identity : undefined),
+    };
   }
 
   private async daemonWaitField(

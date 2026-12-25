@@ -95,3 +95,19 @@ describe("scoped chat tools in the form", () => {
     });
   });
 });
+
+describe("background and auto-archive in the form", () => {
+  test("keeps the defaults out of the YAML until the reader changes them", () => {
+    const form = editable(YAML);
+    expect(form.steps[0]).toMatchObject({ background: false, autoArchive: true });
+
+    const renamed = patchTriggerYaml(YAML, { ...form, name: "renamed" });
+    expect(renamed).not.toMatch(/background|auto_archive/u);
+
+    const patched = patchTriggerYaml(
+      YAML,
+      patchFirstStep(form, { background: true, autoArchive: false }),
+    );
+    expect(parse(patched)).toMatchObject({ run: { background: true, auto_archive: false } });
+  });
+});

@@ -1,4 +1,3 @@
-import type { DecideWaitStep } from "./workflows/wait-step.js";
 import { logger } from "./logger.js";
 import type { IntegrationToolHandlers } from "./integration-tools/index.js";
 import type { RunTimeline } from "./run-timeline/index.js";
@@ -52,7 +51,7 @@ import type {
 } from "./daemons/lifecycle.js";
 import type { TriggerProviderFactory, TriggerProviderResources } from "./providers/registration.js";
 import type { TriggerHandler, TriggerProvider, TriggerSource } from "./triggers/index.js";
-import type { StopRun } from "./triggers/run-stop.js";
+import { createRunControls, type RunControls } from "./run-controls.js";
 import {
   createManualTriggerSource,
   dispatchManualTrigger,
@@ -114,9 +113,7 @@ export interface HubRuntimeOptions {
   interactiveSessions?: InteractiveSessionCoordinator;
 }
 
-export interface HubRuntime {
-  stopRun: StopRun;
-  decideWaitStep: DecideWaitStep;
+export interface HubRuntime extends RunControls {
   dispatchManualRun: DispatchResolvedManualRun;
   daemonModule: DaemonModule | null;
   interactiveSessions: InteractiveSessionCoordinator | null;
@@ -209,8 +206,7 @@ export function createHubApplication(options: HubRuntimeOptions): HubApplication
     manualSource: triggerSources.manualSource,
     configurationForProject: storeForProject,
     daemonAgentValidator: agentValidator,
-    stopRun: workflowEngine.stopRun.bind(workflowEngine),
-    decideWaitStep: workflowEngine.decideWaitStep.bind(workflowEngine),
+    ...createRunControls(options.database, workflowEngine),
   });
   const hub = createAppRuntime(options, {
     daemons,
@@ -379,7 +375,8 @@ interface RuntimeLifecycleDependencies {
 function createAppRuntime(
   options: HubRuntimeOptions,
   dependencies: RuntimeLifecycleDependencies &
-    Pick<HubRuntime, "connectionForDaemon" | "agentValidator" | "stopRun" | "dispatchManualRun">,
+    RunControls &
+    Pick<HubRuntime, "connectionForDaemon" | "agentValidator" | "dispatchManualRun">,
 ): HubRuntime {
   const {
     daemonModule,
@@ -389,9 +386,10 @@ function createAppRuntime(
     workflowEngine,
     daemons,
     stopRun,
+    decideWaitStep,
+    runReruns,
     dispatchManualRun,
   } = dependencies;
-  const decideWaitStep = workflowEngine.decideWaitStep.bind(workflowEngine);
   return {
     daemonModule,
     interactiveSessions,
@@ -399,6 +397,7 @@ function createAppRuntime(
     agentValidator,
     stopRun,
     decideWaitStep,
+    runReruns,
     dispatchManualRun,
     resourceCounts: () => appResourceCounts(options, daemonModule),
     processWorkflowOutbox: () => workflowEngine.processAvailable(),
@@ -593,18 +592,16 @@ function createAgentValidator(
   };
 }
 
-interface AppPublicOperationDependencies {
+interface AppPublicOperationDependencies extends RunControls {
   manualSource: ManualSource;
   configurationForProject: HubApplication["configurationForProject"];
   daemonAgentValidator: DaemonAgentConfigurationValidator | null;
-  stopRun: HubRuntime["stopRun"];
-  decideWaitStep: HubRuntime["decideWaitStep"];
 }
 
 function createAppPublicApi(
   options: HubRuntimeOptions,
   dependencies: AppPublicOperationDependencies,
-): { publicApi: PublicApi; runOperations: Pick<HubRuntime, "stopRun" | "dispatchManualRun"> } {
+): { publicApi: PublicApi; runOperations: RunControls & Pick<HubRuntime, "dispatchManualRun"> } {
   const publicOperations = createAppPublicOperations(options, dependencies);
   return {
     publicApi: createPublicApi(options.publicApi, publicOperations, {
@@ -612,6 +609,8 @@ function createAppPublicApi(
     }),
     runOperations: {
       stopRun: dependencies.stopRun,
+      decideWaitStep: dependencies.decideWaitStep,
+      runReruns: dependencies.runReruns,
       dispatchManualRun: async (request) =>
         publicOperations?.dispatchResolvedManualRun(request) ?? {
           status: "infrastructure_unavailable",
@@ -628,6 +627,7 @@ function createAppPublicOperations(
     daemonAgentValidator,
     stopRun,
     decideWaitStep,
+    runReruns,
   }: AppPublicOperationDependencies,
 ) {
   if (options.database === null || manualSource === undefined || daemonAgentValidator === null) {
@@ -640,6 +640,7 @@ function createAppPublicOperations(
       verifiedActorEmailRequired: options.verifiedActorEmailRequired === true,
       stopRun,
       decideWaitStep,
+      ...(runReruns === null ? {} : { runReruns }),
       runReads: createRunReads(database),
       triggerForOrganization: (organizationId) =>
         createOrganizationTriggerOperations(

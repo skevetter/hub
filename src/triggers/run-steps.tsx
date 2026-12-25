@@ -7,6 +7,7 @@ import { Section } from "../components/app/section.js";
 import { StateBlock } from "../components/app/state-block.js";
 import { runState, waitStepState } from "../components/app/state-label.js";
 import type { ActivityRunDetail as RunDetail } from "../projects/activity-run-view.js";
+import { formatCost, formatTokens } from "../usage/format.js";
 import { isScriptStepOutput, ScriptStepOutput } from "../projects/script-step-output.js";
 import { readApprovalAnswer, readWaitingStep } from "../workflows/wait-output.js";
 import type { RunEvent } from "./run-events.js";
@@ -35,6 +36,8 @@ export function RunSteps({
   for (const event of events)
     if (event.kind === "step_started" || event.kind === "step_finished")
       live.set(event.stepId, event);
+  // With one agent the run's own summary already says what it used.
+  const showUsage = steps.filter((step) => step.isAgent).length > 1;
   return (
     <Section title="Steps">
       <DataTable
@@ -57,6 +60,11 @@ export function RunSteps({
               </DataCell>
               <DataCell>
                 {step.ordinal + 1}. {step.stepId}
+                {showUsage && step.usage ? (
+                  <span className="block text-xs text-muted-foreground">
+                    {formatCost(step.usage.costUsd)} · {formatTokens(step.usage)}
+                  </span>
+                ) : null}
               </DataCell>
               <DataCell muted>{time(started)}</DataCell>
               <DataCell muted>{time(completed)}</DataCell>

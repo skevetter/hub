@@ -28,6 +28,7 @@ import type {
   ValidateConfigurationResult,
   ValidateTriggerResult,
   DecideStepResult,
+  InfrastructureUnavailable,
 } from "../public-operations/types.js";
 import {
   DispatchedManualRunSchema,
@@ -44,9 +45,13 @@ import {
   StoppedRunSchema,
   DecidedStepSchema,
   RunListSchema,
+  RerunRunSchema,
   RunDetailSchema,
+  RunStopPathSchema,
 } from "./contracts.js";
 import type { ListRunsResult, ReadRunResult } from "../public-operations/runs.js";
+import type { RerunResult } from "../reruns/rerun.js";
+import { rerunRefusalMessages } from "../reruns/refusal.js";
 import { publicOpenApiDocument } from "./openapi.js";
 import {
   publicOperation,
@@ -72,7 +77,10 @@ type PublicOperationResult =
   | StopRunResult
   | DecideStepResult
   | ListRunsResult
-  | ReadRunResult;
+  | ReadRunResult
+  | RerunResult;
+
+const IDEMPOTENCY_KEY = /^[\x20-\x7e]{1,200}$/u;
 
 export interface PublicApi {
   handle(request: Request): Promise<Response>;
@@ -480,16 +488,60 @@ async function executeAuthorized(
     if (!parsed.success) {
       return validationProblem(requestId, parsed.error.issues);
     }
-    input =
-      definition.pathSchema === undefined ? parsed.data : { ...pathFields(input), ...parsed.data };
+    input = withPathFields(definition, input, parsed.data);
   }
+  input = withRequestHeaders(id, context, access, input);
+  if (input instanceof Response) return input;
   const result = await definition.invoke(operations, access, input);
   return mapOperationResult(definition.resultMapping, requestId, result);
 }
 
-/** The path's parameters, to sit beside the body's fields. */
-function pathFields(value: unknown): object {
-  return typeof value === "object" && value !== null ? value : {};
+/** A body with the path's parameters beside its fields, for an operation that has both. */
+function withPathFields(
+  definition: PublicOperationDefinition,
+  path: unknown,
+  body: unknown,
+): unknown {
+  if (definition.pathSchema === undefined) return body;
+  return Object.assign({}, path, body);
+}
+
+/** A run again also takes an idempotency key, and counts against the rate limit. */
+function withRequestHeaders(
+  id: PublicOperationId,
+  context: ApiRequest,
+  access: PublicAuthorization,
+  input: unknown,
+): unknown {
+  return id === "rerunRun" ? guardRerun(context, access, RunStopPathSchema.parse(input)) : input;
+}
+
+function guardRerun(
+  { request, requestId, options }: ApiRequest,
+  access: PublicAuthorization,
+  path: { id: string },
+): Response | { id: string; idempotencyKey?: string } {
+  const bucket = options.limiter.take(access.credentialId);
+  if (!bucket.allowed) {
+    return problem(requestId, {
+      status: 429,
+      code: "rate_limited",
+      title: "Rate limited",
+      detail: "The credential has exceeded its run rate limit.",
+      headers: { "Retry-After": String(bucket.retryAfter) },
+    });
+  }
+  const idempotencyKey = request.headers.get("idempotency-key");
+  if (idempotencyKey === null) return path;
+  if (!IDEMPOTENCY_KEY.test(idempotencyKey)) {
+    return problem(requestId, {
+      status: 400,
+      code: "invalid_request",
+      title: "Invalid idempotency key",
+      detail: "Idempotency-Key must contain 1 to 200 printable ASCII characters.",
+    });
+  }
+  return { ...path, idempotencyKey };
 }
 
 function readQuery(
@@ -564,6 +616,7 @@ const operationResponses = {
     stepDecisionResponse,
     "invalid step decision result",
   ),
+  "run-rerun": checkedResponse(isRerunResult, rerunResponse, "invalid rerun result"),
   "run-list": checkedResponse(isRunListResult, runListResponse, "invalid run list result"),
   "run-detail": checkedResponse(isReadRunResult, runDetailResponse, "invalid run result"),
   triggers: checkedResponse(
@@ -1000,7 +1053,7 @@ async function readWebhook(
   const payload = parseWebhookPayload(text, type, requestId);
   if (payload instanceof Response) return payload;
   const idempotencyKey = request.headers.get("idempotency-key");
-  if (idempotencyKey !== null && !/^[\x20-\x7e]{1,200}$/u.test(idempotencyKey)) {
+  if (idempotencyKey !== null && !IDEMPOTENCY_KEY.test(idempotencyKey)) {
     return problem(requestId, {
       status: 400,
       code: "invalid_request",
@@ -1191,6 +1244,8 @@ const webhookResultStatus: Record<
   trigger_busy: true,
   trigger_not_found: true,
   valid: false,
+  refused: false,
+  rerun: false,
 };
 
 function isWebhookResult(result: PublicOperationResult): result is ReceiveWebhookResult {
@@ -1314,6 +1369,37 @@ async function readJson(
   }
 }
 
+function rerunResponse(
+  requestId: string,
+  result: RerunResult | InfrastructureUnavailable,
+): Response {
+  switch (result.status) {
+    case "rerun":
+      return success(requestId, 202, RerunRunSchema, { runId: result.runId });
+    case "refused":
+      return problem(requestId, {
+        status: 409,
+        code: result.reason,
+        title: "Run cannot run again",
+        detail: rerunRefusalMessages[result.reason],
+      });
+    case "run_not_found":
+      return stopRunProblem(requestId, 404);
+    case "infrastructure_unavailable":
+      return infrastructureProblem(requestId);
+    default:
+      return assertNever(result);
+  }
+}
+
+function isRerunResult(
+  result: PublicOperationResult,
+): result is RerunResult | InfrastructureUnavailable {
+  return ["rerun", "refused", "run_not_found", "infrastructure_unavailable"].includes(
+    result.status,
+  );
+}
+
 const stopRunProblemStatus: Record<
   Exclude<PublicOperationResult["status"], "stopped" | "infrastructure_unavailable">,
   403 | 404 | null
@@ -1346,6 +1432,8 @@ const stopRunProblemStatus: Record<
   trigger_busy: null,
   trigger_not_found: null,
   valid: null,
+  refused: null,
+  rerun: null,
 };
 
 function stopRunResponse(requestId: string, result: PublicOperationResult): Response {
