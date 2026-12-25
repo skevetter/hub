@@ -20,7 +20,7 @@ import { runListState, runState, type StateTone } from "../components/app/state-
 import { StatusPill } from "../components/app/status-pill.js";
 import { SummaryPanel } from "../components/app/summary-panel.js";
 import { useRouteTenant } from "../projects/context.js";
-import { formatCost, formatTokens, totalUsage } from "../usage/format.js";
+import { COST_ESTIMATE_NOTE, formatCost, formatTokens, totalUsage } from "../usage/format.js";
 import { useLateUsage } from "./run-late-usage.js";
 import { useCrumbLabel } from "../navigation/crumb-label-context.js";
 import { useSnapshotQuery } from "../queries/index.js";
@@ -695,7 +695,15 @@ function runUsageRows({ steps, earlierSteps = [] }: RunDetailSnapshot) {
     ? ". A stopped agent may not report its cost, and spending limits count that as $0."
     : "";
   return [
-    { label: "Estimated cost", value: `${formatCost(total.costUsd)}${note}${counted}` },
+    {
+      label: "Estimated cost",
+      value: (
+        <>
+          {`${formatCost(total.costUsd)}${note}${counted}`}
+          <span className="block text-xs text-muted-foreground">{COST_ESTIMATE_NOTE}</span>
+        </>
+      ),
+    },
     { label: "Tokens", value: formatTokens(total) },
   ];
 }

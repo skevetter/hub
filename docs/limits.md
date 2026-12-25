@@ -39,6 +39,10 @@ counts as nothing.
 
 ## One run's cost
 
+The number compared with `run_cost_usd`, and with `daily_cost_usd`, is the agent's own estimate. It
+can be too high for custom model names, so a limit can be reached before that much is billed. See
+[What a run costs](#what-a-run-costs).
+
 `run_cost_usd` is checked before each step of a run. When the run has spent that much, it fails
 before the next step, with `run_cost_limit`. A step in progress is never interrupted, so one long
 step can spend past the limit.

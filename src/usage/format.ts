@@ -9,6 +9,10 @@ export interface UsageFigures {
 
 export const COST_NOT_REPORTED = "Not reported";
 
+/** Claude Code, for one, prices a model name it does not know as its large model. */
+export const COST_ESTIMATE_NOTE =
+  "The agent's own estimate. It can be too high for custom model names.";
+
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
