@@ -95,6 +95,16 @@ describe("workflow templates", () => {
     assert.doesNotMatch(yaml, /`git (?:checkout [^`]*-f\b|clean\b|reset\b|stash\b|restore\b)/u);
   });
 
+  it.each(WORKFLOW_TEMPLATES)("$id starts every agent lean, under a cost cap", (template) => {
+    const yaml = filled(template);
+
+    const agents = yaml.match(/provider: claude/gu) ?? [];
+    for (const option of [/mcp__paseo/gu, /strict-mcp-config: null/gu]) {
+      assert.equal(yaml.match(option)?.length, agents.length);
+    }
+    assert.match(yaml, /^limits:\n(?: {2}.*\n)*? {2}(?:run|daily)_cost_usd: /mu);
+  });
+
   it("lists the gallery by what a person does first", () => {
     assert.deepEqual(TEMPLATE_GALLERY.map(({ template }) => template.id).slice(0, 5), [
       "fix-failing-ci",

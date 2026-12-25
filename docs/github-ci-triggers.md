@@ -94,7 +94,7 @@ options:
     allowUnsandboxedCommands: false
     network: { strictAllowlist: true }
   allowedTools: [Bash]
-  disallowedTools: [AskUserQuestion, WebFetch, WebSearch]
+  disallowedTools: [AskUserQuestion, WebFetch, WebSearch, mcp__paseo]
   extraArgs: { setting-sources: user }
 ```
 
@@ -277,13 +277,17 @@ and you can add them to any Claude step:
 
 ```yaml
 options:
-  disallowedTools: [Skill, Task]
+  disallowedTools: [Skill, Task, mcp__paseo]
   extraArgs:
     setting-sources: user
     strict-mcp-config: null
     disable-slash-commands: null
     tools: Bash,Read,Edit,Write,Glob,Grep
 ```
+
+`mcp__paseo` leaves out the daemon's own tools for starting and steering agents. A daemon adds
+them to every agent unless its configuration turns them off, and `strict-mcp-config` does not
+remove them. See [What a run costs](limits.md#what-a-run-costs).
 
 `strict-mcp-config` loads only the MCP servers the trigger names and Hub's own, not the ones set up
 for the daemon's user. `disable-slash-commands` leaves out skills, and `tools` limits the built-in
