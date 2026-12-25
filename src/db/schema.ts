@@ -23,7 +23,12 @@ import type { ExecutionUsage } from "../daemons/usage-meter.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import type { JsonValue } from "../config/compiler.js";
 import { INVITATION_ROLES, ORGANIZATION_ROLES } from "../auth/organization-contract.js";
-import type { API_KEY_REVOKED_REASONS, API_KEY_SCOPES } from "../auth/api-key-contract.js";
+import type {
+  API_KEY_REVOKED_REASONS,
+  API_KEY_SCOPES,
+  SecretSource,
+  SignatureProfile,
+} from "../auth/api-key-contract.js";
 import type { Conversation } from "../triggers/continuation.js";
 import type {
   RunPayloadSummary,
@@ -1782,7 +1787,11 @@ export const organizationApiKeys = pgTable(
     actor: text(),
     allowedTriggers: text("allowed_triggers").array(),
     webhookAuthMode: text("webhook_auth_mode").$type<"hmac">(),
-    webhookSignatureProfile: text("webhook_signature_profile").$type<"github_sha256">(),
+    webhookSignatureProfile: text("webhook_signature_profile").$type<SignatureProfile>(),
+    webhookSignatureHeader: text("webhook_signature_header"),
+    webhookSignaturePrefix: text("webhook_signature_prefix"),
+    /** Null means Hub generated the secret. */
+    webhookSecretSource: text("webhook_secret_source").$type<SecretSource>(),
     webhookTargetTriggerId: uuid("webhook_target_trigger_id"),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     createdByUserId: text("created_by_user_id").references(() => users.id, {
@@ -1800,11 +1809,16 @@ export const organizationApiKeys = pgTable(
       "organization_api_keys_webhook_auth_check",
       sql`(
         ${table.webhookAuthMode} is null and ${table.webhookSignatureProfile} is null
-        and ${table.webhookTargetTriggerId} is null
+        and ${table.webhookTargetTriggerId} is null and ${table.webhookSignatureHeader} is null
+        and ${table.webhookSignaturePrefix} is null and ${table.webhookSecretSource} is null
       ) or (
         ${table.webhookAuthMode} is not null and ${table.webhookAuthMode} = 'hmac'
         and ${table.webhookSignatureProfile} is not null
-        and ${table.webhookSignatureProfile} = 'github_sha256'
+        and ${table.webhookSignatureProfile} in ('github_sha256', 'hmac_sha256_hex', 'shared_token', 'stripe', 'standard_webhooks')
+        and (${table.webhookSignatureHeader} is not null)
+          = (${table.webhookSignatureProfile} in ('hmac_sha256_hex', 'shared_token'))
+        and (${table.webhookSignaturePrefix} is null or ${table.webhookSignatureProfile} = 'hmac_sha256_hex')
+        and coalesce(${table.webhookSecretSource}, 'generated') in ('generated', 'provided')
         and ${table.webhookTargetTriggerId} is not null and ${table.actor} is not null
         and ${table.scopes} = ARRAY['events:send']::text[]
         and ${table.allowedTriggers} is not null and cardinality(${table.allowedTriggers}) = 1

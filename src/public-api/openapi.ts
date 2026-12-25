@@ -7,8 +7,8 @@ import {
   ProblemSchema,
   StartCliAuthorizationRequestSchema,
   WebhookPathSchema,
-  GitHubWebhookPathSchema,
-  GitHubWebhookHeadersSchema,
+  SignedWebhookPathSchema,
+  SignedWebhookHeadersSchema,
   WebhookHeadersSchema,
   WebhookJsonBodySchema,
   WebhookTextBodySchema,
@@ -159,7 +159,7 @@ const requestIdResponseHeader = {
 };
 
 for (const definition of publicOperationManifest) {
-  const signed = definition.webhook === "github_sha256";
+  const signed = definition.webhook === "signature";
   const responses = Object.fromEntries(
     Object.entries(definition.responses).map(([status, description]) => [
       status,
@@ -205,8 +205,8 @@ for (const definition of publicOperationManifest) {
   let request: Parameters<typeof registry.registerPath>[0]["request"];
   if (definition.webhook) {
     request = {
-      params: signed ? GitHubWebhookPathSchema : WebhookPathSchema,
-      headers: signed ? GitHubWebhookHeadersSchema : WebhookHeadersSchema,
+      params: signed ? SignedWebhookPathSchema : WebhookPathSchema,
+      headers: signed ? SignedWebhookHeadersSchema : WebhookHeadersSchema,
       body: {
         required: true,
         content: {

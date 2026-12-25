@@ -275,6 +275,7 @@ function createProductionAuthServer(
   return createAuthServer({
     database,
     webhookSigning,
+    ...readSecretsKey(),
     locks,
     entitlements: entitlements.service,
     secret: identity.authSecret,

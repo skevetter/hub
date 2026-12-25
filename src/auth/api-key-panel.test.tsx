@@ -6,7 +6,7 @@ import {
   ApiKeySecretContent,
   ApiKeyTable,
   ApiKeyTriggerField,
-  GitHubSecretContent,
+  SignerRevealContent,
   apiKeyDetailRows,
   apiKeyFormPayload,
   type ApiKeyAuthentication,
@@ -348,7 +348,13 @@ const keyId = "5bc27548-a159-4d3b-a85a-ff5713fde2cc";
 const targetTriggerId = "d79c7455-a094-481e-aad2-ecfd6178ecf1";
 const signingSecret = "paseo_whsec_fake-browser-test-secret";
 
-const issued = { signingSecret, trigger: "build-finished", keyId };
+const issued = {
+  signingSecret,
+  trigger: "build-finished",
+  keyId,
+  profile: "github_sha256",
+} as const;
+const providedReveal = { trigger: "build-finished", keyId, profile: "stripe" } as const;
 const signedRecord: ApiKeyRecord = {
   ...record,
   id: keyId,
@@ -359,6 +365,9 @@ const signedRecord: ApiKeyRecord = {
     mode: "hmac",
     profile: "github_sha256",
     targetTriggerId,
+    header: null,
+    prefix: null,
+    secretSource: "generated",
     currentVersionId: keyId,
     previousVersionId: targetTriggerId,
     previousAcceptUntil: "2000-01-01T00:00:00.000Z",
@@ -366,17 +375,20 @@ const signedRecord: ApiKeyRecord = {
 };
 const records = [signedRecord];
 
-describe("GitHub signing keys", () => {
+describe("signed webhook keys", () => {
   it("requires a selected trigger id and submits only the fixed scope", () => {
     const fields = form(["runs:read"]);
     assert.equal(apiKeyFormPayload(fields, true).success, false);
     fields.set("targetTriggerId", targetTriggerId);
+    fields.set("profile", "github_sha256");
+    fields.set("secretSource", "generated");
     const payload = apiKeyFormPayload(fields, true);
     assert.equal(payload.success, true);
     assert.deepEqual(payload.data.authentication, {
       mode: "hmac",
       profile: "github_sha256",
       targetTriggerId,
+      secretSource: "generated",
     });
     assert.deepEqual(payload.data.scopes, ["events:send"]);
     assert.equal(payload.data.allowedTriggers, null);
@@ -384,7 +396,7 @@ describe("GitHub signing keys", () => {
 
   it("renders copy controls only in the reveal and expiry metadata in the table", () => {
     const reveal = renderToStaticMarkup(
-      <GitHubSecretContent settings={webhookSettings} reveal={issued} />,
+      <SignerRevealContent settings={webhookSettings} reveal={issued} />,
     );
 
     assert.match(reveal, /Copy signing secret/u);
@@ -394,6 +406,11 @@ describe("GitHub signing keys", () => {
     assert.match(table, /GitHub SHA-256/u);
     assert.ok(!table.includes(signingSecret));
     assert.ok(!table.includes(signedRecord.prefix));
+    const provided = renderToStaticMarkup(
+      <SignerRevealContent settings={webhookSettings} reveal={providedReveal} />,
+    );
+    assert.doesNotMatch(provided, /Copy signing secret/u);
+    assert.match(provided, /Copy webhook URL/u);
     const details = (signingAvailability: ApiKeySigningAvailability, overlapActive: boolean) =>
       renderToStaticMarkup(
         <SummaryPanel
