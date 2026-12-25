@@ -10,6 +10,7 @@
 
 ### Added
 
+- The trigger list shows enabled triggers first, and each row says how its latest run went and when, on phones too.
 - `PASEO_HUB_ORIGIN_SECRET` makes Hub refuse requests that did not come through your proxy, and malformed server function requests now get a plain 400 or 413.
 - The Activity list shows how long each run took, counting up while it runs, in place of the Provider column.
 - The Connections page counts connections and the ones that need attention, and lists each provider as a ruled row led by its state instead of a boxed card.

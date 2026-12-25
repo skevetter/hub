@@ -211,6 +211,7 @@ import type {
   ActivityRunPageRequest,
   ActivityRunScope,
   TriggerListPage,
+  TriggerListKey,
   TriggerListRequest,
   PendingHubActionScope,
 } from "./types.js";
@@ -5911,9 +5912,18 @@ function organizationTriggerPageSql(conditions: string, paramCount: number): Tri
     scoped: `from organization_triggers t
       where t.organization_id = $1 and t.active_revision_id is not null ${conditions}`,
     name,
-    key: `(${name}, t.id)`,
-    boundary: `($${paramCount + 1}::text collate "C", $${paramCount + 2}::uuid)`,
+    key: `((not t.enabled), ${name}, t.id)`,
+    boundary: `($${paramCount + 1}::boolean, $${paramCount + 2}::text collate "C", $${paramCount + 3}::uuid)`,
   };
+}
+
+function listKey({ id, name, enabled }: OrganizationTriggerRow): TriggerListKey {
+  return { id, name, enabled };
+}
+
+/** The values a key compares by, in the order the page SQL names them. */
+function keyValues({ enabled, name, id }: TriggerListKey): unknown[] {
+  return [!enabled, name, id];
 }
 
 async function fetchOrganizationTriggerPageRows(
@@ -5924,12 +5934,12 @@ async function fetchOrganizationTriggerPageRows(
   const position = request.position;
   const previous = position?.direction === "previous";
   const order = previous ? "desc" : "asc";
-  const values = position === undefined ? params : [...params, position.key.name, position.key.id];
+  const values = position === undefined ? params : [...params, ...keyValues(position.key)];
   const { rows } = await query<OrganizationTriggerRow>(
     pool,
     `select t.* ${sql.scoped}
        ${position === undefined ? "" : `and ${sql.key} ${previous ? "<" : ">"} ${sql.boundary}`}
-       order by ${sql.name} ${order}, t.id ${order} limit $${values.length + 1}`,
+       order by (not t.enabled) ${order}, ${sql.name} ${order}, t.id ${order} limit $${values.length + 1}`,
     [...values, request.limit + 1],
   );
   return rows;
@@ -5950,8 +5960,8 @@ async function organizationTriggerAdjacent(
   const adjacentRows = await query(
     pool,
     `select 1 ${sql.scoped} and ${sql.key} ${operator} ${sql.boundary}
-         order by ${sql.name} ${direction}, t.id ${direction} limit 1`,
-    [...params, record.name, record.id],
+         order by (not t.enabled) ${direction}, ${sql.name} ${direction}, t.id ${direction} limit 1`,
+    [...params, ...keyValues(record)],
   );
   return adjacentRows.rows.length > 0;
 }
@@ -5964,8 +5974,8 @@ function toOrganizationTriggerPage(
   const last = page.at(-1);
   return {
     records: page.map(toOrganizationTriggerRecord),
-    previous: links.hasPrevious && first !== undefined ? { id: first.id, name: first.name } : null,
-    next: links.hasNext && last !== undefined ? { id: last.id, name: last.name } : null,
+    previous: links.hasPrevious && first !== undefined ? listKey(first) : null,
+    next: links.hasNext && last !== undefined ? listKey(last) : null,
   };
 }
 function organizationTriggerPageFilters(request: TriggerListRequest, params: unknown[]): string {

@@ -125,7 +125,7 @@ const TRIGGER_COLUMNS = [
   { header: "Trigger", fill: true, className: "xl:min-w-71" },
   { header: "Event", fill: true, className: "hidden md:table-cell xl:min-w-67" },
   { header: "Target", fill: true, className: "hidden xl:table-cell" },
-  { header: "Last triggered", className: "hidden xl:table-cell" },
+  { header: "Last run" },
 ] as const;
 
 const EVENT_OPTIONS: readonly ComboboxOption[] = EDITOR_EVENTS.map((value) => {
