@@ -49,6 +49,10 @@ async function hubApi() {
       calls.push(input);
       return Promise.resolve({ status: "applied", action: input.action, results: [] });
     },
+    listTriggers: (_, query) => {
+      calls.push(query);
+      return Promise.resolve({ status: "listed", triggers: [] });
+    },
     getRun: (_, runId) => {
       calls.push(runId);
       return Promise.resolve({ status: "run_not_found" });
@@ -102,6 +106,15 @@ describe("the Hub's MCP tools", () => {
     assert.equal(result.isError, true);
     assert.deepEqual(calls, [RUN_ID]);
     assert.match(JSON.stringify(result.content), /run_not_found/u);
+  });
+
+  it("lists triggers without their YAML unless the agent asks for it", async () => {
+    const { client, calls } = await connect("good");
+
+    await client.callTool({ name: "list_triggers", arguments: {} });
+    await client.callTool({ name: "list_triggers", arguments: { view: "full", name: "deploy" } });
+
+    assert.deepEqual(calls, [{ view: "summary" }, { view: "full", name: "deploy" }]);
   });
 
   it("refuses to connect without a credential the Hub knows", async () => {

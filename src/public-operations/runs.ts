@@ -9,6 +9,7 @@ import type {
 } from "../public-api/contracts.js";
 import { decodeActivityCursor, encodeActivityCursor } from "../triggers/activity-cursor.js";
 import type { PublicAuthorization } from "./types.js";
+import { explainedRunDetail } from "./run-detail.js";
 
 export type ListRunsQuery = z.infer<typeof ListRunsQuerySchema>;
 export type PublicRunSummary = z.infer<typeof RunSummarySchema>;
@@ -71,16 +72,7 @@ export function createRunReads(database: Database): RunReads {
           ...runSummary(activity.run, activity.receipt),
           prompt: detail.run.prompt,
           failureReason: detail.run.failureReason,
-          steps: detail.steps.map((step) => ({
-            id: step.stepId,
-            ordinal: step.ordinal,
-            status: step.status,
-            startedAt: step.startedAt,
-            completedAt: step.completedAt,
-            output: step.output,
-            outputExpired: step.outputExpired ?? false,
-            failureReason: step.failureReason,
-          })),
+          ...explainedRunDetail(detail, executions),
         },
       };
     },

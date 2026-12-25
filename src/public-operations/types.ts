@@ -195,8 +195,20 @@ export interface PublicTrigger {
   yaml: string;
 }
 
+export interface PublicTriggerSummary extends Omit<PublicTrigger, "yaml"> {
+  event: string | null;
+  lastRun: { id: string; status: string; createdAt: string } | null;
+  lastRunNote: string | null;
+}
+
+export interface ListTriggersQuery {
+  view?: "full" | "summary" | undefined;
+  name?: string | undefined;
+}
+
 export type ListTriggersResult =
   | { status: "listed"; triggers: readonly PublicTrigger[] }
+  | { status: "summarized"; triggers: readonly PublicTriggerSummary[] }
   | InfrastructureUnavailable;
 
 export interface BulkTriggersInput {
@@ -254,7 +266,10 @@ export interface PublicOperations {
     authorization: PublicAuthorization,
     input: { id: string; idempotencyKey?: string | undefined },
   ): Promise<RerunResult | InfrastructureUnavailable>;
-  listTriggers(authorization: PublicAuthorization): Promise<ListTriggersResult>;
+  listTriggers(
+    authorization: PublicAuthorization,
+    query?: ListTriggersQuery,
+  ): Promise<ListTriggersResult>;
   validateTrigger(
     authorization: PublicAuthorization,
     input: TriggerYamlInput,

@@ -96,6 +96,8 @@ function operationRequest(
     headers.set("idempotency-key", rest["idempotencyKey"]);
     delete rest["idempotencyKey"];
   }
+  // An agent rarely needs every trigger's YAML, which is most of the answer's size.
+  if (id === "listTriggers") rest["view"] ??= "summary";
   if (operation.querySchema !== undefined) {
     for (const [field, value] of Object.entries(rest)) url.searchParams.set(field, String(value));
   }

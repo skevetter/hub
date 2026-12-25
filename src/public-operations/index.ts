@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { summarizeTriggers } from "./trigger-summaries.js";
 import { configurationValidationIssues } from "../configuration/validation-errors.js";
 import { ConfigurationActivationValidationError } from "../configuration/store.js";
 import { compileHubBundle, HubBundleError } from "../config/bundle.js";
@@ -78,11 +79,16 @@ type Operation<Name extends keyof PublicOperations> = NonNullable<PublicOperatio
 async function listTriggers(
   { capabilities }: OperationContext,
   authorization: PublicAuthorization,
+  query: Parameters<Operation<"listTriggers">>[1] = {},
 ): ReturnType<Operation<"listTriggers">> {
   try {
+    const all = await triggerCapability(capabilities, authorization.organizationId).list();
+    const triggers =
+      query.name === undefined ? all : all.filter((trigger) => trigger.name === query.name);
+    if (query.view !== "summary") return { status: "listed", triggers };
     return {
-      status: "listed",
-      triggers: await triggerCapability(capabilities, authorization.organizationId).list(),
+      status: "summarized",
+      triggers: await summarizeTriggers(triggers, authorization, capabilities.runReads),
     };
   } catch (error) {
     return storageUnavailableOrThrow(error);

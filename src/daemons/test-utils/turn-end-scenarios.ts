@@ -808,7 +808,7 @@ function registerExplicitFinishTiming(open: OpenFixture, workflow: boolean): voi
       const done = await fixture.execution(execution.id);
       assert.equal(done.status, "succeeded");
       assert.notEqual(done.completedByAgentAt, null);
-      assert.deepEqual(done.result, { status: "succeeded" });
+      assert.deepEqual(done.result, { status: "succeeded", report: "ok" });
     } finally {
       await fixture.lifecycle.stop();
     }

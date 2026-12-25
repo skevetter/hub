@@ -236,6 +236,40 @@ export const TriggerListSchema = z
   .strict()
   .openapi("TriggerList");
 
+export const TriggerSummarySchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    enabled: z.boolean(),
+    format: z.enum(["single_run", "legacy_multistep"]),
+    event: z.string().nullable().describe("The first event the trigger declares under `on`."),
+    lastRun: z
+      .object({ id: z.uuid(), status: z.string(), createdAt: z.iso.datetime({ offset: true }) })
+      .strict()
+      .nullable(),
+    lastRunNote: z
+      .string()
+      .nullable()
+      .describe("Why lastRun is null: never run, or the credential lacks runs:read."),
+  })
+  .strict()
+  .openapi("TriggerSummary");
+
+export const TriggerSummaryListSchema = z
+  .object({ triggers: z.array(TriggerSummarySchema) })
+  .strict()
+  .openapi("TriggerSummaryList");
+
+export const ListTriggersQuerySchema = z
+  .object({
+    view: z
+      .enum(["full", "summary"])
+      .optional()
+      .describe("`summary` leaves out the YAML. The HTTP API returns `full` when this is omitted."),
+    name: z.string().optional().describe("Return only the trigger with this name."),
+  })
+  .strict();
+
 export const BulkTriggersRequestSchema = z
   .object({
     action: z.enum(TRIGGER_BULK_ACTIONS),
@@ -511,6 +545,19 @@ export const RunStepSchema = z
     output: z.unknown(),
     outputExpired: z.boolean(),
     failureReason: z.string().nullable(),
+    agentReply: z
+      .string()
+      .nullable()
+      .describe("What the agent had said when the step ended. The newest 8,000 characters."),
+    usage: z
+      .object({
+        inputTokens: z.number().nullable(),
+        cachedInputTokens: z.number().nullable(),
+        outputTokens: z.number().nullable(),
+        costUsd: z.number().nullable(),
+      })
+      .strict()
+      .nullable(),
   })
   .strict()
   .openapi("RunStep");
@@ -521,6 +568,8 @@ export const RunDetailSchema = z
     prompt: z.string().nullable(),
     failureReason: z.string().nullable(),
     steps: z.array(RunStepSchema),
+    costUsd: z.number().nullable().describe("The sum of the costs the steps reported."),
+    notes: z.array(z.string()).describe("Why each empty field is empty, as `field: reason`."),
   })
   .strict()
   .openapi("RunDetail");

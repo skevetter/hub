@@ -1228,6 +1228,16 @@ export class DaemonDispatchLifecycle {
       });
   }
 
+  private async keepSucceededReport(executionId: string): Promise<void> {
+    const report = this.agentReports.read(executionId);
+    if (report === undefined) return;
+    await this.options.database.timedOutReports
+      .recordSucceeded(executionId, report)
+      .catch((error: unknown) => {
+        this.report(error, "daemon.execution.success.report", { executionId });
+      });
+  }
+
   private async releaseWorkflowExecution(executionId: string) {
     await this.keepTimedOutReport(executionId);
     this.clearExecutionDeadline(executionId);
@@ -1320,6 +1330,7 @@ export class DaemonDispatchLifecycle {
     this.finishCalls.release(executionId);
 
     const { execution } = transition;
+    await this.keepSucceededReport(executionId);
     if (execution.hubAction === "archive") this.streamEvents.awaitArchive(executionId);
     if (this.hasRunReplyCapture(executionId))
       await this.completeRunReplyCapture(execution, options.completedByAgent === true);
