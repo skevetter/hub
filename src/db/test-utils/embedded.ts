@@ -1,4 +1,4 @@
-import { PGlite, type PGliteOptions } from "@electric-sql/pglite";
+import { PGlite } from "@electric-sql/pglite";
 import { onTestFinished } from "vitest";
 import { createDatabase } from "../pg.js";
 import { embeddedClientRuntime } from "../runtime/internal/embedded.js";
@@ -108,69 +108,16 @@ function releaseWhenDone(instance: Instance): void {
   }
 }
 
-// Read when the worker first loads this module, before any test has installed fake timers.
-const realSetTimeout = globalThis.setTimeout;
-const realClearTimeout = globalThis.clearTimeout;
-
-/**
- * Postgres arms timers of its own, such as a 10 second one that reports table statistics, and
- * whether it does depends on how long ago it last reported. Inside a fake-timer test those would
- * be counted and advanced along with the code under test. PGlite runs Postgres synchronously, so
- * the real timers are in place for exactly that long.
- */
-function withRealTimers<T>(run: () => T): T {
-  const installed = {
-    setTimeout: globalThis.setTimeout,
-    clearTimeout: globalThis.clearTimeout,
-  };
-  Object.assign(globalThis, { setTimeout: armRealTimer, clearTimeout: realClearTimeout });
-  try {
-    return run();
-  } finally {
-    Object.assign(globalThis, installed);
-  }
-}
-
-// A timer that fires runs Postgres again, which may arm the next one.
-function armRealTimer(callback: () => void, ms: number): NodeJS.Timeout {
-  return realSetTimeout(() => withRealTimers(callback), ms);
-}
-
-function keepPostgresTimersReal(client: PGlite): void {
-  const execute = client.execProtocolRawSync.bind(client);
-  client.execProtocolRawSync = (message) => withRealTimers(() => execute(message));
-}
-
-let starting: Promise<unknown> = Promise.resolve();
-
-/**
- * Starting Postgres arms a timer too, outside any call that can be wrapped, so `setTimeout` stays
- * redirected until it is ready. Starts take turns so that each restores what it replaced.
- */
-function startClient(options?: PGliteOptions): Promise<PGlite> {
-  const next = starting.then(async () => {
-    const installed = globalThis.setTimeout;
-    Object.assign(globalThis, { setTimeout: armRealTimer });
-    try {
-      const client = new PGlite(options);
-      keepPostgresTimersReal(client);
-      await client.waitReady;
-      return client;
-    } finally {
-      Object.assign(globalThis, { setTimeout: installed });
-    }
-  });
-  starting = next.catch(() => undefined);
-  return next;
-}
-
 async function openInstance(): Promise<Instance> {
   pool.snapshot ??= migratedSnapshot();
-  return { client: await startClient({ loadDataDir: await pool.snapshot }) };
+  const client = new PGlite({ loadDataDir: await pool.snapshot });
+  await client.waitReady;
+  return { client };
 }
 
 async function migratedSnapshot(): Promise<Blob | File> {
-  const client = await startClient();
+  const client = new PGlite();
+  await client.waitReady;
   await embeddedClientRuntime(client).runtime.migrate();
   await empty(client);
   const snapshot = await client.dumpDataDir("none");
