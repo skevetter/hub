@@ -1,0 +1,13 @@
+name: Proof failing check
+on:
+  push:
+    branches: [test/proof-ci]
+permissions:
+  contents: read
+jobs:
+  value:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: |
+          test "$(cat proof/value.txt)" = 42 || { echo "::error file=proof/value.txt::expected 42 in proof/value.txt, found $(cat proof/value.txt)"; exit 1; }
