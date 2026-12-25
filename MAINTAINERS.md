@@ -48,6 +48,18 @@ The Node build and typechecks call `typescript-native`'s TypeScript 7 launcher d
 the `tsc` on npm's PATH can point to TypeScript 6. Scripts and tests that import `typescript` use
 the TypeScript 6 JavaScript API.
 
+## Adding a table
+
+1. Put a feature's tables in `src/<feature>/db-schema.ts` and its queries in `src/<feature>/store.ts`,
+   as `alerts` and `stored_keys` do. Nothing new goes on `Database` or `PgDatabase`: expose the store
+   as one property such as `database.alerts`, raise the number in `scripts/database-members.json`
+   for it, and say so in the pull request.
+2. `npm run db:generate` writes the migration and `src/db/feature-schemas.ts`. `npm run db:check`
+   verifies both, and that the journal is in order.
+3. When another migration reaches `main` first, merge `main` and run
+   `npm run db:rebase-migration`. It works in the middle of a conflicted merge: resolve the other
+   conflicts first, and it replaces `drizzle/` itself. Never edit a migration that is on `main`.
+
 ## Publish a release
 
 [Main](.github/workflows/main.yml) checks the pushed commit and packs that exact commit in a

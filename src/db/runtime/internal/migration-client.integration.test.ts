@@ -73,6 +73,24 @@ describe("PostgreSQL migration connection", () => {
     return url.toString();
   }
 
+  it("fails when a migration older than the newest applied one was skipped", async () => {
+    const connectionString = await freshDatabase();
+    const folder = await migrationsFolder(["create table applied (id integer);"]);
+    await runPostgresMigrations({ connectionString, migrationsFolder: folder });
+    const journal = join(folder, "meta", "_journal.json");
+    const entries = [
+      { idx: 0, version: "7", when: 1_700_000_000_000, tag: "0000_test", breakpoints: true },
+      { idx: 1, version: "7", when: 1_600_000_000_000, tag: "0001_late", breakpoints: true },
+    ];
+    await writeFile(journal, JSON.stringify({ version: "7", dialect: "postgresql", entries }));
+    await writeFile(join(folder, "0001_late.sql"), "create table late (id integer);");
+
+    await assert.rejects(
+      runPostgresMigrations({ connectionString, migrationsFolder: folder }),
+      /database migrations were skipped: 1 of 2 applied/u,
+    );
+  });
+
   it("lets a migration statement run longer than the pool's statement timeout", async () => {
     const connectionString = await freshDatabase("2s");
     const pool = createPool(connectionString);
