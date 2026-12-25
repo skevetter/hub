@@ -3,7 +3,7 @@ import { RRuleTemporal } from "rrule-temporal";
 import { z } from "zod";
 import { describeRecurrence } from "./form.js";
 
-const timezone = z
+export const timezoneSchema = z
   .string()
   .min(1)
   .refine((value) => {
@@ -16,7 +16,7 @@ const timezone = z
   }, "Choose a valid IANA timezone.");
 const shape = z
   .object({
-    timezone,
+    timezone: timezoneSchema,
     start: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/u, "Choose a local start date and time."),

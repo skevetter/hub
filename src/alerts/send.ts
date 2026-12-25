@@ -65,6 +65,7 @@ async function postWebhook(
       allowed_mentions: { parse: [] },
       event: subject.kind,
       ...("subjectId" in subject ? { id: subject.subjectId, name: subject.name } : {}),
+      ...(subject.kind === "daily_summary" ? { kind: subject.kind, ...subject.summary } : {}),
       ...(message.url === undefined ? {} : { url: message.url }),
     }),
     signal: AbortSignal.timeout(timeoutMs),
