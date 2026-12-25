@@ -79,6 +79,7 @@ import { PermissionWaits } from "./permission-wait.js";
 import { RunReplyCapture, type OnRunReplyAnswer } from "./reply-capture.js";
 import { idleRefreshInterval, StreamEventBudget } from "./stream-event-budget.js";
 import { DisconnectSweep } from "./disconnect-sweep.js";
+import { DirectoryUse } from "./directory-use.js";
 import { ExecutionRecovery, type ExecutionRecoveryHost } from "./execution-recovery.js";
 
 export interface DaemonDispatchResult {
@@ -245,6 +246,8 @@ export class DaemonDispatchLifecycle {
   private stopRecoveryTimer: (() => void) | undefined;
   private stopRecoveryRun: Promise<void> | undefined;
   readonly finishCalls: FinishCallRegistry;
+  /** Which directories scripts hold and which archives wait for them. */
+  readonly directories: DirectoryUse;
 
   constructor(private readonly options: DaemonDispatchLifecycleOptions) {
     this.finishCalls = options.finishCalls ?? new FinishCallRegistry();
@@ -263,6 +266,12 @@ export class DaemonDispatchLifecycle {
       );
     }
     this.recovery = new ExecutionRecovery(this.recoveryHost());
+    this.directories = new DirectoryUse(() => this.now());
+    this.directories.onArchiveFreed((daemonId) => {
+      void this.sendFreedArchives(daemonId).catch((error: unknown) =>
+        this.report(error, "daemon.execution.hub-action", { daemonId }),
+      );
+    });
   }
 
   private recoveryHost(): ExecutionRecoveryHost {
@@ -1164,6 +1173,15 @@ export class DaemonDispatchLifecycle {
     }
   }
 
+  private async sendFreedArchives(daemonId: string): Promise<void> {
+    for (const executionId of this.directories.waitingArchives(daemonId)) {
+      // The attempt that held it back may still be returning; joining it would send nothing.
+      await this.reconcilingHubActions.get(executionId)?.catch(() => undefined);
+      const execution = await this.options.database.findAgentExecutionById(executionId);
+      if (execution !== undefined) await this.reconcileHubActionSafely(execution);
+    }
+  }
+
   async recoverPendingHubActions(daemonId?: string): Promise<void> {
     const executions = await this.options.database.findPendingHubActions(daemonId, {
       kind: "ordinary",
@@ -1484,7 +1502,7 @@ export class DaemonDispatchLifecycle {
   private async sendPendingHubAction(candidate: AgentExecutionRecord): Promise<void> {
     const execution = await this.options.database.findAgentExecutionById(candidate.id);
     if (!isUnfinishedHubAction(execution) || this.stopping) return;
-    const action = execution.hubAction;
+    const action = this.sendableHubAction(execution);
     const daemonId = execution.daemonId;
     if (action === null || daemonId === null) return;
     const connection = this.options.connectionForDaemon(daemonId);
@@ -1503,11 +1521,18 @@ export class DaemonDispatchLifecycle {
     }
   }
 
+  /** An archive waits while a script runs in its directory; the script's end sends it again. */
+  private sendableHubAction(execution: AgentExecutionRecord): AgentExecutionRecord["hubAction"] {
+    if (execution.hubAction !== "archive") return execution.hubAction;
+    return this.directories.mayArchive(execution) ? "archive" : null;
+  }
+
   private async completeHubAction(
     executionId: string,
     action: NonNullable<AgentExecutionRecord["hubAction"]>,
   ): Promise<void> {
     await this.options.database.completeHubAction(executionId, action);
+    if (action === "archive") this.directories.archived(executionId);
     // Either the idle event or recovery can mark the archive ready, and only the first released.
     if (action === "archive") this.releaseExecutionResources(executionId);
   }

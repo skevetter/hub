@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { z } from "zod";
 import { describe, it, vi } from "vitest";
 import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { agentLaunchIntent } from "../test-utils/launch-intent.js";
 import { manualReceipt, seedProject, seedRun } from "../db/test-utils/seed-run.js";
 import type { DaemonEvent, DaemonConnection } from "./protocol.js";
 import {
@@ -812,6 +813,31 @@ describe("durable Hub action acknowledgement state", () => {
   });
 });
 
+describe("an archive and a script in one directory", () => {
+  it("holds the archive while the script runs and sends it when the script ends", async () => {
+    const fixture = await acknowledgementFixture({
+      launchIntent: agentLaunchIntent(DAEMON_ID, "/workspace"),
+    });
+    await recordDurableArchiveAcknowledgements(fixture.database);
+    const release = fixture.lifecycle.directories.takeForScript(DAEMON_ID, "/workspace/app");
+
+    await fixture.lifecycle.recoverPendingHubActions(DAEMON_ID);
+    assert.deepEqual(fixture.connection.actions, []);
+    assert.equal(
+      (await fixture.database.findAgentExecutionById(EXECUTION_ID))?.hubActionCompletedAt,
+      null,
+    );
+
+    release();
+    await vi.waitFor(async () => {
+      const execution = await fixture.database.findAgentExecutionById(EXECUTION_ID);
+      assert.notEqual(execution?.hubActionCompletedAt, null);
+    });
+    assert.deepEqual(fixture.connection.actions, ["archive"]);
+    await fixture.lifecycle.stop();
+  });
+});
+
 async function recordDurableArchiveAcknowledgements(database: Database): Promise<void> {
   const observedAt = ACKNOWLEDGED_AT;
   await database.recordAgentExecutionHubAcknowledgement(EXECUTION_ID, {
@@ -827,7 +853,7 @@ async function recordDurableArchiveAcknowledgements(database: Database): Promise
   await database.recordAgentExecutionHubAcknowledgement(EXECUTION_ID, { kind: "idle", observedAt });
 }
 
-async function acknowledgementFixture() {
+async function acknowledgementFixture(options: { launchIntent?: LaunchMachineIntent } = {}) {
   const database = await createTestDatabase();
   const target = await seedExecutionTarget(database, "org-ack-test");
   await database.insertAgentExecution({
@@ -838,6 +864,7 @@ async function acknowledgementFixture() {
     daemonId: DAEMON_ID,
     triggerContext: {},
     outputContext: {},
+    ...options,
   });
   await database.saveAgentSession({
     id: SESSION_ID,

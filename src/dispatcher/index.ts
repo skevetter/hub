@@ -19,6 +19,7 @@ export interface DispatcherOptions {
   dispatchableDaemonIds?: DurableWorkflowEngineOptions["dispatchableDaemonIds"];
   validateLaunchMachineIntent?: DurableWorkflowEngineOptions["validateLaunchMachineIntent"];
   scriptRunner?: DurableWorkflowEngineOptions["scriptRunner"];
+  directories?: DurableWorkflowEngineOptions["directories"];
   scriptLimits?: DurableWorkflowEngineOptions["scriptLimits"] | undefined;
   requestCredentials?: DurableWorkflowEngineOptions["requestCredentials"];
   configurationRevisionId?: string;
@@ -59,6 +60,7 @@ export function createDispatcherWithEngine(options: DispatcherOptions): {
       ? {}
       : { validateLaunchMachineIntent: options.validateLaunchMachineIntent }),
     ...(options.scriptRunner === undefined ? {} : { scriptRunner: options.scriptRunner }),
+    ...(options.directories === undefined ? {} : { directories: options.directories }),
     scriptLimits: options.scriptLimits,
     requestCredentials: options.requestCredentials,
     ...(options.onProgressRequested === undefined

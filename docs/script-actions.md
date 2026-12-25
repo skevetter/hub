@@ -166,6 +166,11 @@ What Hub guarantees about that stop, and what is best effort:
   finishing.
 - **Capture.** A failed or lost capture is asked again until the deadline. It does not fail the run.
 
+- **Agent workspaces.** Archiving a workspace ends the terminals in it, and a terminal lands in
+  whatever workspace is open on its directory. So a script waits while an agent's workspace on its
+  directory, or above it, is being archived, whichever run the agent belongs to, and Hub holds that
+  archive back while any script runs there. A script waits at most a minute for an archive the
+  daemon does not confirm.
 - **Output.** A terminal merges stdout and stderr into one stream. Hub keeps at most the last 64 KB
   of it, with terminal escape codes removed, and marks the output truncated when it cut anything.
   Hub reads the last 400 terminal rows, and rows wrap at 240 columns.
