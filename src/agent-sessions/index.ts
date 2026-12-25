@@ -1,7 +1,7 @@
 import type { StopInterruptCoverage } from "../db/stop-interrupt.js";
 import { createHash } from "node:crypto";
 import { DaemonAgentMissingError, DaemonFrameNotSentError } from "../daemons/agents/index.js";
-import { temporaryCredentialFact } from "./credentials.js";
+import { finishedSessionRotates } from "./credentials.js";
 import type { Database, AgentExecutionRecord } from "../db/types.js";
 import {
   DEFAULT_STARTUP_TIMEOUT_MS,
@@ -95,14 +95,7 @@ export class AgentSessions {
   }
 
   private async shouldRotateFinishedSession(session: AgentSessionRecord) {
-    const executions = await this.database.listAgentSessionExecutions(session.id);
-    if (executions.some(isActive)) return false;
-    let rotate = false;
-    for (const { usedTemporaryCredentials, launchIntent } of executions) {
-      const fact = usedTemporaryCredentials ?? temporaryCredentialFact(launchIntent);
-      if (fact !== false) rotate = true;
-    }
-    return rotate;
+    return finishedSessionRotates(await this.database.listAgentSessionExecutions(session.id));
   }
 
   private async selectDispatchSession(
