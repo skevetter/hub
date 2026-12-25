@@ -1,7 +1,8 @@
 # Retrying a failed step
 
 `retry` tries an agent, script or request step again after it fails for a passing reason, such as
-a daemon that restarted or a service that answered 503. A wait step has no `retry`.
+a daemon that restarted or a service that answered 503. A wait step has no `retry`. It is rejected
+when the trigger is saved.
 
 ```yaml
 - id: notify
