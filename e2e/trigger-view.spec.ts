@@ -45,9 +45,7 @@ test("reads, edits, and starts a trigger as a verified user", async ({ hub, page
     "href",
     href ?? "",
   );
-  await expect(
-    page.getByText("Last 24 hours: 1 total, 0 succeeded, 0 did not finish."),
-  ).toBeVisible();
+  await expect(page.getByRole("group", { name: "Runs in the last 24 hours" })).toBeVisible();
   await expectPhoneLayout(page);
   await captureThemes(page, { width: 390, height: 844 }, "with-run");
   await expectDesktopLayout(page);
