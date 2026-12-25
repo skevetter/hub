@@ -43,6 +43,7 @@ const REASONS: Readonly<Record<string, FixedFailureCode>> = {
   execution_credentials_unavailable: "credentials_unavailable",
   execution_authority_stopped: "credentials_unavailable",
   mcp_connection_host_refused: "credentials_unavailable",
+  stored_key_unavailable: "credentials_unavailable",
   tenant_authority_mismatch: "credentials_unavailable",
   workflow_configuration_revision_required: "configuration_error",
   workflow_value_evaluation_failed: "configuration_error",

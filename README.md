@@ -88,6 +88,9 @@ PASEO_BOOTSTRAP_OWNER_PASSWORD=replace-with-a-temporary-password
 Hub generates and stores its authentication secret in the database. Advanced deployments may set
 `PASEO_HUB_AUTH_SECRET` to override it without replacing the stored secret.
 
+To keep API keys for workflows in Hub, set `PASEO_HUB_SECRETS_KEY`. See
+[docs/stored-keys.md](docs/stored-keys.md).
+
 Billing is optional: leave `STRIPE_SECRET_KEY` unset and Hub runs with no billing surface at all. See [docs/billing.md](docs/billing.md).
 
 Email delivery is optional too: set `RESEND_API_KEY` and `RESEND_FROM` to email organization

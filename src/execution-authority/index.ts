@@ -13,6 +13,7 @@ import type {
   ConnectionTokenLease,
 } from "../config/connections.js";
 import type { Database } from "../db/types.js";
+import type { StoredKeys } from "../stored-keys/keys.js";
 import type { GitHubAuthorityRegistration } from "../providers/registration.js";
 import { reportFailure } from "../failures/index.js";
 import type { ExecutionCredentialLease } from "./internal/store.js";
@@ -81,6 +82,7 @@ export interface CreateExecutionAuthorityOptions {
   >;
   connectionsForProject: (projectId: string) => ConnectionResolver;
   githubAuthority?: GitHubAuthorityRegistration | undefined;
+  storedKeys?: StoredKeys | undefined;
   clock?: ExecutionAuthorityClock | undefined;
   isExecutionActive: (executionId: string) => Promise<boolean>;
   logger?: Pick<Logger, "warn" | "error">;
@@ -209,30 +211,7 @@ async function resolveSecrets(
     const resolved = new Map<string, Promise<{ value: string; provider?: string | undefined }>>();
     const values: string[] = [];
     for (const secret of input.secrets) {
-      values.push(
-        await resolveConnectionTemplate(
-          secret.template,
-          async (slug, name) => {
-            const key = `${slug}:${name}`;
-            let found = resolved.get(key);
-            if (found === undefined) {
-              found = resolveWithProvider(resolve, registration, slug, name);
-              resolved.set(key, found);
-            }
-            const { value, provider } = await found;
-            const hosts = provider === undefined ? undefined : MCP_PROVIDER_HOSTS[provider];
-            if (secret.host !== undefined && !hosts?.includes(secret.host)) {
-              throw authorityError(
-                "mcp_connection_host_refused",
-                `connection ${slug} cannot be used with ${secret.host}: a connection's token is only sent to its own service`,
-              );
-            }
-            return value;
-          },
-          { executionId: input.executionId },
-          secret.path,
-        ),
-      );
+      values.push(await resolveSecret({ options, input, registration, resolve, resolved }, secret));
     }
     await assertActive(authority, input, state);
     return values;
@@ -247,6 +226,61 @@ async function resolveSecrets(
     state.count--;
     if (state.count === 0) pending.delete(input.executionId);
   }
+}
+
+/** Stored keys are read for each launch and never leased: there is nothing to revoke. */
+function storedKeyResolver(
+  options: CreateExecutionAuthorityOptions,
+  input: { projectId: string },
+  url: URL,
+) {
+  return async (name: string) => {
+    if (options.storedKeys === undefined) throw new Error("this Hub cannot read stored keys");
+    return options.storedKeys.reveal(input.projectId, name, url);
+  };
+}
+
+interface SecretResolution {
+  options: CreateExecutionAuthorityOptions;
+  input: ExecutionSecretMaterialization;
+  registration: LeaseRegistration;
+  resolve: ConnectionResolver;
+  /** One token for each reference, however many values read it. */
+  resolved: Map<string, Promise<{ value: string; provider?: string | undefined }>>;
+}
+
+function resolveSecret(
+  { options, input, registration, resolve, resolved }: SecretResolution,
+  secret: McpSecretTemplate,
+): Promise<string> {
+  const connectionToken: ConnectionResolver = async (slug, name) => {
+    const key = `${slug}:${name}`;
+    let found = resolved.get(key);
+    if (found === undefined) {
+      found = resolveWithProvider(resolve, registration, slug, name);
+      resolved.set(key, found);
+    }
+    const { value, provider } = await found;
+    const hosts = provider === undefined ? undefined : MCP_PROVIDER_HOSTS[provider];
+    const host = secret.url?.hostname;
+    if (host !== undefined && !hosts?.includes(host)) {
+      throw authorityError(
+        "mcp_connection_host_refused",
+        `connection ${slug} cannot be used with ${host}: a connection's token is only sent to its own service`,
+      );
+    }
+    return value;
+  };
+  return resolveConnectionTemplate(
+    secret.template,
+    connectionToken,
+    { executionId: input.executionId },
+    {
+      path: secret.path,
+      storedKey:
+        secret.url === undefined ? undefined : storedKeyResolver(options, input, secret.url),
+    },
+  );
 }
 
 async function resolveWithProvider(

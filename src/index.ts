@@ -137,7 +137,6 @@ async function createProductionRuntime(): Promise<ApplicationRuntime> {
       pilotConfig,
       runProgress: applicationSettings.runProgress,
     });
-    const scriptLimits = readScriptLimits(process.env);
     const githubNotifications = readStartupGitHubNotifications();
     const application = await createApplicationRuntime({
       database,
@@ -150,7 +149,8 @@ async function createProductionRuntime(): Promise<ApplicationRuntime> {
       providerApplications: providers.applications,
       publicBaseUrl: identity.appUrl,
       completionTokenSecret: identity.authSecret,
-      scriptLimits,
+      ...readSecretsKey(),
+      scriptLimits: readScriptLimits(process.env),
       ...applicationSettings,
       timelineScrubValues: providers.timelineScrubValues,
       ...(providers.linearPilot === undefined ? {} : { linearPilot: providers.linearPilot }),
@@ -166,6 +166,11 @@ async function createProductionRuntime(): Promise<ApplicationRuntime> {
     await resources.close();
     throw error;
   }
+}
+
+function readSecretsKey(): { secretsKey?: string } {
+  const secretsKey = nonEmptyEnvironment(process.env["PASEO_HUB_SECRETS_KEY"]);
+  return secretsKey === undefined ? {} : { secretsKey };
 }
 
 function readProductionSettings() {

@@ -155,6 +155,9 @@ function sender(...responses: OutboundResponse[]) {
 function credentials() {
   const revoked: string[] = [];
   const value: RequestCredentials = {
+    async key() {
+      throw new Error("no stored keys here");
+    },
     async token(_projectId, slug, _value, target) {
       if (target.url.host !== "api.github.com") {
         throw new Error(`connection ${slug} cannot be used with ${target.url.host}`);
@@ -266,6 +269,35 @@ describe("request steps in the durable workflow engine", () => {
     assert.equal(settled.status, "failed");
     assert.equal(http.sent.length, 0);
     assert.deepEqual(tokens.revoked, []);
+  });
+
+  it("puts a stored key in a header and keeps it out of the step's output", async () => {
+    const context = await fixture(
+      stepsDocument(`  - id: post
+    request:
+      method: GET
+      url: https://tracker.example.com/items
+      headers:
+        x-api-key: \${{ paseo.keys.tracker }}
+`),
+    );
+    const http = sender(json(200, { echoed: "stored-secret-value" }));
+    const read: string[] = [];
+    const value: RequestCredentials = {
+      ...credentials().value,
+      async key(_projectId, name, url) {
+        read.push(`${name} ${url.host}`);
+        return "stored-secret-value";
+      },
+    };
+    const { handler, engine } = engineFor(context, http.send, value);
+    await handler(context.trigger);
+
+    assert.equal((await untilSettled(context, engine)).status, "succeeded");
+    assert.deepEqual(read, ["tracker tracker.example.com"]);
+    assert.equal(http.sent[0]?.headers["x-api-key"], "stored-secret-value");
+    const [posted] = await stepsOf(context);
+    assert.deepEqual(posted?.output, { status: 200, body: { echoed: "***" }, truncated: false });
   });
 
   it("does not send again after a restart", async () => {

@@ -49,7 +49,7 @@ steps:
 | `max_runtime` | How long the request may take. Defaults to `30s`, at most `5m`.              |
 | `method`      | `GET`, `POST`, `PUT`, `PATCH`, or `DELETE`. A `GET` has no body.             |
 | `url`         | An `https` URL. The host is literal. The path and query may use expressions. |
-| `headers`     | Literal values and `${{ paseo.connections.<slug>.<value> }}`.                |
+| `headers`     | Literal values, a connection's token, or a [stored key](stored-keys.md).     |
 | `body`        | Text, sent as `text/plain`, or a YAML object or list, sent as JSON.          |
 
 `url` and `body` may read `paseo.prompt`, `paseo.inputs`, `values`, and `steps.<id>.outputs` of
@@ -77,7 +77,7 @@ and admins see the response in the run history. Other members do not.
 
 ## Credentials
 
-A header can carry the token of a Hub connection with `${{ paseo.connections.<slug>.token }}`. Hub
+A header can carry a [stored key](stored-keys.md) for a service without a connection. It can also carry the token of a Hub connection with `${{ paseo.connections.<slug>.token }}`. Hub
 sends each token only to its own service:
 
 | Connection | Host                                      | Header           |
@@ -146,4 +146,4 @@ A body must be a JSON object without `message_reference`. Direct messages are no
 
 Hub does not store or log request headers or bodies, and replaces a token with `***` if a response
 repeats it. A literal header is part of the trigger's YAML and visible to people who manage triggers.
-Do not paste a secret there. Stored API keys for other services are not supported yet.
+Do not paste a secret there. Use a [stored key](stored-keys.md).
