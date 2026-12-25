@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it } from "vitest";
 import { newStepFormValue, type TriggerFormValue } from "./configuration/editor.js";
-import { describeUnprojectedEditor, ProgressMessageField } from "./panel.js";
+import { ProgressMessageField } from "./editor/event-card.js";
+import { describeUnprojectedEditor } from "./editor/state.js";
 import { StepActionField, StepScriptFields } from "./step-fields.js";
 import { triggerSecondaryLine } from "./script-fields.js";
 

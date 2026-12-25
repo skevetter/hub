@@ -661,10 +661,6 @@
       "hub-ratchet(oxlint-disable)": 1,
       "typescript(no-non-null-assertion)": 2
     },
-    "src/triggers/panel.tsx": {
-      "eslint(max-lines)": 1,
-      "hub-ratchet(oxlint-disable)": 2
-    },
     "src/triggers/run-detail.test.tsx": {
       "typescript(no-non-null-assertion)": 3
     },

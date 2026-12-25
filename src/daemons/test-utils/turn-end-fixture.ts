@@ -1,7 +1,12 @@
 import type { RunTimeline } from "../../run-timeline/index.js";
 import type { TriggerProvider } from "../../triggers/index.js";
 import { randomUUID } from "node:crypto";
-import type { AgentConnection, AgentEvent } from "../agents/index.js";
+import type {
+  AgentConnection,
+  AgentEvent,
+  AgentHistory,
+  AgentTimelinePage,
+} from "../agents/index.js";
 import type { DaemonAgentStreamEvent } from "../protocol.js";
 import type { AgentExecutionRecord, Database, WorkflowStepRunRecord } from "../../db/types.js";
 import type { LaunchMachineIntent } from "../../dispatcher/launch-machine-intent.js";
@@ -111,8 +116,10 @@ function createFixture(options: TurnEndFixtureOptions, project: FixtureProject) 
   const clock = new ManualClock();
   const executionIds: string[] = [];
   const failures = new FailureLogStream();
-  const { state, sends, controls, emit, agents } = createFixtureAgent(options);
-  const lifecycle = createFixtureLifecycle(options, agents, clock, failures);
+  const { state, sends, controls, emit, agents, history } = createFixtureAgent(options);
+  const createLifecycle = () =>
+    createFixtureLifecycle(options, { agents, history }, clock, failures);
+  let lifecycle = createLifecycle();
   const { stream, events } = createFixtureEvents(clock);
   const dispatch = createFixtureDispatch(options, project, clock, {
     lifecycle,
@@ -132,7 +139,18 @@ function createFixture(options: TurnEndFixtureOptions, project: FixtureProject) 
 
   return {
     database,
-    lifecycle,
+    get lifecycle() {
+      return lifecycle;
+    },
+    /** Stops Hub and starts another over the same database and daemon, then reconnects it. */
+    async restart(): Promise<void> {
+      await lifecycle.stop();
+      lifecycle = createLifecycle();
+      const daemon = await database.findDaemonById(TEST_DAEMON_ID);
+      if (daemon === undefined) throw new Error("daemon is missing");
+      await lifecycle.recoverDaemon(daemon);
+      await handled();
+    },
     clock,
     state,
     sends,
@@ -154,7 +172,7 @@ function createFixture(options: TurnEndFixtureOptions, project: FixtureProject) 
       await deliver(this.events.turnCompleted());
       await deliver(this.events.status("idle"));
     },
-    ...fixtureControls({ deliver, stream, lifecycle, database }),
+    ...fixtureControls({ deliver, stream, lifecycle: () => lifecycle, database }),
   };
 }
 
@@ -165,6 +183,9 @@ function createFixtureAgent(options: TurnEndFixtureOptions) {
     /** Holds the daemon's status answer until a test releases it. */
     statusGate: undefined as Promise<void> | undefined,
     onStatusRequest: undefined as (() => void) | undefined,
+    /** What the daemon answers when Hub reads the agent after a restart. */
+    timeline: undefined as AgentTimelinePage | undefined,
+    pendingPermissions: [] as unknown[],
   };
   const listeners = new Set<(event: AgentEvent) => void>();
   const sends: string[] = [];
@@ -172,7 +193,18 @@ function createFixtureAgent(options: TurnEndFixtureOptions) {
   const emit = (event: AgentEvent) => {
     for (const listener of listeners) listener(event);
   };
-  const agent = () => ({ id: AGENT_ID, workspaceId: "workspace-turn-end", status: state.status });
+  const agent = () => ({
+    id: AGENT_ID,
+    workspaceId: "workspace-turn-end",
+    status: state.status,
+    pendingPermissions: state.pendingPermissions,
+  });
+  const history: AgentHistory = {
+    timeline: async () => {
+      if (state.timeline === undefined) throw new Error("timeline unavailable");
+      return state.timeline;
+    },
+  };
   const agents: AgentConnection = {
     create: async () => agent(),
     get: async () => {
@@ -194,12 +226,12 @@ function createFixtureAgent(options: TurnEndFixtureOptions) {
       sends.push(messageId);
     },
   };
-  return { state, sends, controls, emit, agents };
+  return { state, sends, controls, emit, agents, history };
 }
 
 function createFixtureLifecycle(
   options: TurnEndFixtureOptions,
-  agents: AgentConnection,
+  { agents, history }: { agents: AgentConnection; history: AgentHistory },
   clock: ManualClock,
   failures: FailureLogStream,
 ): DaemonDispatchLifecycle {
@@ -224,6 +256,7 @@ function createFixtureLifecycle(
       : { onRunReplyAnswer: options.onRunReplyAnswer }),
     connectionForDaemon: () => ({
       agents,
+      history,
       getProviderSnapshot: async () => {
         throw new Error("not used");
       },
@@ -369,7 +402,7 @@ function createFixtureEvents(clock: ManualClock) {
 interface FixtureControls {
   deliver: (event: AgentEvent) => Promise<void>;
   stream: ReturnType<typeof createFixtureEvents>["stream"];
-  lifecycle: DaemonDispatchLifecycle;
+  lifecycle: () => DaemonDispatchLifecycle;
   database: Database;
 }
 
@@ -385,8 +418,8 @@ function fixtureControls({ deliver, stream, lifecycle, database }: FixtureContro
       status: "running" | "completed" | "failed",
       callId = `finish-${randomUUID()}`,
     ): Promise<void> {
-      lifecycle.finishCalls.start(executionId);
-      if (status !== "running") lifecycle.finishCalls.resolve(executionId, status);
+      lifecycle().finishCalls.start(executionId);
+      if (status !== "running") lifecycle().finishCalls.resolve(executionId, status);
       await deliver(
         stream({
           type: "timeline",

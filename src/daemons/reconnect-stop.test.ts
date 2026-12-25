@@ -128,7 +128,8 @@ async function waitForPostSendResponseLostWithoutRepeat(
  *
  * Explicitly NOT covered by this synthetic daemon suite:
  * - Source-built or live `@getpaseo/server` daemon binaries and daemon-internal `messageId`
- *   deduplication (those require `PASEO_E2E_WORKTREE` + `npm run test:e2e:hub:source`).
+ *   deduplication (those require `PASEO_E2E_WORKTREE` + `npm run test:e2e:hub:source`). Checked
+ *   by hand on 2026-12-25 against a live 0.22.4 daemon: a Hub restart mid-turn showed one prompt.
  */
 describe("isolated test daemon reconnect, ack-loss boundaries, and Stop", () => {
   let postgres: StartedPostgreSqlContainer;

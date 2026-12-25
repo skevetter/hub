@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { parseDocument } from "yaml";
 
 import { stepFormErrors } from "./configuration/editor-steps.js";
@@ -160,4 +161,18 @@ export function outputReferences(
   outputs: readonly { id: string; fields: readonly string[] }[],
 ): string[] {
   return outputs.flatMap(({ id, fields }) => fields.map((field) => `steps.${id}.outputs.${field}`));
+}
+
+/**
+ * A section that holds a flagged field is open, including when the step it belongs to is drawn
+ * again after being a one-line summary.
+ */
+export function useFlaggedOpen(flagged: boolean, initial: boolean) {
+  const [open, setOpen] = useState(initial || flagged);
+  const [wasFlagged, setWasFlagged] = useState(flagged);
+  if (flagged !== wasFlagged) {
+    setWasFlagged(flagged);
+    if (flagged) setOpen(true);
+  }
+  return [open, setOpen] as const;
 }
