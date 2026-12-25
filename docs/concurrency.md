@@ -21,8 +21,8 @@ characters, fails the run with `concurrency_group_invalid`.
 
 ## Waiting
 
-A run takes a slot before its first step and keeps it until the run ends. Until then it is
-`running` with no step started, and waiting runs start in the order their events arrived. The
+A run takes a slot before its first step and keeps it until the run ends. Until then it reads as
+Queued (the public API reports `status: running` with `queued: true`), and waiting runs start in the order their events arrived. The
 whole-run `max_runtime` starts when the run is created, so time spent waiting counts: a run which
 reaches it while waiting times out. Set `max_runtime` long enough for the queue you expect.
 

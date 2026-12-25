@@ -451,6 +451,9 @@ const runSummaryShape = {
   source: z.string(),
   repo: z.string().nullable(),
   status: RunStatusSchema,
+  queued: z
+    .boolean()
+    .describe("Waiting for the trigger's concurrency limit. The status stays running."),
   createdAt: TimestampSchema,
   completedAt: TimestampSchema.nullable(),
   payloadExpiredAt: TimestampSchema.nullable().describe(

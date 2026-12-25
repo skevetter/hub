@@ -106,7 +106,12 @@ function TriggerRun({ run, organizationSlug }: { run: RunRow; organizationSlug: 
 }
 
 function runBlock(run: RunRow) {
-  return <StateBlock state={runListState(run.status)} />;
+  return <StateBlock state={runListState(run.status, run.queued)} />;
+}
+
+function durationLead(run: RunRow): string {
+  if (run.queued) return ", waiting for ";
+  return run.status === "running" ? ", running for " : ", took ";
 }
 
 /** When the run arrived, then how long it took where that is known. */
@@ -117,7 +122,7 @@ function runTimes(run: RunRow) {
       <RelativeTime value={run.receivedAt} />
       {timed ? (
         <>
-          {run.status === "running" ? ", running for " : ", took "}
+          {durationLead(run)}
           <RunDuration run={run} />
         </>
       ) : null}
