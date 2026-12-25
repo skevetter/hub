@@ -602,10 +602,7 @@ function stepsIssues(
   if (target === undefined) {
     issue(["target"], "steps needs a top-level target with a daemon and a cwd.");
   } else if (target.worktree !== undefined && steps.some(isScriptStep)) {
-    issue(
-      ["target", "worktree"],
-      "worktree does not apply to a script. It runs in the working directory as it is.",
-    );
+    sharedWorktreeIssues(target.worktree, issue);
   }
   const seen = new Set<string>();
   for (const [index, step] of steps.entries()) {
@@ -615,6 +612,24 @@ function stepsIssues(
     seen.add(step.id);
   }
   choicesIssues(steps, issue);
+}
+
+/** With a script step, the whole run shares one new worktree made from a branch its author names. */
+function sharedWorktreeIssues(
+  worktree: NonNullable<TriggerTarget["worktree"]>,
+  issue: IssueAdder,
+): void {
+  if (worktree.mode !== "branch-off") {
+    issue(
+      ["target", "worktree", "mode"],
+      "With a script step the worktree must be branch-off: one new worktree for the whole run.",
+    );
+  } else if (worktree.base === undefined) {
+    issue(
+      ["target", "worktree", "base"],
+      "With a script step the worktree needs a base: the branch each run starts from.",
+    );
+  }
 }
 
 /**

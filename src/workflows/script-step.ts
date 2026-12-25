@@ -83,6 +83,8 @@ export interface ScriptStepLaunch {
   /** The daemon was picked from a list, so the finished step records which. */
   chosenFromSeveral?: true;
   cwd: string;
+  /** The run's own worktree workspace, when it has one. */
+  workspaceId?: string;
   /** Another step of this run has already started, so the source has been told. */
   runAlreadyStarted: boolean;
 }
@@ -210,7 +212,7 @@ export class ScriptStepRuntime {
         Math.min(run.deadlineAt.getTime(), startedAt.getTime() + timeoutMs + KILL_GRACE_MS),
       ),
       // Named from the start, so a step that ends before it has a terminal can still be cleaned up.
-      output: { daemon_id: launch.daemonId, cwd: launch.cwd },
+      output: { daemon_id: launch.daemonId, cwd: launch.cwd, ...workspaceRecord(launch) },
     });
     if (started?.started !== true) {
       await database.deleteWorkflowWakeup(run.id, wakeup.leaseExpiresAt);
@@ -323,7 +325,7 @@ export class ScriptStepRuntime {
       cwd: launch.cwd,
       name: scriptTerminalName(stepRun.id),
       terminalId: handle?.terminal_id,
-      workspaceId: handle?.workspace_id,
+      workspaceId: handle?.workspace_id ?? launch.workspaceId,
     };
     let output: ScriptStepResult = EMPTY_RESULT;
     try {
@@ -540,6 +542,7 @@ export class ScriptStepRuntime {
         throw new TypeError("Cannot read properties of undefined (reading 'run')");
       result = await runner.run(daemonId, {
         cwd: launch.cwd,
+        workspaceId: launch.workspaceId,
         script: step.script,
         eventJson,
         token,
@@ -713,6 +716,10 @@ export class ScriptStepRuntime {
 
 function isObject(value: unknown): value is object {
   return typeof value === "object" && value !== null;
+}
+
+function workspaceRecord({ workspaceId }: ScriptStepLaunch) {
+  return workspaceId === undefined ? {} : { workspace_id: workspaceId };
 }
 
 function triggerKey(run: AcceptedTriggerRunRecord): string {

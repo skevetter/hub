@@ -329,6 +329,8 @@ describe("which failures are retried", () => {
         "workflow_environment_unavailable",
         "workflow_timed_out",
         "workflow_value_evaluation_failed",
+        // A retry runs in the same run, which does not get a second worktree.
+        "worktree_missing: the daemon no longer has the worktree of this run",
       ],
     );
   });

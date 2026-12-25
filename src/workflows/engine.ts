@@ -1,3 +1,5 @@
+import { RunWorktreeSteps } from "../worktrees/steps.js";
+import type { WorktreeDaemon } from "../worktrees/runtime.js";
 import {
   decideRepeat,
   previousPass,
@@ -139,6 +141,8 @@ interface PreparedWorkflowWakeup {
   step: CompiledProjectConfiguration["triggers"][number]["steps"][number];
   context: ExpressionContext;
   recoverPreHandoffDispatch: boolean;
+  /** The workspace of the run's own worktree, once `configuration` points at it. */
+  worktreeWorkspaceId?: string;
 }
 
 type RunCancellation = NonNullable<Awaited<ReturnType<Database["cancelTriggerRun"]>>>;
@@ -163,7 +167,7 @@ type PendingWorkflowStep = Omit<
 >;
 type ScriptLaunchSource = Pick<
   PreparedWorkflowWakeup,
-  "run" | "configuration" | "context" | "steps" | "trigger"
+  "run" | "configuration" | "context" | "steps" | "trigger" | "worktreeWorkspaceId"
 >;
 type AgentWakeup = Omit<PreparedWorkflowWakeup, "step"> & {
   step: CompiledAgentStep;
@@ -209,6 +213,8 @@ export interface DurableWorkflowEngineOptions {
   validateLaunchMachineIntent?: (intent: LaunchMachineIntent) => void;
   /** Runs script steps in daemon terminals. Without it a script step fails the run. */
   scriptRunner?: ScriptStepRunner;
+  /** Reaches the daemons that give a run its own worktree. */
+  daemonConnection?: (daemonId: string) => WorktreeDaemon | undefined;
   directories?: DirectoryUse;
   scriptCredentials?: ScriptStepCredentials;
   /** How many script steps may run at once. Defaults to 5 per daemon and 3 per trigger. */
@@ -254,6 +260,7 @@ export class DurableWorkflowEngine {
   private readonly cadence: WorkerCadence;
   private readonly now: () => Date;
   private readonly scripts: ScriptStepRuntime | undefined;
+  private readonly worktrees: RunWorktreeSteps | undefined;
   private readonly requests: RequestStepRuntime | undefined;
   private readonly waits: WaitStepRuntime | undefined;
   private readonly concurrency: ConcurrencyGate | undefined;
@@ -285,6 +292,7 @@ export class DurableWorkflowEngine {
     this.now = options.now ?? (() => new Date());
     const runtimes = this.createStepRuntimes(options.database);
     this.scripts = runtimes.scripts;
+    this.worktrees = runtimes.worktrees;
     this.requests = runtimes.requests;
     this.waits = runtimes.waits;
     this.concurrency = runtimes.concurrency;
@@ -296,6 +304,7 @@ export class DurableWorkflowEngine {
     if (database === null) {
       return {
         scripts: undefined,
+        worktrees: undefined,
         requests: undefined,
         waits: undefined,
         concurrency: undefined,
@@ -305,6 +314,7 @@ export class DurableWorkflowEngine {
     }
     return {
       scripts: this.createScriptRuntime(database),
+      worktrees: this.createWorktreeRuntime(database),
       requests: this.createRequestRuntime(database),
       waits: this.createWaitRuntime(database),
       concurrency: this.createConcurrencyGate(database),
@@ -461,6 +471,21 @@ export class DurableWorkflowEngine {
     return scripts;
   }
 
+  private createWorktreeRuntime(database: Database): RunWorktreeSteps {
+    return new RunWorktreeSteps({
+      database,
+      connection: (daemonId) => this.options.daemonConnection?.(daemonId),
+      dispatchableDaemonIds: this.options.dispatchableDaemonIds,
+      configuration: async (run) => (await this.configurationForRun(run)).configuration,
+      now: () => this.now(),
+      report: (error, operation, diagnostic) => this.report(error, operation, diagnostic),
+      failRun: async (triggerRunId, reason, stepId) => {
+        const failed = await database.failWorkflowRun(triggerRunId, "failed", reason, stepId);
+        if (failed?.transitioned === true) await this.notifyWorkflowRunTerminal(failed.run);
+      },
+    });
+  }
+
   private createScriptRuntime(database: Database): ScriptStepRuntime {
     return new ScriptStepRuntime({
       database,
@@ -509,6 +534,7 @@ export class DurableWorkflowEngine {
     this.workerTimer = undefined;
     await this.processing;
     await this.scripts?.stop();
+    await this.worktrees?.stop();
     await this.requests?.stop();
     await this.waits?.stop();
     await Promise.all(this.background);
@@ -528,11 +554,12 @@ export class DurableWorkflowEngine {
 
   /**
    * Stops script terminals left behind on a daemon: the ones a pending record names, and any
-   * other script terminal in those directories that no running step owns. Call it when the
-   * daemon connects.
+   * other script terminal in those directories that no running step owns. Then removes the
+   * worktrees of ended runs there. Call it when the daemon connects.
    */
-  sweepScriptTerminals(daemonId: string): Promise<void> {
-    return this.scripts?.sweep(daemonId) ?? Promise.resolve();
+  async sweepScriptTerminals(daemonId: string): Promise<void> {
+    await this.scripts?.sweep(daemonId);
+    await this.worktrees?.sweep(daemonId);
   }
 
   private runInBackground(work: Promise<void>, operation: string): Promise<void> {
@@ -614,7 +641,9 @@ export class DurableWorkflowEngine {
   private stopCanceledExecutions(runId: string, cancellation: RunCancellation) {
     return Promise.all([
       this.runInBackground(
-        this.scripts?.stopRun(runId) ?? Promise.resolve(),
+        (this.scripts?.stopRun(runId) ?? Promise.resolve()).then(() =>
+          this.worktrees?.release(runId),
+        ),
         "workflow.script.stop",
       ),
       this.runInBackground(
@@ -940,6 +969,7 @@ export class DurableWorkflowEngine {
     if (work.maintenance) await this.recoverWorkflowDeadlines(this.now());
     if (work.terminalRecovery) this.kickTerminalNotificationRecovery();
     this.scripts?.sweepIfDue();
+    this.worktrees?.sweepIfDue();
     if (work.maintenance) {
       await database.recoverWorkflowWakeups(this.now(), [
         ...(this.scripts?.activeRunIds() ?? []),
@@ -981,17 +1011,7 @@ export class DurableWorkflowEngine {
     if (database === null) return;
     const prepared = await this.prepareAdmittedWakeup(database, wakeup);
     if (prepared === undefined || prepared === "deferred") return prepared;
-    const {
-      run,
-      configuration,
-      triggerName,
-      trigger,
-      steps,
-      next,
-      step,
-      context,
-      recoverPreHandoffDispatch,
-    } = prepared;
+    const { run, trigger, step, context } = prepared;
     let shouldRun = true;
     try {
       shouldRun =
@@ -1004,18 +1024,30 @@ export class DurableWorkflowEngine {
       await database.markWorkflowStepSkipped(run.id, step.id, "condition_false");
       return;
     }
-    if (!isAgentStep(step)) return this.startHubStep(prepared, step, wakeup);
-    return this.processAgentStep(database, wakeup, {
-      run,
-      configuration,
-      triggerName,
-      trigger,
-      steps,
-      next,
-      step,
-      context,
-      recoverPreHandoffDispatch,
-    });
+    return this.runStep(database, prepared, wakeup);
+  }
+
+  /** Starts the step, in the run's own worktree when the run has one. */
+  private async runStep(
+    database: Database,
+    prepared: PreparedWorkflowWakeup,
+    wakeup: WorkflowWakeupRecord,
+  ): Promise<"deferred" | void> {
+    const placed = await this.inRunWorktree(prepared, wakeup);
+    if (placed === "deferred") return "deferred";
+    if (placed === "failed") return;
+    const { step } = placed;
+    if (!isAgentStep(step)) return this.startHubStep(placed, step, wakeup);
+    return this.processAgentStep(database, wakeup, { ...placed, step });
+  }
+
+  /** The step as it runs in the run's own worktree, for a run which has one. */
+  private async inRunWorktree(
+    prepared: PreparedWorkflowWakeup,
+    wakeup: WorkflowWakeupRecord,
+  ): Promise<PreparedWorkflowWakeup | "deferred" | "failed"> {
+    if (this.worktrees === undefined) return prepared;
+    return this.worktrees.place(prepared, wakeup);
   }
 
   /** The steps Hub runs or holds itself, with no agent. */
@@ -1367,6 +1399,9 @@ export class DurableWorkflowEngine {
         daemonId,
         ...(environment.daemons === undefined ? {} : { chosenFromSeveral: true as const }),
         cwd: environment.cwd,
+        ...(prepared.worktreeWorkspaceId === undefined
+          ? {}
+          : { workspaceId: prepared.worktreeWorkspaceId }),
         runAlreadyStarted: runHasStarted(steps),
       };
     } catch (error) {
@@ -1488,12 +1523,15 @@ export class DurableWorkflowEngine {
       return undefined;
     }
     const context = await this.stepContext(database, reconciledRun, trigger, steps);
+    const placed = (await this.worktrees?.placed(reconciledRun, configuration, trigger)) ?? {
+      configuration,
+    };
     const recovered = await this.recoverRunningScripts(
-      { run: reconciledRun, configuration, context, steps, trigger },
+      { run: reconciledRun, ...placed, context, steps, trigger },
       wakeup,
     );
     if (recovered !== undefined) return recovered === "deferred" ? "deferred" : undefined;
-    const pending = { run: reconciledRun, configuration, triggerName, trigger, steps, context };
+    const pending = { run: reconciledRun, ...placed, triggerName, trigger, steps, context };
     const settled = await this.settleRepeats(database, pending);
     return settled === undefined ? undefined : this.selectPendingWorkflowStep(wakeup, settled);
   }
@@ -1905,6 +1943,10 @@ export class DurableWorkflowEngine {
   private async notifyWorkflowRunTerminal(run: TriggerRunRecord): Promise<void> {
     if (run.outcome !== "accepted" || run.status === "running") return;
     this.kickTerminalNotificationRecovery();
+    void this.runInBackground(
+      this.worktrees?.release(run.id) ?? Promise.resolve(),
+      "workflow.worktree.release",
+    );
     try {
       await this.concurrency?.released(run);
     } catch (error) {

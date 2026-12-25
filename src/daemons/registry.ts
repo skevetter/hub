@@ -5,6 +5,8 @@ import { HANDSHAKE_CLOSE_CAUSE, startHandshakeDeadline } from "./handshake-deadl
 import { bearer, matchesVerifier, rejectUpgrade } from "./upgrade-auth.js";
 import { OfflineWatches } from "./offline-watches.js";
 import { DaemonTerminals } from "./terminals/index.js";
+import { DaemonWorkspaces } from "./workspaces.js";
+import { closeClients, takenByClient, worktreeAccess } from "./session-requests.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
@@ -62,6 +64,7 @@ type PendingRequest =
 interface ActiveSocket {
   agents: DaemonAgents;
   terminals: DaemonTerminals;
+  workspaces: DaemonWorkspaces;
   generation: number;
   connectionId: string;
   socket: WebSocket;
@@ -134,7 +137,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     const active = this.createActiveSocket(daemon, socket);
     this.active.set(daemon.id, active);
     previous?.agents.close();
-    previous?.terminals.close();
+    closeClients(previous);
     if (previous) closeFromHub(previous, 4001, "replaced");
     socket.on("message", (data) => this.receive(active, readText(data)));
     socket.on("close", (code: number) => this.closed(active, code));
@@ -178,6 +181,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
         (error, operation) => this.report(error, operation, daemon.id),
       ),
       terminals: new DaemonTerminals((frame) => socket.send(frame)),
+      workspaces: new DaemonWorkspaces((frame) => socket.send(frame)),
       generation: ++this.generation,
       connectionId: randomUUID(),
       socket,
@@ -205,7 +209,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     const close = closeInfo(active, code);
     this.logClose(active, close);
     active.agents.close();
-    active.terminals.close();
+    closeClients(active);
     if (this.active.get(daemonId)?.generation !== active.generation) return;
     this.active.delete(daemonId);
     this.rejectGeneration(daemonId, active.generation);
@@ -243,6 +247,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       agents: active.agents,
       history: active.agents,
       terminals: active.terminals,
+      ...worktreeAccess(active),
       getProviderSnapshot: (options) => this.getProviderSnapshot(daemonId, options),
       refreshProviderSnapshot: (options) => this.refreshProviderSnapshot(daemonId, options),
       validateAgentConfiguration: (agent, options) =>
@@ -320,7 +325,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
     if (active === undefined) return;
     active.ready = false;
     active.agents.close();
-    active.terminals.close();
+    closeClients(active);
     closeFromHub(active, 4403, "revoked");
   }
 
@@ -495,7 +500,7 @@ export class ActiveDaemonRegistry implements DaemonConnections {
       closeFromHub(active, 4400, "invalid daemon message");
       return;
     }
-    if (active.agents.receive(value) || active.terminals.receive(value)) return;
+    if (takenByClient([active.agents, active.terminals, active.workspaces], value)) return;
     const serverInfo = HubDaemonServerInfoEnvelopeSchema.safeParse(value);
     if (serverInfo.success) {
       this.acceptServerInfo(

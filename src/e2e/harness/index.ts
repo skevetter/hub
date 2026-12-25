@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isAgentStep, parseCompiledHubConfig } from "../../config/compiler.js";
-import { spawn, execFile, type ChildProcess } from "node:child_process";
+import { spawn, execFile, execSync, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -437,6 +437,148 @@ export class HubE2E {
         `install production configuration returned HTTP ${response.status}: ${await response.text()}`,
       );
     }
+  }
+
+  /**
+   * Makes the daemon's directory an ordinary clone and installs a trigger whose script and agent
+   * steps share one worktree per run.
+   */
+  async installRunWorktreeConfiguration(): Promise<void> {
+    const git = (args: string) => execSync(`git ${args}`, { cwd: this.workspace }).toString();
+    git("init -q");
+    await writeFile(join(this.workspace, "app.txt"), "base\n");
+    git("add app.txt");
+    git("-c user.name=e2e -c user.email=e2e@example.com commit -qm base");
+    git("branch -M main");
+    for (const permission of ["workspace.read", "workspace.write", "workspace.manage"]) {
+      await this.cli(["hub", "permissions", "grant", permission, "--json"]);
+    }
+    const daemon = await this.requirePool().query<{ slug: string }>(
+      "select slug from daemons where presence = 'connected' order by connected_at desc limit 1",
+    );
+    const yaml = [
+      "environments:",
+      "  - name: per-run",
+      "    kind: daemon",
+      `    daemon: ${requiredString({ slug: daemon.rows[0]?.slug }, "slug")}`,
+      `    cwd: ${JSON.stringify(this.workspace)}`,
+      '    worktree: {mode: branch-off, newBranch: "hub/${{ paseo.execution.id }}", base: main}',
+      "triggers:",
+      "  - name: per-run",
+      "    on: manual.run",
+      "    max_runtime: 1h",
+      "    filters:",
+      "      from_users: [phase-five-operator]",
+      "    steps:",
+      "      - id: write",
+      "        environment: per-run",
+      "        max_runtime: 5m",
+      "        script: echo from-the-script > shared.txt",
+      "      - id: agent",
+      "        environment: per-run",
+      "        max_runtime: 5m",
+      "        idle_timeout: 5m",
+      "        auto_archive: true",
+      "        agent:",
+      "          provider: hub-e2e",
+      '        prompt: [{ text: "Deploy requested for phase-five-operator" }]',
+      "        allow_outputs:",
+      "          - type: hub.e2e",
+      "      - id: read",
+      "        environment: per-run",
+      "        max_runtime: 5m",
+      "        script: cat shared.txt && pwd",
+      "  - name: per-run-stopped",
+      "    on: manual.run",
+      "    max_runtime: 1h",
+      "    filters:",
+      "      from_users: [phase-five-operator]",
+      "    steps:",
+      "      - id: write",
+      "        environment: per-run",
+      "        max_runtime: 5m",
+      "        script: echo started",
+      "      - id: agent",
+      "        environment: per-run",
+      "        max_runtime: 5m",
+      "        idle_timeout: 5m",
+      "        auto_archive: true",
+      "        agent:",
+      "          provider: hub-e2e",
+      '        prompt: [{ text: "daemon-restart" }]',
+    ].join("\n");
+    const response = await fetch(`${this.requireProxy().origin}/api/v1/configurations/install`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${MACHINE_KEY}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ projectSlug: PROJECT_SLUG, files: configurationBundleFixture(yaml) }),
+    });
+    if (response.status !== 201) {
+      throw new Error(`install returned HTTP ${response.status}: ${await response.text()}`);
+    }
+  }
+
+  /** Starts the per-run trigger and waits until its run has ended and its worktree is gone. */
+  async runInOwnWorktree(deliveryKey: string) {
+    const { providerEventReceiptId } = await this.dispatchManualRun(
+      { trigger: "per-run", actor: "phase-five-operator", deliveryKey, input: {} },
+      (await readFile(`${this.machineKeyFile}.actor`, "utf8")).trim(),
+    );
+    const read = () =>
+      this.requirePool().query<{ status: string; path: string; output: string | null }>(
+        `select r.status, w.path, s.output ->> 'output_tail' as output
+         from trigger_runs r
+         join run_workspaces w on w.trigger_run_id = r.id
+         join workflow_step_runs s on s.trigger_run_id = r.id and s.step_id = 'read'
+         where r.provider_event_receipt_id = $1 and w.archived_at is not null`,
+        [providerEventReceiptId],
+      );
+    await this.observe(
+      async () => (await read()).rows[0] !== undefined,
+      "the worktree's removal",
+      // The test agent goes idle before it reports finishing, so its archive is waited out.
+      200_000,
+    );
+    return requiredRow((await read()).rows[0]);
+  }
+
+  /** Stops a run while its agent works in the worktree, and waits for the worktree to go. */
+  async stopInOwnWorktree(deliveryKey: string) {
+    const { providerEventReceiptId } = await this.dispatchManualRun(
+      { trigger: "per-run-stopped", actor: "phase-five-operator", deliveryKey, input: {} },
+      (await readFile(`${this.machineKeyFile}.actor`, "utf8")).trim(),
+    );
+    const executionId = await this.executionForManualRun(providerEventReceiptId);
+    await this.observe(() => this.outputIsPersisted(executionId), "the agent to be working");
+    await this.stopExecutionRun(executionId);
+    const read = () =>
+      this.requirePool().query<{ status: string; path: string }>(
+        `select r.status, w.path from trigger_runs r
+         join run_workspaces w on w.trigger_run_id = r.id
+         where r.provider_event_receipt_id = $1 and w.archived_at is not null`,
+        [providerEventReceiptId],
+      );
+    await this.observe(
+      async () => (await read()).rows[0] !== undefined,
+      "the stopped run's worktree removal",
+      120_000,
+    );
+    return requiredRow((await read()).rows[0]);
+  }
+
+  /** The source clone as the daemon's owner sees it. */
+  repositoryState(): { worktrees: string[]; branch: string; status: string } {
+    const git = (args: string) =>
+      execSync(`git ${args}`, { cwd: this.workspace }).toString().trim();
+    return {
+      worktrees: git("worktree list --porcelain")
+        .split("\n")
+        .filter((line) => line.startsWith("worktree ")),
+      branch: git("branch --show-current"),
+      status: git("status --porcelain --untracked-files=no"),
+    };
   }
 
   async installRealAgentConfiguration(provider: RealAgentProvider): Promise<void> {
@@ -1595,16 +1737,19 @@ export class HubE2E {
     return this.requireSource().run(args);
   }
 
-  private async dispatchManualRun(input: {
-    trigger: string;
-    actor: string;
-    deliveryKey: string;
-    input: unknown;
-  }): Promise<DispatchedManualRun> {
+  private async dispatchManualRun(
+    input: {
+      trigger: string;
+      actor: string;
+      deliveryKey: string;
+      input: unknown;
+    },
+    key = MACHINE_KEY,
+  ): Promise<DispatchedManualRun> {
     const response = await fetch(`${this.requireProxy().origin}/api/v1/manual-runs`, {
       method: "POST",
       headers: {
-        authorization: `Bearer ${MACHINE_KEY}`,
+        authorization: `Bearer ${key}`,
         "content-type": "application/json",
       },
       body: JSON.stringify({ projectSlug: PROJECT_SLUG, ...input }),
@@ -2038,4 +2183,9 @@ function assertStatus(response: Response, expected: number, action: string): voi
   if (response.status !== expected) {
     throw new Error(`${action} returned HTTP ${response.status}`);
   }
+}
+
+function requiredRow<Row>(row: Row | undefined): Row {
+  if (row === undefined) throw new Error("the run has no worktree record");
+  return row;
 }

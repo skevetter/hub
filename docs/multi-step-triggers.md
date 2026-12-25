@@ -95,7 +95,60 @@ before rolling Hub back past this release.
 
 A step accepts the fields `run` accepts for its kind, except `target`. A script step refuses the
 same agent options as a script `run`. See [script actions](script-actions.md). A step can also send an [HTTP request](http-request-step.md), or [wait](wait-step.md) for an approval or a fixed time. An agent step can be given [MCP servers](agent-mcp-servers.md). A `worktree` under
-`target` is refused when any step is a script, because a script runs in the directory as it is.
+`target` works with script steps too, and then the whole run shares it. See
+[A worktree for each run](#a-worktree-for-each-run).
+
+## A worktree for each run
+
+With a `worktree` under `target` and at least one script step, each run gets one new git worktree
+of `cwd`, and every script and agent step of the run works in it. `cwd` stays an ordinary clone:
+runs never touch its files or the branch it has checked out, and two runs can work at the same time.
+
+```yaml
+target:
+  daemon: devbox
+  cwd: /home/me/webapp
+  worktree:
+    mode: branch-off
+    newBranch: hub/${{ paseo.execution.id }}
+    base: main
+steps:
+  - id: install
+    script: npm ci
+  - id: fix
+    agent: { provider: claude, mode: acceptEdits }
+    prompt: Fix the failing test and commit.
+  - id: test
+    script: npm test
+```
+
+- `mode` must be `branch-off` and `base` is required. The worktree starts from that branch of the
+  clone as it is on the host, never from a branch an event names. To work on an event's commit,
+  fetch and check it out in a step.
+- The daemon must grant `workspace.manage`, besides what script steps need. It lets this Hub
+  create, open and remove workspaces and worktrees on that host. Hub grants nothing itself. A run
+  without it fails before its first step and names the command:
+  `paseo hub permissions grant workspace.manage`.
+- The worktree's setup commands (`paseo.json`) run first. The first step waits for them, up to 15
+  minutes. When they fail, the run fails with their message and no step runs.
+- When the run ends, however it ends, Hub removes the directory, **with anything uncommitted in
+  it**. A removal that fails is tried again when the daemon reconnects, when Hub restarts, and about
+  once a minute. Push what you want to keep in a step.
+- An agent step with `auto_archive: false` keeps the directory after the run. Remove it in Paseo.
+- A daemon that no longer has the worktree fails the step with `worktree_missing`. Hub does not
+  make another for the same run; run the trigger again.
+
+**Branches stay.** Removing a worktree leaves its branch in the clone. To delete the branches of
+ended runs, run this in `cwd` on the host. Git skips any branch a worktree still has checked out.
+`-D` deletes commits you never pushed.
+
+```sh
+git for-each-ref --format='%(refname:short)' 'refs/heads/hub/' | xargs -r git branch -D
+```
+
+**Rolling back.** An older Hub refuses a `worktree` with a script step, so a trigger saved with one
+does not load there. Remove the `worktree` block before you go back, and remove any directories of
+runs that were in progress.
 
 ## When a step fails
 

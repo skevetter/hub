@@ -8,6 +8,8 @@ import {
   SCRIPT_DAEMON_OFFLINE_REASON,
   SCRIPT_NO_TOKEN_PREFIX,
 } from "../workflows/script-step-reasons.js";
+import { NO_WORKTREE_PREFIX } from "../worktrees/reasons.js";
+import { WORKTREE_MISSING_REASON } from "../daemons/terminals/script.js";
 import { TOKEN_NOT_RECEIVED_REASON } from "../daemons/terminals/script-token.js";
 
 const PHRASES = {
@@ -65,6 +67,7 @@ const REASONS: Readonly<Record<string, FixedFailureCode>> = {
   workflow_condition_evaluation_failed: "configuration_error",
   concurrency_group_invalid: "configuration_error",
   [TOKEN_NOT_RECEIVED_REASON]: "credentials_unavailable",
+  [WORKTREE_MISSING_REASON]: "launch_failed",
   [RUN_COST_LIMIT_REASON]: "cost_limit_reached",
   "script interrupted: Hub restarted while it was running": "script_interrupted",
   "This Hub cannot run scripts: it has no daemon terminal channel.": "script_unavailable",
@@ -79,6 +82,7 @@ export const NAMED_FAILURE_REASONS: readonly string[] = Object.keys(REASONS);
 /** Reasons whose tail carries detail that is never shown. */
 const PREFIXES: readonly (readonly [string, FixedFailureCode])[] = [
   [SCRIPT_NO_TOKEN_PREFIX, "credentials_unavailable"],
+  [NO_WORKTREE_PREFIX, "launch_failed"],
   ["script timed out", "script_timeout"],
   ["request timed out", "request_timeout"],
   ["request failed", "request_failed"],

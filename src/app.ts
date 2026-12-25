@@ -328,6 +328,7 @@ function createAppDispatcher(
   const registry = options.outputRegistry;
   return createDispatcherWithEngine({
     scriptRunner: createScriptStepRunner((id) => daemonConnections.connection(id)),
+    daemonConnection: (id) => daemonConnections.connection(id),
     ...(daemonModule === null ? {} : { directories: daemonModule.lifecycle.directories }),
     ...(options.executionAuthority === undefined
       ? {}
