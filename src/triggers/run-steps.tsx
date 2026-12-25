@@ -29,11 +29,11 @@ const OPEN_LINK = cn("block w-fit text-xs text-link underline underline-offset-4
 const OUTPUT_LIMIT = 64 * 1024;
 const STEP_COLUMNS = [
   { header: "Status", lead: true },
-  { header: "Step", fill: true },
+  { header: "Step", fill: true, wrap: true },
   { header: "Started" },
   { header: "Completed" },
-  { header: "Output", fill: true },
-  { header: "Failure reason", fill: true },
+  { header: "Output", fill: true, wrap: true },
+  { header: "Failure reason", fill: true, wrap: true },
 ];
 const EMPTY_STEPS = { title: "No steps" };
 const NO_STEPS: RunDetail["steps"] = [];

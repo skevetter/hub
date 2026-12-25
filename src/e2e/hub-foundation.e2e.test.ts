@@ -258,7 +258,7 @@ describeHubE2E("Paseo Hub cross-repository contract", () => {
     120_000,
   );
 
-  it("fails the same running agent when a real daemon restart interrupts it", async () => {
+  it("fails the same running agent as daemon_restarted after a real daemon restart", async () => {
     const enrollment = await hub.connect();
     await hub.daemonIsConnected();
     await hub.installProductionConfiguration();
@@ -279,7 +279,7 @@ describeHubE2E("Paseo Hub cross-repository contract", () => {
       executionStatus: "failed",
       executionResult: {
         status: "failed",
-        reason: "agent_interrupted",
+        reason: "daemon_restarted",
         // What the agent had said before the restart is kept with the failure.
         report: "phase-five:unknown",
       },

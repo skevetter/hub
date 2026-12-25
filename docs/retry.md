@@ -26,9 +26,12 @@ a daemon that restarted or a service that answered 503. A wait step has no `retr
 
 | Step    | Retried with `on: transient`                                                                                              |
 | ------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Agent   | The daemon went offline or could not be reached, or the agent did not start within `startup_timeout`.                     |
+| Agent   | The daemon restarted, went offline or could not be reached, or the agent did not start within `startup_timeout`.          |
 | Script  | The daemon was not connected when the script was to start.                                                                |
 | Request | Hub restarted while sending it, the service was not reached, it timed out, or it answered 408, 429, 500, 502, 503 or 504. |
+
+A daemon restart is recognised when Hub reconnects and finds the step's agent closed. An agent
+closed or crashed while Hub was connected is not retried (`agent_interrupted`).
 
 Everything else is the step's own answer: a non-zero exit, another 4xx, an agent that ends its run
 as failed, a missing structured output, `idle_timeout`, an agent's `max_runtime`, or a permission

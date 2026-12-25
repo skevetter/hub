@@ -1,6 +1,6 @@
 import { DaemonAgentError } from "./agents/index.js";
 import type { AgentConnection, AgentEvent, AgentHistory } from "./agents/index.js";
-import { AgentSessionError, watchAgent } from "../agent-sessions/index.js";
+import { AgentClosedError, AgentSessionError, watchAgent } from "../agent-sessions/index.js";
 import type { AgentExecutionRecord, Database, DaemonRecord } from "../db/types.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import type { RunTimeline } from "../run-timeline/index.js";
@@ -206,7 +206,7 @@ export class ExecutionRecovery {
       agentId = await this.host.redispatch(daemon.id, current, intent);
     } catch (error) {
       if (error instanceof AgentSessionError || error instanceof DaemonAgentError) {
-        await this.host.failExecution(current.id, error);
+        await this.host.failExecution(current.id, recoveryFailure(error));
         return;
       }
       throw error;
@@ -264,6 +264,14 @@ export class ExecutionRecovery {
     });
     return readMissedTurn(page, executionId);
   }
+}
+
+/**
+ * A close that Hub saw happen already failed the execution. One it only finds on reconnecting
+ * happened out of sight, which a daemon restart does to every agent.
+ */
+function recoveryFailure(error: Error): Error {
+  return error instanceof AgentClosedError ? new AgentSessionError("daemon_restarted") : error;
 }
 
 function isLive({ status }: AgentExecutionRecord): boolean {

@@ -24,6 +24,11 @@ export interface DataColumn {
    * as its widest value and never truncates. Every table has at least one.
    */
   fill?: boolean;
+  /**
+   * A filling column whose values are sentences or stacked lines, such as why something failed.
+   * They wrap in full instead of being cut.
+   */
+  wrap?: boolean;
   /** Responsive visibility for the column, header and cells alike. */
   className?: string;
   /**
@@ -300,9 +305,13 @@ export function DataCell({ children, muted = false }: { children: ReactNode; mut
         // grid item — a flex row, a block — would hold the column open at its full width.
         // `TwoLine` reads the slot: here its secondary line gives way first.
         <div data-slot="fill-cell" className="grid">
-          <div className="truncate" title={typeof children === "string" ? children : undefined}>
-            {children}
-          </div>
+          {column.wrap === true ? (
+            <div className="min-w-0 whitespace-normal wrap-anywhere">{children}</div>
+          ) : (
+            <div className="truncate" title={typeof children === "string" ? children : undefined}>
+              {children}
+            </div>
+          )}
         </div>
       ) : (
         children
