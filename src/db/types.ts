@@ -1,4 +1,5 @@
 import type { ExecutionUsage } from "../daemons/usage-meter.js";
+import type { RerunStore } from "../reruns/store.js";
 import type { AlertStore } from "../alerts/store.js";
 import type { AgentUsageStore } from "../usage/store.js";
 import type { StoredKeyStore } from "../stored-keys/store.js";
@@ -1495,6 +1496,7 @@ export interface Database
   readonly alerts: AlertStore;
   readonly agentUsage: AgentUsageStore;
   readonly storedKeys: StoredKeyStore;
+  readonly reruns: RerunStore;
   findAgentSessionByKey(projectId: string, key: string): Promise<AgentSessionRecord | undefined>;
   findAgentSession(id: string): Promise<AgentSessionRecord | undefined>;
   saveAgentSession(session: AgentSessionRecord): Promise<void>;

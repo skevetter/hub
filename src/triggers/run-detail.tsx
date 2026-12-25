@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { StickyActions } from "../components/app/sticky-actions.js";
 import { DataCell, DataRow, DataTable, DataTableSkeleton } from "../components/app/data-table.js";
 import { FailureAlert, NoticeAlert, type Failure } from "../components/app/failure-alert.js";
 import { PageAlert } from "../components/app/page-alert.js";
 import { ConfirmAction } from "../components/app/confirm-action.js";
 import { FollowBottom } from "../components/app/follow-bottom.js";
 import { Duration } from "../components/app/duration.js";
+import { PHONE_LINK } from "../components/app/phone-link.js";
+import { cn } from "../lib/utils.js";
 import { Figure, Figures, type FigureTone } from "../components/app/figure.js";
 import { StateBlock } from "../components/app/state-block.js";
 import { PageHeader } from "../components/app/page.js";
@@ -19,7 +23,8 @@ import { useRouteTenant } from "../projects/context.js";
 import { formatCost, formatTokens, totalUsage } from "../usage/format.js";
 import { useCrumbLabel } from "../navigation/crumb-label-context.js";
 import { useSnapshotQuery } from "../queries/index.js";
-import { runDetailSnapshot, stopRun } from "./functions.js";
+import { rerunCheck, rerunRun, runDetailSnapshot, stopRun } from "./functions.js";
+import { RunAgain, type RunRerunActions } from "./rerun-dialog.js";
 import type { RunDaemonWait } from "./run-daemon-wait.js";
 import type { RunConnection, RunDetailSnapshot, RunEventPage } from "./run-events.js";
 import { progressMessageIsSetting, progressMessageLabel } from "./run-progress-message.js";
@@ -49,6 +54,13 @@ const TIMELINE_COLUMNS = [
 ];
 const EMPTY_TIMELINE = { title: "No timeline events yet" };
 const NO_EVENTS: RunEventPage["events"] = [];
+const FINISHED_STATUSES: ReadonlySet<string> = new Set([
+  "succeeded",
+  "failed",
+  "timed_out",
+  "canceled",
+]);
+const RERUN_LINK = cn("text-link underline underline-offset-4", PHONE_LINK);
 
 export function RunDetailPanel({ runId }: { runId: string }) {
   const tenant = useRouteTenant();
@@ -146,9 +158,12 @@ function LiveRunDetail({
     () => (stoppedStatus === undefined ? state : { ...state, status: stoppedStatus }),
     [state, stoppedStatus],
   );
+  const rerun = useRunRerun(organizationSlug, runId);
   return (
     <RunDetailView
       detail={detail}
+      organizationSlug={organizationSlug}
+      rerun={rerun}
       timeline={timeline}
       connection={state.connection}
       stopBusy={stop.isPending}
@@ -156,6 +171,28 @@ function LiveRunDetail({
       readStopImpact={readImpact}
       stopError={stop.data?.status === "error" ? stop.data : stop.error}
     />
+  );
+}
+
+function useRunRerun(organizationSlug: string, runId: string): RunRerunActions {
+  const check = useServerFn(rerunCheck);
+  const send = useServerFn(rerunRun);
+  const navigate = useNavigate();
+  return useMemo(
+    () => ({
+      check: () => check({ data: { organizationSlug, runId } }),
+      start: async (requestKey: string) => {
+        const result = await send({ data: { organizationSlug, runId, requestKey } });
+        if (result.status === "ok" && result.data.status === "rerun") {
+          await navigate({
+            to: "/o/$organizationSlug/activity/$runId",
+            params: { organizationSlug, runId: result.data.runId },
+          });
+        }
+        return result;
+      },
+    }),
+    [check, navigate, organizationSlug, runId, send],
   );
 }
 
@@ -212,8 +249,12 @@ export function RunDetailView({
   onStop,
   readStopImpact,
   stopError,
+  organizationSlug = "",
+  rerun,
 }: {
   detail: RunDetailSnapshot;
+  organizationSlug?: string;
+  rerun?: RunRerunActions;
   timeline?: RunEventPage;
   connection?: RunConnection;
   stopBusy?: boolean;
@@ -228,12 +269,8 @@ export function RunDetailView({
     [events, timeline.droppedCount],
   );
   const terminal = timeline.status !== "running";
-  const timing = useMemo(() => runTiming(detail, timeline), [detail, timeline]);
-  const result = useMemo(() => runResult(detail), [detail]);
-  const summary = useMemo(
-    () => runSummaryRows({ detail, timing, result }),
-    [detail, timing, result],
-  );
+  const { timing, result, summary } = useRunFacts(detail, timeline, organizationSlug);
+  const again = runAgainPlacement(timeline.status, rerun, organizationSlug);
   return (
     <>
       <div className="min-w-0 max-w-full overflow-hidden [&_p]:break-words">
@@ -248,6 +285,7 @@ export function RunDetailView({
             onConfirm={onStop}
             readImpact={readStopImpact}
           />
+          {again.header}
         </PageHeader>
       </div>
       <RunNotices detail={detail} timeline={timeline} stopError={stopError} />
@@ -256,8 +294,37 @@ export function RunDetailView({
       {renderRunTimeline(timeline, events, rows)}
       <RunSteps steps={detail.steps} events={events} terminal={terminal} />
       <RunTechnicalDetails detail={detail} rows={rows} />
+      {again.bar}
     </>
   );
+}
+
+function useRunFacts(detail: RunDetailSnapshot, timeline: RunEventPage, organizationSlug: string) {
+  const timing = useMemo(() => runTiming(detail, timeline), [detail, timeline]);
+  const result = useMemo(() => runResult(detail), [detail]);
+  const summary = useMemo(
+    () => runSummaryRows({ detail, organizationSlug, timing, result }),
+    [detail, organizationSlug, timing, result],
+  );
+  return { timing, result, summary };
+}
+
+/**
+ * Where Run again goes: the page header, and for a run that did not finish, which is the one a
+ * phone reader came to run again, the bar above the phone's bottom bar instead.
+ */
+function runAgainPlacement(
+  status: string,
+  actions: RunRerunActions | undefined,
+  organizationSlug: string,
+) {
+  if (actions === undefined || !FINISHED_STATUSES.has(status)) return { header: null, bar: null };
+  const button = <RunAgain actions={actions} organizationSlug={organizationSlug} />;
+  if (status !== "failed" && status !== "timed_out") return { header: button, bar: null };
+  return {
+    header: <div className="hidden md:contents">{button}</div>,
+    bar: <StickyActions>{button}</StickyActions>,
+  };
 }
 
 /** The facts sit beside what was asked and answered, and follow it on a narrow screen. */
@@ -559,12 +626,54 @@ function figureTone(tone: StateTone): FigureTone | undefined {
   return tone === "attention" || tone === "live" ? tone : undefined;
 }
 
+function rerunRows(detail: RunDetailSnapshot, organizationSlug: string) {
+  const { run, reruns } = detail;
+  const href = (runId: string) =>
+    `/o/${encodeURIComponent(organizationSlug)}/activity/${encodeURIComponent(runId)}`;
+  return [
+    ...(run.rerunOf === undefined
+      ? []
+      : [
+          {
+            label: "Run again from",
+            value: (
+              <a className={RERUN_LINK} href={href(run.rerunOf)}>
+                Earlier run
+              </a>
+            ),
+          },
+        ]),
+    ...(reruns === undefined
+      ? []
+      : [
+          {
+            label: "Run again as",
+            value: (
+              <ul className="grid gap-1">
+                {reruns.map((rerun) => (
+                  <li key={rerun.runId}>
+                    <a className={RERUN_LINK} href={href(rerun.runId)}>
+                      <span>
+                        Run from <RelativeTime value={rerun.createdAt} />
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ),
+          },
+        ]),
+  ];
+}
+
 function runSummaryRows({
   detail,
+  organizationSlug,
   timing,
   result,
 }: {
   detail: RunDetailSnapshot;
+  organizationSlug: string;
   timing: ReturnType<typeof runTiming>;
   result: ReturnType<typeof runResult>;
 }) {
@@ -576,6 +685,7 @@ function runSummaryRows({
       : [{ label: "Event", value: run.webhookSummary.headline }]),
     { label: "Started", value: <RelativeTime value={startedAt} /> },
     ...runProviderRows(detail),
+    ...rerunRows(detail, organizationSlug),
     ...(run.repo ? [{ label: "Repository", value: run.repo }] : []),
     ...(Math.abs(Date.parse(startedAt) - Date.parse(run.receivedAt)) > 1000
       ? [{ label: "Received", value: <RelativeTime value={run.receivedAt} /> }]

@@ -1,3 +1,4 @@
+import type { RerunResult, RunReruns } from "../reruns/rerun.js";
 import type { ListRunsQuery, ListRunsResult, ReadRunResult, RunReads } from "./runs.js";
 import type { OperationAuthorization } from "../auth/api-keys.js";
 import type { StopRun, StopRunResult } from "../triggers/run-stop.js";
@@ -200,6 +201,10 @@ export interface PublicOperations {
     authorization: PublicAuthorization,
     runId: string,
   ): Promise<StopRunResult | InfrastructureUnavailable>;
+  rerunRun?(
+    authorization: PublicAuthorization,
+    input: { id: string; idempotencyKey?: string | undefined },
+  ): Promise<RerunResult | InfrastructureUnavailable>;
   listTriggers(authorization: PublicAuthorization): Promise<ListTriggersResult>;
   validateTrigger(
     authorization: PublicAuthorization,
@@ -279,6 +284,7 @@ export interface PublicOperationRepository {
 export interface PublicOperationCapabilities {
   verifiedActorEmailRequired?: boolean;
   stopRun?: StopRun;
+  runReruns?: RunReruns;
   runReads?: RunReads;
   triggerForOrganization?(organizationId: string): {
     list(): Promise<readonly PublicTrigger[]>;
