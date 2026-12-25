@@ -35,7 +35,7 @@ import {
   withStepContinuation,
 } from "./compile-steps.js";
 import type { TriggerAgentRun, TriggerDocument, TriggerStep } from "./schema.js";
-import { normalizeSteps } from "./steps.js";
+import { normalizeSteps, targetDaemons } from "./steps.js";
 
 export type MigratedLegacyTrigger =
   | {
@@ -341,10 +341,12 @@ export function compileTriggerDocument(
   const normalized = normalizeSteps(authored);
   const { target, steps } = normalized;
   const namedAgents = sharedNamedAgents(steps);
+  const daemons = targetDaemons(target);
   const environment = {
     name: "target",
     kind: "daemon" as const,
     ...target,
+    daemon: daemons[0] ?? "",
   };
   let compiled: ReturnType<typeof compileHubConfig>;
   let triggers: AuthoredTrigger[];
@@ -369,7 +371,7 @@ export function compileTriggerDocument(
     ]);
   }
   const compiledEnvironment = compiled.environments[0];
-  if (compiledEnvironment === undefined) {
+  if (compiledEnvironment?.kind !== "daemon") {
     throw new Error("compiled trigger target is missing");
   }
   const events = compiled.triggers.map((trigger) =>
@@ -378,7 +380,13 @@ export function compileTriggerDocument(
   assertContinuations(events);
   return {
     authored,
-    environment: compiledEnvironment,
+    environment:
+      daemons.length === 1
+        ? compiledEnvironment
+        : {
+            ...compiledEnvironment,
+            daemons: daemons.map((name) => ({ name })),
+          },
     events,
     authoredHash: createHash("sha256").update(yaml).digest("hex"),
   };

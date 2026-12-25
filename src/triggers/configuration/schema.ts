@@ -116,9 +116,20 @@ export const TriggerAgentSelectionSchema = z.union(
   },
 );
 
+export const MAX_TARGET_DAEMONS = 5;
+
+/** One daemon, or several in order of preference: a step runs on the first that is available. */
+const TargetDaemonSchema = z
+  .union([z.string().min(1), z.array(z.string().min(1)).min(2).max(MAX_TARGET_DAEMONS)], {
+    error: `A daemon is a name, or a list of 2 to ${MAX_TARGET_DAEMONS} different names.`,
+  })
+  .refine((daemon) => typeof daemon === "string" || new Set(daemon).size === daemon.length, {
+    error: "A daemon can be listed only once.",
+  });
+
 export const TriggerTargetSchema = z
   .object({
-    daemon: z.string().min(1),
+    daemon: TargetDaemonSchema,
     cwd: z.string().min(1),
     worktree: WorktreeTargetSchema.optional(),
   })
@@ -163,7 +174,7 @@ export const DEFAULT_SCRIPT_MAX_RUNTIME = "10m";
 
 export const TriggerScriptRunSchema = z
   .object({
-    target: z.object({ daemon: z.string().min(1), cwd: z.string().min(1) }).strict(),
+    target: z.object({ daemon: TargetDaemonSchema, cwd: z.string().min(1) }).strict(),
     /** The script text `/bin/sh -c` runs. It is literal: event data arrives in HUB_EVENT_JSON. */
     script: z.string().refine((script) => script.trim().length > 0, "script must not be blank"),
     max_runtime: z.string().min(1).default(DEFAULT_SCRIPT_MAX_RUNTIME),
