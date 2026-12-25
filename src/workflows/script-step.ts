@@ -18,6 +18,7 @@ import {
   type ScriptStepRunner,
 } from "../daemons/terminals/script.js";
 import { asTriggerContextValue, type TriggerProvider } from "../triggers/index.js";
+import { SCRIPT_NO_TOKEN_PREFIX } from "./script-step-reasons.js";
 import {
   isScriptStepRun,
   readScriptStepHandle,
@@ -481,7 +482,7 @@ export class ScriptStepRuntime {
       if (token === false || signal.aborted) return;
       await this.runWatched(launch, { eventJson, timeoutMs, signal, token });
     } finally {
-      await this.revokeToken(stepRun.id);
+      if (launch.step.github !== undefined) await this.revokeToken(stepRun.id);
     }
   }
 
@@ -506,7 +507,7 @@ export class ScriptStepRuntime {
       await this.finish(
         stepRun.id,
         "failed",
-        `No GitHub token: ${error instanceof Error ? error.message : String(error)}`,
+        `${SCRIPT_NO_TOKEN_PREFIX}${error instanceof Error ? error.message : String(error)}`,
         EMPTY_RESULT,
       );
       return false;
