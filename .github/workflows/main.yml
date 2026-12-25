@@ -20,12 +20,21 @@ jobs:
   check:
     name: check
     if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    # Longer than the wait in checks.sh, so the script reports the timeout itself.
+    timeout-minutes: 45
     permissions:
       contents: read
-    uses: ./.github/workflows/ci.yml
-    with:
-      base: ${{ github.event.before }}
-      release-base: true
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # Main checks tests this commit outside the release lock. This job only reads its result.
+      - name: Wait for the required checks of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/cd/checks.sh await
 
   package:
     name: package

@@ -9,15 +9,10 @@ find_release_tag() {
 }
 
 confirm_ci() {
-  local runs jobs run
-  runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/main.yml/runs?head_sha=$DEPLOY_SHA&event=push&branch=main&per_page=100" \
-    --jq '.workflow_runs[] | .id')
-  while IFS= read -r run; do
-    [[ -n "$run" ]] || continue
-    jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" |
-      jq -r '.jobs[] | select(.name == "check / required" and .conclusion == "success") | .id')
-    if [[ -n "$jobs" ]]; then return 0; fi
-  done <<< "$runs"
+  # Releases published before checks moved to main-check.yml have their check in main.yml.
+  if [[ "$(bash scripts/cd/checks.sh state "$DEPLOY_SHA" main main-check.yml main.yml)" == success ]]; then
+    return 0
+  fi
   echo "::error::No successful CI check found for the requested commit"
   return 1
 }

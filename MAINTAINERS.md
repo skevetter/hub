@@ -50,8 +50,11 @@ the TypeScript 6 JavaScript API.
 
 ## Publish a release
 
-[Main](.github/workflows/main.yml) checks the pushed commit and packs that exact commit in a
-scratch checkout. The version comes from Conventional Commits. The checkout's version stays
+[Main checks](.github/workflows/main-check.yml) runs CI on every pushed commit, outside the
+release lock, so the checks of one merge run while the previous release packs and deploys.
+[Main](.github/workflows/main.yml) waits for that run's required check, then packs that exact
+commit in a scratch checkout. If the check failed on a flake, re-run the failed jobs of the Main
+checks run first, then the failed job of the Main run. The version comes from Conventional Commits. The checkout's version stays
 unchanged. The package job extracts the tarball, runs `npm ci --omit=dev --legacy-peer-deps`,
 and checks the production tree against the bundled shrinkwrap before
 it can be published. The build branch produces a workflow artifact. Only `main` creates a tag and
