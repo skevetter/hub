@@ -7,7 +7,7 @@ def version: filtered(semver_pattern + "|0\\.11\\.0-notifications\\." + version_
 def number: if type == "number" then . else null end;
 def boolean: if type == "boolean" then . else null end;
 def reason: filtered("refused|paused|not-newer|no-space|install-running|no-previous|no-tarball");
-def failure_code: filtered("size|download|checksum|npm|restart|interrupted");
+def failure_code: filtered("size|download|metadata|checksum|npm|restart|interrupted");
 def valid:
   if $exit == 2 then .ok == false and (.reason|reason) != null
   elif $verb == "wait" then
@@ -55,6 +55,8 @@ select(valid) | {ok} + (
   elif $verb == "install" then {started: (.started|boolean)}
   elif $verb == "wait" then {state: (.state|filtered("^(running|done|failed)$")),
     code: (.code|failure_code)}
+    # What a failed download saw: the curl exit status and the HTTP status.
+    + ({curl, http} | with_entries(select(.value | type == "number")))
   elif $verb == "smoke" then {checks: ((.checks // {})|checks), counts: ((.counts // {})|counts)}
   elif $verb == "tunnel-up" or $verb == "tunnel-status" then {
     state: (.state|filtered("^(running|restarting|exited|absent)$")),

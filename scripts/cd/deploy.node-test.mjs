@@ -63,6 +63,10 @@ case "$command" in
         failed) echo cd-failed > "$RUNNER_TEMP/paused"
           echo '{"ok":false,"state":"failed","code":"interrupted"}'; exit 3 ;;
         pre-swap) echo '{"ok":false,"state":"failed","code":"download"}'; exit 3 ;;
+        flaky-download)
+          if (( $(grep -cx install "$RUNNER_TEMP/calls") < 3 )); then
+            echo "{\\"ok\\":false,\\"state\\":\\"failed\\",$FAILURE}"; exit 3
+          fi ;;
         invalid) echo '{"ok":false,"state":"failed","code":"ok"}'; exit 3 ;;
       esac
     fi
@@ -159,6 +163,8 @@ function execute(action, options = {}) {
         DEPLOY_CHECKSUM: "b".repeat(64),
         HUB_PUBLIC_URL: "https://public.example.test",
         MANUAL_DEPLOY: "false",
+        DOWNLOAD_RETRY_SECONDS: "0",
+        FAILURE: '"code":"download"',
         ...options,
       },
     });
@@ -325,6 +331,41 @@ test("smokes the bootstrap after a rollback and repeats the host pause safely", 
   assert.equal(result.status, 1);
   assert.deepEqual(result.calls.slice(-4), ["rollback", "wait", "smoke", "pause"]);
   assert.match(result.output, /outcome=rolled-back\n/u);
+  assert.equal(result.pauseReason, "cd-failed");
+});
+
+test("sends the install again when the host could not download the release", () => {
+  const result = execute("deploy", { WAIT: "flaky-download" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.calls, [
+    ...deployCalls.slice(0, 4),
+    "install",
+    "wait",
+    "install",
+    "wait",
+    "install",
+    "wait",
+    "smoke",
+    "record",
+  ]);
+  assert.equal(result.pauseReason, null);
+});
+
+test("retries a failed release lookup and logs the statuses the host reports", () => {
+  const result = execute("deploy", {
+    WAIT: "flaky-download",
+    FAILURE: '"code":"metadata","curl":22,"http":403,"detail":"private"',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /^wait \{[^\n]*"code":"metadata","curl":22,"http":403\}$/mu);
+  assert.doesNotMatch(result.stderr, /private/u);
+});
+
+test("rolls back and pauses after the third failed download", () => {
+  const result = execute("deploy", { WAIT: "pre-swap", ROLLBACK_STARTED: "false" });
+  assert.equal(result.status, 1);
+  assert.equal(result.calls.filter((verb) => verb === "install").length, 3);
+  assert.deepEqual(result.calls.slice(-4), ["rollback", "wait", "smoke", "pause"]);
   assert.equal(result.pauseReason, "cd-failed");
 });
 
