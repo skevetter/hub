@@ -8,7 +8,7 @@ import { z } from "zod";
 import { ReceiptRetention } from "../receipt-retention/index.js";
 import { logger } from "../logger.js";
 import { beginHttpShutdown, createFetchServer } from "../http/node-server.js";
-import { githubSignerUrl } from "../webhooks/contract.js";
+import { signerUrl } from "../webhooks/contract.js";
 import { ProblemSchema, ReceivedWebhookSchema } from "./contracts.js";
 import { publicOpenApiDocument } from "./openapi.js";
 import { testSigningSettings, webhookFixture } from "./test-utils/webhook-fixture.js";
@@ -57,7 +57,7 @@ async function signed(
   }
   return hub.application.publicApi.handle(
     new Request(
-      githubSignerUrl(
+      signerUrl(
         "http://hub.test",
         options.trigger ?? "build-finished",
         options.keyId ?? signer.summary.id,
@@ -347,7 +347,7 @@ describe("GitHub signer webhook intake", () => {
     const off = await webhookFixture();
     try {
       const response = await off.application.publicApi.handle(
-        new Request(githubSignerUrl("http://hub.test", "build-finished", hub.key.summary.id), {
+        new Request(signerUrl("http://hub.test", "build-finished", hub.key.summary.id), {
           method: "POST",
           headers: {
             "x-hub-signature-256": sign("fake", body),
@@ -496,7 +496,7 @@ describe("GitHub signer webhook intake", () => {
     await once(server, "listening");
     const address = server.address();
     assert.ok(address !== null && typeof address !== "string");
-    const path = new URL(githubSignerUrl("http://hub.test", "build-finished", signer.summary.id))
+    const path = new URL(signerUrl("http://hub.test", "build-finished", signer.summary.id))
       .pathname;
     const header = `POST ${path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\n`;
     const mac = "X-Hub-Signature-256: " + sign(signer.signingSecret, body) + "\r\n";

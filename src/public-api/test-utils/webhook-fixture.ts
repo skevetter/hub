@@ -1,3 +1,4 @@
+import type { KeyCipher } from "../../stored-keys/cipher.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -43,6 +44,7 @@ export function testSigningSettings(overrides: Partial<WebhookSigningSettings> =
 
 interface FixtureOptions {
   signing?: WebhookSigningSettings;
+  cipher?: KeyCipher;
   memory?: boolean;
   bundle?: DatabaseRuntimeBundle;
 }
@@ -162,9 +164,12 @@ function createSignerWith(context: {
           "update organization_api_keys set webhook_target_trigger_id = $1 where id = $2",
           [targetTriggerId, issued.summary.id],
         );
-        issued.summary.authentication.targetTriggerId = targetTriggerId;
+        if (issued.summary.authentication !== undefined)
+          issued.summary.authentication.targetTriggerId = targetTriggerId;
       }
-      return issued;
+      const { signingSecret } = issued;
+      if (signingSecret === undefined) throw new Error("expected a generated secret");
+      return { ...issued, signingSecret };
     });
   };
 }
@@ -244,7 +249,12 @@ export async function webhookFixture(
   const database = memory ? createMemoryDatabase() : postgres;
   await enrollTestDaemon(database, "webhook-a");
   if (memory) await enrollTestDaemon(postgres, "webhook-a");
-  const keys = new OrganizationApiKeys(runtime, locks, fixtureOptions.signing);
+  const keys = new OrganizationApiKeys(
+    runtime,
+    locks,
+    fixtureOptions.signing,
+    fixtureOptions.cipher,
+  );
   const authenticator = new PublicCredentialAuthenticator(
     keys,
     new OrganizationCliCredentials(runtime),

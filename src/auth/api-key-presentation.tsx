@@ -25,14 +25,16 @@ import { useWebhookKeyStatus } from "../triggers/use-webhook-key-status.js";
 import { webhookKeyState } from "../triggers/webhook-keys-model.js";
 import { FieldDescription, FieldError } from "../components/ui/field.js";
 import type { Snapshot } from "../queries/index.js";
-import { githubSignerUrl, webhookCurl } from "../webhooks/contract.js";
+import { signerUrl, webhookCurl } from "../webhooks/contract.js";
 import {
   apiKeyCreateSchema,
   defaultApiKeyActor,
   type ApiKeyRevokedReason,
   type ApiKeyScope,
+  type SignatureProfile,
   type WebhookSigningSummary,
 } from "./api-key-contract.js";
+import { SIGNATURE_PROFILE_LABELS } from "../webhooks/signer-presets.js";
 
 export interface ApiKeyRecord {
   id: string;
@@ -55,7 +57,9 @@ const REVOKED_REASON_LABELS: Record<ApiKeyRevokedReason, string> = {
 
 function keySecondaryLine(record: ApiKeyRecord): string {
   if (record.revokedReason !== null) return REVOKED_REASON_LABELS[record.revokedReason];
-  return record.authentication === undefined ? record.prefix : "GitHub SHA-256";
+  return record.authentication === undefined
+    ? record.prefix
+    : SIGNATURE_PROFILE_LABELS[record.authentication.profile];
 }
 
 export const SCOPE_OPTIONS = [
@@ -116,19 +120,26 @@ export type ApiKeyTriggerChoices = Snapshot<{ names: string[] }>;
 export type ApiKeySigningAvailability = "enabled" | "disabled" | "unavailable";
 export type ApiKeyReveal =
   | { secret: string }
-  | { signingSecret: string; keyId: string; trigger: string };
+  /** A signed webhook key. No secret is shown when the sender provided it. */
+  | { signingSecret?: string; keyId: string; trigger: string; profile: SignatureProfile };
 export type ApiKeyWebhookSettings = Snapshot<{ baseUrl: string }>;
 
 export function apiKeyFormPayload(form: FormData, signing = false) {
   if (signing) {
+    const filled = ["header", "prefix", "secret"].flatMap((field) => {
+      const value = form.get(field);
+      return typeof value === "string" && value !== "" ? [[field, value] as const] : [];
+    });
     return apiKeyCreateSchema.safeParse({
       name: form.get("name"),
       actor: form.get("actor"),
       scopes: ["events:send"],
       authentication: {
         mode: "hmac",
-        profile: "github_sha256",
+        profile: form.get("profile"),
         targetTriggerId: form.get("targetTriggerId"),
+        secretSource: form.get("secretSource"),
+        ...Object.fromEntries(filled),
       },
     });
   }
@@ -320,6 +331,7 @@ export function ApiKeyTable({
   signingAvailability = "disabled",
   onRotate,
   onRetire,
+  onReplaceSecret,
   now,
 }: {
   records: ApiKeyRecord[];
@@ -327,6 +339,7 @@ export function ApiKeyTable({
   signingAvailability?: ApiKeySigningAvailability;
   onRotate?: (record: ApiKeyRecord) => void;
   onRetire?: (id: string, versionId: string) => void;
+  onReplaceSecret?: (record: ApiKeyRecord) => void;
   canManage: boolean;
   busy: boolean;
   onRevoke: (input: { data: { id: string } }) => void;
@@ -349,6 +362,7 @@ export function ApiKeyTable({
           signingAvailability={signingAvailability}
           onRotate={onRotate}
           onRetire={onRetire}
+          onReplaceSecret={onReplaceSecret}
         />
       ))}
     </DataTable>
@@ -361,6 +375,7 @@ interface ApiKeyRowProps {
   signingAvailability: ApiKeySigningAvailability;
   onRotate: ((record: ApiKeyRecord) => void) | undefined;
   onRetire: ((id: string, versionId: string) => void) | undefined;
+  onReplaceSecret: ((record: ApiKeyRecord) => void) | undefined;
   canManage: boolean;
   busy: boolean;
   onRevoke: (input: { data: { id: string } }) => void;
@@ -368,12 +383,14 @@ interface ApiKeyRowProps {
 
 function ApiKeyRow(props: ApiKeyRowProps) {
   const { record, now, canManage, busy, onRevoke, signingAvailability, onRotate, onRetire } = props;
+  const { onReplaceSecret } = props;
   const revoke = useCallback(() => onRevoke({ data: { id: record.id } }), [onRevoke, record.id]);
   const auth = record.authentication;
   const previousDeadline = auth?.previousAcceptUntil;
   const overlapActive = useActiveOverlap(previousDeadline);
   const status = useWebhookKeyStatus(record, now);
   const rotate = useCallback(() => onRotate?.(record), [onRotate, record]);
+  const replaceSecret = useCallback(() => onReplaceSecret?.(record), [onReplaceSecret, record]);
   const retire = useCallback(() => {
     const id = auth?.previousVersionId;
     if (id != null) onRetire?.(record.id, id);
@@ -404,7 +421,7 @@ function ApiKeyRow(props: ApiKeyRowProps) {
           record,
           manage: record.revokedAt === null && canManage,
           signing: { auth, availability: signingAvailability, overlapActive, busy },
-          handlers: { openDetails, rotate, retire, revoke },
+          handlers: { openDetails, rotate, retire, revoke, replaceSecret },
         })}
         <ApiKeyDetails
           record={record}
@@ -479,13 +496,12 @@ function renderApiKeyAuthentication(
     <TwoLine primary="Bearer token" secondary={record.prefix} mono />
   ) : (
     <TwoLine
-      primary="GitHub SHA-256"
-      secondary={signingStatus(
-        record.revokedAt,
+      primary={SIGNATURE_PROFILE_LABELS[auth.profile]}
+      secondary={signingStatus(auth, record.revokedAt, {
         signingAvailability,
         previousDeadline,
         overlapActive,
-      )}
+      })}
     />
   );
 }
@@ -499,13 +515,13 @@ function renderApiKeyActions({
   record: ApiKeyRecord;
   manage: boolean;
   signing: SigningActions;
-  handlers: { openDetails: () => void; rotate: () => void; retire: () => void; revoke: () => void };
+  handlers: Record<"openDetails" | "rotate" | "retire" | "revoke" | "replaceSecret", () => void>;
 }) {
-  const { openDetails, rotate, retire, revoke } = handlers;
+  const { openDetails, rotate, retire, revoke, replaceSecret } = handlers;
   return (
     <RowActions label={`Actions for ${record.name}`}>
       <DropdownMenuItem onSelect={openDetails}>View details</DropdownMenuItem>
-      {manage ? renderSigningActions(signing, { rotate, retire }) : null}
+      {manage ? renderSigningActions(signing, { rotate, retire, replaceSecret }) : null}
       {manage ? (
         <ConfirmMenuItem
           label="Revoke"
@@ -531,11 +547,20 @@ interface SigningActions {
 
 function renderSigningActions(
   { auth, availability, overlapActive, busy }: SigningActions,
-  { rotate, retire }: { rotate: () => void; retire: () => void },
+  {
+    rotate,
+    retire,
+    replaceSecret,
+  }: { rotate: () => void; retire: () => void; replaceSecret: () => void },
 ) {
   if (availability !== "enabled") return null;
   return (
     <>
+      {auth?.secretSource === "provided" ? (
+        <DropdownMenuItem disabled={busy} onSelect={replaceSecret}>
+          Replace secret
+        </DropdownMenuItem>
+      ) : null}
       {auth?.currentVersionId != null && !overlapActive ? (
         <DropdownMenuItem disabled={busy} onSelect={rotate}>
           Rotate signing secret
@@ -558,15 +583,19 @@ function renderSigningActions(
 }
 
 function signingStatus(
+  auth: WebhookSigningSummary,
   revokedAt: string | null,
-  availability: ApiKeySigningAvailability,
-  deadline: string | null | undefined,
-  active: boolean,
+  {
+    signingAvailability: availability,
+    previousDeadline: deadline,
+    overlapActive: active,
+  }: Omit<ApiKeyAuthentication, "auth">,
 ): React.ReactNode {
-  if (revokedAt !== null) return "HMAC signature";
+  const resting = auth.header === null ? "Signed webhook" : auth.header;
+  if (revokedAt !== null) return resting;
   if (availability === "disabled") return "Signature authentication disabled";
   if (availability === "unavailable") return "Signature authentication unavailable";
-  if (deadline == null) return "HMAC signature";
+  if (deadline == null) return resting;
   if (!active) return "Previous version expired";
   return (
     <>
@@ -583,31 +612,35 @@ export function signingOverlapDeadline(value: string): string {
   return `${formatAbsolute(value)} local time (${value} UTC)`;
 }
 
-export function GitHubSecretContent({
+export function SignerRevealContent({
   reveal,
   settings,
 }: {
-  reveal: Extract<ApiKeyReveal, { signingSecret: string }>;
+  reveal: Extract<ApiKeyReveal, { keyId: string }>;
   settings: ApiKeyWebhookSettings;
 }) {
   return (
     <>
-      <WarningAlert title="Save this signing secret now">
-        This secret cannot be recovered after you close this dialog.
-      </WarningAlert>
-      <CopyField
-        label="Signing secret"
-        value={reveal.signingSecret}
-        copyLabel="Copy signing secret"
-        focusOnMount
-      />
+      {reveal.signingSecret === undefined ? null : (
+        <>
+          <WarningAlert title="Save this signing secret now">
+            This secret cannot be recovered after you close this dialog.
+          </WarningAlert>
+          <CopyField
+            label="Signing secret"
+            value={reveal.signingSecret}
+            copyLabel="Copy signing secret"
+            focusOnMount
+          />
+        </>
+      )}
       <CopyField label="Public signer id" value={reveal.keyId} copyLabel="Copy signer id" />
-      <GitHubSignerAddress settings={settings} trigger={reveal.trigger} keyId={reveal.keyId} />
+      <SignerAddress settings={settings} trigger={reveal.trigger} keyId={reveal.keyId} />
     </>
   );
 }
 
-function GitHubSignerAddress({
+function SignerAddress({
   settings,
   trigger,
   keyId,
@@ -622,14 +655,14 @@ function GitHubSignerAddress({
       <FailureAlert
         title="Webhook address unavailable"
         error={settings.error}
-        fallback="Find the webhook address in the GitHub SHA-256 setup guide."
+        fallback="Find the webhook address in the signed webhook guide."
       />
     );
   }
   return (
     <CopyField
-      label="GitHub webhook URL"
-      value={githubSignerUrl(settings.data.baseUrl, trigger, keyId)}
+      label="Webhook URL"
+      value={signerUrl(settings.data.baseUrl, trigger, keyId)}
       copyLabel="Copy webhook URL"
     />
   );

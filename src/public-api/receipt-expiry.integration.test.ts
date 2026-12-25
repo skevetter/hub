@@ -11,7 +11,7 @@ import {
   waitForReceiptLock,
 } from "../db/test-utils/receipt-expiry.js";
 import type { ManualReceiptReplayBinding } from "../db/types.js";
-import { githubSignerUrl } from "../webhooks/contract.js";
+import { signerUrl } from "../webhooks/contract.js";
 import { DispatchedManualRunSchema, ProblemSchema, ReceivedWebhookSchema } from "./contracts.js";
 import { testSigningSettings, webhookFixture } from "./test-utils/webhook-fixture.js";
 
@@ -35,7 +35,7 @@ async function bindingFor(hub: Hub, target: Target, triggerId: string | null = n
 function signedRequest(hub: Hub, target: Target, signer: Signer, delivery: string) {
   const signature = createHmac("sha256", signer.signingSecret).update(signedBody).digest("hex");
   return hub.application.publicApi.handle(
-    new Request(githubSignerUrl("http://hub.test", target.name, signer.summary.id), {
+    new Request(signerUrl("http://hub.test", target.name, signer.summary.id), {
       method: "POST",
       body: signedBody,
       headers: {

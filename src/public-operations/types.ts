@@ -127,7 +127,8 @@ export type DispatchManualRunResult =
 export interface ReceiveWebhookInput {
   trigger: string;
   deliveryKey: string;
-  githubSignature?: { targetTriggerId: string; bodyDigest: string };
+  /** Set by the signer route. `digest` identifies the delivery: its body or its signed id. */
+  signature?: { targetTriggerId: string; digest: string };
   input: string;
   data?: Readonly<Record<string, unknown>>;
 }
