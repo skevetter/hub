@@ -177,6 +177,7 @@ test("a checkbox row is 44 px taller-hit on a phone and a tap at its edge toggle
     thinking: "low",
     prompt: "Review the request.",
   });
+  await page.getByRole("button", { name: "When the agent finishes" }).click();
   const rows = page.locator("label").filter({ has: page.getByRole("checkbox") });
   expect(await rows.count()).toBeGreaterThanOrEqual(2);
   await page.setViewportSize({ width: 1280, height: 900 });
