@@ -423,6 +423,7 @@ describe("generated public OpenAPI", () => {
       "/api/v1/runs/{runId}/steps/{stepId}/decision",
       "/api/v1/setup-resources",
       "/api/v1/triggers",
+      "/api/v1/triggers/bulk",
       "/api/v1/triggers/install",
       "/api/v1/triggers/validate",
       "/api/v1/triggers/{name}/resume",
@@ -442,6 +443,10 @@ describe("generated public OpenAPI", () => {
       ],
       "/api/v1/setup-resources": ["configuration:validate", ["200", "401", "403", "500", "503"]],
       "/api/v1/triggers": ["configuration:validate", ["200", "401", "403", "500", "503"]],
+      "/api/v1/triggers/bulk": [
+        "configuration:install",
+        ["200", "400", "401", "403", "500", "503"],
+      ],
       "/api/v1/projects": ["projects:read", ["200", "401", "403", "500", "503"]],
       "/api/v1/triggers/{name}/resume": [
         "configuration:install",

@@ -29,6 +29,8 @@ import {
 import { describeTriggerYaml, literalPathReader } from "./configuration/describe.js";
 import { readTriggerLimits, resumeTrigger } from "../limits/status.js";
 import { CONFIGURED_EVENT, declaredTriggerEvent, declaresReusedEvent } from "./event-key.js";
+import { runTriggerBulkAction } from "./bulk.js";
+import type { TriggerBulkAction } from "./bulk-contract.js";
 import { OrganizationTriggerStore } from "./store.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import { triggerRunFacts } from "./run-facts.js";
@@ -797,14 +799,22 @@ export class TriggerDashboard {
     return this.slackPicker.choices(connection);
   }
 
-  async unstartedRunCount(request: Request, organizationSlug: string, triggerId: string) {
+  /** Across all the triggers given, so one confirmation can name one total. */
+  async unstartedRunCount(
+    request: Request,
+    organizationSlug: string,
+    triggerIds: readonly string[],
+  ) {
     const { tenant } = await resolveRouteTenant(this.auth, this.database, request, {
       organizationSlug,
     });
     if (!capabilitiesFor(tenant.membership.role).manageResources) {
       throw new ProjectCommandError("forbidden");
     }
-    return this.database.concurrency.countUnstarted(tenant.organization.id, triggerId);
+    const counts = await Promise.all(
+      triggerIds.map((id) => this.database.concurrency.countUnstarted(tenant.organization.id, id)),
+    );
+    return counts.reduce((total, count) => total + count, 0);
   }
 
   /** Any member may read what a trigger has used of its limits. */
@@ -841,6 +851,26 @@ export class TriggerDashboard {
       tenant.organization.id,
       this.agentValidator,
     ).delete(triggerId);
+  }
+
+  /** Turns on, turns off or deletes several triggers, answering for each. */
+  async bulk(
+    request: Request,
+    organizationSlug: string,
+    { action, ids }: { action: TriggerBulkAction; ids: readonly string[] },
+  ) {
+    const { account, tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+      organizationSlug,
+    });
+    if (!capabilitiesFor(tenant.membership.role).manageResources) {
+      throw new ProjectCommandError("forbidden");
+    }
+    const store = new OrganizationTriggerStore(
+      this.database,
+      tenant.organization.id,
+      this.agentValidator,
+    );
+    return runTriggerBulkAction(store, { action, targets: { ids }, userId: account.account.id });
   }
 
   async save(

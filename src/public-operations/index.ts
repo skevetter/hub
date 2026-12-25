@@ -51,6 +51,7 @@ export function createPublicOperations(
     listSetupResources: listSetupResources.bind(undefined, context),
     validateConfiguration: validateConfiguration.bind(undefined, context),
     installConfiguration: installConfiguration.bind(undefined, context),
+    bulkTriggers: bulkTriggers.bind(undefined, context),
     stopRun: stopRun.bind(undefined, context),
     decideStep: decideStep.bind(undefined, context),
     rerunRun: rerunRun.bind(undefined, context),
@@ -120,6 +121,32 @@ async function installTrigger(
     if (error instanceof TriggerDocumentError) {
       return { status: "invalid_trigger", issues: error.issues };
     }
+    return storageUnavailableOrThrow(error);
+  }
+}
+
+/**
+ * Turning triggers on and off needs no more than replacing them does. Deleting cannot be undone,
+ * so like stopping a run it needs a CLI login, which a person approved, and no API key can do it.
+ */
+async function bulkTriggers(
+  { capabilities }: OperationContext,
+  authorization: PublicAuthorization,
+  { action, names }: Parameters<Operation<"bulkTriggers">>[1],
+): ReturnType<Operation<"bulkTriggers">> {
+  if (action === "delete" && authorization.kind !== "cliCredential") {
+    return { status: "forbidden" };
+  }
+  try {
+    const results = await triggerCapability(capabilities, authorization.organizationId).bulk({
+      action,
+      names,
+      userId: authorization.kind === "cliCredential" ? (authorization.user?.id ?? null) : null,
+      credentialId: authorization.credentialId,
+      credentialKind: authorization.kind,
+    });
+    return { status: "applied", action, results };
+  } catch (error) {
     return storageUnavailableOrThrow(error);
   }
 }

@@ -126,7 +126,10 @@ async function expectLeadingBlock(page: Page, table: Locator, width: number): Pr
   const block = row.locator('[data-slot="state-block"]');
   await expect(block).toBeVisible();
   const box = await block.boundingBox();
-  const record = await row.getByRole("cell").nth(1).boundingBox();
+  // The record follows the block, whether or not a selection box leads the row.
+  const record = await row
+    .locator('[role="cell"]:has([data-slot="state-block"]) + [role="cell"]')
+    .boundingBox();
   if (box === null || record === null) throw new Error("row not measurable");
   expect(box.height).toBe(28);
   expect(box.width).toBeGreaterThanOrEqual(96);

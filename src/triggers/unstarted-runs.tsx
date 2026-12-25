@@ -5,7 +5,6 @@ import { parseDocument } from "yaml";
 
 import { ConfirmDialog } from "../components/app/confirm-action.js";
 import { unstartedRunCount } from "./functions.js";
-import type { TriggerReadScope } from "./read-runs.js";
 
 /** What turning a trigger off or deleting it does to its waiting runs. Null: not known. */
 export function canceledRunsSentence(count: number | null): string {
@@ -16,18 +15,23 @@ export function canceledRunsSentence(count: number | null): string {
     : `${String(count)} runs which haven't started will be canceled.`;
 }
 
-function useCountQuery({ organizationSlug, triggerId }: TriggerReadScope) {
+function useCountQuery(organizationSlug: string, triggerIds: readonly string[]) {
   const load = useServerFn(unstartedRunCount);
-  const queryFn = useCallback(async () => {
-    const result = await load({ data: { organizationSlug, triggerId } });
+  const queryFn = async () => {
+    const result = await load({ data: { organizationSlug, triggerIds: [...triggerIds] } });
     return result.status === "ok" ? result.data.count : null;
-  }, [load, organizationSlug, triggerId]);
-  return { queryKey: ["unstarted-runs", organizationSlug, triggerId], queryFn, staleTime: 0 };
+  };
+  return { queryKey: ["unstarted-runs", organizationSlug, ...triggerIds], queryFn, staleTime: 0 };
 }
 
 /** The count for a confirmation, read each time it opens. Undefined while it is being read. */
-export function useUnstartedRunCount(scope: TriggerReadScope, open: boolean) {
-  const { data, isFetching, isError } = useQuery({ ...useCountQuery(scope), enabled: open });
+export function useUnstartedRunCount(
+  organizationSlug: string,
+  triggerIds: readonly string[],
+  open: boolean,
+) {
+  const query = useCountQuery(organizationSlug, triggerIds);
+  const { data, isFetching, isError } = useQuery({ ...query, enabled: open });
   if (isError) return null;
   return isFetching ? undefined : data;
 }
@@ -39,7 +43,7 @@ export function useTurnOffConfirmation(
   onSave: (yaml: string) => void,
 ) {
   const queryClient = useQueryClient();
-  const query = useCountQuery({ organizationSlug, triggerId: trigger?.id ?? "" });
+  const query = useCountQuery(organizationSlug, trigger === null ? [] : [trigger.id]);
   const [pending, setPending] = useState<{ count: number | null; yaml: string }>();
   const dismiss = useCallback((open: boolean) => {
     if (!open) setPending(undefined);

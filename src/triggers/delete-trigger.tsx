@@ -43,7 +43,7 @@ export function DeleteTriggerButton({
   const { mutate } = deletion;
   const confirm = useCallback(() => mutate(), [mutate]);
   const [open, setOpen] = useState(false);
-  const count = useUnstartedRunCount(scope, open);
+  const count = useUnstartedRunCount(scope.organizationSlug, [scope.triggerId], open);
   const canceled = count === undefined ? "" : canceledRunsSentence(count);
   return (
     <ConfirmAction

@@ -5,6 +5,7 @@ import type {
   ReceiveWebhookResult,
   InstallConfigurationResult,
   InstallTriggerResult,
+  BulkTriggersResult,
   IssueEnrollmentTokenResult,
   ListConfigurationResourcesResult,
   ListSetupResourcesResult,
@@ -28,6 +29,8 @@ import {
   InstalledTriggerSchema,
   ProjectListSchema,
   TriggerListSchema,
+  BulkTriggersRequestSchema,
+  BulkTriggersResultSchema,
   ConfigurationResourcesSchema,
   SetupResourcesSchema,
   ValidatedConfigurationSchema,
@@ -53,6 +56,7 @@ export type PublicOperationId =
   | "listTriggers"
   | "validateTrigger"
   | "installTrigger"
+  | "bulkTriggers"
   | "resumeTrigger"
   | "listProjects"
   | "listConfigurationResources"
@@ -80,9 +84,11 @@ export interface PublicOperationDefinition {
     | typeof InstallConfigurationRequestSchema
     | typeof DispatchManualRunRequestSchema
     | typeof TriggerYamlRequestSchema
-    | typeof DecideStepRequestSchema;
+    | typeof DecideStepRequestSchema
+    | typeof BulkTriggersRequestSchema;
   successSchema:
     | typeof DecidedStepSchema
+    | typeof BulkTriggersResultSchema
     | typeof InstalledTriggerSchema
     | typeof ValidatedTriggerSchema
     | typeof InstalledConfigurationSchema
@@ -104,6 +110,7 @@ export interface PublicOperationDefinition {
   resultMapping:
     | "trigger-validation"
     | "triggers"
+    | "trigger-bulk"
     | "trigger-installation"
     | "projects"
     | "configuration-resources"
@@ -130,6 +137,7 @@ export interface PublicOperationDefinition {
   ): Promise<
     | ListProjectsResult
     | ListTriggersResult
+    | BulkTriggersResult
     | ValidateTriggerResult
     | InstallTriggerResult
     | ListConfigurationResourcesResult
@@ -215,6 +223,31 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
     },
     invoke: (operations, authorization, input) =>
       operations.installTrigger(authorization, TriggerYamlRequestSchema.parse(input)),
+  },
+  {
+    id: "bulkTriggers",
+    method: "post",
+    path: "/api/v1/triggers/bulk",
+    scope: "configuration:install",
+    requestSchema: BulkTriggersRequestSchema,
+    successSchema: BulkTriggersResultSchema,
+    successStatus: 200,
+    resultMapping: "trigger-bulk",
+    summary: "Turn on, turn off or delete triggers",
+    description:
+      "Acts on up to 100 triggers by name and reports each one, so a trigger that cannot change does not stop the rest. Turning on or off saves a new revision with only `enabled` changed. Deleting cannot be undone, keeps past runs, and requires a CLI login; an API key gets 403.",
+    tag: "Triggers",
+    responses: {
+      200: "One result per name: done, unchanged, not_found or failed.",
+      400: "The JSON request is malformed.",
+      401: "The bearer credential is missing, malformed, or revoked.",
+      403: "The credential lacks configuration:install, or an API key asked to delete.",
+      500: "The operation failed unexpectedly.",
+      503: "Hub authentication or storage is unavailable.",
+    },
+    invoke: (operations, authorization, input) =>
+      operations.bulkTriggers?.(authorization, BulkTriggersRequestSchema.parse(input)) ??
+      Promise.resolve({ status: "infrastructure_unavailable" }),
   },
   {
     id: "resumeTrigger",
