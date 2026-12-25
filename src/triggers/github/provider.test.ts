@@ -860,6 +860,7 @@ describe("GitHub workflow run triggers", () => {
       url: "https://github.com/boudra/faro/actions/runs/10",
       consecutive_failures: 1,
       failed_jobs: [job],
+      fork: false,
     });
   });
 

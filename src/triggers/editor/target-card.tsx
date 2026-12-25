@@ -4,6 +4,7 @@ import { Combobox, type ComboboxOption } from "../../components/app/combobox.js"
 import { FormField } from "../../components/app/form-field.js";
 import { Button } from "../../components/ui/button.js";
 import { sharedYamlField, type TriggerFormValue } from "../configuration/editor.js";
+import { MAX_TARGET_DAEMONS } from "../configuration/schema.js";
 import { RunLimitField } from "../steps-section.js";
 import { StepLimitFields } from "../step-fields.js";
 import { fieldError, type TriggerFieldProps } from "../step-form-model.js";
@@ -68,6 +69,14 @@ export function TriggerTargetCard({
             daemonOptions={daemonOptions}
           />
           {selected ? (
+            <FallbackDaemonFields
+              form={form}
+              errors={errors}
+              onChange={onChange}
+              daemonOptions={daemonOptions}
+            />
+          ) : null}
+          {selected ? (
             <TargetRuntimeFields form={form} errors={errors} onChange={onChange} listed={listed} />
           ) : null}
           {selected ? <RunLimitField form={form} errors={errors} onChange={onChange} /> : null}
@@ -101,7 +110,10 @@ function TargetDaemonField({
           empty="No daemons found."
           onChange={(option) =>
             onChange({
-              ...form,
+              ...withFallbacks(
+                form,
+                (form.fallbackDaemons ?? []).filter((name) => name !== option.value),
+              ),
               daemon: option.value,
               steps: form.steps.map((step) => ({
                 ...step,
@@ -115,6 +127,110 @@ function TargetDaemonField({
         />
       )}
     </FormField>
+  );
+}
+
+/** The form with these fallbacks; none leaves the key out, as for a single daemon. */
+function withFallbacks(form: TriggerFormValue, fallbackDaemons: string[]): TriggerFormValue {
+  const { fallbackDaemons: _previous, ...rest } = form;
+  return fallbackDaemons.length === 0 ? rest : { ...rest, fallbackDaemons };
+}
+
+/** The daemons tried, in order, when the ones above cannot take work. */
+function FallbackDaemonFields({
+  form,
+  errors,
+  onChange,
+  daemonOptions,
+}: TriggerFieldProps & { daemonOptions: ComboboxOption[] }) {
+  const fallbacks = form.fallbackDaemons ?? [];
+  const chosen = [form.daemon, ...fallbacks];
+  const shared = sharedYamlField(form, "daemon");
+  const canAdd =
+    shared.disabled !== true &&
+    chosen.length < MAX_TARGET_DAEMONS &&
+    !fallbacks.includes("") &&
+    daemonOptions.some(({ value }) => !chosen.includes(value));
+  const set = (next: string[]) => onChange(withFallbacks(form, next));
+  // A row is its place in the order, so it keeps its identity when its daemon changes.
+  const rows = fallbacks.map((fallback, place) => ({ fallback, position: place + 1 }));
+  return (
+    <>
+      {rows.map(({ fallback, position }) => (
+        <FallbackDaemonRow
+          key={position}
+          position={position}
+          value={fallback}
+          options={daemonOptions.filter(
+            ({ value }) => value === fallback || !chosen.includes(value),
+          )}
+          shared={shared}
+          error={position === rows.length ? fieldError(errors, "fallbackDaemons") : {}}
+          onSelect={(name) =>
+            set(fallbacks.map((current, place) => (place + 1 === position ? name : current)))
+          }
+          onRemove={() => set(fallbacks.filter((_, place) => place + 1 !== position))}
+        />
+      ))}
+      {canAdd ? (
+        <div>
+          <Button type="button" variant="outline" size="sm" onClick={() => set([...fallbacks, ""])}>
+            Add a fallback daemon
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function FallbackDaemonRow({
+  position,
+  value,
+  options,
+  shared,
+  error,
+  onSelect,
+  onRemove,
+}: {
+  position: number;
+  value: string;
+  options: ComboboxOption[];
+  shared: ReturnType<typeof sharedYamlField>;
+  error: ReturnType<typeof fieldError>;
+  onSelect: (name: string) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="flex items-end gap-2">
+      <div className="min-w-0 flex-1">
+        <FormField
+          id={`trigger-fallback-daemon-${position}`}
+          label={`Fallback daemon ${position}`}
+          {...shared}
+          {...error}
+        >
+          {(control) => (
+            <Combobox
+              {...control}
+              value={value}
+              options={options}
+              placeholder="Select a daemon"
+              empty="No daemons found."
+              onChange={(option) => onSelect(option.value)}
+            />
+          )}
+        </FormField>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={shared.disabled === true}
+        aria-label={`Remove fallback daemon ${position}`}
+        onClick={onRemove}
+      >
+        Remove
+      </Button>
+    </div>
   );
 }
 

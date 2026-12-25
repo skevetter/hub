@@ -187,7 +187,7 @@ function isRedactedKey(key: string | undefined, path: readonly string[]): boolea
 
 function redactError(error: Error, scrubValues: readonly string[]): Record<string, unknown> {
   const owned = errorRedactionOptions(error);
-  return serializeError(error, owned.scrubValues === undefined ? { scrubValues } : owned);
+  return serializeError(error, { ...owned, scrubValues: owned.scrubValues ?? scrubValues });
 }
 
 function redactObject(

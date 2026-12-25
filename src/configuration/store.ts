@@ -51,7 +51,10 @@ export interface DaemonAgentConfigurationValidator {
     | { valid: true }
     | {
         valid: false;
-        issues: readonly { path: readonly (string | number)[]; message: string }[];
+        issues: readonly {
+          path: readonly (string | number)[];
+          message: string;
+        }[];
       }
   >;
 }
@@ -59,7 +62,10 @@ export interface DaemonAgentConfigurationValidator {
 export type CompiledProjectConfiguration = Omit<CompiledHubConfig, "environments" | "triggers"> & {
   environments: readonly (
     | Exclude<EnvironmentConfig, { kind: "daemon" }>
-    | (Extract<EnvironmentConfig, { kind: "daemon" }> & { daemonId: string })
+    | (Extract<EnvironmentConfig, { kind: "daemon" }> & {
+        daemonId: string;
+        daemons?: readonly { name: string; daemonId: string }[] | undefined;
+      })
   )[];
   triggers: readonly CompiledTrigger[];
 };
@@ -360,13 +366,25 @@ function triggerDocument(revision: ProjectConfigurationRevisionRecord) {
   return parseTriggerDocument(revision.rawYaml);
 }
 
+function activatedDaemon({ name, daemonId }: { name: string; daemonId?: string | undefined }) {
+  if (daemonId === undefined) {
+    throw new Error("active configuration contains an uncompiled daemon reference");
+  }
+  return { name, daemonId };
+}
+
 function toProjectConfiguration(configuration: CompiledHubConfig): CompiledProjectConfiguration {
   const environments = configuration.environments.map((environment) => {
     if (environment.kind !== "daemon") return environment;
     if (environment.daemonId === undefined) {
       throw new Error("active configuration contains an uncompiled daemon reference");
     }
-    return { ...environment, daemonId: environment.daemonId };
+    const { daemons, ...single } = environment;
+    return {
+      ...single,
+      daemonId: environment.daemonId,
+      ...(daemons === undefined ? {} : { daemons: daemons.map(activatedDaemon) }),
+    };
   });
   return { environments, triggers: configuration.triggers };
 }
@@ -497,7 +515,10 @@ type CompileConfigurationResult =
       success: false;
       kind: "compiled";
       configuration: CompiledHubConfig;
-      issues: readonly { path: readonly (string | number)[]; message: string }[];
+      issues: readonly {
+        path: readonly (string | number)[];
+        message: string;
+      }[];
       validationErrors?: unknown;
     };
 
@@ -509,31 +530,10 @@ async function resolveCompiledConfiguration(
   const daemons = (await database.listDaemonsForOrganization(organizationId)).filter(
     ({ status, permissions }) => status === "active" && permissions.includes("hub.execute"),
   );
-  const resolutions = await Promise.all(
-    configuration.environments.map(async (environment) =>
-      environment.kind === "daemon"
-        ? {
-            environment,
-            daemon: await database.findDaemonBySlugForOrganization(
-              organizationId,
-              environment.daemon,
-            ),
-          }
-        : { environment, daemon: undefined },
-    ),
-  );
-  const daemonIssues = resolutions.flatMap(({ environment, daemon }) =>
-    environment.kind === "daemon" &&
-    (daemon === undefined || !daemon.permissions.includes("hub.execute"))
-      ? [
-          {
-            path: [HUB_RESOURCE_PATH, "environments", environment.name, "daemon"],
-            message: `"${environment.daemon}" does not match any daemon (${formatCandidates(
-              daemons.map(({ slug }) => slug),
-            )})`,
-          },
-        ]
-      : [],
+  const resolutions = await resolveDaemonNames(database, organizationId, configuration);
+  const daemonIssues = unknownDaemonIssues(
+    resolutions,
+    daemons.map(({ slug }) => slug),
   );
   const triggerCompilation = await compileTriggers(
     database,
@@ -555,6 +555,48 @@ async function resolveCompiledConfiguration(
   };
 }
 
+/** Every daemon each environment names, looked up in the order it is written. */
+function resolveDaemonNames(
+  database: Database,
+  organizationId: string,
+  configuration: CompiledHubConfig,
+): Promise<EnvironmentResolution[]> {
+  return Promise.all(
+    configuration.environments.map(async (environment) => {
+      if (environment.kind !== "daemon") return { environment, daemons: [] };
+      const names = environment.daemons?.map(({ name }) => name) ?? [environment.daemon];
+      return {
+        environment,
+        daemons: await Promise.all(
+          names.map(async (name) => ({
+            name,
+            daemon: await database.findDaemonBySlugForOrganization(organizationId, name),
+          })),
+        ),
+      };
+    }),
+  );
+}
+
+function unknownDaemonIssues(
+  resolutions: readonly EnvironmentResolution[],
+  known: readonly string[],
+) {
+  const candidates = formatCandidates(known);
+  return resolutions.flatMap(({ environment, daemons }) =>
+    daemons.flatMap(({ name, daemon }, index) => {
+      if (daemon?.permissions.includes("hub.execute") === true) return [];
+      const path = [HUB_RESOURCE_PATH, "environments", environment.name, "daemon"];
+      return [
+        {
+          path: daemons.length > 1 ? [...path, index] : path,
+          message: `"${name}" does not match any daemon (${candidates})`,
+        },
+      ];
+    }),
+  );
+}
+
 /** Organization-level seam used by the self-contained trigger store. */
 export async function resolveTriggerConfigurationForOrganization(
   database: Database,
@@ -574,7 +616,10 @@ export async function resolveTriggerConfigurationForOrganization(
   | {
       success: false;
       configuration: CompiledHubConfig;
-      issues: readonly { path: readonly (string | number)[]; message: string }[];
+      issues: readonly {
+        path: readonly (string | number)[];
+        message: string;
+      }[];
     }
 > {
   const resolved = await resolveCompiledConfiguration(database, organizationId, configuration);
@@ -619,14 +664,28 @@ function formatConfigurationError(error: unknown): ConfigurationValidationErrors
 function resolveEnvironment(
   resolution: EnvironmentResolution,
 ): CompiledHubConfig["environments"][number] {
-  const { environment, daemon } = resolution;
-  if (environment.kind !== "daemon" || daemon === undefined) return environment;
-  return Object.assign({}, environment, { daemonId: daemon.id });
+  const { environment, daemons } = resolution;
+  const [first] = daemons;
+  if (environment.kind !== "daemon" || first?.daemon === undefined) return environment;
+  return {
+    ...environment,
+    daemonId: first.daemon.id,
+    ...(environment.daemons === undefined
+      ? {}
+      : {
+          daemons: daemons.flatMap(({ name, daemon }) =>
+            daemon === undefined ? [] : [{ name, daemonId: daemon.id }],
+          ),
+        }),
+  };
 }
 
 interface EnvironmentResolution {
   environment: CompiledHubConfig["environments"][number];
-  daemon: { id: string } | undefined;
+  daemons: readonly {
+    name: string;
+    daemon: { id: string; permissions: readonly string[] } | undefined;
+  }[];
 }
 
 async function compileTriggerRoutes(

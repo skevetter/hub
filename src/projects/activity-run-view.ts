@@ -19,6 +19,8 @@ import {
 } from "../entitlements/denial.js";
 import { memberFailureText, memberScriptOutput } from "../run-timeline/member-redaction.js";
 import { isScriptStepRun } from "../workflows/script-output.js";
+import { executionLinkPath } from "../agent-executions/link.js";
+import type { UsageFigures } from "../usage/format.js";
 import { summarizeTrigger, type TriggerSummary } from "./activity-summary.js";
 
 export type JsonValue =
@@ -62,6 +64,10 @@ export interface ActivityRunDetail {
     completedAt: string | null;
     isAgent: boolean;
     completion: "explicit_finish" | "inferred_from_turn_end" | null;
+    /** What the step's agent reported using; absent for a step with no agent or no report. */
+    usage?: UsageFigures;
+    /** Opens the step's agent; absent until the daemon has named one. */
+    openPath?: string;
   }[];
 }
 
@@ -159,7 +165,14 @@ function activityStepDetailView(
     failureReason: stepFailureReason(step, { expired, forMember }),
     isAgent: step.agentExecutionId !== null,
     completion: executionCompletion(execution, expired),
+    ...usageFigures(execution),
+    ...agentOpenPath(execution),
   };
+}
+
+function agentOpenPath(execution: AgentExecutionRecord | undefined): { openPath?: string } {
+  if (!execution?.daemonId || !execution.daemonAgentId?.trim()) return {};
+  return { openPath: executionLinkPath(execution.id) };
 }
 
 function detailRunPayload(
@@ -216,6 +229,14 @@ function stepFailureReason(
 
 function isoOrNull(value: Date | null | undefined): string | null {
   return value?.toISOString() ?? null;
+}
+
+/** Counts only: the meter's bookkeeping stays in the database. Retention does not expire these. */
+function usageFigures(execution: AgentExecutionRecord | undefined): { usage?: UsageFigures } {
+  const usage = execution?.usage;
+  if (usage == null) return {};
+  const { inputTokens, cachedInputTokens, outputTokens, costUsd } = usage;
+  return { usage: { inputTokens, cachedInputTokens, outputTokens, costUsd } };
 }
 
 function executionCompletion(execution: AgentExecutionRecord | undefined, expired: boolean) {

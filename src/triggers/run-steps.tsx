@@ -1,5 +1,7 @@
 import { useCallback, useState } from "react";
 import { CodeBlock } from "../components/app/copy-field.js";
+import { PHONE_LINK } from "../components/app/phone-link.js";
+import { cn } from "../lib/utils.js";
 import { DataCell, DataRow, DataTable } from "../components/app/data-table.js";
 import { Disclosure } from "../components/app/disclosure.js";
 import { RelativeTime } from "../components/app/relative-time.js";
@@ -7,9 +9,11 @@ import { Section } from "../components/app/section.js";
 import { StateBlock } from "../components/app/state-block.js";
 import { runState } from "../components/app/state-label.js";
 import type { ActivityRunDetail as RunDetail } from "../projects/activity-run-view.js";
+import { formatCost, formatTokens } from "../usage/format.js";
 import { isScriptStepOutput, ScriptStepOutput } from "../projects/script-step-output.js";
 import type { RunEvent } from "./run-events.js";
 
+const OPEN_LINK = cn("block w-fit text-xs text-link underline underline-offset-4", PHONE_LINK);
 const OUTPUT_LIMIT = 64 * 1024;
 const STEP_COLUMNS = [
   { header: "Status", lead: true },
@@ -34,6 +38,8 @@ export function RunSteps({
   for (const event of events)
     if (event.kind === "step_started" || event.kind === "step_finished")
       live.set(event.stepId, event);
+  // With one agent the run's own summary already says what it used.
+  const showUsage = steps.filter((step) => step.isAgent).length > 1;
   return (
     <Section title="Steps">
       <DataTable
@@ -55,7 +61,7 @@ export function RunSteps({
                 <StateBlock state={runState(status)} />
               </DataCell>
               <DataCell>
-                {step.ordinal + 1}. {step.stepId}
+                <StepName step={step} showUsage={showUsage} />
               </DataCell>
               <DataCell muted>{time(started)}</DataCell>
               <DataCell muted>{time(completed)}</DataCell>
@@ -73,6 +79,24 @@ export function RunSteps({
         })}
       </DataTable>
     </Section>
+  );
+}
+
+function StepName({ step, showUsage }: { step: RunDetail["steps"][number]; showUsage: boolean }) {
+  return (
+    <>
+      {step.ordinal + 1}. {step.stepId}
+      {step.openPath === undefined ? null : (
+        <a className={OPEN_LINK} href={step.openPath}>
+          Open in Paseo
+        </a>
+      )}
+      {showUsage && step.usage ? (
+        <span className="block text-xs text-muted-foreground">
+          {formatCost(step.usage.costUsd)} · {formatTokens(step.usage)}
+        </span>
+      ) : null}
+    </>
   );
 }
 

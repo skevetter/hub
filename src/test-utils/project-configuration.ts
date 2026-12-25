@@ -54,16 +54,14 @@ function compileTestDaemonReferences(rawConfiguration: unknown): CompiledProject
   const configuration = compileHubConfig(rawConfiguration);
   return {
     ...configuration,
-    environments: configuration.environments.map((environment) =>
-      environment.kind === "daemon"
-        ? Object.assign({}, environment, {
-            daemonId:
-              environment.daemon === TEST_DAEMON_SLUG
-                ? TEST_DAEMON_ID
-                : `daemon-${environment.daemon}`,
-          })
-        : environment,
-    ),
+    environments: configuration.environments.map((environment) => {
+      if (environment.kind !== "daemon") return environment;
+      // Authored configuration names one daemon; only a trigger document compiles a list.
+      const { daemons: _none, ...single } = environment;
+      return Object.assign(single, {
+        daemonId: single.daemon === TEST_DAEMON_SLUG ? TEST_DAEMON_ID : `daemon-${single.daemon}`,
+      });
+    }),
   };
 }
 

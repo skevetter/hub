@@ -1,4 +1,6 @@
+import { readScriptStepHandle, readScriptStepResult } from "./script-output.js";
 import { parkWorkflowWakeup } from "./wakeup.js";
+import { chooseDaemon, type DaemonChoiceTarget, type ListedDaemon } from "./daemon-choice.js";
 import {
   DEFAULT_MAINTENANCE_INTERVAL_MS,
   DEFAULT_TERMINAL_RECOVERY_INTERVAL_MS,
@@ -78,6 +80,7 @@ import { ScriptStepRuntime, type ScriptStepLaunch } from "./script-step.js";
 import { createRequestSender, type SendRequest } from "./http-request.js";
 import type { RequestCredentials } from "./request-credentials.js";
 import { RequestStepRuntime } from "./request-step.js";
+import { CONCURRENCY_GROUP_INVALID_REASON, ConcurrencyGate } from "./concurrency.js";
 import { canStopRun, type RunStopActor, type StopRunResult } from "../triggers/run-stop.js";
 import { DEFAULT_SCRIPT_LIMITS, type ScriptLimits } from "./script-limits.js";
 import {
@@ -121,7 +124,13 @@ type PendingWorkflowStep = Omit<
   PreparedWorkflowWakeup,
   "next" | "step" | "recoverPreHandoffDispatch"
 >;
-type AgentWakeup = Omit<PreparedWorkflowWakeup, "step"> & { step: CompiledAgentStep };
+type ScriptLaunchSource = Pick<
+  PreparedWorkflowWakeup,
+  "run" | "configuration" | "context" | "steps" | "trigger"
+>;
+type AgentWakeup = Omit<PreparedWorkflowWakeup, "step"> & {
+  step: CompiledAgentStep;
+};
 
 interface LinkWorkflowStepOptions {
   database: Database;
@@ -201,6 +210,7 @@ export class DurableWorkflowEngine {
   private readonly now: () => Date;
   private readonly scripts: ScriptStepRuntime | undefined;
   private readonly requests: RequestStepRuntime | undefined;
+  private readonly concurrency: ConcurrencyGate | undefined;
   private readonly background = new Set<Promise<void>>();
   private readonly reactions = new ReactionQueue();
   private workerTimer: NodeJS.Timeout | undefined;
@@ -228,14 +238,72 @@ export class DurableWorkflowEngine {
     const runtimes = this.createStepRuntimes(options.database);
     this.scripts = runtimes.scripts;
     this.requests = runtimes.requests;
+    this.concurrency = runtimes.concurrency;
   }
 
   private createStepRuntimes(database: Database | null) {
-    if (database === null) return { scripts: undefined, requests: undefined };
+    if (database === null) {
+      return { scripts: undefined, requests: undefined, concurrency: undefined };
+    }
     return {
       scripts: this.createScriptRuntime(database),
       requests: this.createRequestRuntime(database),
+      concurrency: this.createConcurrencyGate(database),
     };
+  }
+
+  private createConcurrencyGate(database: Database): ConcurrencyGate {
+    return new ConcurrencyGate({
+      store: database.concurrency,
+      now: () => this.now(),
+      cancel: (newer, runId) => this.cancelSupersededRun(database, newer.organizationId, runId),
+      wake: (runId) => database.wakeWorkflowRun(runId, this.now()),
+    });
+  }
+
+  /** A run other runs share an agent session with is left to finish. */
+  private async cancelSupersededRun(
+    database: Database,
+    organizationId: string,
+    runId: string,
+  ): Promise<boolean> {
+    const cancellation = await database.cancelTriggerRun({
+      organizationId,
+      triggerRunId: runId,
+      confirmedPeerCount: 0,
+    });
+    if (cancellation?.transitioned !== true) return false;
+    await this.notifyWorkflowRunTerminal(cancellation.run);
+    await this.stopCanceledExecutions(runId, cancellation);
+    return true;
+  }
+
+  /** The wakeup's next step, once the trigger's concurrency limit lets the run have it. */
+  private async prepareAdmittedWakeup(
+    database: Database,
+    wakeup: WorkflowWakeupRecord,
+  ): Promise<PreparedWorkflowWakeup | "deferred" | undefined> {
+    const prepared = await this.prepareUnlessScriptActive(wakeup);
+    if (prepared === undefined || prepared === "deferred") return prepared;
+    const { run, step } = prepared;
+    const admission = await this.concurrency?.admit(prepared);
+    if (admission === undefined || admission.kind === "start") return prepared;
+    if (admission.kind === "retry") {
+      const lease = wakeup.leaseExpiresAt;
+      if (lease !== null) {
+        await database.releaseWorkflowWakeup(run.id, this.now(), lease, admission.at);
+      }
+      return "deferred";
+    }
+    this.report(admission.error, "workflow.concurrency.group", { triggerRunId: run.id });
+    const failed = await database.failWorkflowRun(
+      run.id,
+      "failed",
+      CONCURRENCY_GROUP_INVALID_REASON,
+      step.id,
+    );
+    if (failed?.transitioned === true) await this.notifyWorkflowRunTerminal(failed.run);
+    return undefined;
   }
 
   private createRequestRuntime(database: Database): RequestStepRuntime {
@@ -687,7 +755,7 @@ export class DurableWorkflowEngine {
   private async processWakeup(wakeup: WorkflowWakeupRecord): Promise<"deferred" | void> {
     const database = this.options.database;
     if (database === null) return;
-    const prepared = await this.prepareUnlessScriptActive(wakeup);
+    const prepared = await this.prepareAdmittedWakeup(database, wakeup);
     if (prepared === undefined || prepared === "deferred") return prepared;
     const {
       run,
@@ -989,9 +1057,26 @@ export class DurableWorkflowEngine {
     );
   }
 
+  /** A running script stays on the daemon its handle names; only a new one is placed. */
+  private async scriptDaemonId(
+    { run, trigger }: ScriptLaunchSource,
+    step: CompiledScriptStep,
+    stepRun: WorkflowStepRun,
+    environment: DaemonChoiceTarget,
+  ): Promise<string> {
+    const { daemons } = environment;
+    if (daemons === undefined) return environment.daemonId;
+    const running = readScriptStepHandle(stepRun.output)?.daemon_id;
+    if (running !== undefined) return running;
+    return chooseDaemon(environment, {
+      dispatchable: this.options.dispatchableDaemonIds?.(),
+      previousDaemonId: await this.previousDaemonId(run.id, trigger, step, daemons),
+    }).daemonId;
+  }
+
   /** The daemon and directory a script step runs in, or the run failed when they are unavailable. */
   private async scriptLaunch(
-    prepared: Pick<PreparedWorkflowWakeup, "run" | "configuration" | "context" | "steps">,
+    prepared: ScriptLaunchSource,
     step: CompiledScriptStep,
     stepRun: WorkflowStepRun,
   ): Promise<ScriptStepLaunch | undefined> {
@@ -1012,11 +1097,13 @@ export class DurableWorkflowEngine {
       ) {
         throw new Error(`workflow environment ${environmentName} is unavailable`);
       }
+      const daemonId = await this.scriptDaemonId(prepared, step, stepRun, environment);
       return {
         run,
         step,
         stepRun,
-        daemonId: environment.daemonId,
+        daemonId,
+        ...(environment.daemons === undefined ? {} : { chosenFromSeveral: true as const }),
         cwd: environment.cwd,
         runAlreadyStarted: steps.some((candidate) => candidate.startedAt !== null),
       };
@@ -1035,10 +1122,10 @@ export class DurableWorkflowEngine {
 
   /** A script step still marked running that this process is not watching was left by a dead Hub. */
   private async recoverRunningScripts(
-    prepared: Pick<PreparedWorkflowWakeup, "run" | "configuration" | "context" | "steps">,
-    trigger: CompiledProjectConfiguration["triggers"][number],
+    prepared: ScriptLaunchSource,
     wakeup: WorkflowWakeupRecord,
   ): Promise<"deferred" | "handled" | undefined> {
+    const { trigger } = prepared;
     for (const stepRun of prepared.steps) {
       const step = trigger.steps[stepRun.ordinal];
       if (stepRun.status !== "running" || step === undefined) continue;
@@ -1127,8 +1214,7 @@ export class DurableWorkflowEngine {
     }
     const context = workflowContext(reconciledRun, steps, trigger.values);
     const recovered = await this.recoverRunningScripts(
-      { run: reconciledRun, configuration, context, steps },
-      trigger,
+      { run: reconciledRun, configuration, context, steps, trigger },
       wakeup,
     );
     if (recovered !== undefined) return recovered === "deferred" ? "deferred" : undefined;
@@ -1172,7 +1258,9 @@ export class DurableWorkflowEngine {
     const database = this.options.database;
     if (database === null) return undefined;
     try {
-      return buildStepIntent(options);
+      const { daemonPlacement, ...placed } = await this.placeStep(options);
+      const intent = buildStepIntent(options, placed);
+      return daemonPlacement === undefined ? intent : { ...intent, daemonPlacement };
     } catch (error) {
       if (!(error instanceof ExpressionEvaluationError)) throw error;
       this.report(error, "workflow.launch-expression.evaluate", {
@@ -1183,6 +1271,56 @@ export class DurableWorkflowEngine {
       if (failed?.transitioned === true) await this.notifyWorkflowRunTerminal(failed.run);
       return undefined;
     }
+  }
+
+  /**
+   * The step's environment on the daemon it will run on. The stored launch intent names that one
+   * daemon, so recovery, stop and timeline never see the list.
+   */
+  private async placeStep(options: StepIntentOptions) {
+    const { configuration, step, context, run } = options;
+    const resolved = resolveStepEnvironment(configuration, step, context);
+    const { daemons, ...environment } = resolved.environment;
+    if (daemons === undefined) return { ...resolved, daemonPlacement: undefined };
+    const database = requireWorkflowDatabase(this.options.database);
+    const key = stepContinuationKey(options);
+    const session =
+      key === undefined || key === null
+        ? undefined
+        : await database.findAgentSessionByKey(run.projectId, key);
+    const chosen = chooseDaemon(resolved.environment, {
+      dispatchable: this.options.dispatchableDaemonIds?.(),
+      sessionDaemonId: session?.daemonId,
+      previousDaemonId: await this.previousDaemonId(run.id, options.trigger, step, daemons),
+    });
+    const name =
+      chosen.name ?? (await database.findDaemonById(chosen.daemonId))?.slug ?? chosen.daemonId;
+    return {
+      environmentName: resolved.environmentName,
+      environment: { ...environment, daemon: name, daemonId: chosen.daemonId },
+      daemonPlacement: placementOf(
+        daemons,
+        chosen.daemonId,
+        this.options.dispatchableDaemonIds?.(),
+      ),
+    };
+  }
+
+  /** The listed daemon the latest earlier step of this run ran on. */
+  private async previousDaemonId(
+    triggerRunId: string,
+    trigger: CompiledProjectConfiguration["triggers"][number],
+    step: { id: string },
+    daemons: readonly ListedDaemon[],
+  ): Promise<string | undefined> {
+    const database = requireWorkflowDatabase(this.options.database);
+    const runs = await database.listWorkflowStepRunsForTriggerRun(triggerRunId);
+    const current = trigger.steps.findIndex(({ id }) => id === step.id);
+    for (const stepRun of runs.filter(({ ordinal }) => ordinal < current).toReversed()) {
+      const daemonId = ranOnDaemonId(trigger.steps[stepRun.ordinal], stepRun);
+      if (daemons.some((daemon) => daemon.daemonId === daemonId)) return daemonId;
+    }
+    return undefined;
   }
 
   private async materializeStepContextOrFail(
@@ -1355,10 +1493,14 @@ export class DurableWorkflowEngine {
     }
   }
 
-  private notifyWorkflowRunTerminal(run: TriggerRunRecord): Promise<void> {
-    if (run.outcome !== "accepted" || run.status === "running") return Promise.resolve();
+  private async notifyWorkflowRunTerminal(run: TriggerRunRecord): Promise<void> {
+    if (run.outcome !== "accepted" || run.status === "running") return;
     this.kickTerminalNotificationRecovery();
-    return Promise.resolve();
+    try {
+      await this.concurrency?.released(run);
+    } catch (error) {
+      this.report(error, "workflow.concurrency.release", { triggerRunId: run.id });
+    }
   }
 
   private async deliverWorkflowRunAccepted(run: AcceptedTriggerRunRecord): Promise<void> {
@@ -1703,9 +1845,10 @@ export class DurableWorkflowEngine {
     return true;
   }
 
-  private async configurationForRun(
-    run: AcceptedWorkflowRun,
-  ): Promise<{ configuration: CompiledProjectConfiguration; triggerName: string }> {
+  private async configurationForRun(run: AcceptedWorkflowRun): Promise<{
+    configuration: CompiledProjectConfiguration;
+    triggerName: string;
+  }> {
     const database = this.options.database;
     if (database === null) throw new DatabaseUnavailableError();
     const revision = await database.findProjectConfigurationRevision(
@@ -1759,9 +1902,11 @@ function requireWorkflowDatabase(database: Database | null): Database {
   return database;
 }
 
-function buildStepIntent(options: StepIntentOptions): LaunchMachineIntent {
-  const { configuration, step, context, stepRunId, deadlineAt } = options;
-  const { environmentName, environment } = resolveStepEnvironment(configuration, step, context);
+function buildStepIntent(
+  options: StepIntentOptions,
+  { environmentName, environment }: ReturnType<typeof resolveStepEnvironment>,
+): LaunchMachineIntent {
+  const { step, context, stepRunId, deadlineAt } = options;
   const agent = materializeAgent(step.agent, context);
   return {
     ...buildAgentLaunchIntent(options, environmentName, environment, agent),
@@ -1859,14 +2004,13 @@ function buildStepContinuation(
   environment: StepEnvironment,
   agent: StepAgent,
 ) {
-  const { step, run, context } = options;
-  return step.continuation === undefined
+  const { step } = options;
+  const key = stepContinuationKey(options);
+  return key === undefined
     ? {}
     : {
         continuation: {
-          key: continuationKey(step.continuation, run.conversation, (value) =>
-            renderExpressionTemplate(value, context),
-          ),
+          key,
           compatibility: {
             agent,
             target: environment,
@@ -1878,6 +2022,44 @@ function buildStepContinuation(
           },
         },
       };
+}
+
+function placementOf(
+  daemons: readonly ListedDaemon[],
+  chosenId: string,
+  dispatchable: readonly string[] | undefined,
+): NonNullable<LaunchMachineIntent["daemonPlacement"]> {
+  const position = daemons.findIndex(({ daemonId }) => daemonId === chosenId);
+  const unavailable = daemons
+    .slice(0, Math.max(position, 0))
+    .filter(({ daemonId }) => dispatchable?.includes(daemonId) === false);
+  return {
+    listed: daemons.map(({ name }) => name),
+    unavailable: unavailable.map(({ name }) => name),
+  };
+}
+
+/** Undefined when the step does not continue anything; null when it starts a new agent. */
+function stepContinuationKey({ step, run, context }: StepIntentOptions) {
+  return step.continuation === undefined
+    ? undefined
+    : continuationKey(step.continuation, run.conversation, (value) =>
+        renderExpressionTemplate(value, context),
+      );
+}
+
+/** Where a step ran: an agent step's intent says, and a script step's output when it was chosen. */
+function ranOnDaemonId(
+  step: CompiledProjectConfiguration["triggers"][number]["steps"][number] | undefined,
+  stepRun: WorkflowStepRun,
+): string | undefined {
+  if (step === undefined || isRequestStep(step)) return undefined;
+  if (!isScriptStep(step)) return stepRun.dispatchIntent?.environment.daemonId;
+  // Only a script's own output is read: it is Hub's record, unlike what an agent or a server said.
+  return (
+    readScriptStepHandle(stepRun.output)?.daemon_id ??
+    readScriptStepResult(stepRun.output)?.daemon_id
+  );
 }
 
 function materializeAgent(selection: CompiledAgentStep["agent"], context: ExpressionContext) {
@@ -1994,6 +2176,11 @@ function inputContext(value: unknown): Readonly<Record<string, JsonPrimitive>> {
   return inputs;
 }
 
+function activatedDaemon({ name, daemonId }: { name: string; daemonId?: string | undefined }) {
+  if (daemonId === undefined) throw new Error(`daemon ${name} is not activated`);
+  return { name, daemonId };
+}
+
 function asProjectConfiguration(
   configuration: Awaited<ReturnType<typeof parseCompiledHubConfig>>,
 ): CompiledProjectConfiguration {
@@ -2007,6 +2194,9 @@ function asProjectConfiguration(
         kind: "daemon",
         daemon: environment.daemon,
         daemonId: environment.daemonId,
+        ...(environment.daemons === undefined
+          ? {}
+          : { daemons: environment.daemons.map(activatedDaemon) }),
         cwd: environment.cwd,
         ...(environment.worktree === undefined ? {} : { worktree: environment.worktree }),
       };

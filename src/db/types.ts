@@ -1,5 +1,8 @@
+import type { ExecutionUsage } from "../daemons/usage-meter.js";
 import type { RerunStore } from "../reruns/store.js";
 import type { AlertStore } from "../alerts/store.js";
+import type { AgentUsageStore } from "../usage/store.js";
+import type { ConcurrencyStore } from "../workflows/concurrency-store.js";
 import type { StoredKeyStore } from "../stored-keys/store.js";
 import type { RunStatusFilter } from "../triggers/run-status.js";
 import type { QueryHandle } from "./runtime/index.js";
@@ -251,6 +254,8 @@ export interface AgentExecutionRecord {
   outputDeliveryAttempts: Readonly<Record<string, AgentExecutionOutputAttempt>>;
   launchIntent: LaunchMachineIntent | null;
   usedTemporaryCredentials?: boolean | null;
+  /** What the agent reported using; absent or `null` when it reported nothing. */
+  usage?: ExecutionUsage | null;
   launchIntentExpiredAt?: Date | null;
   launchRunId?: string | null;
   launchAgent?: PayloadAgentSummary | null;
@@ -339,6 +344,13 @@ export interface DaemonSlugConflict {
 }
 
 export type DaemonWriteResult = DaemonRecord | DaemonSlugConflict | undefined;
+
+/** The enrolling daemon's id already belongs to a daemon this enrollment is not a replay of. */
+export interface DaemonIdConflict {
+  status: "daemon_id_conflict";
+}
+
+export type EnrollDaemonResult = DaemonWriteResult | DaemonIdConflict;
 
 export interface EnrollmentTokenRecord {
   id: string;
@@ -934,6 +946,12 @@ export interface AcceptedTriggerRunRecord extends TriggerRunEvidence {
   terminalNotificationAttempts?: number;
   terminalNotificationNextAttemptAt?: Date | null;
   terminalNotificationAbandonedAt?: Date | null;
+  /** Set once a run of a trigger with a concurrency limit reaches the gate. */
+  concurrencyGroup?: string | null;
+  /** When it was given a slot. Until then it is waiting for one. */
+  concurrencyStartedAt?: Date | null;
+  /** The newer run that canceled this one. */
+  supersededByRunId?: string | null;
   completedAt: Date | null;
 }
 
@@ -1490,8 +1508,10 @@ export interface Database
   readonly schedules: ScheduleStore;
   readonly githubNotifications: GitHubNotificationStore;
   readonly alerts: AlertStore;
+  readonly agentUsage: AgentUsageStore;
   readonly storedKeys: StoredKeyStore;
   readonly reruns: RerunStore;
+  readonly concurrency: ConcurrencyStore;
   findAgentSessionByKey(projectId: string, key: string): Promise<AgentSessionRecord | undefined>;
   findAgentSession(id: string): Promise<AgentSessionRecord | undefined>;
   saveAgentSession(session: AgentSessionRecord): Promise<void>;
@@ -1773,7 +1793,7 @@ export interface Database
     deviceVerifier: string;
     credential: { id: string; prefix: string; verifier: string };
   }): Promise<CliAuthorizationPollResult>;
-  enrollDaemon(input: EnrollDaemonInput): Promise<DaemonWriteResult>;
+  enrollDaemon(input: EnrollDaemonInput): Promise<EnrollDaemonResult>;
   findDaemonBySlugForOrganization(
     organizationId: string,
     slug: string,

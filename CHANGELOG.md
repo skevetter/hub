@@ -4,15 +4,19 @@
 
 ### Fixed
 
+- An embedded-mode Hub starts again after a crash, an OOM kill or a restore from backup, instead of refusing its own leftover lock. A second Hub on the same data directory is still refused. Stop the old Hub before starting the new one on the same directory.
+- Enrolling a daemon id that is already enrolled answers 409 and keeps the enrollment token.
 - A new trigger's YAML view opens before the form is filled in, with the missing values left blank.
 - Hub's MCP endpoints speak protocol 2026-07-28, so Claude Code and other current clients connect without a rejected first handshake. Older clients are still served.
 - Saving a trigger checks its model against the daemon's catalog for the trigger's working directory, so a model configured only for that project is no longer rejected.
 
 ### Added
 
+- A run's page links each agent step to its agent with **Open in Paseo**.
 - A trigger's page sets its runs from the last 24 hours as figures, and each recent run says how long it took.
 - An agent step in the trigger editor can run in the background, or keep its agent after the run instead of archiving it.
 - A trigger can give its agent Slack and Discord tools for chosen channels with `run.tools`, whatever event starts it. Hub calls the provider itself, so the agent never sees the token. Set it on an agent step in the trigger editor or in the YAML view.
+- Every titled section, on every page, opens with a heavy rule and a bold heading, with more space between sections.
 - The trigger list shows enabled triggers first, and each row says how its latest run went and when, on phones too.
 - `PASEO_HUB_ORIGIN_SECRET` makes Hub refuse requests that did not come through your proxy, and malformed server function requests now get a plain 400 or 413.
 - The Activity list shows how long each run took, counting up while it runs, in place of the Provider column.

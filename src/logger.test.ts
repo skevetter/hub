@@ -179,6 +179,20 @@ describe("logger redaction", () => {
     assert.match(output, /"type":"Error"/u);
     assert.doesNotMatch(output, /provider failed/u);
   });
+
+  it("keeps an owned diagnostic message when the owner supplies no scrub values", () => {
+    const stream = new CaptureStream();
+    const logger = createLogger(stream);
+    const error = errorForLog(new Error("untrusted detail /private/path"), {
+      diagnosticMessage: "store is already in use",
+    });
+
+    logger.error({ err: error }, "failure");
+
+    const output = stream.text();
+    assert.match(output, /"message":"store is already in use"/u);
+    assert.doesNotMatch(output, /untrusted detail/u);
+  });
 });
 
 describe("redact value handling", () => {
@@ -286,7 +300,12 @@ describe("redact value handling", () => {
     owned.stack = "Error: m\n    at inherited-s (/a.js:1:1)";
 
     assert.deepEqual(redact({ failure: owned }, { scrubValues: ["inherited-s"] }), {
-      failure: { type: "Error", stack: "    at [Redacted] (/a.js:1:1)" },
+      failure: {
+        type: "Error",
+        code: null,
+        message: "owned message",
+        stack: "    at [Redacted] (/a.js:1:1)",
+      },
     });
   });
 

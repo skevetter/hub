@@ -14,7 +14,9 @@ import {
   replyMessageError,
 } from "./events.js";
 import { AuthoredGitHubAuthoritySchema } from "../../config/github-authority.js";
+import { ConcurrencySchema } from "../../config/concurrency.js";
 import { McpServersSchema } from "../../config/mcp-servers.js";
+import { leftoverPlaceholder } from "../../services/placeholders.js";
 import { DEFAULT_REQUEST_MAX_RUNTIME, HttpRequestSchema } from "../../config/request-step.js";
 
 type JsonPrimitive = string | number | boolean | null;
@@ -116,9 +118,20 @@ export const TriggerAgentSelectionSchema = z.union(
   },
 );
 
+export const MAX_TARGET_DAEMONS = 5;
+
+/** One daemon, or several in order of preference: a step runs on the first that is available. */
+const TargetDaemonSchema = z
+  .union([z.string().min(1), z.array(z.string().min(1)).min(2).max(MAX_TARGET_DAEMONS)], {
+    error: `A daemon is a name, or a list of 2 to ${MAX_TARGET_DAEMONS} different names.`,
+  })
+  .refine((daemon) => typeof daemon === "string" || new Set(daemon).size === daemon.length, {
+    error: "A daemon can be listed only once.",
+  });
+
 export const TriggerTargetSchema = z
   .object({
-    daemon: z.string().min(1),
+    daemon: TargetDaemonSchema,
     cwd: z.string().min(1),
     worktree: WorktreeTargetSchema.optional(),
   })
@@ -163,7 +176,7 @@ export const DEFAULT_SCRIPT_MAX_RUNTIME = "10m";
 
 export const TriggerScriptRunSchema = z
   .object({
-    target: z.object({ daemon: z.string().min(1), cwd: z.string().min(1) }).strict(),
+    target: z.object({ daemon: TargetDaemonSchema, cwd: z.string().min(1) }).strict(),
     /** The script text `/bin/sh -c` runs. It is literal: event data arrives in HUB_EVENT_JSON. */
     script: z.string().refine((script) => script.trim().length > 0, "script must not be blank"),
     max_runtime: z.string().min(1).default(DEFAULT_SCRIPT_MAX_RUNTIME),
@@ -343,6 +356,22 @@ function issuePath(path: readonly PropertyKey[]): (string | number)[] {
   );
 }
 
+/** A request inserted from the service catalog is saved only once it has been filled in. */
+function refuseServicePlaceholders(steps: readonly TriggerStep[], context: z.RefinementCtx): void {
+  for (const [index, step] of steps.entries()) {
+    if (!isRequestStep(step)) continue;
+    for (const [field, value] of Object.entries(step.request)) {
+      const found = leftoverPlaceholder(value);
+      if (found === undefined) continue;
+      context.addIssue({
+        code: "custom",
+        path: ["steps", index, "request", field],
+        message: `Replace ${found}`,
+      });
+    }
+  }
+}
+
 export const TriggerDocumentSchema = z
   .object({
     name: z.string().regex(IDENTIFIER),
@@ -353,6 +382,8 @@ export const TriggerDocumentSchema = z
     max_runtime: z.string().min(1).optional(),
     progress_message: z.boolean().optional(),
     reply_message: z.boolean().optional(),
+    /** How many runs of this trigger may go at once. Absent means any number. */
+    concurrency: ConcurrencySchema.optional(),
     /** One step, with its own target. Use `steps` for several. */
     run: TriggerRunSchema.optional(),
     /** The target every step shares. Only with `steps`. */
@@ -361,6 +392,7 @@ export const TriggerDocumentSchema = z
   })
   .strict()
   .superRefine((trigger, context) => {
+    refuseServicePlaceholders(trigger.steps ?? [], context);
     if (
       trigger.progress_message === true &&
       Object.keys(trigger.on).some((event) => !hasProgressDestination(event))
