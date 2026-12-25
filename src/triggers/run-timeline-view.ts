@@ -82,7 +82,7 @@ function absorbResolved(permissions: Map<string, TimelineRow[]>, stepId: string)
   const pending = permissions.get(stepId)?.shift();
   if (pending === undefined) return false;
   pending.label = "Permission resolved";
-  pending.detail = `Permission resolved${stepId === "" ? "" : ` - ${stepId}`}`;
+  pending.detail = `Permission resolved${stepId === "" ? "" : ` - ${laneLabel(stepId)}`}`;
   return true;
 }
 
@@ -178,9 +178,14 @@ function finishedStatus(status: unknown): string {
   return value === "" ? "" : runState(value).label;
 }
 
+/** A later pass of a repeated step has its own lane, named `ci~2`. */
+function laneLabel(stepId: string): string {
+  return stepId.replace(/~(\d+)$/u, ", pass $1");
+}
+
 function eventDetail({ kind, data, stepId }: RunEvent, droppedCount: number) {
   const detail = Object.hasOwn(detailByKind, kind) ? detailByKind[kind] : stepIdDetail;
-  return detail({ data, stepId, droppedCount });
+  return detail({ data, stepId: laneLabel(stepId), droppedCount });
 }
 
 export function activityCounts(rows: readonly TimelineRow[]) {

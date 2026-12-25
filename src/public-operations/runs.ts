@@ -27,7 +27,12 @@ export type ReadRunResult =
 
 export interface RunReads {
   list(access: PublicAuthorization, query: ListRunsQuery): Promise<ListRunsResult>;
-  read(access: PublicAuthorization, runId: string): Promise<ReadRunResult>;
+  /** `history` lists the earlier passes of a repeated run too. */
+  read(
+    access: PublicAuthorization,
+    runId: string,
+    options?: { history?: boolean },
+  ): Promise<ReadRunResult>;
 }
 
 /**
@@ -58,7 +63,7 @@ export function createRunReads(database: Database): RunReads {
       };
     },
 
-    async read(access, runId) {
+    async read(access, runId, options) {
       const read = await readActivityExecutions(database, () =>
         database.findOrganizationActivityRun(access.organizationId, runId),
       );
@@ -72,7 +77,7 @@ export function createRunReads(database: Database): RunReads {
           ...runSummary(activity.run, activity.receipt),
           prompt: detail.run.prompt,
           failureReason: detail.run.failureReason,
-          ...explainedRunDetail(detail, executions),
+          ...explainedRunDetail(detail, executions, options),
         },
       };
     },

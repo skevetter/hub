@@ -61,6 +61,8 @@ export interface ActivityRunDetail {
     id: string;
     stepId: string;
     ordinal: number;
+    /** The pass of a repeated range this row belongs to; 1 for every other step. */
+    iteration?: number;
     status: WorkflowStepRunRecord["status"];
     startedAt: string | null;
     output: JsonValue;
@@ -75,6 +77,8 @@ export interface ActivityRunDetail {
     /** Opens the step's agent; absent until the daemon has named one. */
     openPath?: string;
   }[];
+  /** The rows of earlier passes of a repeated run, oldest first. */
+  earlierSteps?: ActivityRunDetail["steps"];
 }
 
 export async function readActivityExecutions(
@@ -105,8 +109,9 @@ export async function readActivityExecutions(
 }
 
 function executionsForActivity(database: Database, activity: ProjectActivityRunRecord) {
+  // The current rows first, so an index into `steps` is an index into these.
   return Promise.all(
-    activity.steps.map(async (step) =>
+    [...activity.steps, ...(activity.earlierPasses ?? [])].map(async (step) =>
       step.agentExecutionId === null
         ? undefined
         : database.findAgentExecutionById(step.agentExecutionId),
@@ -148,6 +153,13 @@ export function activityRunDetailView(
     steps: steps.map((step, index) =>
       activityStepDetailView(step, executions[index], { expired, forMember }),
     ),
+    ...(activity.earlierPasses === undefined
+      ? {}
+      : {
+          earlierSteps: activity.earlierPasses.map((step, index) =>
+            activityStepDetailView(step, executions[steps.length + index], { expired, forMember }),
+          ),
+        }),
   };
 }
 
@@ -164,6 +176,7 @@ function activityStepDetailView(
     id: step.id,
     stepId: step.stepId,
     ordinal: step.ordinal,
+    iteration: step.iteration,
     status: step.status,
     startedAt: isoOrNull(step.startedAt),
     completedAt: isoOrNull(step.completedAt),

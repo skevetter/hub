@@ -982,6 +982,8 @@ export interface ProjectActivityRunRecord {
   run: TriggerRunRecord;
   receipt: ProviderEventReceiptRecord;
   steps: readonly WorkflowStepRunRecord[];
+  /** The rows of finished passes of a repeated run, oldest first. `steps` holds the latest. */
+  earlierPasses?: readonly WorkflowStepRunRecord[];
 }
 
 export interface ProjectActivityRunListRecord {

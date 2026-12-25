@@ -503,6 +503,16 @@ export const ListRunsQuerySchema = z
   .strict()
   .openapi("ListRunsQuery");
 
+export const GetRunQuerySchema = z
+  .object({
+    history: z
+      .enum(["true", "false"])
+      .optional()
+      .describe("`true` also lists the steps of earlier passes of a repeated run."),
+  })
+  .strict()
+  .openapi("GetRunQuery");
+
 const runSummaryShape = {
   id: z.uuid(),
   trigger: z.string(),
@@ -531,6 +541,7 @@ export const RunStepSchema = z
   .object({
     id: z.string().describe("The step's id in the trigger document."),
     ordinal: z.number().int(),
+    iteration: z.number().int().describe("The pass of a repeated range; 1 for every other step."),
     status: z.enum([
       "pending",
       "running",

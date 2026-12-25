@@ -1,3 +1,4 @@
+import { passStepId } from "./data.js";
 import type { AcceptedTriggerRunRecord, Database, WorkflowStepRunRecord } from "../db/types.js";
 import { readScriptStepResult } from "../workflows/script-output.js";
 import type { RunTimelineBus } from "./bus.js";
@@ -308,7 +309,7 @@ export class RunTimelineReconciler {
     );
     const now = this.options.now?.() ?? new Date();
     if (!this.canReadContext(run, state, now)) return undefined;
-    const steps = await this.database.listWorkflowStepRunsForTriggerRun(run.id);
+    const steps = await this.everyPass(run.id);
     return {
       scope,
       run,
@@ -317,6 +318,13 @@ export class RunTimelineReconciler {
       now,
       startedAt: earliestStepStart(steps, run.createdAt),
     };
+  }
+
+  /** The steps of a run; for a repeated run, every pass of them. */
+  private async everyPass(runId: string): Promise<WorkflowStepRunRecord[]> {
+    const steps = await this.database.listWorkflowStepRunsForTriggerRun(runId);
+    if (!steps.some((step) => step.iteration > 1)) return steps;
+    return this.database.repeats.history(runId);
   }
 
   private async appendStepStart(
@@ -338,7 +346,7 @@ export class RunTimelineReconciler {
         type: step.agentExecutionId === null ? "script" : "agent",
         ...(agent === undefined ? {} : { agent }),
       },
-      step.stepId,
+      passStepId(step.stepId, step.iteration),
     );
   }
 
@@ -366,7 +374,7 @@ export class RunTimelineReconciler {
           : {}),
         ...(inferred ? { completion: "inferred_from_turn_end" } : {}),
       },
-      step.stepId,
+      passStepId(step.stepId, step.iteration),
     );
   }
 

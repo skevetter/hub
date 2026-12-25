@@ -759,7 +759,7 @@ class PgDatabase implements Database {
     return (
       await query<{ triggerRunId: string; organizationId: string; stepId: string }>(
         this.pool,
-        `select run.id as "triggerRunId", run.organization_id as "organizationId", step.step_id as "stepId"
+        `select run.id as "triggerRunId", run.organization_id as "organizationId", case when step.iteration > 1 then step.step_id || '~' || step.iteration else step.step_id end as "stepId"
        from agent_executions execution join workflow_step_runs step on step.id = execution.workflow_step_run_id
        join trigger_runs run on run.id = step.trigger_run_id where execution.id = $1`,
         [executionId],
@@ -2909,6 +2909,16 @@ class PgDatabase implements Database {
     const current = await this.findTriggerRunById(row.id);
     const steps = await this.listWorkflowStepRunsForTriggerRun(row.id);
     const hidden = current?.payloadExpiredAt != null;
+    const earlier = await this.earlierPasses(steps);
+    const shown = (rows: WorkflowStepRunRecord[]) =>
+      hidden
+        ? rows.map((step) => ({
+            ...step,
+            output: null,
+            failureReason: step.payloadSummary?.failureCode ?? null,
+            dispatchIntent: null,
+          }))
+        : rows;
     return {
       run: current ?? toTriggerRunRecord(row),
       receipt: toProviderEventReceiptRecord({
@@ -2919,15 +2929,17 @@ class PgDatabase implements Database {
         manual_replay_binding: null,
         ...(hidden ? { payload: null, accepted_routes: null } : {}),
       }),
-      steps: hidden
-        ? steps.map((step) => ({
-            ...step,
-            output: null,
-            failureReason: step.payloadSummary?.failureCode ?? null,
-            dispatchIntent: null,
-          }))
-        : steps,
+      steps: shown(steps),
+      ...(earlier.length === 0 ? {} : { earlierPasses: shown(earlier) }),
     };
+  }
+
+  private async earlierPasses(current: WorkflowStepRunRecord[]) {
+    const [first] = current;
+    if (first === undefined || !current.some((step) => step.iteration > 1)) return [];
+    const ids = new Set(current.map((step) => step.id));
+    const history = await this.repeats.history(first.triggerRunId);
+    return history.filter((step) => !ids.has(step.id));
   }
 
   private toProjectActivityRunList(row: ProjectActivityRunListRow): ProjectActivityRunListRecord {

@@ -72,3 +72,12 @@ Ranges cannot overlap or nest. A run may take at most 60 steps counting every pa
 
 A Hub release without `repeat` cannot read a trigger that uses it, or a run that has looped. Remove
 `repeat` from your triggers before rolling Hub back past this release.
+
+## Reading a repeated run
+
+The run page shows the latest pass, marked "Pass 2 of 3", and each earlier pass in a section of its
+own. A run which gave up reads "Still failing after 3 passes". The timeline names a later pass of a
+step `ci, pass 2`.
+
+The API's steps carry `iteration`. `GET /api/v1/runs/{id}` lists the latest pass, and the earlier
+ones too with `?history=true`. `costUsd` counts every pass either way.

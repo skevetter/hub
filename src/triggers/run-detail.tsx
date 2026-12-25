@@ -313,7 +313,7 @@ export function RunDetailView({
       <RunOverview run={run} result={result} summary={summary} />
       <WouldHaveSent detail={detail} />
       {renderRunTimeline(timeline, events, rows)}
-      <RunSteps steps={detail.steps} events={events} terminal={terminal} />
+      <RunSteps detail={detail} events={events} terminal={terminal} />
       <RunTechnicalDetails detail={detail} rows={rows} />
       {approval === undefined ? null : <RunApprovalStickyActions {...approval} />}
       {again.bar}
@@ -631,7 +631,7 @@ function runSummaryRows({
     ...(completedAt === null
       ? []
       : [{ label: "Completed", value: <RelativeTime value={completedAt} /> }]),
-    ...runUsageRows(detail.steps),
+    ...runUsageRows(detail),
     ...(run.failureReason === null ||
     result.kind === "failed" ||
     detail.concurrency?.state === "canceled_by_trigger"
@@ -643,8 +643,9 @@ function runSummaryRows({
 const STOPPED_STEP = new Set(["failed", "timed_out", "canceled"]);
 
 /** Nothing for a run without an agent; otherwise says what was and was not reported. */
-function runUsageRows(steps: RunDetailSnapshot["steps"]) {
-  const agents = steps.filter((step) => step.isAgent);
+function runUsageRows({ steps, earlierSteps = [] }: RunDetailSnapshot) {
+  // Every pass of a repeated run was paid for.
+  const agents = [...earlierSteps, ...steps].filter((step) => step.isAgent);
   if (agents.length === 0) return [];
   const total = totalUsage(agents.map((step) => step.usage ?? null));
   const unpriced = agents.filter((step) => (step.usage?.costUsd ?? null) === null).length;
@@ -680,7 +681,7 @@ function runTiming(detail: RunDetailSnapshot, timeline: RunEventPage) {
   const events = timeline.events;
   const finished = events.find((event) => event.kind === "run_finished");
   const completedAt = run.completedAt ?? finished?.at ?? null;
-  const startedAt = detail.steps.reduce<string>(
+  const startedAt = [...(detail.earlierSteps ?? []), ...detail.steps].reduce<string>(
     (earliest, step) =>
       step.startedAt !== null && step.startedAt < earliest ? step.startedAt : earliest,
     run.createdAt,

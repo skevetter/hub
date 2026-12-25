@@ -87,6 +87,11 @@ export function prepareTimelineData(kind: TimelineKind, data: TimelineData): Tim
   return prepared;
 }
 
+/** A repeated step has one timeline lane per pass, so a later pass is not read as the first. */
+export function passStepId(stepId: string, iteration: number): string {
+  return iteration > 1 ? `${stepId}~${iteration}` : stepId;
+}
+
 export function timelineStepId(value: string): string {
   if (Buffer.byteLength(value) <= 64) return value;
   let prefix = "";

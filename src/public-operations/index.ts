@@ -492,10 +492,11 @@ async function getRun(
   { capabilities }: OperationContext,
   authorization: PublicAuthorization,
   runId: Parameters<Operation<"getRun">>[1],
+  options?: Parameters<Operation<"getRun">>[2],
 ): ReturnType<Operation<"getRun">> {
   if (capabilities.runReads === undefined) return { status: "infrastructure_unavailable" };
   try {
-    return await capabilities.runReads.read(authorization, runId);
+    return await capabilities.runReads.read(authorization, runId, options);
   } catch (error) {
     return storageUnavailableOrThrow(error);
   }
