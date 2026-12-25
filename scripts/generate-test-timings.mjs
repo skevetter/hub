@@ -45,9 +45,9 @@ async function readShardTimings(directory, root) {
   if (!reports.length) throw new Error("No shard reports found.");
   const timings = [];
   for (const path of reports) {
-    const entries = timingEntries(JSON.parse(await readFile(path, "utf8")), root);
-    if (!entries) throw new Error(`Incomplete shard report: ${path}`);
-    timings.push(...entries);
+    const shardTimings = timingEntries(JSON.parse(await readFile(path, "utf8")), root);
+    if (!shardTimings) throw new Error(`Incomplete shard report: ${path}`);
+    timings.push(...shardTimings);
   }
   return timings;
 }

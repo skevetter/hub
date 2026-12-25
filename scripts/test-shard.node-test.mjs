@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { timingEntries } from "./generate-test-timings.mjs";
-import { partitionFiles, usePlainOutput, weighFiles } from "./test-parallel.mjs";
+import { partitionFiles, preferPlainOutput, weighFiles } from "./test-parallel.mjs";
 import {
   RETRY_CAP,
   UsageError,
@@ -163,7 +163,7 @@ test("the six real shards plus built-only cover every recorded file exactly once
   });
   const groups = partitionFiles(weighted, 6);
   assert.deepEqual(coverageProblems(files, { groups, builtOnly, total: 6 }), []);
-  assert.deepEqual(groups, partitionFiles([...weighted].reverse(), 6));
+  assert.deepEqual(groups, partitionFiles(weighted.toReversed(), 6));
 });
 
 test("equal weights split by code unit, not by locale", () => {
@@ -1016,7 +1016,7 @@ test("env values are redacted before the root path and URL parts count as values
 
 test("shard runs turn colors off for the Vitest subprocess", () => {
   const env = { FORCE_COLOR: "1", KEEP: "x" };
-  usePlainOutput(env);
+  preferPlainOutput(env);
   assert.deepEqual(env, { NO_COLOR: "1", KEEP: "x" });
 });
 

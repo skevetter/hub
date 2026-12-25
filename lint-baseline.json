@@ -32,67 +32,6 @@
     "e2e/reader-cache.spec.ts": {
       "typescript(no-deprecated)": 1
     },
-    "scripts/cd/changed-paths.mjs": {
-      "eslint(no-console)": 1,
-      "eslint(no-nested-ternary)": 1
-    },
-    "scripts/cd/check-migrations.mjs": {
-      "eslint(no-console)": 3
-    },
-    "scripts/cd/git.mjs": {
-      "eslint(no-console)": 4
-    },
-    "scripts/cd/next-version.mjs": {
-      "eslint(no-console)": 1
-    },
-    "scripts/cd/release-notes.mjs": {
-      "eslint(no-console)": 1,
-      "eslint(no-useless-escape)": 1
-    },
-    "scripts/cd/required-checks.mjs": {
-      "eslint(no-console)": 1
-    },
-    "scripts/cd/verify-install.mjs": {
-      "eslint(no-console)": 1
-    },
-    "scripts/generate-test-runtime-files.mjs": {
-      "eslint(no-console)": 1
-    },
-    "scripts/generate-test-timings.mjs": {
-      "eslint(no-shadow)": 1
-    },
-    "scripts/test-changed.mjs": {
-      "eslint(no-console)": 11,
-      "promise(always-return)": 1
-    },
-    "scripts/test-context.mjs": {
-      "eslint(no-console)": 6
-    },
-    "scripts/test-parallel.mjs": {
-      "eslint(no-console)": 15,
-      "promise(always-return)": 1,
-      "react-hooks(rules-of-hooks)": 1
-    },
-    "scripts/test-parallel.node-test.mjs": {
-      "eslint(no-shadow)": 2,
-      "promise(always-return)": 1
-    },
-    "scripts/test-receipt.mjs": {
-      "eslint(no-console)": 9,
-      "promise(always-return)": 1
-    },
-    "scripts/test-shard.mjs": {
-      "eslint(no-console)": 1,
-      "eslint(no-control-regex)": 1,
-      "eslint(no-shadow)": 1,
-      "unicorn(prefer-set-has)": 1
-    },
-    "scripts/test-shard.node-test.mjs": {
-      "unicorn(no-array-reverse)": 1
-    },
-    "scripts/test-worker-group.mjs": {
-      "eslint(no-console)": 2
-    },
     "src/agent-sessions/index.test.ts": {
       "typescript(no-non-null-assertion)": 7
     },

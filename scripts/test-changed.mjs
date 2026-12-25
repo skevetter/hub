@@ -478,6 +478,7 @@ if (isEntrypoint(import.meta.url)) {
     .then(
       (code) => {
         process.exitCode = signal.aborted ? 1 : code;
+        return code;
       },
       (error) => {
         if (error !== signal.reason) console.error(error.message);

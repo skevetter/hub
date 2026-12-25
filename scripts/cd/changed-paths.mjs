@@ -44,7 +44,8 @@ function reachable(base) {
 
 export function classify(fallback, sinceRelease) {
   const tag = sinceRelease ? latestTag() : "";
-  return changedFlags(tag ? diffPaths(tag) : reachable(fallback) ? diffPaths(fallback) : null);
+  if (tag) return changedFlags(diffPaths(tag));
+  return changedFlags(reachable(fallback) ? diffPaths(fallback) : null);
 }
 
 if (import.meta.main) {
