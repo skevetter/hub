@@ -57,6 +57,8 @@ export const alertDeliveries = pgTable(
         | "run_needs_permission"
         | "run_needs_approval"
         | "daemon_offline"
+        | "trigger_paused"
+        | "trigger_limit_reached"
       >()
       .notNull(),
     subjectId: uuid("subject_id").notNull(),
