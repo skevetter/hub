@@ -8,6 +8,7 @@ import type { TimedOutReportStore } from "../daemons/report-store.js";
 import type { AgentUsageStore } from "../usage/store.js";
 import type { ConcurrencyStore } from "../workflows/concurrency-store.js";
 import type { LimitsStore } from "../limits/store.js";
+import type { RepeatStore } from "../workflows/repeat-store.js";
 import type { StoredKeyStore } from "../stored-keys/store.js";
 import type { RunStatusFilter } from "../triggers/run-status.js";
 import type { QueryHandle } from "./runtime/index.js";
@@ -1050,6 +1051,10 @@ export interface WorkflowStepRunRecord {
   triggerRunId: string;
   stepId: string;
   ordinal: number;
+  /** The pass of a `repeat` range, from 1. */
+  iteration: number;
+  attempt: number;
+  repeatDecided: boolean;
   status: "pending" | "running" | "succeeded" | "skipped" | "failed" | "timed_out" | "canceled";
   agentExecutionId: string | null;
   output: unknown;
@@ -1526,6 +1531,7 @@ export interface Database
   readonly reruns: RerunStore;
   readonly concurrency: ConcurrencyStore;
   readonly limits: LimitsStore;
+  readonly repeats: RepeatStore;
   readonly timedOutReports: TimedOutReportStore;
   findAgentSessionByKey(projectId: string, key: string): Promise<AgentSessionRecord | undefined>;
   findAgentSession(id: string): Promise<AgentSessionRecord | undefined>;

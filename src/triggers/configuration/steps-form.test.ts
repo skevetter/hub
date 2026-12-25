@@ -519,3 +519,21 @@ describe("a new document", () => {
     ]);
   });
 });
+
+describe("repeat in a form edit", () => {
+  const LOOP = `${STEPS}    repeat:
+      from: build
+      while: "\${{ true }}" # until it passes
+      max: 3
+`;
+
+  it("keeps the repeat the form does not show", () => {
+    const value = form(LOOP);
+    const saved = patched(LOOP, withStep(value, 2, { prompt: "Fix it again." }));
+
+    expect(saved).toContain("Fix it again.");
+    expect(saved).toContain('while: "${{ true }}" # until it passes');
+    const [compiled] = compileTriggerDocument(saved).events;
+    expect(compiled?.steps[2]?.repeat).toMatchObject({ from: "build", max: 3 });
+  });
+});

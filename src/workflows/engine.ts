@@ -1,3 +1,10 @@
+import {
+  decideRepeat,
+  previousPass,
+  REPEAT_EXHAUSTED_REASON,
+  undecidedRepeat,
+  type RepeatOutcome,
+} from "./repeat.js";
 import { readScriptStepHandle, readScriptStepResult } from "./script-output.js";
 import { parkWorkflowWakeup } from "./wakeup.js";
 import { finishedSessionRotates } from "../agent-sessions/credentials.js";
@@ -1305,7 +1312,6 @@ export class DurableWorkflowEngine {
   /** A running script stays on the daemon its handle names; only a new one is placed. */
   private async scriptDaemonId(
     { run, trigger }: ScriptLaunchSource,
-    step: CompiledScriptStep,
     stepRun: WorkflowStepRun,
     environment: DaemonChoiceTarget,
   ): Promise<string> {
@@ -1315,7 +1321,7 @@ export class DurableWorkflowEngine {
     if (running !== undefined) return running;
     return chooseDaemon(environment, {
       dispatchable: this.options.dispatchableDaemonIds?.(),
-      previousDaemonId: await this.previousDaemonId(run.id, trigger, step, daemons),
+      previousDaemonId: await this.previousDaemonId(run.id, trigger, daemons),
     }).daemonId;
   }
 
@@ -1342,7 +1348,7 @@ export class DurableWorkflowEngine {
       ) {
         throw new Error(`workflow environment ${environmentName} is unavailable`);
       }
-      const daemonId = await this.scriptDaemonId(prepared, step, stepRun, environment);
+      const daemonId = await this.scriptDaemonId(prepared, stepRun, environment);
       return {
         run,
         step,
@@ -1470,19 +1476,61 @@ export class DurableWorkflowEngine {
       await database.deleteWorkflowWakeup(run.id);
       return undefined;
     }
-    const context = workflowContext(reconciledRun, steps, trigger.values);
+    const context = await this.stepContext(database, reconciledRun, trigger, steps);
     const recovered = await this.recoverRunningScripts(
       { run: reconciledRun, configuration, context, steps, trigger },
       wakeup,
     );
     if (recovered !== undefined) return recovered === "deferred" ? "deferred" : undefined;
-    return this.selectPendingWorkflowStep(wakeup, {
-      run: reconciledRun,
-      configuration,
-      triggerName,
-      trigger,
-      steps,
-      context,
+    const pending = { run: reconciledRun, configuration, triggerName, trigger, steps, context };
+    const settled = await this.settleRepeats(database, pending);
+    return settled === undefined ? undefined : this.selectPendingWorkflowStep(wakeup, settled);
+  }
+
+  /** What the run's expressions read, with the pass before for a trigger which repeats. */
+  private async stepContext(
+    database: Database,
+    run: AcceptedWorkflowRun,
+    trigger: CompiledProjectConfiguration["triggers"][number],
+    steps: readonly WorkflowStepRun[],
+  ): Promise<ExpressionContext> {
+    const context = workflowContext(run, steps, trigger.values);
+    if (!steps.some((step) => step.iteration > 1)) return context;
+    return { ...context, previous: previousPass(steps, await database.repeats.history(run.id)) };
+  }
+
+  /**
+   * Answers each `repeat.while` due before the next step, which may add a pass of pending steps.
+   * Undefined when the run failed instead.
+   */
+  private async settleRepeats(
+    database: Database,
+    pending: PendingWorkflowStep,
+  ): Promise<PendingWorkflowStep | undefined> {
+    const { run, trigger, steps, context } = pending;
+    const due = undecidedRepeat(trigger, steps);
+    if (due === undefined) return pending;
+    const step = trigger.steps[due.stepRun.ordinal];
+    if (step === undefined) throw new Error(`compiled step missing for ${due.stepRun.stepId}`);
+    let outcome: RepeatOutcome;
+    try {
+      outcome = await decideRepeat({ store: database.repeats, trigger, context, ...due });
+    } catch (error) {
+      if (!(error instanceof ExpressionEvaluationError)) throw error;
+      await this.failStepCondition(database, run, step, error);
+      return undefined;
+    }
+    if (outcome === "exhausted") {
+      const reason = REPEAT_EXHAUSTED_REASON;
+      const failed = await database.failWorkflowRun(run.id, "failed", reason, step.id);
+      if (failed?.transitioned === true) await this.notifyWorkflowRunTerminal(failed.run);
+      return undefined;
+    }
+    const current = await database.listWorkflowStepRunsForTriggerRun(run.id);
+    return this.settleRepeats(database, {
+      ...pending,
+      steps: current,
+      context: await this.stepContext(database, run, trigger, current),
     });
   }
 
@@ -1594,7 +1642,7 @@ export class DurableWorkflowEngine {
 
   /** The chosen daemon, and every daemon the step could wait for instead. */
   private async chooseForStep(options: StepIntentOptions, target: DaemonChoiceTarget) {
-    const { run, step, trigger } = options;
+    const { run, trigger } = options;
     const daemons = target.daemons ?? [];
     const listed = daemons.map(({ daemonId }) => daemonId);
     const full = await requireWorkflowDatabase(this.options.database).capacity.full(listed, {
@@ -1605,7 +1653,7 @@ export class DurableWorkflowEngine {
     const facts = {
       dispatchable: this.options.dispatchableDaemonIds?.(),
       sessionDaemonId: await this.conversationDaemonId(options),
-      previousDaemonId: await this.previousDaemonId(run.id, trigger, step, daemons),
+      previousDaemonId: await this.previousDaemonId(run.id, trigger, daemons),
       full: full.map(({ daemonId }) => daemonId),
     };
     const chosen = chooseDaemon(target, facts);
@@ -1628,17 +1676,19 @@ export class DurableWorkflowEngine {
     return replaced ? undefined : session.daemonId;
   }
 
-  /** The listed daemon the latest earlier step of this run ran on. */
+  /** The listed daemon the latest earlier step of this run ran on, in any pass. */
   private async previousDaemonId(
     triggerRunId: string,
     trigger: CompiledProjectConfiguration["triggers"][number],
-    step: { id: string },
     daemons: readonly ListedDaemon[],
   ): Promise<string | undefined> {
     const database = requireWorkflowDatabase(this.options.database);
-    const runs = await database.listWorkflowStepRunsForTriggerRun(triggerRunId);
-    const current = trigger.steps.findIndex(({ id }) => id === step.id);
-    for (const stepRun of runs.filter(({ ordinal }) => ordinal < current).toReversed()) {
+    // Earlier passes count too, so a repeated range stays on the machine it started on.
+    const history = await database.repeats.history(triggerRunId);
+    const ran = history
+      .filter((row) => row.startedAt !== null)
+      .toSorted((left, right) => Number(left.startedAt) - Number(right.startedAt));
+    for (const stepRun of ran.toReversed()) {
       const daemonId = ranOnDaemonId(trigger.steps[stepRun.ordinal], stepRun);
       if (daemons.some((daemon) => daemon.daemonId === daemonId)) return daemonId;
     }

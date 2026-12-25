@@ -100,7 +100,8 @@ same agent options as a script `run`. See [script actions](script-actions.md). A
 ## When a step fails
 
 A step that fails or times out stops the run. Later steps do not start. There is no
-continue-on-failure option. A step skipped by `if` does not stop the run.
+continue-on-failure option. A step skipped by `if` does not stop the run. To run a range of steps again until a check passes, see
+[repeating steps](repeat.md).
 
 `max_runtime` at the top level is the deadline for the whole run. When you leave it out, the run gets the
 sum of its steps' deadlines, up to the 24 hour limit every deadline has. Each step keeps its own

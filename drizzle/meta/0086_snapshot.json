@@ -1,5 +1,5 @@
 {
-  "id": "b182a471-e5c1-4ab4-9ddb-927a96273b06",
+  "id": "550f1894-b1b6-4365-b680-458d8aa95b9d",
   "prevId": "dd7f8429-0460-4364-b089-ea301103296d",
   "version": "7",
   "dialect": "postgresql",
@@ -9563,6 +9563,27 @@
           "primaryKey": false,
           "notNull": true
         },
+        "iteration": {
+          "name": "iteration",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "repeat_decided": {
+          "name": "repeat_decided",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -9645,6 +9666,18 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "iteration",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "attempt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": true,
@@ -9663,6 +9696,18 @@
             },
             {
               "expression": "step_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "iteration",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "attempt",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -9869,12 +9914,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "payload": {
-          "name": "payload",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "attempts": {
           "name": "attempts",
           "type": "integer",
@@ -10038,31 +10077,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "summary_enabled": {
-          "name": "summary_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "summary_time": {
-          "name": "summary_time",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "summary_timezone": {
-          "name": "summary_timezone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "summary_next_at": {
-          "name": "summary_next_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},

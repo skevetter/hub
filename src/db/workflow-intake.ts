@@ -84,7 +84,7 @@ export async function acceptWorkflowRun(client: QueryHandle, input: CreateAccept
       `insert into workflow_step_runs
              (trigger_run_id, step_id, ordinal, status, deadline_kind, deadline_at, idle_deadline_at)
            values ($1, $2, $3, 'pending', null, null, null)
-           on conflict (trigger_run_id, ordinal) do nothing`,
+           on conflict (trigger_run_id, ordinal, iteration, attempt) do nothing`,
       [run.id, stepId, ordinal],
     );
   }
