@@ -39,6 +39,7 @@ describe("GitHub Phase 1 trigger provider", () => {
       reactions: new RecoveringReactions(),
       billingUrlForOrganization: async () => "https://example.com/billing",
       comments: {
+        createCommitComment: async () => ({ id: 0 }),
         findIssueCommentByMarker: async () => undefined,
         createIssueComment: async () => {
           comments += 1;
@@ -86,6 +87,7 @@ describe("GitHub Phase 1 trigger provider", () => {
         reactions,
         billingUrlForOrganization: async () => "https://hub.paseo.sh/o/acme/settings/billing",
         comments: {
+          createCommitComment: async () => ({ id: 0 }),
           findIssueCommentByMarker: async () => undefined,
           createIssueComment: async (input) => {
             comments.push(input);
@@ -865,6 +867,42 @@ describe("GitHub workflow run triggers", () => {
       failed_jobs: [job],
       fork: false,
     });
+  });
+
+  it.each([true, false])("comments on an unfinished run only if asked: %s", async (asks) => {
+    const configuration = workflowRunConfiguration();
+    const [trigger] = configuration.triggers;
+    if (asks) Object.assign(trigger?.filters ?? {}, { report_on_failure: true });
+    const { project, revision, store } = await activeConfiguration(configuration);
+    const bodies: string[] = [];
+    const provider = createGitHubTriggerProvider({
+      configurationStoreForProject: () => store,
+      reactions: new TestReactions(),
+      workflowRuns: {
+        countConsecutiveFailures: async () => 1,
+        listFailedJobs: async () => [],
+      },
+      comments: {
+        findIssueCommentByMarker: async () => undefined,
+        createCommitComment: async () => ({ id: 0 }),
+        createIssueComment: async ({ body }) => {
+          bodies.push(body);
+          return { id: 1 };
+        },
+      },
+    });
+    const result = await provider.match(external(project.id, revision.id, workflowRunEvent()));
+    assert(typeof result !== "string");
+    const [match] = result;
+    assert.ok(match);
+
+    await provider.onFailedRunReport?.(match.triggerContext, {
+      triggerRunId: "run-1",
+      reason: "step_hard_timeout",
+      report: "add() returns 2.",
+    });
+
+    assert.equal(bodies.length, asks ? 1 : 0);
   });
 
   it.each([true, false])("gives a trigger the job logs only if it asks: %s", async (asks) => {
