@@ -6,6 +6,8 @@ export type ExpressionPath =
       path: "prompt" | "context" | ["inputs", string] | ["execution", "id"];
     }
   | { namespace: "steps"; stepId: string; path: readonly string[] }
+  /** `previous('id').outputs.x`: what a step of the same `repeat` range wrote a pass ago. */
+  | { namespace: "previous"; stepId: string; path: readonly string[] }
   | { namespace: "values"; name: string };
 
 export type Expression =
@@ -25,6 +27,8 @@ export interface ExpressionContext {
   inputs: Readonly<Record<string, JsonPrimitive>>;
   steps: Readonly<Record<string, { status: string; output: unknown }>>;
   values: Readonly<Record<string, Expression>>;
+  /** The steps of the pass before this one. Absent, or missing a step, reads as null. */
+  previous?: Readonly<Record<string, { status: string; output: unknown }>>;
   executionId?: string;
 }
 
@@ -111,7 +115,28 @@ class ExpressionParser {
     if (token.kind === "array-left") return this.parseArrayLiteral();
     if (token.kind === "object-left") return this.parseObjectLiteral();
     if (token.kind !== "identifier") throw new ExpressionSyntaxError("expected a value");
-    return pathExpression(this.readPathParts(token.value));
+    return this.parseNamed(token.value);
+  }
+
+  /** A path such as `steps.build.outputs.sha`, or the one function, `previous('id')`. */
+  private parseNamed(name: string): Expression {
+    if (name === "previous" && this.tokens[this.index]?.kind === "left")
+      return this.parsePrevious();
+    return pathExpression(this.readPathParts(name));
+  }
+
+  private parsePrevious(): Expression {
+    this.index += 1;
+    const stepId = this.readToken();
+    if (stepId.kind !== "literal" || typeof stepId.value !== "string") {
+      throw new ExpressionSyntaxError("previous() takes a step id in quotes");
+    }
+    if (this.readToken().kind !== "right") throw new ExpressionSyntaxError("missing ')'");
+    const [, outputs, ...path] = this.readPathParts("previous");
+    if (outputs !== "outputs" || path.length === 0) {
+      throw new ExpressionSyntaxError("previous() is read as previous('id').outputs.<name>");
+    }
+    return { kind: "path", value: { namespace: "previous", stepId: stepId.value, path } };
   }
 
   private readToken(): Token {
@@ -445,7 +470,23 @@ function readPath(path: ExpressionPath, context: ExpressionContext): JsonValue {
       throw new ExpressionEvaluationError(`value ${path.name} is unavailable`);
     return evaluateExpression(expression, context);
   }
+  if (path.namespace === "previous") return readPreviousOutput(path, context);
   return readStepOutput(path, context);
+}
+
+/** Null when there was no earlier pass, or it left nothing at this path, so `||` can fall back. */
+function readPreviousOutput(
+  path: Extract<ExpressionPath, { namespace: "previous" }>,
+  context: ExpressionContext,
+): JsonValue {
+  const step = readOwnContextKey(context.previous ?? {}, path.stepId);
+  if (step?.status !== "succeeded") return null;
+  let value: unknown = step.output;
+  for (const segment of path.path) {
+    if (typeof value !== "object" || value === null || !Object.hasOwn(value, segment)) return null;
+    value = Reflect.get(value, segment);
+  }
+  return isJsonValue(value) ? value : null;
 }
 
 function readStepOutput(
@@ -484,7 +525,7 @@ function readPaseoPath(
   return readOwnContextKey(context.inputs, path[1]) ?? null;
 }
 
-function truthy(value: JsonValue): boolean {
+export function truthy(value: JsonValue): boolean {
   return value !== false && value !== null && value !== 0 && value !== "";
 }
 
