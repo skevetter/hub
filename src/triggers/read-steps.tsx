@@ -81,7 +81,18 @@ const TEXT_LABELS: Record<TriggerStepView["kind"], string> = {
   agent: "Prompt",
   script: "Script",
   request: "Request",
+  wait: "Message",
 };
+
+function kindLabel({ kind, wait }: TriggerStepView): string {
+  if (kind === "request") return "HTTP request";
+  if (kind !== "wait") return "Script";
+  return wait === "delay" ? "Waits for a set time" : "Waits for approval";
+}
+
+function textLabel({ kind, wait }: TriggerStepView): string {
+  return wait === "delay" ? "Delay" : TEXT_LABELS[kind];
+}
 
 function TriggerStep({ step, position }: { step: TriggerStepView; position: number }) {
   return (
@@ -90,16 +101,14 @@ function TriggerStep({ step, position }: { step: TriggerStepView; position: numb
         <span className="text-muted-foreground">{position}. </span>
         <span className="font-mono">{step.id}</span>
       </h3>
-      <p className="text-sm wrap-anywhere text-muted-foreground">
-        {step.agent ?? (step.kind === "request" ? "HTTP request" : "Script")}
-      </p>
+      <p className="text-sm wrap-anywhere text-muted-foreground">{step.agent ?? kindLabel(step)}</p>
       {step.condition === null ? null : (
         <p className="text-sm wrap-anywhere text-muted-foreground">
           Runs only if <span className="font-mono">{step.condition}</span>
         </p>
       )}
       {step.text === null ? null : (
-        <CodeBlock label={`${TEXT_LABELS[step.kind]} of step ${step.id}`}>{step.text}</CodeBlock>
+        <CodeBlock label={`${textLabel(step)} of step ${step.id}`}>{step.text}</CodeBlock>
       )}
     </li>
   );

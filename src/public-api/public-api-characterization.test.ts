@@ -123,6 +123,14 @@ const results: Results = {
     { status: "conflict", otherAttachedRunCount: 1 },
     unavailable,
   ],
+  decideStep: [
+    { status: "succeeded" },
+    { status: "failed" },
+    { status: "forbidden" },
+    { status: "run_not_found" },
+    { status: "step_not_waiting" },
+    { status: "infrastructure_unavailable" },
+  ],
   rerunRun: [
     { status: "rerun", runId: otherId },
     { status: "refused", reason: "trigger_disabled" },
@@ -175,6 +183,7 @@ const requestBodies: Partial<Record<PublicOperationId, string>> = {
   installTrigger: yaml,
   validateConfiguration: bundle,
   installConfiguration: bundle,
+  decideStep: JSON.stringify({ decision: "approved" }),
   receiveWebhook: webhook,
   receiveGitHubWebhook: webhook,
   dispatchManualRun: JSON.stringify({
@@ -318,7 +327,13 @@ function request(test: Case): Request {
   const { route, path, method = route.method.toUpperCase() } = test;
   const body = test.body ?? requestBodies[route.id];
   const target =
-    path ?? route.path.replace("{id}", id).replace("{trigger}", "deploy").replace("{keyId}", id);
+    path ??
+    route.path
+      .replace("{runId}", id)
+      .replace("{stepId}", "approve")
+      .replace("{id}", id)
+      .replace("{trigger}", "deploy")
+      .replace("{keyId}", id);
   return new Request(`https://hub.test${target}`, {
     method,
     headers: headers(test),
@@ -357,6 +372,7 @@ function stubOperations(test: Case, trace: string[]): PublicOperations {
     dispatchManualRun: invoke("dispatchManualRun"),
     receiveWebhook: invoke("receiveWebhook"),
     stopRun: invoke("stopRun"),
+    decideStep: invoke("decideStep"),
     rerunRun: invoke("rerunRun"),
     listRuns: invoke("listRuns"),
     getRun: invoke("getRun"),
@@ -719,6 +735,20 @@ const expectedDigests: Readonly<Record<string, string>> = {
   "stopRun/cross-tenant": "lETQZ61bcz-dMEa9ce0RhlSvSBl92lMsPYytNV1Oh3Q",
   "stopRun/invalid-id": "6Eyv4gckPB-8n3fO4RWEtDLLb-2tP-_hM-_w4Xjk1To",
   "stopRun/wrong-method": "MvsD32uqIQwfQeo7YKiwd07FRQd2SWsyIk4lsTEyaVE",
+  "decideStep/valid": "HnZ6uJyoBzmxFHoESG9papopDOwJ07UwXe1ptrIXKsw",
+  "decideStep/invalid": "VXw2kOEI0YioDXg57LsPHYHSHA8s7IUMPzkNphd3h3U",
+  "decideStep/missing": "B5buxzHUAKUv-NhMDtfPTiD5dsbRtemkdEHMx7AbODU",
+  "decideStep/wrong-scope": "nU4bD9UtAj8v9DP1mLJEVwiKwS0HPvFzg9W30_WZUcg",
+  "decideStep/unavailable": "rN_loEmiPNEFcWr1cIImAIdwyT40foZeCSBpBO-cogM",
+  "decideStep/succeeded/0": "vQJzQIoz9xB3MV-tG99Xy_-Ht4Ou1AB-xYpwjVLS4Hc",
+  "decideStep/failed/1": "Y4qTIqhI_cWranUT-Dzga8sMTU5TIht94PB3SIDsvPk",
+  "decideStep/forbidden/2": "ZJ1tI2bZcfAhK-iRUucKSKpEnCfO9Qa_biWdrfgwVyQ",
+  "decideStep/run_not_found/3": "mZCY7Y_8whWAVVd4fzHpVODiw8m7iAevD1Dq-jGcOjU",
+  "decideStep/step_not_waiting/4": "yzvD4B4bw0aMvjVEhSt8BKSmYd_7duQ_foKurL4rhkQ",
+  "decideStep/infrastructure_unavailable/5": "JnV0MBWkUqSWx6sFhjorTtOBMbBdvCi-9U8Jtbt0keg",
+  "decideStep/malformed": "MXUZ_CKEC1uvFrnJuduTdO6kMnZK77uFqXDCLwSUQnQ",
+  "decideStep/invalid-before-validation": "36Gyb2R6jtmj1M0pQRpTLRxcgbclEgLELEHr98u9m98",
+  "decideStep/wrong-method": "TK70wi_NTrYENrSFptzPrGtho32QJyoRU7GbK0mwzoA",
   "rerunRun/valid": "qnJCKznNrX5MTwveGybQMAT8cc8TM-we6ld0uPHCqbU",
   "rerunRun/invalid": "sZlU4C7SsC93GtgAvbx9nOmtJLmOFtml5R9-OOeajZQ",
   "rerunRun/missing": "wJPW3gxYBpz51gRumvDHe2LQeByNilW1dQJU-Sy6ZGA",

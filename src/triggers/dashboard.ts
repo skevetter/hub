@@ -1,3 +1,5 @@
+import type { ApprovalDecision } from "../workflows/wait-output.js";
+import type { DecideWaitStep, WaitDecisionResult } from "../workflows/wait-step.js";
 import type { RerunActor, RerunCheck, RerunResult, RunReruns } from "../reruns/rerun.js";
 import { SlackPickerService } from "./slack/picker-service.js";
 import type { AuthServer } from "../auth/server.js";
@@ -14,7 +16,7 @@ import type {
 } from "../db/types.js";
 import { readRunDaemonWait } from "./run-daemon-wait.js";
 import { queuedFlag, readRunConcurrencyNote } from "./run-queue.js";
-import { canStopRun, type StopRun } from "./run-stop.js";
+import { canControlRun, type RunStopActor, type StopRun } from "./run-stop.js";
 import { resolveRouteTenant } from "../projects/access.js";
 import { ProjectCommandError } from "../projects/command-error.js";
 import { parseCompiledHubConfig } from "../config/compiler.js";
@@ -79,6 +81,7 @@ interface ActorEmailQuery {
 
 export interface TriggerDashboardOptions {
   stopRun?: StopRun;
+  decideWaitStep?: DecideWaitStep;
   runReruns?: RunReruns;
   dispatchManualRun?: DispatchResolvedManualRun;
   verifiedActorEmailRequired?: boolean;
@@ -320,16 +323,14 @@ export class TriggerDashboard {
       forMember,
     );
     if (detail === null) return null;
-    const canAuthorizeStop =
-      this.options.stopRun !== undefined &&
-      canStopRun(
-        {
-          organizationId: tenant.organization.id,
-          role: tenant.membership.role,
-          userId: account.account.id,
-        },
-        run,
-      );
+    const { canDecide, canAuthorizeStop } = this.runPermissions(
+      {
+        organizationId: tenant.organization.id,
+        role: tenant.membership.role,
+        userId: account.account.id,
+      },
+      run,
+    );
     const reruns = await this.database.reruns.list(tenant.organization.id, runId);
     const stopDetails = shouldReadStopDetails(detail, canAuthorizeStop)
       ? await this.database.readRunStopDetails(tenant.organization.id, runId)
@@ -340,6 +341,7 @@ export class TriggerDashboard {
     return {
       ...detail,
       canStop,
+      canDecide,
       ...(stopDetails === undefined ? {} : { stopDetails }),
       ...(reruns.length === 0
         ? {}
@@ -349,6 +351,14 @@ export class TriggerDashboard {
               createdAt: rerun.createdAt.toISOString(),
             })),
           }),
+    };
+  }
+
+  private runPermissions(actor: RunStopActor, run: TriggerRunRecord) {
+    const controls = canControlRun(actor, run);
+    return {
+      canDecide: controls && this.options.decideWaitStep !== undefined,
+      canAuthorizeStop: controls && this.options.stopRun !== undefined,
     };
   }
 
@@ -398,6 +408,29 @@ export class TriggerDashboard {
     if (status !== "running") return {};
     const daemonWait = await readRunDaemonWait(this.database, executions);
     return daemonWait === undefined ? {} : { daemonWait };
+  }
+
+  async decideStep(
+    request: Request,
+    input: { organizationSlug: string; runId: string; stepId: string; decision: ApprovalDecision },
+  ): Promise<WaitDecisionResult> {
+    const { account, tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+      organizationSlug: input.organizationSlug,
+    });
+    if (this.options.decideWaitStep === undefined) throw new Error("approvals are unavailable");
+    const actor = {
+      organizationId: tenant.organization.id,
+      role: tenant.membership.role,
+      userId: account.account.id,
+    };
+    return this.options.decideWaitStep({
+      organizationId: tenant.organization.id,
+      runId: input.runId,
+      stepId: input.stepId,
+      decision: input.decision,
+      decidedBy: account.account.email,
+      mayDecide: (run) => canControlRun(actor, run),
+    });
   }
 
   async stopRun({

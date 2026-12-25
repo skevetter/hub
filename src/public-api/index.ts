@@ -27,6 +27,7 @@ import type {
   PublicOperations,
   ValidateConfigurationResult,
   ValidateTriggerResult,
+  DecideStepResult,
   InfrastructureUnavailable,
 } from "../public-operations/types.js";
 import {
@@ -42,6 +43,7 @@ import {
   ValidatedConfigurationSchema,
   ValidatedTriggerSchema,
   StoppedRunSchema,
+  DecidedStepSchema,
   RunListSchema,
   RerunRunSchema,
   RunDetailSchema,
@@ -73,6 +75,7 @@ type PublicOperationResult =
   | ReceiveWebhookResult
   | IssueEnrollmentTokenResult
   | StopRunResult
+  | DecideStepResult
   | ListRunsResult
   | ReadRunResult
   | RerunResult;
@@ -485,12 +488,22 @@ async function executeAuthorized(
     if (!parsed.success) {
       return validationProblem(requestId, parsed.error.issues);
     }
-    input = parsed.data;
+    input = withPathFields(definition, input, parsed.data);
   }
   input = withRequestHeaders(id, context, access, input);
   if (input instanceof Response) return input;
   const result = await definition.invoke(operations, access, input);
   return mapOperationResult(definition.resultMapping, requestId, result);
+}
+
+/** A body with the path's parameters beside its fields, for an operation that has both. */
+function withPathFields(
+  definition: PublicOperationDefinition,
+  path: unknown,
+  body: unknown,
+): unknown {
+  if (definition.pathSchema === undefined) return body;
+  return Object.assign({}, path, body);
 }
 
 /** A run again also takes an idempotency key, and counts against the rate limit. */
@@ -598,6 +611,11 @@ function checkedResponse<T extends PublicOperationResult>(
 
 const operationResponses = {
   "run-stop": stopRunResponse,
+  "step-decision": checkedResponse(
+    isDecideStepResult,
+    stepDecisionResponse,
+    "invalid step decision result",
+  ),
   "run-rerun": checkedResponse(isRerunResult, rerunResponse, "invalid rerun result"),
   "run-list": checkedResponse(isRunListResult, runListResponse, "invalid run list result"),
   "run-detail": checkedResponse(isReadRunResult, runDetailResponse, "invalid run result"),
@@ -653,6 +671,47 @@ const operationResponses = {
     "invalid enrollment operation result",
   ),
 } satisfies Record<PublicOperationDefinition["resultMapping"], OperationResponse>;
+
+function isDecideStepResult(result: PublicOperationResult): result is DecideStepResult {
+  return [
+    "succeeded",
+    "failed",
+    "run_not_found",
+    "forbidden",
+    "step_not_waiting",
+    "infrastructure_unavailable",
+  ].includes(result.status);
+}
+
+function stepDecisionResponse(requestId: string, result: DecideStepResult): Response {
+  switch (result.status) {
+    case "succeeded":
+    case "failed":
+      return success(requestId, 200, DecidedStepSchema, {
+        status: result.status,
+      });
+    case "run_not_found":
+      return stopRunProblem(requestId, 404);
+    case "forbidden":
+      return problem(requestId, {
+        status: 403,
+        code: "forbidden",
+        title: "Forbidden",
+        detail: "Only the person who started the run or an organization admin can answer it.",
+      });
+    case "step_not_waiting":
+      return problem(requestId, {
+        status: 409,
+        code: "step_not_waiting",
+        title: "Nothing is waiting",
+        detail: "The step is not waiting for an approval. It may already be answered.",
+      });
+    case "infrastructure_unavailable":
+      return infrastructureProblem(requestId);
+    default:
+      return assertNever(result);
+  }
+}
 
 function runListResponse(requestId: string, result: ListRunsResult): Response {
   switch (result.status) {
@@ -1178,6 +1237,9 @@ const webhookResultStatus: Record<
   listed: false,
   project_not_found: false,
   run_not_found: false,
+  step_not_waiting: false,
+  succeeded: false,
+  failed: false,
   stopped: false,
   trigger_busy: true,
   trigger_not_found: true,
@@ -1364,6 +1426,9 @@ const stopRunProblemStatus: Record<
   listed: null,
   project_not_found: null,
   run_not_found: 404,
+  step_not_waiting: null,
+  succeeded: null,
+  failed: null,
   trigger_busy: null,
   trigger_not_found: null,
   valid: null,

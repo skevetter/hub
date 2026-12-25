@@ -118,7 +118,7 @@ function stepCards({
     <Card
       title={EDITOR_STEPS.agent.title}
       {...descriptionProp(
-        agentStepDescription(step.form.steps[0]?.action === "script", step.hasDaemon),
+        agentStepDescription(step.form.steps[0]?.action ?? "prompt", step.hasDaemon),
       )}
     >
       <StepBody {...step} index={0} />
@@ -138,7 +138,7 @@ const MIXED_NOTE =
 function executionNote(steps: TriggerFormValue["steps"]): string {
   const scripts = steps.filter((step) => step.action === "script").length;
   if (scripts === 0) return AGENT_NOTE;
-  return scripts === steps.length ? SCRIPT_NOTE : MIXED_NOTE;
+  return steps.some((step) => step.action === "prompt") ? MIXED_NOTE : SCRIPT_NOTE;
 }
 
 function TriggerExecutionNote({ steps }: { steps: TriggerFormValue["steps"] }) {

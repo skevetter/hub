@@ -43,14 +43,21 @@ export function Figure({
   );
 }
 
-/** Figures that lead a page: two across on a phone, three or four from `md`. Owns the space after them. */
+/** Five take three across until there is room for one row. */
+const FIGURE_COLUMNS = {
+  3: "md:grid-cols-3",
+  4: "md:grid-cols-4",
+  5: "md:grid-cols-3 lg:grid-cols-5",
+};
+
+/** Figures that lead a page: two across on a phone, more from `md`. Owns the space after them. */
 export function Figures({
   label,
   columns = 3,
   children,
 }: {
   label: string;
-  columns?: 3 | 4;
+  columns?: 3 | 4 | 5;
   children: ReactNode;
 }) {
   return (
@@ -59,7 +66,7 @@ export function Figures({
       aria-label={label}
       className={cn(
         "mb-10 grid grid-cols-2 gap-x-4 gap-y-6 last:mb-0 md:gap-x-6",
-        columns === 4 ? "md:grid-cols-4" : "md:grid-cols-3",
+        FIGURE_COLUMNS[columns],
       )}
     >
       {children}

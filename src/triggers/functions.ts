@@ -95,6 +95,31 @@ export const stopRun = createServerFn({ method: "POST" })
     }
   });
 
+export const decideRunStep = createServerFn({ method: "POST" })
+  .validator(
+    runScopeSchema.extend({
+      stepId: z.string().min(1),
+      decision: z.enum(["approved", "rejected"]),
+    }),
+  )
+  .handler(async ({ data }): Promise<Result<{ decided: true }>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      const result = await dashboard.decideStep(getRequest(), data);
+      if (result.status === "succeeded" || result.status === "failed") {
+        return respondOk({ decided: true });
+      }
+      const refusal = DECISION_REFUSALS[result.status];
+      setResponseStatus(refusal.status);
+      return respondError({ message: refusal.message });
+    } catch (error) {
+      return respondWithFailure(error, triggerContext("run.decide", data.organizationSlug), {
+        fallback: "Hub couldn't record your answer.",
+      });
+    }
+  });
+
 export const rerunCheck = createServerFn({ method: "GET" })
   .validator(runScopeSchema)
   .handler(async ({ data }): Promise<Result<RerunCheck>> => {
@@ -108,6 +133,15 @@ export const rerunCheck = createServerFn({ method: "GET" })
       });
     }
   });
+
+const DECISION_REFUSALS = {
+  forbidden: { status: 403, message: "You don't have permission to answer for this run." },
+  run_not_found: { status: 404, message: "This run is unavailable." },
+  step_not_waiting: {
+    status: 409,
+    message: "This step is no longer waiting. Someone may have answered it already.",
+  },
+} as const;
 
 export const rerunRun = createServerFn({ method: "POST" })
   .validator(runScopeSchema.extend({ requestKey: z.uuid() }))

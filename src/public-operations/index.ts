@@ -21,6 +21,8 @@ import { DEFAULT_WEBHOOK_OPTIONS, type WebhookOptions } from "../webhook-config.
 import { receiveWebhook as dispatchWebhook } from "./webhook.js";
 import { publicManualIdentity } from "./manual-replay.js";
 import { canRead } from "./runs.js";
+import { canControlRun } from "../triggers/run-stop.js";
+import type { WaitDecisionRequest } from "../workflows/wait-step.js";
 import type { RerunActor } from "../reruns/rerun.js";
 import { createManualRunDispatcher, type DispatchResolvedManualRun } from "./manual-dispatch.js";
 
@@ -49,6 +51,7 @@ export function createPublicOperations(
     validateConfiguration: validateConfiguration.bind(undefined, context),
     installConfiguration: installConfiguration.bind(undefined, context),
     stopRun: stopRun.bind(undefined, context),
+    decideStep: decideStep.bind(undefined, context),
     rerunRun: rerunRun.bind(undefined, context),
     listRuns: listRuns.bind(undefined, context),
     getRun: getRun.bind(undefined, context),
@@ -279,6 +282,33 @@ async function stopRun(
   }
 }
 
+/**
+ * A signed-in person answers for the runs they may control. A key answers for the runs of the
+ * triggers it is allowed; other runs do not exist to it.
+ */
+async function decideStep(
+  { capabilities }: OperationContext,
+  authorization: PublicAuthorization,
+  input: Parameters<Operation<"decideStep">>[1],
+): ReturnType<Operation<"decideStep">> {
+  if (capabilities.decideWaitStep === undefined) return { status: "infrastructure_unavailable" };
+  const decider = stepDecider(authorization);
+  if (decider === undefined) return { status: "forbidden" };
+  try {
+    const result = await capabilities.decideWaitStep({
+      organizationId: authorization.organizationId,
+      ...input,
+      ...decider,
+    });
+    if (result.status === "forbidden" && authorization.kind === "apiKey") {
+      return { status: "run_not_found" };
+    }
+    return result;
+  } catch (error) {
+    return storageUnavailableOrThrow(error);
+  }
+}
+
 async function rerunRun(
   { capabilities }: OperationContext,
   authorization: PublicAuthorization,
@@ -295,6 +325,24 @@ async function rerunRun(
   } catch (error) {
     return storageUnavailableOrThrow(error);
   }
+}
+
+function stepDecider(
+  authorization: PublicAuthorization,
+): Pick<WaitDecisionRequest, "decidedBy" | "mayDecide"> | undefined {
+  if (authorization.kind === "apiKey") {
+    return {
+      decidedBy: authorization.actor ?? "API key",
+      mayDecide: (run) => canRead(authorization, run.configuredTriggerName),
+    };
+  }
+  const { user, organizationId } = authorization;
+  if (user?.email === undefined) return undefined;
+  const actor = { organizationId, userId: user.id, role: user.role };
+  return {
+    decidedBy: user.email,
+    mayDecide: (run) => canControlRun(actor, run),
+  };
 }
 
 function rerunActor(

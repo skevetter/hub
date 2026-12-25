@@ -17,6 +17,8 @@ export interface RunDetailSnapshot extends Omit<ActivityRunDetail, "steps"> {
   steps: (ActivityRunDetail["steps"][number] & { timelineStepId: string })[];
   timeline: RunEventPage;
   canStop?: boolean;
+  /** The reader may answer this run's approvals. */
+  canDecide?: boolean;
   /** Runs started by running this one again, newest first. */
   reruns?: { runId: string; createdAt: string }[];
   stopDetails?: RunStopDetails;

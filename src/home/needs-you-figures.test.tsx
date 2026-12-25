@@ -43,6 +43,7 @@ const failing: HomeSnapshot = {
   runs: [],
   runDays: [],
   stoppedTriggers: [],
+  approvals: [],
   triggerRuns: [
     {
       triggerId: "deploy",

@@ -18,7 +18,8 @@ function plural(count: number, one: string, many: string): string {
 export function HomeNeedsYou({ data, base }: { data: HomeSnapshot; base: string }) {
   const found = needsYou(data);
   return (
-    <Figures label="Needs you" columns={4}>
+    <Figures label="Needs you" columns={5}>
+      <ApprovalsFigure found={found} base={base} />
       <FailingFigure found={found} base={base} />
       <AppsFigure found={found} base={base} />
       <DaemonsFigure found={found} base={base} />
@@ -30,6 +31,33 @@ export function HomeNeedsYou({ data, base }: { data: HomeSnapshot; base: string 
 interface FigureProps {
   found: NeedsYou;
   base: string;
+}
+
+/** How many waiting runs are linked by name before the rest are only counted. */
+const LISTED_APPROVALS = 3;
+
+function ApprovalsFigure({ found: { approvals }, base }: FigureProps) {
+  const more = approvals.length - LISTED_APPROVALS;
+  return (
+    <Figure
+      value={String(approvals.length)}
+      unit={plural(approvals.length, "run to approve", "runs to approve")}
+      tone={approvals.length > 0 ? "attention" : undefined}
+    >
+      {approvals.length === 0 ? (
+        "Nothing waiting on you."
+      ) : (
+        <>
+          {approvals.slice(0, LISTED_APPROVALS).map(({ runId, triggerName }) => (
+            <Link key={runId} to={`${base}/activity/${runId}` as never} className={`mr-2 ${LINK}`}>
+              {triggerName}
+            </Link>
+          ))}
+          {more > 0 ? `and ${String(more)} more` : null}
+        </>
+      )}
+    </Figure>
+  );
 }
 
 function FailingFigure({ found: { failing }, base }: FigureProps) {

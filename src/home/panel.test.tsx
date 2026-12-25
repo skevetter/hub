@@ -132,6 +132,7 @@ const ready: HomeSnapshot = {
   ],
   runDays: runDays([[0, 0]]),
   stoppedTriggers: [],
+  approvals: [],
   triggerRuns: [
     {
       triggerId: "trigger",
@@ -211,10 +212,10 @@ describe("Home query states", () => {
     assert.match(markup, /role="group"[^>]*aria-busy="true"[^>]*aria-label="Loading Home"/u);
   });
 
-  it("reserves four figures while it loads", () => {
+  it("reserves five figures while it loads", () => {
     const markup = renderHomeQuery({ status: "pending", data: undefined, error: null });
     assert.match(markup, /role="group"[^>]*aria-label="Loading overview"/u);
-    assert.equal(markup.match(/border-t-2/gu)?.length, 4);
+    assert.equal(markup.match(/border-t-2/gu)?.length, 5);
   });
 });
 
@@ -376,6 +377,7 @@ describe("Home needs you", () => {
   it("names a single stopped trigger and links to it", () => {
     const markup = renderHome({
       ...ready,
+      approvals: [],
       stoppedTriggers: [{ id: "triage", name: "Triage", previousMatches: 4 }],
     });
     assert.equal(

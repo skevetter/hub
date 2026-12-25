@@ -17,6 +17,9 @@ import {
   isAgentStep as isAuthoredAgentStep,
   isRequestStep as isAuthoredRequestStep,
   isScriptStep as isAuthoredScriptStep,
+  isWaitStep as isAuthoredWaitStep,
+  stepMaxRuntime,
+  type TriggerWaitStep,
   type TriggerAgentStep,
   type TriggerRequestStep,
   type TriggerScriptStep,
@@ -31,9 +34,22 @@ import { stepContinuation } from "./steps.js";
 
 export function authoredSteps(steps: readonly TriggerStep[]): AuthoredStep[] {
   return steps.map((step) => {
+    if (isAuthoredWaitStep(step)) return waitStep(step);
     if (isAuthoredRequestStep(step)) return requestStep(step);
     return isAuthoredScriptStep(step) ? scriptStep(step) : agentStep(step);
   });
+}
+
+/** The delay a delay step is counted as in the run deadline, so it can finish inside it. */
+const DELAY_SLACK_MS = 60_000;
+
+function waitStep(step: TriggerWaitStep): AuthoredStep {
+  return {
+    id: step.id,
+    wait: step.wait,
+    max_runtime: stepMaxRuntime(step),
+    ...(step.if === undefined ? {} : { if: step.if }),
+  };
 }
 
 function requestStep(step: TriggerRequestStep): AuthoredStep {
@@ -51,21 +67,26 @@ function requestStep(step: TriggerRequestStep): AuthoredStep {
  */
 export function defaultRunDeadline(steps: readonly TriggerStep[]): string {
   const [only] = steps;
-  if (steps.length === 1 && only !== undefined) return only.max_runtime;
+  if (steps.length === 1 && only !== undefined && !isDelay(only)) return stepMaxRuntime(only);
   const total = steps.reduce((sum, step) => sum + stepRuntimeMs(step), 0);
   return `${String(Math.min(total, MAX_DURATION_MS))}ms`;
 }
 
 function stepRuntimeMs(step: TriggerStep): number {
   try {
-    return parseDurationMs(step.max_runtime, `step ${step.id} max_runtime`);
+    const runtime = parseDurationMs(stepMaxRuntime(step), `step ${step.id} max_runtime`);
+    return isDelay(step) ? runtime + DELAY_SLACK_MS : runtime;
   } catch (error) {
     throw new HubConfigurationCompilationError(
-      ["triggers", "", "steps", step.id, "max_runtime"],
+      ["triggers", "", "steps", step.id, ...(isDelay(step) ? ["wait", "delay"] : ["max_runtime"])],
       error instanceof Error ? error.message : "invalid max_runtime",
       { cause: error },
     );
   }
+}
+
+function isDelay(step: TriggerStep): boolean {
+  return isAuthoredWaitStep(step) && step.wait.delay !== undefined;
 }
 
 /**

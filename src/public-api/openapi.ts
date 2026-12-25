@@ -218,7 +218,19 @@ for (const definition of publicOperationManifest) {
   } else if (definition.querySchema !== undefined) {
     request = { query: definition.querySchema };
   } else if (definition.pathSchema !== undefined) {
-    request = { params: definition.pathSchema };
+    request = {
+      params: definition.pathSchema,
+      ...(definition.requestSchema === undefined
+        ? {}
+        : {
+            body: {
+              required: true,
+              content: {
+                "application/json": { schema: definition.requestSchema },
+              },
+            },
+          }),
+    };
   } else if (definition.requestSchema !== undefined) {
     request = {
       body: {

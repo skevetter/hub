@@ -18,7 +18,7 @@ import {
   decodeEntitlementDenialFailureReason,
   entitlementDenialSummary,
 } from "../entitlements/denial.js";
-import { memberFailureText, memberScriptOutput } from "../run-timeline/member-redaction.js";
+import { memberFailureText, memberStepOutput } from "../run-timeline/member-redaction.js";
 import { isScriptStepRun } from "../workflows/script-output.js";
 import { executionLinkPath } from "../agent-executions/link.js";
 import type { UsageFigures } from "../usage/format.js";
@@ -217,7 +217,7 @@ function detailPrompt(prompt: string, source: string, receiptHidden: boolean): s
 
 function stepOutput(step: WorkflowStepRunRecord, forMember: boolean): JsonValue {
   return forMember && isScriptStepRun(step)
-    ? jsonValue(memberScriptOutput(step.output))
+    ? jsonValue(memberStepOutput(step.output))
     : jsonValue(step.output);
 }
 

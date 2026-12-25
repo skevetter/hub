@@ -1,5 +1,6 @@
 import { PERMISSION_REQUIRED_PREFIX } from "../daemons/permission-wait.js";
 import { decodeEntitlementDenialFailureReason } from "../entitlements/denial.js";
+import { APPROVAL_REJECTED_REASON } from "../workflows/wait-output.js";
 import { REQUEST_INTERRUPTED_REASON } from "../workflows/request-step-reasons.js";
 
 const PHRASES = {
@@ -19,6 +20,7 @@ const PHRASES = {
   request_timeout: "the HTTP request reached its time limit",
   request_interrupted: "the HTTP request was interrupted by a restart",
   request_failed: "the HTTP request could not be sent",
+  approval_rejected: "the approval was rejected",
   failed: "the run failed",
 } as const;
 
@@ -52,6 +54,7 @@ const REASONS: Readonly<Record<string, FixedFailureCode>> = {
   "script interrupted: Hub restarted while it was running": "script_interrupted",
   "This Hub cannot run scripts: it has no daemon terminal channel.": "script_unavailable",
   [REQUEST_INTERRUPTED_REASON]: "request_interrupted",
+  [APPROVAL_REJECTED_REASON]: "approval_rejected",
 };
 
 /** Reasons whose tail carries detail that is never shown. */

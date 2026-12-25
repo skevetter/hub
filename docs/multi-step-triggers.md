@@ -81,14 +81,14 @@ before rolling Hub back past this release.
 | Step count       | 1 to 20. A longer list is refused at `steps`.                                                        |
 | `target`         | Top level, with `steps`. A step with its own `target` is refused. With `run`, target stays in `run`. |
 | `id`             | Required on every step. Letters, digits, `_` and `-`. Unique within the trigger.                     |
-| Step kind        | A step with `script` is a script step. Otherwise it is an agent step with `agent` and `prompt`.      |
+| Step kind        | `script`, `request` or `wait`. A step with none of these is an agent step with `agent` and `prompt`. |
 | `if`             | Optional. Skips the step when it is false. It may read `steps.<id>.outputs` of earlier steps.        |
 | `continuation`   | Per agent step, opt in. A step without one starts a new agent. No document-level `continuation`.     |
 | Script output    | Later steps read `steps.<id>.outputs.exit_code` and `output_tail`, but not where authority is set.   |
 | Reply            | `reply_message` adds the reply output to the last agent step only.                                   |
 
 A step accepts the fields `run` accepts for its kind, except `target`. A script step refuses the
-same agent options as a script `run`. See [script actions](script-actions.md). A step can also send an [HTTP request](http-request-step.md). An agent step can be given [MCP servers](agent-mcp-servers.md). A `worktree` under
+same agent options as a script `run`. See [script actions](script-actions.md). A step can also send an [HTTP request](http-request-step.md), or [wait](wait-step.md) for an approval or a fixed time. An agent step can be given [MCP servers](agent-mcp-servers.md). A `worktree` under
 `target` is refused when any step is a script, because a script runs in the directory as it is.
 
 ## When a step fails
