@@ -1198,7 +1198,9 @@ export class DurableWorkflowEngine {
     const database = this.options.database;
     if (database === null) return undefined;
     try {
-      return buildStepIntent(options, await this.placeStep(options));
+      const { daemonPlacement, ...placed } = await this.placeStep(options);
+      const intent = buildStepIntent(options, placed);
+      return daemonPlacement === undefined ? intent : { ...intent, daemonPlacement };
     } catch (error) {
       if (!(error instanceof ExpressionEvaluationError)) throw error;
       this.report(error, "workflow.launch-expression.evaluate", {
@@ -1219,7 +1221,7 @@ export class DurableWorkflowEngine {
     const { configuration, step, context, run } = options;
     const resolved = resolveStepEnvironment(configuration, step, context);
     const { daemons, ...environment } = resolved.environment;
-    if (daemons === undefined) return resolved;
+    if (daemons === undefined) return { ...resolved, daemonPlacement: undefined };
     const database = requireWorkflowDatabase(this.options.database);
     const key = stepContinuationKey(options);
     const session =
@@ -1236,6 +1238,11 @@ export class DurableWorkflowEngine {
     return {
       environmentName: resolved.environmentName,
       environment: { ...environment, daemon: name, daemonId: chosen.daemonId },
+      daemonPlacement: placementOf(
+        daemons,
+        chosen.daemonId,
+        this.options.dispatchableDaemonIds?.(),
+      ),
     };
   }
 
@@ -1951,6 +1958,21 @@ function buildStepContinuation(
           },
         },
       };
+}
+
+function placementOf(
+  daemons: readonly ListedDaemon[],
+  chosenId: string,
+  dispatchable: readonly string[] | undefined,
+): NonNullable<LaunchMachineIntent["daemonPlacement"]> {
+  const position = daemons.findIndex(({ daemonId }) => daemonId === chosenId);
+  const unavailable = daemons
+    .slice(0, Math.max(position, 0))
+    .filter(({ daemonId }) => dispatchable?.includes(daemonId) === false);
+  return {
+    listed: daemons.map(({ name }) => name),
+    unavailable: unavailable.map(({ name }) => name),
+  };
 }
 
 /** Undefined when the step does not continue anything; null when it starts a new agent. */
