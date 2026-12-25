@@ -140,7 +140,7 @@ export function createGitHubRegistration(
       return configurationForProject(projectId);
     },
   );
-  const clients = createGitHubApiClients(appAuth, configuration.appSlug, options.reactionClient);
+  const clients = createGitHubApiClients(appAuth, configuration.appSlug, options);
   logger.info("using webhook event source");
   return assembleGitHubRegistration(registration, {
     appAuth,

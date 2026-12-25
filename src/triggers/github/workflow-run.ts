@@ -1,7 +1,8 @@
 import { z } from "zod";
 import type { GitHubAuth } from "../../auth/github.js";
 import type { NormalizedGitHubEvent } from "../../auth/github-events.js";
-import { logTail, MAX_LOG_JOBS } from "./job-log.js";
+import { reportFailure } from "../../failures/index.js";
+import { downloadJobLog, logTail, MAX_LOG_JOBS } from "./job-log.js";
 import { isFailedConclusion } from "./workflow-conclusions.js";
 
 /** How many failures in a row on one branch may start a run when the trigger does not say. */
@@ -52,6 +53,8 @@ export interface GitHubFailedJob {
   failed_steps: string[];
   /** The end of the job's log, only for a trigger that asks for it. */
   log_tail?: string;
+  /** Set instead of `log_tail` when the log was asked for and could not be read. */
+  log_missing?: string;
 }
 
 interface WorkflowRunTarget {
@@ -80,6 +83,8 @@ const RunListSchema = z.object({
   ),
 });
 
+const LOG_MISSING = "Hub could not read this job's log.";
+
 const JobListSchema = z.object({
   jobs: z.array(
     z.object({
@@ -94,10 +99,14 @@ const JobListSchema = z.object({
 
 type Auth = Pick<GitHubAuth, "createInstallationOctokit">;
 
-export function createGitHubWorkflowRunClient(auth: Auth): GitHubWorkflowRunClient {
+/** `download` fetches job logs from GitHub's signed URLs, without the App's credentials. */
+export function createGitHubWorkflowRunClient(
+  auth: Auth,
+  download: typeof fetch = fetch,
+): GitHubWorkflowRunClient {
   return {
     countConsecutiveFailures: (input) => countConsecutiveFailures(auth, input),
-    listFailedJobs: (input) => listFailedJobs(auth, input),
+    listFailedJobs: (input) => listFailedJobs(auth, download, input),
   };
 }
 
@@ -137,6 +146,7 @@ async function countConsecutiveFailures(
 
 async function listFailedJobs(
   auth: Auth,
+  download: typeof fetch,
   { installationId, repo, run, logs }: WorkflowRunTarget & { logs: boolean },
 ): Promise<GitHubFailedJob[]> {
   const octokit = await auth.createInstallationOctokit(installationId);
@@ -159,8 +169,9 @@ async function listFailedJobs(
   return Promise.all(
     failed.map(async ({ id, job }, index) => {
       if (!logs || index >= MAX_LOG_JOBS) return job;
-      const tail = await readLogTail(octokit, repo, id);
-      if (tail !== undefined) job.log_tail = tail;
+      const tail = await readLogTail({ octokit, download }, repo, id);
+      if (tail === undefined) job.log_missing = LOG_MISSING;
+      else job.log_tail = tail;
       return job;
     }),
   );
@@ -173,9 +184,9 @@ interface FailedJob {
   job: GitHubFailedJob;
 }
 
-/** A log that is gone or refused leaves the job without one; the run still starts. */
+/** A log that cannot be read, for any reason, leaves the job without one; the run still starts. */
 async function readLogTail(
-  octokit: Octokit,
+  { octokit, download }: { octokit: Octokit; download: typeof fetch },
   repo: string,
   jobId: number,
 ): Promise<string | undefined> {
@@ -183,15 +194,21 @@ async function readLogTail(
     const response = await octokit.request("GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs", {
       ...repositoryParameters(repo),
       job_id: jobId,
+      // The answer redirects to another host, which must not receive the installation token.
+      request: { redirect: "manual" },
     });
-    const data: unknown = response.data;
+    const location = response.headers?.location;
+    const data: unknown =
+      location === undefined ? response.data : await downloadJobLog(download, location);
     const log = data instanceof ArrayBuffer ? Buffer.from(data).toString("utf8") : data;
     return typeof log === "string" ? logTail(log) || undefined : undefined;
   } catch (error) {
-    const status: unknown =
-      typeof error === "object" && error !== null ? Reflect.get(error, "status") : undefined;
-    if (status === 403 || status === 404 || status === 410) return undefined;
-    throw error;
+    reportFailure(error, {
+      operation: "github.workflow_run.read_log",
+      component: "triggers",
+      provider: "github",
+    });
+    return undefined;
   }
 }
 
