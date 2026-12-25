@@ -5,6 +5,7 @@ import { respondError, respondOk, type Result } from "../contract/respond.js";
 import { classifyFailure, respondWithFailure } from "../failures/index.js";
 import { respondRefusing } from "./refusal.js";
 import type { BrowserStopResult } from "./run-stop.js";
+import type { RerunCheck, RerunResult } from "../reruns/rerun.js";
 import { getApplication } from "../server/runtime.js";
 import { PAGE_SIZES } from "../components/app/page-size.js";
 import { activityFiltersSchema, droppedActivityFiltersSchema } from "./activity-query.js";
@@ -90,6 +91,34 @@ export const stopRun = createServerFn({ method: "POST" })
     } catch (error) {
       return respondWithFailure(error, triggerContext("run.stop", data.organizationSlug), {
         fallback: "Hub couldn't stop this run.",
+      });
+    }
+  });
+
+export const rerunCheck = createServerFn({ method: "GET" })
+  .validator(runScopeSchema)
+  .handler(async ({ data }): Promise<Result<RerunCheck>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      return respondOk(await dashboard.checkRerun(getRequest(), data.organizationSlug, data.runId));
+    } catch (error) {
+      return respondWithFailure(error, triggerContext("run.rerun.check", data.organizationSlug), {
+        fallback: "Hub couldn't check whether this run can run again.",
+      });
+    }
+  });
+
+export const rerunRun = createServerFn({ method: "POST" })
+  .validator(runScopeSchema.extend({ requestKey: z.uuid() }))
+  .handler(async ({ data }): Promise<Result<RerunResult>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      return respondOk(await dashboard.rerun(getRequest(), data));
+    } catch (error) {
+      return respondWithFailure(error, triggerContext("run.rerun", data.organizationSlug), {
+        fallback: "Hub couldn't run this again.",
       });
     }
   });

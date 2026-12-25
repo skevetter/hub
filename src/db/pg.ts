@@ -62,6 +62,7 @@ import {
   markedReceiptAdmission,
   requiredExistingRun,
 } from "./workflow-intake.js";
+import { RerunRepository } from "../reruns/store.js";
 import { randomUUID } from "node:crypto";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import type { StopCleanupState } from "../triggers/run-stop.js";
@@ -657,6 +658,7 @@ class PgDatabase implements Database {
   readonly githubNotifications;
   readonly alerts;
   readonly storedKeys;
+  readonly reruns;
   readonly executionAuthority;
   private readonly connections;
   private readonly triggerAcceptance;
@@ -768,6 +770,7 @@ class PgDatabase implements Database {
     this.githubNotifications = new GitHubNotificationRepository(this.pool, locks);
     this.alerts = new AlertRepository(this.pool);
     this.storedKeys = new StoredKeyRepository(this.pool);
+    this.reruns = new RerunRepository(this.pool);
     this.executionAuthority = new ExecutionAuthorityRepository(this.pool);
     this.connections = new ConnectionRepository(this.pool, locks);
     this.triggerAcceptance = new ProviderEventAcceptanceRepository(

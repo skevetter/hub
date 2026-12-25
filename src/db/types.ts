@@ -1,3 +1,4 @@
+import type { RerunStore } from "../reruns/store.js";
 import type { AlertStore } from "../alerts/store.js";
 import type { StoredKeyStore } from "../stored-keys/store.js";
 import type { RunStatusFilter } from "../triggers/run-status.js";
@@ -1490,6 +1491,7 @@ export interface Database
   readonly githubNotifications: GitHubNotificationStore;
   readonly alerts: AlertStore;
   readonly storedKeys: StoredKeyStore;
+  readonly reruns: RerunStore;
   findAgentSessionByKey(projectId: string, key: string): Promise<AgentSessionRecord | undefined>;
   findAgentSession(id: string): Promise<AgentSessionRecord | undefined>;
   saveAgentSession(session: AgentSessionRecord): Promise<void>;
