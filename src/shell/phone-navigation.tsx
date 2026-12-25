@@ -112,7 +112,7 @@ export function PhoneNavigation({
           side="bottom"
           showCloseButton={false}
           data-rail-focus
-          className="max-h-svh gap-0 overflow-y-auto border-rail-border bg-rail text-rail-foreground md:hidden"
+          className="max-h-svh gap-0 overflow-y-auto border-rail-border bg-rail text-rail-foreground md:hidden [&>*]:shrink-0"
           style={SHEET_STYLE}
         >
           <SheetHeader className="border-b border-rail-border">
