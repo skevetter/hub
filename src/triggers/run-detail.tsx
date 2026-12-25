@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { runFailureReason } from "./run-failure.js";
+import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -284,7 +285,7 @@ export function RunDetailView({
   stopError?: Failure;
 }) {
   const { run } = detail;
-  const { events, rows, terminal, timing, result, summary } = useRunView(
+  const { events, rows, terminal, timing, result, summary, reason } = useRunView(
     detail,
     timeline,
     organizationSlug,
@@ -293,22 +294,13 @@ export function RunDetailView({
   const again = runAgainPlacement(timeline.status, rerun, organizationSlug);
   return (
     <>
-      <div className="min-w-0 max-w-full overflow-hidden [&_p]:break-words">
-        <PageHeader
-          title={run.configuredTriggerName}
-          description={`Started with ${runSourceLabel(run.source, run.provider, run.test)} on ${formatAbsolute(timing.startedAt)}`}
-        >
-          <StopRunAction
-            detail={detail}
-            terminal={terminal}
-            busy={stopBusy}
-            onConfirm={onStop}
-            readImpact={readStopImpact}
-          />
-          {again.header}
-        </PageHeader>
-      </div>
-      <RunStanding {...{ detail, organizationSlug, timeline, stopError, timing, connection }} />
+      <RunHeader
+        {...{ detail, terminal, stopBusy, onStop, readStopImpact, rerunButton: again.header }}
+        startedAt={timing.startedAt}
+      />
+      <RunStanding
+        {...{ detail, organizationSlug, timeline, stopError, timing, connection, reason }}
+      />
       {approval === undefined ? null : <RunApprovalSection {...approval} />}
       <RunOverview run={run} result={result} summary={summary} />
       <WouldHaveSent detail={detail} />
@@ -318,6 +310,43 @@ export function RunDetailView({
       {approval === undefined ? null : <RunApprovalStickyActions {...approval} />}
       {again.bar}
     </>
+  );
+}
+
+function RunHeader({
+  detail,
+  startedAt,
+  terminal,
+  stopBusy,
+  onStop,
+  readStopImpact,
+  rerunButton,
+}: {
+  detail: RunDetailSnapshot;
+  startedAt: string;
+  terminal: boolean;
+  stopBusy: boolean;
+  onStop: ((confirmation: StopConfirmation) => Promise<BrowserStopResult | undefined>) | undefined;
+  readStopImpact: (() => Promise<StopConfirmation | undefined>) | undefined;
+  rerunButton: ReactNode;
+}) {
+  const { run } = detail;
+  return (
+    <div className="min-w-0 max-w-full overflow-hidden [&_p]:break-words">
+      <PageHeader
+        title={run.configuredTriggerName}
+        description={`Started with ${runSourceLabel(run.source, run.provider, run.test)} on ${formatAbsolute(startedAt)}`}
+      >
+        <StopRunAction
+          detail={detail}
+          terminal={terminal}
+          busy={stopBusy}
+          onConfirm={onStop}
+          readImpact={readStopImpact}
+        />
+        {rerunButton}
+      </PageHeader>
+    </div>
   );
 }
 
@@ -336,10 +365,10 @@ function useRunFacts(detail: RunDetailSnapshot, timeline: RunEventPage, organiza
   const timing = useMemo(() => runTiming(detail, timeline), [detail, timeline]);
   const result = useMemo(() => runResult(detail), [detail]);
   const summary = useMemo(
-    () => runSummaryRows({ detail, organizationSlug, timing, result }),
-    [detail, organizationSlug, timing, result],
+    () => runSummaryRows({ detail, organizationSlug, timing }),
+    [detail, organizationSlug, timing],
   );
-  return { timing, result, summary };
+  return { timing, result, summary, reason: headlineReason(detail, result) };
 }
 
 /**
@@ -507,10 +536,12 @@ function CanceledRunNotice({ details }: { details: RunDetailSnapshot["stopDetail
 function RunStanding({
   timing,
   connection,
+  reason,
   ...notices
 }: Parameters<typeof RunNotices>[0] & {
   timing: ReturnType<typeof runTiming>;
   connection: RunConnection;
+  reason: string | null;
 }) {
   const { status } = notices.timeline;
   return (
@@ -522,6 +553,7 @@ function RunStanding({
         timing={timing}
         connection={connection}
       />
+      {reason === null ? null : <p className="mb-8 max-w-prose break-words">{reason}</p>}
     </>
   );
 }
@@ -607,12 +639,10 @@ function runSummaryRows({
   detail,
   organizationSlug,
   timing,
-  result,
 }: {
   detail: RunDetailSnapshot;
   organizationSlug: string;
   timing: ReturnType<typeof runTiming>;
-  result: ReturnType<typeof runResult>;
 }) {
   const { run } = detail;
   const { startedAt, completedAt } = timing;
@@ -632,12 +662,16 @@ function runSummaryRows({
       ? []
       : [{ label: "Completed", value: <RelativeTime value={completedAt} /> }]),
     ...runUsageRows(detail),
-    ...(run.failureReason === null ||
-    result.kind === "failed" ||
-    detail.concurrency?.state === "canceled_by_trigger"
-      ? []
-      : [{ label: "Failure reason", value: run.failureReason }]),
   ];
+}
+
+/** The reason the headline gives. A run with an agent gives it under Result instead. */
+function headlineReason(detail: RunDetailSnapshot, result: ReturnType<typeof runResult>) {
+  const { failureReason } = detail.run;
+  if (failureReason === null || result.kind === "failed") return null;
+  // The notice above already says another run took this one's place.
+  if (detail.concurrency?.state === "canceled_by_trigger") return null;
+  return runFailureReason(failureReason, detail.steps);
 }
 
 const STOPPED_STEP = new Set(["failed", "timed_out", "canceled"]);
