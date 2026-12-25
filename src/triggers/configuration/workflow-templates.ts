@@ -1,0 +1,145 @@
+import { isScalar, isSeq, parseDocument, visit } from "yaml";
+
+/**
+ * Templates that are a whole trigger document: several steps, or an agent given a sandbox. The text
+ * holds `{{NAME}}` placeholders, always inside a quoted or block scalar, which are filled in value by
+ * value so that what a reader types can never change the document's shape.
+ */
+export interface WorkflowTemplate {
+  id: string;
+  title: string;
+  description: string;
+  /** Everything the reader has to have in place. Hub checks none of it for them. */
+  needs: readonly string[];
+  yaml: string;
+}
+
+export interface TemplateField {
+  label: string;
+  description: string;
+  /** A shape the browser and `fillWorkflowTemplate` both refuse anything outside of. */
+  pattern?: string;
+}
+
+export const TEMPLATE_FIELDS = {
+  DAEMON: { label: "Daemon", description: "The daemon the agent runs on." },
+  CWD: {
+    label: "Working directory",
+    description: "A checkout on the daemon host that only this trigger uses.",
+    pattern: "(~/|/)\\S+",
+  },
+  REPOSITORY: {
+    label: "Repository",
+    description: "owner/name",
+    pattern: "[A-Za-z0-9](?:[A-Za-z0-9\\-]*)/[A-Za-z0-9_.\\-]+",
+  },
+  BASE_BRANCH: {
+    label: "Base branch",
+    description: "Where work starts and what a pull request targets.",
+    pattern: "[A-Za-z0-9_][A-Za-z0-9_.\\/\\-]*",
+  },
+  CONNECTION: {
+    label: "GitHub connection",
+    description: "The connection's slug, from Connections.",
+    pattern: "[a-z0-9]+(?:-[a-z0-9]+)*",
+  },
+  SLACK_CONNECTION: {
+    label: "Slack connection",
+    description: "The connection's slug, from Connections.",
+    pattern: "[a-z0-9]+(?:-[a-z0-9]+)*",
+  },
+  CHANNEL: {
+    label: "Slack channel ID",
+    description: "Such as C0123456789, not the channel's name.",
+    pattern: "[A-Z0-9]+",
+  },
+  FROM_USERS: {
+    label: "Who may start it",
+    description: "GitHub logins, separated by commas. Nobody else's events start a run.",
+    pattern: "[A-Za-z0-9\\-]+(\\[bot\\])?([ ,]+[A-Za-z0-9\\-]+(\\[bot\\])?)*",
+  },
+} satisfies Record<string, TemplateField>;
+
+export type TemplateFieldName = keyof typeof TEMPLATE_FIELDS;
+
+export type TemplateValues = Partial<Record<TemplateFieldName | "TIMEZONE", string>>;
+
+function isFieldName(name: string): name is TemplateFieldName {
+  return Object.hasOwn(TEMPLATE_FIELDS, name);
+}
+
+const PLACEHOLDER = /\{\{([A-Z_]+)\}\}/gu;
+
+/** The values the reader is asked for, in the order the document first uses them. */
+export function templateFields(template: WorkflowTemplate): TemplateFieldName[] {
+  const names = [...template.yaml.matchAll(PLACEHOLDER)].map((match) => match[1] ?? "");
+  return [...new Set(names)].filter(isFieldName);
+}
+
+export type FilledTemplate =
+  | { status: "ok"; yaml: string }
+  | { status: "invalid"; errors: Partial<Record<TemplateFieldName, string>> };
+
+function fieldErrors(
+  template: WorkflowTemplate,
+  values: TemplateValues,
+): Partial<Record<TemplateFieldName, string>> {
+  const errors: Partial<Record<TemplateFieldName, string>> = {};
+  for (const name of templateFields(template)) {
+    const value = values[name]?.trim() ?? "";
+    const { label, pattern }: TemplateField = TEMPLATE_FIELDS[name];
+    if (value === "") errors[name] = `${label} is required.`;
+    else if (pattern !== undefined && !new RegExp(`^(?:${pattern})$`, "v").test(value)) {
+      errors[name] = `Check the ${label.toLowerCase()}.`;
+    }
+  }
+  return errors;
+}
+
+/** The document with every placeholder replaced, keeping its comments. */
+export function fillWorkflowTemplate(
+  template: WorkflowTemplate,
+  values: TemplateValues,
+  name: string = template.id,
+): FilledTemplate {
+  const errors = fieldErrors(template, values);
+  if (Object.keys(errors).length > 0) return { status: "invalid", errors };
+  const document = parseDocument(template.yaml);
+  const fill = (text: string) =>
+    text.replace(PLACEHOLDER, (found, key: string) => {
+      const value = isFieldName(key) || key === "TIMEZONE" ? values[key] : undefined;
+      return value?.trim() ?? found;
+    });
+  visit(document, {
+    Pair(_key, pair) {
+      // The one placeholder that stands for a list.
+      if (!isSeq(pair.value)) return;
+      const [only] = pair.value.items;
+      if (!isScalar(only) || only.value !== "{{FROM_USERS}}") return;
+      const logins = (values.FROM_USERS ?? "").split(/[ ,]+/u).filter((login) => login !== "");
+      pair.value.items = logins.map((login) => document.createNode(login));
+    },
+  });
+  visit(document, {
+    Scalar(_key, node) {
+      if (typeof node.value === "string") node.value = fill(node.value);
+    },
+  });
+  document.set("name", name);
+  return { status: "ok", yaml: document.toString({ lineWidth: 0 }) };
+}
+
+/** A placeholder still in any string of a document, so a half filled template is never saved. */
+export function unfilledTemplatePlaceholder(value: unknown): string | undefined {
+  if (typeof value === "string") {
+    return [...value.matchAll(PLACEHOLDER)].find(
+      ([, name = ""]) => isFieldName(name) || name === "TIMEZONE",
+    )?.[0];
+  }
+  if (typeof value !== "object" || value === null) return undefined;
+  for (const entry of Object.values(value)) {
+    const found = unfilledTemplatePlaceholder(entry);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}

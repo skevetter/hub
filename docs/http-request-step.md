@@ -109,6 +109,8 @@ you connected it. Choose the URL and method accordingly.
 Slack answers HTTP 200 even when it refuses a message, and the step then succeeds. The reason is in
 `steps.announce.outputs.body.error`, and `steps.announce.outputs.body.ok` is `false`.
 
+The **Summarise the week to Slack** template in the trigger editor posts an agent's summary this way.
+
 ### Create a Linear issue
 
 ```yaml

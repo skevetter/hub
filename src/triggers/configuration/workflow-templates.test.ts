@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { describe, it } from "vitest";
+import { compileTriggerDocument } from "./index.js";
+import { TEMPLATE_GALLERY } from "./templates.js";
+import { WORKFLOW_TEMPLATES } from "./workflow-template-list.js";
+import {
+  fillWorkflowTemplate,
+  templateFields,
+  type TemplateValues,
+  type WorkflowTemplate,
+} from "./workflow-templates.js";
+
+const VALUES: TemplateValues = {
+  DAEMON: "devbox",
+  CWD: "/srv/checkouts/webapp",
+  REPOSITORY: "acme/webapp",
+  BASE_BRANCH: "main",
+  CONNECTION: "acme-github",
+  SLACK_CONNECTION: "acme-slack",
+  CHANNEL: "C0123456789",
+  FROM_USERS: "alice, bob",
+  TIMEZONE: "America/Chicago",
+};
+
+function filled(template: WorkflowTemplate, values: TemplateValues = VALUES): string {
+  const result = fillWorkflowTemplate(template, values);
+  assert.equal(result.status, "ok", JSON.stringify(result));
+  return result.yaml;
+}
+
+describe("workflow templates", () => {
+  it.each(WORKFLOW_TEMPLATES)("$id compiles once filled, and not before", (template) => {
+    const yaml = filled(template);
+
+    assert.doesNotMatch(yaml, /\{\{[A-Z_]+\}\}/u);
+    compileTriggerDocument(yaml);
+    assert.throws(() => compileTriggerDocument(template.yaml));
+    const leftover = yaml.replace("/srv/checkouts/webapp", "{{CWD}}");
+    assert.throws(() => compileTriggerDocument(leftover), /Replace \{\{CWD\}\}/u);
+    assert.ok(template.needs.length > 0);
+  });
+
+  it.each(WORKFLOW_TEMPLATES)("$id refuses every blank field", (template) => {
+    const result = fillWorkflowTemplate(template, {});
+
+    assert.equal(result.status, "invalid");
+    assert.deepEqual(
+      result.status === "invalid" ? Object.keys(result.errors) : [],
+      templateFields(template),
+    );
+  });
+
+  it("keeps a read-only agent from writing, inside the sandbox's filesystem rules", () => {
+    const plan = WORKFLOW_TEMPLATES.find(({ id }) => id === "plan-approve-apply");
+    assert.ok(plan !== undefined);
+
+    assert.match(filled(plan), /filesystem:\n(?: {12}.*\n)*? {12}denyWrite:/u);
+  });
+
+  it("names every person who may start it, and keeps the comments", () => {
+    const [fixer] = WORKFLOW_TEMPLATES;
+    assert.ok(fixer !== undefined);
+    const yaml = filled(fixer);
+
+    assert.match(yaml, /from_users: \[ ?"?alice"?, "?bob"? ?\]/u);
+    assert.match(yaml, /# Commands run in a sandbox/u);
+  });
+
+  it("will not let a typed value change the document", () => {
+    const [fixer] = WORKFLOW_TEMPLATES;
+    assert.ok(fixer !== undefined);
+    for (const [field, value] of [
+      ["REPOSITORY", "acme/webapp; rm -rf ~"],
+      ["BASE_BRANCH", "--upload-pack=x"],
+      ["FROM_USERS", "*"],
+      ["CWD", "relative/path"],
+    ] as const) {
+      const result = fillWorkflowTemplate(
+        { ...fixer, yaml: `${fixer.yaml}# {{BASE_BRANCH}}\n` },
+        { ...VALUES, [field]: value },
+      );
+      assert.equal(result.status, "invalid", field);
+    }
+    const yaml = filled(fixer, { ...VALUES, DAEMON: "x\nenabled: false" });
+    assert.doesNotMatch(yaml, /^enabled: false/mu);
+  });
+
+  it("lists the gallery by what a person does first", () => {
+    assert.deepEqual(TEMPLATE_GALLERY.map(({ template }) => template.id).slice(0, 5), [
+      "fix-failing-ci",
+      "review-pull-request",
+      "implement-issue",
+      "comment-request",
+      "plan-approve-apply",
+    ]);
+    assert.equal(TEMPLATE_GALLERY.length, 11);
+  });
+});
