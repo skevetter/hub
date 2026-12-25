@@ -1,4 +1,5 @@
 /* oxlint-disable eslint-plugin-react-perf/jsx-no-new-function-as-prop -- event controls bind their own configuration */
+import { CheckboxField } from "../components/app/checkbox-field.js";
 import { FormField } from "../components/app/form-field.js";
 import { formQualifiers, type QualifierKey } from "./configuration/events.js";
 import {
@@ -80,6 +81,19 @@ function QualifierFields({
       {qualifiers.map((qualifier) => {
         const error = errors[`qualifiers.${qualifier.key}`];
         const draft = value.qualifiers[qualifier.key] ?? "";
+        if (qualifier.kind === "flag") {
+          return (
+            <CheckboxField
+              key={qualifier.key}
+              id={`trigger-qualifier-${qualifier.key}`}
+              label={qualifier.label}
+              description={qualifier.description}
+              checked={draft === "true"}
+              onChange={(checked) => updateQualifier(qualifier.key, checked ? "true" : "")}
+              {...sharedYamlField(value, `qualifiers.${qualifier.key}`)}
+            />
+          );
+        }
         return (
           <FormField
             key={qualifier.key}

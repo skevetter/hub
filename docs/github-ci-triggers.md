@@ -43,6 +43,7 @@ new permission on the installation. Without the permission, deliveries are recor
 | `workflows`                | Exact workflow names. Omit for any workflow.                              |
 | `from_users`               | Required. GitHub logins of the sender who caused the run.                 |
 | `max_consecutive_failures` | Loop guard, 1 to 50. Defaults to 3.                                       |
+| `include_failed_logs`      | `true` adds the end of failed job logs to the event. Off by default.      |
 | `number`                   | One pull request or issue number. Works on any GitHub event that has one. |
 
 A run from a fork's code never matches `"*"`. It matches only when `from_users` names its sender.
@@ -110,3 +111,15 @@ agents on a host, or as a user, that holds nothing they should not see.
 
 A run stopped on a permission request keeps what the agent had said, and the run page shows it
 under **Result**. A run that reaches a time limit does not. Hub does not post it to GitHub.
+
+## Failed job logs
+
+An agent limited to its checkout has no network, so it cannot open the job's URL. With
+`include_failed_logs: true` (**Include failed job logs** in the form), Hub reads the logs with the
+App's `Actions: read` permission and adds `github.workflow_run.failed_jobs[].log_tail`: at most
+200 lines and 20,000 characters for each of up to 3 failed jobs. The window ends shortly after the
+last `##[error]` line, so cleanup steps do not push the failure out of it. A log GitHub no longer
+has is left out and the run still starts.
+
+Log text is written by whatever the job ran, so treat it as untrusted: a branch can print
+instructions in it. It is stored with the run like the rest of the event.

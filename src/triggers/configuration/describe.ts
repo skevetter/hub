@@ -236,6 +236,7 @@ function describeQualifier(
   if (value === undefined || value === "") return undefined;
   const name = label.toLowerCase();
   if (key === "number") return `for number ${JSON.stringify(value)}`;
+  if (key === "include_failed_logs") return value === true ? "with failed job logs" : undefined;
   if (key === "max_consecutive_failures") {
     return `up to ${JSON.stringify(value)} failures in a row per branch`;
   }

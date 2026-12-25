@@ -1,9 +1,15 @@
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client } from "pg";
 import { reportFailure } from "../../../failures/index.js";
 import { logger } from "../../../logger.js";
-import * as schema from "../../schema.js";
+import * as schema from "../../feature-schemas.js";
+import {
+  APPLIED_MIGRATIONS_QUERY,
+  assertNoSkippedMigrations,
+  type AppliedMigration,
+} from "./migration-guard.js";
 import { DEFAULT_ACQUIRE_TIMEOUT_MS } from "./pool.js";
 
 export const MIGRATION_LOCK_KEY = "database:migrations";
@@ -54,6 +60,8 @@ export async function runPostgresMigrations(options: PostgresMigrationOptions): 
     // on that table. Index builds and backfills are not lock waits and still run as long as needed.
     await setLockTimeout(client, statementLockWaitMs);
     await migrate(drizzle(client, { schema }), { migrationsFolder });
+    const applied = await client.query<AppliedMigration>(APPLIED_MIGRATIONS_QUERY);
+    assertNoSkippedMigrations(readMigrationFiles({ migrationsFolder }), applied.rows);
   } catch (error) {
     report(error);
     throw error;

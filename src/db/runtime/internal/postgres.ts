@@ -5,7 +5,7 @@ import { logger } from "../../../logger.js";
 import type { PoolClient } from "pg";
 import { runPostgresMigrations } from "./migration-client.js";
 import { createPool, type PostgresPool, type PostgresPoolOptions } from "./pool.js";
-import * as schema from "../../schema.js";
+import * as schema from "../../feature-schemas.js";
 import { DatabaseUnavailableError, toDatabaseError } from "../../errors.js";
 import type {
   DatabaseRuntime,
