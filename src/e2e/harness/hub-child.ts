@@ -26,6 +26,26 @@ import { readRunProgressSettings } from "../../run-progress/settings.js";
 
 const E2E_PROJECT_ID = "00000000-0000-4000-8000-000000000001";
 
+/** A trigger which runs a script only takes a manual run from a key with its own actor. */
+async function createActorKey(
+  auth: ReturnType<typeof createAuthServer>,
+  organizationId: string,
+): Promise<void> {
+  const actorKey = await auth.apiKeys?.create({
+    organizationId,
+    createdByUserId: "hub-e2e",
+    name: "hub e2e operator",
+    scopes: ["runs:dispatch"],
+    identity: { actor: "phase-five-operator" },
+  });
+  if (actorKey === undefined) throw new Error("API key service unavailable");
+  await writeFile(
+    `${requiredEnvironment("HUB_E2E_MACHINE_KEY_FILE")}.actor`,
+    actorKey.secret,
+    "utf8",
+  );
+}
+
 async function main(): Promise<void> {
   const databaseUrl = requiredEnvironment("DATABASE_URL");
   const port = Number(requiredEnvironment("PORT"));
@@ -94,6 +114,7 @@ async function main(): Promise<void> {
   });
   if (createdApiKey === undefined) throw new Error("API key service unavailable");
   await writeFile(requiredEnvironment("HUB_E2E_MACHINE_KEY_FILE"), createdApiKey.secret, "utf8");
+  await createActorKey(auth, organizationId);
   const seededDaemonId = "00000000-0000-4000-8000-0000000000dd";
   let daemon = await database.findDaemonById(seededDaemonId);
   if (daemon === undefined) {

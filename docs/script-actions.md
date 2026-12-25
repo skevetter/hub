@@ -50,7 +50,8 @@ A script trigger accepts only these fields under `run`:
 Every other run option is refused when you save, with the reason: `agent`, `prompt`,
 `continuation`, `output`, `outputs`, `env`, `idle_timeout`, `startup_timeout`, `title`,
 `background`, `auto_archive`, and `worktree` under `target`. A `run` is a script or an agent,
-not both. Use `steps` for both.
+not both. Use `steps` for both, and for a script that needs
+[its own worktree](multi-step-triggers.md#a-worktree-for-each-run).
 
 The script text is literal. Hub never renders `${{ }}` into it, and a script that contains one is
 refused. Read the event from `HUB_EVENT_JSON` instead.
@@ -165,7 +166,9 @@ permissions, besides `hub.execute`, which every Hub target needs:
 | `workspace.write` | Create the terminal and stop it.                    |
 | `workspace.read`  | Read its output and check that it is still running. |
 
-Hub does not need `workspace.manage`. Grant the two permissions on the host that runs the daemon:
+Hub needs `workspace.manage` only for
+[a worktree for each run](multi-step-triggers.md#a-worktree-for-each-run). Grant the two
+permissions on the host that runs the daemon:
 
 ```sh
 paseo hub permissions grant workspace.write

@@ -117,7 +117,7 @@ it("reports a duplicate step id at the second step", () => {
   ]);
 });
 
-it("refuses agent options on a script step and a worktree with a script step", () => {
+it("refuses agent options on a script step and a worktree it cannot share", () => {
   expect(issues({ target, steps: [{ id: "s", script: "true", prompt: "x" }] })?.[0]?.path).toEqual([
     "steps",
     0,
@@ -128,7 +128,34 @@ it("refuses agent options on a script step and a worktree with a script step", (
       target: { ...target, worktree: { mode: "branch-off", newBranch: "x" } },
       steps: [{ id: "s", script: "true" }],
     })?.[0]?.path,
-  ).toEqual(["target", "worktree"]);
+  ).toEqual(["target", "worktree", "base"]);
+  expect(
+    issues({
+      target: { ...target, worktree: { mode: "checkout-pr", prNumber: 1 } },
+      steps: [{ id: "s", script: "true" }],
+    })?.[0]?.path,
+  ).toEqual(["target", "worktree", "mode"]);
+});
+
+it("refuses an agent carried across runs when their worktrees are removed", () => {
+  expect(
+    issues({
+      target: { ...target, worktree: { mode: "branch-off", newBranch: "x", base: "main" } },
+      steps: [
+        { id: "s", script: "true" },
+        { ...agentStep("a"), continuation: { mode: "conversation" } },
+      ],
+    })?.[0]?.path,
+  ).toEqual(["steps", 1, "continuation"]);
+});
+
+it("accepts one worktree for the whole run when it names its base", () => {
+  expect(
+    issues({
+      target: { ...target, worktree: { mode: "branch-off", newBranch: "x", base: "main" } },
+      steps: [{ id: "s", script: "true" }, agentStep("a")],
+    }),
+  ).toBeUndefined();
 });
 
 it("addresses an empty agent choice map inside steps", () => {

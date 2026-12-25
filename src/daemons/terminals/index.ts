@@ -1,6 +1,5 @@
-import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { DaemonResponseLostError } from "../protocol.js";
+import { SessionRequests } from "../session-requests.js";
 
 export interface TerminalInfo {
   id: string;
@@ -11,6 +10,8 @@ export interface TerminalInfo {
 
 export interface CreateTerminalOptions {
   cwd: string;
+  /** The workspace the terminal belongs to; without it the daemon picks one open on `cwd`. */
+  workspaceId?: string | undefined;
   name: string;
   command: string;
   args: readonly string[];
@@ -47,13 +48,6 @@ export class DaemonTerminalError extends Error {
   }
 }
 
-const EnvelopeSchema = z.object({
-  type: z.literal("session"),
-  message: z.object({
-    type: z.string(),
-    payload: z.record(z.string(), z.unknown()),
-  }),
-});
 const TerminalInfoSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -79,7 +73,6 @@ const RESPONSE_TYPES = new Set([
   "capture_terminal_response",
   "kill_terminal_response",
 ]);
-const DEFAULT_TIMEOUT_MS = 30_000;
 const DENIED_ERROR = /permission|not allowed|denied|forbidden|unauthori[sz]ed/iu;
 const NO_WORKSPACE_ERROR = /workspaceId is required|no workspace|workspace (was )?not found/iu;
 
@@ -88,44 +81,33 @@ const NO_WORKSPACE_ERROR = /workspaceId is required|no workspace|workspace (was 
  * that turns a terminal into a script run lives in `script.ts`.
  */
 export class DaemonTerminals implements TerminalConnection {
-  private readonly pending = new Map<
-    string,
-    { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }
-  >();
+  private readonly requests: SessionRequests;
 
-  constructor(
-    private readonly sendFrame: (frame: string) => void,
-    private readonly newRequestId: () => string = randomUUID,
-  ) {}
+  constructor(sendFrame: (frame: string) => void, newRequestId?: () => string) {
+    this.requests = new SessionRequests({
+      sendFrame,
+      responseTypes: RESPONSE_TYPES,
+      rpcError,
+      ...(newRequestId === undefined ? {} : { newRequestId }),
+    });
+  }
 
   /** Returns true when the frame answers one of this client's requests. */
   receive(value: unknown): boolean {
-    const envelope = EnvelopeSchema.safeParse(value);
-    if (!envelope.success) return false;
-    const { type, payload } = envelope.data.message;
-    const requestId = payload["requestId"];
-    const pending = typeof requestId === "string" ? this.pending.get(requestId) : undefined;
-    if (pending === undefined) return false;
-    if (type === "rpc_error") {
-      pending.reject(rpcError(payload));
-      return true;
-    }
-    if (!RESPONSE_TYPES.has(type)) return false;
-    pending.resolve(payload);
-    return true;
+    return this.requests.receive(value);
   }
 
   close(): void {
-    for (const pending of this.pending.values()) pending.reject(new DaemonResponseLostError());
-    this.pending.clear();
+    this.requests.close();
   }
 
   async create(options: CreateTerminalOptions, timeoutMs?: number): Promise<TerminalInfo> {
     const response = CreateResponseSchema.parse(
-      await this.request(
+      await this.requests.request(
         {
           type: "create_terminal_request",
           cwd: options.cwd,
+          ...(options.workspaceId === undefined ? {} : { workspaceId: options.workspaceId }),
           name: options.name,
           command: options.command,
           args: [...options.args],
@@ -146,7 +128,7 @@ export class DaemonTerminals implements TerminalConnection {
   }): Promise<readonly TerminalInfo[]> {
     const { cwd, workspaceId } = scope;
     const response = ListResponseSchema.parse(
-      await this.request({
+      await this.requests.request({
         type: "list_terminals_request",
         ...(workspaceId === undefined ? { cwd } : { workspaceId }),
       }),
@@ -160,43 +142,29 @@ export class DaemonTerminals implements TerminalConnection {
 
   async capture(terminalId: string, start: number): Promise<TerminalCapture> {
     const response = CaptureResponseSchema.parse(
-      await this.request({ type: "capture_terminal_request", terminalId, start, stripAnsi: true }),
+      await this.requests.request({
+        type: "capture_terminal_request",
+        terminalId,
+        start,
+        stripAnsi: true,
+      }),
     );
     return { lines: response.lines, totalLines: response.totalLines };
   }
 
   input(terminalId: string, data: string): void {
-    this.sendFrame(
-      JSON.stringify({
-        type: "session",
-        message: { type: "terminal_input", terminalId, message: { type: "input", data } },
-      }),
-    );
+    this.requests.send({
+      type: "terminal_input",
+      terminalId,
+      message: { type: "input", data },
+    });
   }
 
   async kill(terminalId: string): Promise<boolean> {
     const response = KillResponseSchema.parse(
-      await this.request({ type: "kill_terminal_request", terminalId }),
+      await this.requests.request({ type: "kill_terminal_request", terminalId }),
     );
     return response.success;
-  }
-
-  private async request(
-    message: Record<string, unknown>,
-    timeoutMs = DEFAULT_TIMEOUT_MS,
-  ): Promise<Record<string, unknown>> {
-    const requestId = this.newRequestId();
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await new Promise<Record<string, unknown>>((resolve, reject) => {
-        this.pending.set(requestId, { resolve, reject });
-        timeout = setTimeout(() => reject(new DaemonResponseLostError()), timeoutMs);
-        this.sendFrame(JSON.stringify({ type: "session", message: { ...message, requestId } }));
-      });
-    } finally {
-      clearTimeout(timeout);
-      this.pending.delete(requestId);
-    }
   }
 }
 

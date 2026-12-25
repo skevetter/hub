@@ -30,8 +30,13 @@ const LIVENESS_INTERVAL_MS = 2_000;
 /** Stopping a terminal is retried this long before the leftover is left to the sweep. */
 const KILL_BACKOFF: BackoffPolicy = { baseMs: 250, factor: 2, capMs: 5_000, maxAttempts: 5 };
 
+export const WORKTREE_MISSING_REASON =
+  "worktree_missing: the daemon no longer has the worktree of this run";
+
 export interface ScriptRunInput {
   cwd: string;
+  /** The run's own worktree workspace, which keeps agent archives off the script's terminal. */
+  workspaceId?: string | undefined;
   script: string;
   /** JSON for the script's HUB_EVENT_JSON variable. */
   eventJson: string;
@@ -155,7 +160,8 @@ export async function runScript(
   const { command, args } = scriptTerminalCommand(markerId, input.script, input.eventJson, {
     withToken: input.token !== undefined,
   });
-  const created: CreatedTerminal = {};
+  const created: CreatedTerminal =
+    input.workspaceId === undefined ? {} : { workspaceId: input.workspaceId };
   let outcome: ScriptRunResult | undefined;
   let thrown: unknown;
   try {
@@ -232,6 +238,7 @@ async function createAndPoll({
   try {
     const terminal = await terminals.create({
       cwd: input.cwd,
+      workspaceId: input.workspaceId,
       name: input.name,
       command,
       args,
@@ -242,7 +249,7 @@ async function createAndPoll({
     await input.onTerminal?.({ id: terminal.id, workspaceId: terminal.workspaceId });
   } catch (error) {
     if (error instanceof DaemonResponseLostError) created.lostCreate = true;
-    return refused(error, input.cwd);
+    return refused(worktreeError(error, input), input.cwd);
   }
   return poll({
     terminals,
@@ -628,6 +635,15 @@ async function captureQuietly(
   return fallback;
 }
 
+/** A run's own workspace which the daemon no longer has is not made again. */
+function worktreeError(error: unknown, { workspaceId }: ScriptRunInput): unknown {
+  const gone =
+    workspaceId !== undefined &&
+    error instanceof DaemonTerminalError &&
+    error.code === "no_workspace";
+  return gone ? new Error(WORKTREE_MISSING_REASON) : error;
+}
+
 function refused(error: unknown, cwd: string): ScriptRunResult {
   return { outputTail: "", truncated: false, ...refusedFields(error, cwd) };
 }
@@ -640,6 +656,7 @@ function refusedFields(
 }
 
 export function refusalMessage(error: unknown, cwd: string): string {
+  if (error instanceof Error && error.message === WORKTREE_MISSING_REASON) return error.message;
   if (error instanceof DaemonTerminalError) {
     if (error.code === "permission_denied") return SCRIPT_PERMISSION_MESSAGE;
     if (error.code === "no_workspace")

@@ -19,6 +19,7 @@ export interface DispatcherOptions {
   dispatchableDaemonIds?: DurableWorkflowEngineOptions["dispatchableDaemonIds"];
   validateLaunchMachineIntent?: DurableWorkflowEngineOptions["validateLaunchMachineIntent"];
   scriptRunner?: DurableWorkflowEngineOptions["scriptRunner"];
+  daemonConnection?: DurableWorkflowEngineOptions["daemonConnection"];
   directories?: DurableWorkflowEngineOptions["directories"];
   scriptCredentials?: DurableWorkflowEngineOptions["scriptCredentials"];
   scriptLimits?: DurableWorkflowEngineOptions["scriptLimits"] | undefined;
@@ -75,9 +76,11 @@ export function createDispatcherWithEngine(options: DispatcherOptions): {
   return createDurableWorkflowHandler(engineOptions);
 }
 
-function scriptStepOptions({ scriptRunner, directories, scriptCredentials }: DispatcherOptions) {
+function scriptStepOptions(options: DispatcherOptions) {
+  const { scriptRunner, directories, scriptCredentials, daemonConnection } = options;
   return {
     ...(scriptRunner === undefined ? {} : { scriptRunner }),
+    ...(daemonConnection === undefined ? {} : { daemonConnection }),
     ...(directories === undefined ? {} : { directories }),
     ...(scriptCredentials === undefined ? {} : { scriptCredentials }),
   };

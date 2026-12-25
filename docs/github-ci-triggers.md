@@ -272,6 +272,9 @@ contents read, which is gone from the environment before your install command ru
 trigger saved with it does not load there. Remove the block, and give the daemon host Git
 credentials, before you go back.
 
+The templates use a checkout made for them. A trigger of your own can instead give
+[each run its own worktree](multi-step-triggers.md#a-worktree-for-each-run) of an ordinary clone.
+
 The templates that push start with an `install` step running the install command you give. It
 checks out the base branch (the default branch for **Fix failing CI**) and runs `git clean -fdx`,
 so install scripts never come from a commit an agent or an event chose.

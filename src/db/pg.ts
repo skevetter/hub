@@ -66,6 +66,7 @@ import { RepeatRepository, type RepeatStore } from "../workflows/repeat-store.js
 import { retryFailedStep } from "../workflows/retry-store.js";
 import { toWorkflowStepRunRecord, type WorkflowStepRunRow } from "./workflow-step-row.js";
 import { LimitsRepository } from "../limits/store.js";
+import { RunWorkspaceRepository } from "../worktrees/store.js";
 import {
   CapacityRepository,
   claimRoomOnClient,
@@ -697,6 +698,7 @@ class PgDatabase implements Database {
   readonly reruns;
   readonly concurrency;
   readonly limits;
+  readonly runWorkspaces;
   readonly repeats;
   readonly capacity;
   readonly timedOutReports;
@@ -817,6 +819,7 @@ class PgDatabase implements Database {
     this.reruns = new RerunRepository(this.pool);
     this.concurrency = new ConcurrencyRepository(this.pool);
     this.limits = new LimitsRepository(this.pool);
+    this.runWorkspaces = new RunWorkspaceRepository(this.pool);
     this.repeats = new RepeatRepository(this.pool);
     this.capacity = new CapacityRepository(this.pool);
     this.timedOutReports = new TimedOutReportRepository(this.pool);

@@ -23,6 +23,7 @@
     "src/daemons/daemons.test.ts",
     "src/e2e/hub-foundation.e2e.test.ts",
     "src/e2e/hub-real-agent.e2e.test.ts",
+    "src/e2e/hub-worktree.e2e.test.ts",
     "src/triggers/configuration/legacy-migration.matrix.test.ts",
     "src/workflows/engine.test.ts"
   ],
@@ -31,6 +32,7 @@
     "src/daemons/daemons.test.ts",
     "src/e2e/hub-foundation.e2e.test.ts",
     "src/e2e/hub-real-agent.e2e.test.ts",
+    "src/e2e/hub-worktree.e2e.test.ts",
     "src/workflows/engine.test.ts"
   ],
   "src/config/fixtures/current-project/.paseo/workflows/partials/": [
@@ -38,6 +40,7 @@
     "src/daemons/daemons.test.ts",
     "src/e2e/hub-foundation.e2e.test.ts",
     "src/e2e/hub-real-agent.e2e.test.ts",
+    "src/e2e/hub-worktree.e2e.test.ts",
     "src/workflows/engine.test.ts"
   ],
   "src/config/index.ts": ["src/config/runtime-source.test.ts"],

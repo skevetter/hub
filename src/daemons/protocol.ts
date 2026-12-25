@@ -7,6 +7,7 @@ import type {
 } from "../hub/protocol.js";
 import type { AgentConnection, AgentHistory } from "./agents/index.js";
 import type { TerminalConnection } from "./terminals/index.js";
+import type { WorkspaceConnection } from "./workspaces.js";
 
 export interface DaemonCreateAgentOptions {
   provider: string;
@@ -88,6 +89,10 @@ export interface DaemonConnection {
   history?: AgentHistory;
   /** Absent on a connection that cannot run script steps. */
   terminals?: TerminalConnection;
+  /** Absent on a connection that cannot give a run a worktree. */
+  workspaces?: WorkspaceConnection;
+  /** What the daemon's owner lets this Hub do. */
+  permissions?: readonly string[];
   getProviderSnapshot(options: { cwd?: string }): Promise<HubProviderSnapshot>;
   refreshProviderSnapshot(options: { cwd?: string; providers?: string[] }): Promise<void>;
   /** The daemon's own answer about whether it can run this agent as configured. */

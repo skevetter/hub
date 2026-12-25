@@ -5,3 +5,4 @@ export * from "../held-replies/db-schema.js";
 export * from "../limits/db-schema.js";
 export * from "../stored-keys/db-schema.js";
 export * from "../webhooks/db-schema.js";
+export * from "../worktrees/db-schema.js";
