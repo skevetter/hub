@@ -41,6 +41,37 @@ steps:
 A document with `run` is unchanged. It is the same as one step with the id `run`, and its target
 stays inside `run`. Existing triggers, their saved text, and their hashes do not change.
 
+## Running on one of several daemons
+
+`target.daemon` takes a name, or a list of 2 to 5 names in order of preference. It works in a
+`run` target too.
+
+```yaml
+target:
+  daemon: [vps, laptop]
+  cwd: /workspace/webapp
+```
+
+Each step chooses its daemon when it is about to start:
+
+1. A step that continues a conversation goes to the daemon holding it, and waits for that daemon
+   if it is offline, even when the list no longer names it.
+2. Otherwise it stays on the daemon an earlier step of the run used, so it finds that step's files.
+3. Otherwise it takes the first listed daemon that can take work now.
+4. With none available it waits for any of them, checking every 30 seconds.
+
+If the daemon an earlier step used has gone away, the next step runs on another listed one, which
+does not have that step's files. List several only when each step can cope with that, for example
+by working from a pushed branch.
+
+`cwd` and `worktree` are the same on every listed daemon, so the directory has to exist on each.
+Once a step has been sent to a daemon it stays there: a daemon that refuses the agent's settings
+at launch fails the step instead of trying the next. Saving checks the agents against every
+listed daemon that is connected, and is refused when none is.
+
+A list is edited in YAML. Releases before this one cannot read it, so disable such a trigger
+before rolling Hub back past this release.
+
 ## Rules
 
 | Rule             | Detail                                                                                               |

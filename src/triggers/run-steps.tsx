@@ -1,5 +1,7 @@
 import { useCallback, useState } from "react";
 import { CodeBlock } from "../components/app/copy-field.js";
+import { PHONE_LINK } from "../components/app/phone-link.js";
+import { cn } from "../lib/utils.js";
 import { DataCell, DataRow, DataTable } from "../components/app/data-table.js";
 import { Disclosure } from "../components/app/disclosure.js";
 import { RelativeTime } from "../components/app/relative-time.js";
@@ -12,6 +14,7 @@ import { isScriptStepOutput, ScriptStepOutput } from "../projects/script-step-ou
 import { readApprovalAnswer, readWaitingStep } from "../workflows/wait-output.js";
 import type { RunEvent } from "./run-events.js";
 
+const OPEN_LINK = cn("block w-fit text-xs text-link underline underline-offset-4", PHONE_LINK);
 const OUTPUT_LIMIT = 64 * 1024;
 const STEP_COLUMNS = [
   { header: "Status", lead: true },
@@ -59,12 +62,7 @@ export function RunSteps({
                 <StateBlock state={stepBlock(step, status)} />
               </DataCell>
               <DataCell>
-                {step.ordinal + 1}. {step.stepId}
-                {showUsage && step.usage ? (
-                  <span className="block text-xs text-muted-foreground">
-                    {formatCost(step.usage.costUsd)} · {formatTokens(step.usage)}
-                  </span>
-                ) : null}
+                <StepName step={step} showUsage={showUsage} />
               </DataCell>
               <DataCell muted>{time(started)}</DataCell>
               <DataCell muted>{time(completed)}</DataCell>
@@ -117,6 +115,24 @@ function answeredOutput(step: RunDetail["steps"][number]) {
     <span>
       {answer.decision === "approved" ? "Approved" : "Rejected"} by {answer.decided_by}
     </span>
+  );
+}
+
+function StepName({ step, showUsage }: { step: RunDetail["steps"][number]; showUsage: boolean }) {
+  return (
+    <>
+      {step.ordinal + 1}. {step.stepId}
+      {step.openPath === undefined ? null : (
+        <a className={OPEN_LINK} href={step.openPath}>
+          Open in Paseo
+        </a>
+      )}
+      {showUsage && step.usage ? (
+        <span className="block text-xs text-muted-foreground">
+          {formatCost(step.usage.costUsd)} · {formatTokens(step.usage)}
+        </span>
+      ) : null}
+    </>
   );
 }
 

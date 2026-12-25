@@ -20,7 +20,7 @@ import {
   type TriggerDocument,
   type TriggerStep,
 } from "./schema.js";
-import { normalizeSteps } from "./steps.js";
+import { normalizeSteps, targetDaemonLabel } from "./steps.js";
 
 const alternatives = new Intl.ListFormat("en", { type: "disjunction" });
 const together = new Intl.ListFormat("en", { type: "conjunction" });
@@ -77,7 +77,7 @@ export function describeTrigger(
   if (eligible.length === 0) return `${joinClauses(blocked)}.`;
   const { target, steps, shorthand } = normalizeSteps(document);
   const daemon = literal([...(shorthand ? ["run"] : []), "target", "daemon"])
-    ? `daemon ${target.daemon}`
+    ? `daemon ${targetDaemonLabel(target)}`
     : "the configured daemon";
   const action = describeSteps(steps, literal, shorthand);
   const excluded = blocked.length === 0 ? "" : `, while ${lowerFirst(joinClauses(blocked))}`;

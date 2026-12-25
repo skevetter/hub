@@ -7,7 +7,7 @@ import {
   type TriggerAgentStep,
   type TriggerStep,
 } from "./configuration/schema.js";
-import { normalizeSteps } from "./configuration/steps.js";
+import { normalizeSteps, targetDaemonLabel } from "./configuration/steps.js";
 
 export interface TriggerStepView {
   id: string;
@@ -55,7 +55,9 @@ export function triggerStepsView(yaml: string, { detail }: { detail: boolean }):
     const run = shorthand ? ["run"] : [];
     return {
       status: "ready",
-      daemon: literal([...run, "target", "daemon"]) ? target.daemon : SHARED_DAEMON_LABEL,
+      daemon: literal([...run, "target", "daemon"])
+        ? targetDaemonLabel(target)
+        : SHARED_DAEMON_LABEL,
       cwd: literal([...run, "target", "cwd"]) ? target.cwd : SHARED_DIRECTORY_LABEL,
       steps: steps.map((step, index) =>
         stepView(step, { detail, literal, path: shorthand ? ["run"] : ["steps", index] }),

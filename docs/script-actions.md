@@ -187,6 +187,8 @@ What Hub guarantees about that stop, and what is best effort:
 
 The run detail shows the step's exit code and a collapsible **Output**. The step output is
 `{ exit_code, output_tail, truncated }`. `exit_code` is `null` when the script never reported one.
+When the trigger [lists several daemons](multi-step-triggers.md#running-on-one-of-several-daemons),
+it also has `daemon_id`, the one the script ran on.
 Hub removes terminal escape codes and every control character except tab and newline from the
 output before storing it, so a script that prints NUL bytes is still recorded with its exit code.
 
