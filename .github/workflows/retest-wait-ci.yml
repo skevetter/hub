@@ -1,0 +1,15 @@
+name: Retest wait CI
+on:
+  push:
+    branches: [test/wait-ci]
+permissions:
+  contents: read
+jobs:
+  parity:
+    name: parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: |
+          sleep 30
+          test $(($(wc -l < retest/log.txt) % 2)) = 1
