@@ -12,6 +12,14 @@ import {
   splitAgentId,
 } from "./editor-text.js";
 import {
+  patchTools,
+  projectTools,
+  toolErrors,
+  toolsDocument,
+  type StepToolsFormValue,
+  type ToolErrorField,
+} from "./editor-tools.js";
+import {
   BROKEN_YAML_ALIAS,
   deleteIfPresent,
   requireWritableYaml,
@@ -54,6 +62,8 @@ export type TriggerStepField =
   | "githubRepositories"
   | "githubPermissions"
   | "githubDuration"
+  | "tools"
+  | ToolErrorField
   | "prompt"
   | "script"
   | "runIf"
@@ -79,6 +89,8 @@ export interface TriggerStepFormValue {
   githubRepositories: string;
   githubPermissions: string;
   githubDuration: string;
+  /** Scoped Slack and Discord tools the agent may call. */
+  tools: StepToolsFormValue;
   prompt: string;
   script: string;
   /** The `if` expression: the step is skipped when it is false. Empty runs the step always. */
@@ -107,6 +119,7 @@ export function newStepFormValue(
     githubRepositories: "",
     githubPermissions: "",
     githubDuration: "",
+    tools: {},
     prompt: "",
     script: "",
     runIf: "",
@@ -181,6 +194,7 @@ function projectAgentStep(
     idleTimeout: step.idle_timeout,
     completeOnTurnEnd: step.complete_on_turn_end === true,
     ...projectGithub(step.github),
+    tools: projectTools(step.tools),
     prompt: step.prompt,
     outputSchema: step.output === undefined ? "" : JSON.stringify(step.output.schema, null, 2),
   });
@@ -530,6 +544,7 @@ function agentErrors(step: TriggerStepFormValue): Partial<Record<TriggerStepFiel
   if (refused(() => formContinuation(step)) !== undefined) {
     errors.continuationKey = "Enter a continuation key or expression.";
   }
+  Object.assign(errors, toolErrors(step.tools));
   if (step.prompt.trim().length === 0) errors.prompt = "Instructions are required.";
   return errors;
 }
@@ -571,6 +586,7 @@ export function stepDocument(
     return { ...head, script: step.script, max_runtime: step.maxRuntime.trim() };
   }
   const github = githubAuthority(step);
+  const tools = toolsDocument(step.tools);
   const outputSchema = parseOutputSchema(step.outputSchema);
   return {
     ...head,
@@ -582,6 +598,7 @@ export function stepDocument(
     idle_timeout: step.idleTimeout.trim(),
     ...(step.completeOnTurnEnd ? { complete_on_turn_end: true } : {}),
     ...(github === undefined ? {} : { github }),
+    ...(tools === undefined ? {} : { tools }),
     prompt: step.prompt,
     ...(outputSchema === undefined ? {} : { output: { schema: outputSchema } }),
   };
@@ -849,7 +866,7 @@ function patchAgentStep(
   next: TriggerStepFormValue,
 ): void {
   const before = previous ?? next;
-  const changed = (...fields: TriggerStepField[]) =>
+  const changed = (...fields: (keyof TriggerStepFormValue)[]) =>
     before.action !== next.action || fields.some((field) => before[field] !== next[field]);
   patchAgentSettings(document, base, next, changed);
   if (changed("continuationMode", "continuationKey")) {
@@ -868,6 +885,7 @@ function patchAgentStep(
   if (changed("githubConnection", "githubRepositories", "githubPermissions", "githubDuration")) {
     patchGitHubAuthority(document, base, next);
   }
+  patchTools(document, base, before.tools, next.tools);
   if (changed("prompt")) setIfChanged(document, [...base, "prompt"], next.prompt);
 }
 
@@ -875,7 +893,7 @@ function patchAgentSettings(
   document: Document,
   base: YamlPath,
   next: TriggerStepFormValue,
-  changed: (...fields: TriggerStepField[]) => boolean,
+  changed: (...fields: (keyof TriggerStepFormValue)[]) => boolean,
 ): void {
   if (changed("agent")) {
     const agent = splitAgentId(next.agent);
@@ -944,6 +962,7 @@ const STEP_FIELD_PATHS: [TriggerStepField, ...string[]][] = [
   ["githubRepositories", "github", "repositories"],
   ["githubPermissions", "github", "permissions"],
   ["githubDuration", "github", "duration"],
+  ["tools", "tools"],
   ["prompt", "prompt"],
   ["script", "script"],
 ];

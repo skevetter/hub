@@ -35,7 +35,7 @@ export const TRIGGER_TEMPLATES: readonly TriggerTemplate[] = [
     id: "fix-failing-ci",
     title: "Fix failing CI",
     description:
-      "When a GitHub Actions workflow fails or times out, find the cause and fix it. Under Execution mode, choose what the agent may do without asking.",
+      "When a GitHub Actions workflow fails or times out, find the cause and fix it. Under Execution mode, choose what the agent may do without asking. A limited agent has no network, so the checkout needs its dependencies already, or a script step before the agent that installs them.",
     event: "github.workflow_run_completed",
     qualifiers: { conclusions: "failure\ntimed_out" },
     repositoryRequired: true,
