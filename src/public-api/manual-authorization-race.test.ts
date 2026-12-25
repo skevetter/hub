@@ -5,7 +5,7 @@ import { z } from "zod";
 import { createHubApplication } from "../app.js";
 import { cliCredentialParts, OrganizationCliCredentials } from "../auth/cli-credentials.js";
 import { PublicCredentialAuthenticator } from "../auth/public-credentials.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
 import { TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 import { OrganizationTriggerStore } from "../triggers/store.js";
@@ -55,7 +55,7 @@ async function applicationForEmailPolicy(
 ) {
   return createHubApplication({
     database: hub.database,
-    entitlements: createUnlimitedEntitlementsService(),
+    entitlements: unlimitedEntitlementsFor(hub.database),
     publicApi: {
       status: "enabled",
       authenticator: new PublicCredentialAuthenticator(

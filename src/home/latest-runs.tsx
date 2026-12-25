@@ -52,8 +52,11 @@ function runDetail({ source, provider, agent }: Run): string {
 }
 
 function LatestRun({ run, organizationSlug }: { run: Run; organizationSlug: string }) {
-  const { id, status, receivedAt, triggerName } = run;
-  const block = useMemo(() => <StateBlock state={runListState(status)} />, [status]);
+  const { id, status, queued, receivedAt, triggerName } = run;
+  const block = useMemo(
+    () => <StateBlock state={runListState(status, queued)} />,
+    [status, queued],
+  );
   const time = useMemo(() => <RelativeTime value={receivedAt} />, [receivedAt]);
   const params = useMemo(() => ({ organizationSlug, runId: id }), [organizationSlug, id]);
   // The link stretches over its row, so the whole record is the target.

@@ -1,3 +1,5 @@
+import type { ApprovalDecision } from "../workflows/wait-output.js";
+import type { DecideWaitStep, WaitDecisionResult } from "../workflows/wait-step.js";
 import type { RerunActor, RerunCheck, RerunResult, RunReruns } from "../reruns/rerun.js";
 import { SlackPickerService } from "./slack/picker-service.js";
 import type { AuthServer } from "../auth/server.js";
@@ -13,7 +15,8 @@ import type {
   TriggerRunRecord,
 } from "../db/types.js";
 import { readRunDaemonWait } from "./run-daemon-wait.js";
-import { canStopRun, type StopRun } from "./run-stop.js";
+import { queuedFlag, readRunConcurrencyNote } from "./run-queue.js";
+import { canControlRun, type RunStopActor, type StopRun } from "./run-stop.js";
 import { resolveRouteTenant } from "../projects/access.js";
 import { ProjectCommandError } from "../projects/command-error.js";
 import { parseCompiledHubConfig } from "../config/compiler.js";
@@ -26,6 +29,7 @@ import {
 import { describeTriggerYaml, literalPathReader } from "./configuration/describe.js";
 import { CONFIGURED_EVENT, declaredTriggerEvent, declaresReusedEvent } from "./event-key.js";
 import { OrganizationTriggerStore } from "./store.js";
+import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import { triggerRunFacts } from "./run-facts.js";
 import { memberTimelineData } from "../run-timeline/member-redaction.js";
 import { triggerStepsView, type TriggerStepsView } from "./step-view.js";
@@ -77,6 +81,7 @@ interface ActorEmailQuery {
 
 export interface TriggerDashboardOptions {
   stopRun?: StopRun;
+  decideWaitStep?: DecideWaitStep;
   runReruns?: RunReruns;
   dispatchManualRun?: DispatchResolvedManualRun;
   verifiedActorEmailRequired?: boolean;
@@ -257,7 +262,9 @@ export class TriggerDashboard {
     const now = this.options.now?.() ?? new Date();
     const canManage = capabilitiesFor(tenant.membership.role).manageResources;
     const viewer = this.runNowViewer(tenant.organization.id, account);
-    const [daemons, connections, triggerViews] = await Promise.all([
+    const [storedKeys, daemons, connections, triggerViews] = await Promise.all([
+      // Names and hosts only, and only to those who may change triggers.
+      canManage ? this.database.storedKeys.list(tenant.organization.id) : [],
       this.database.listDaemonsForOrganization(tenant.organization.id),
       this.database.organizationConnectionUsage(tenant.organization.id),
       Promise.all(
@@ -297,6 +304,7 @@ export class TriggerDashboard {
         )
         .map(({ id, slug, presence }) => ({ id, slug, presence })),
       connections: connectionViews(connections),
+      storedKeys: storedKeys.map(({ name, hosts }) => ({ name, hosts })),
     };
   }
   async runDetail(
@@ -315,16 +323,14 @@ export class TriggerDashboard {
       forMember,
     );
     if (detail === null) return null;
-    const canAuthorizeStop =
-      this.options.stopRun !== undefined &&
-      canStopRun(
-        {
-          organizationId: tenant.organization.id,
-          role: tenant.membership.role,
-          userId: account.account.id,
-        },
-        run,
-      );
+    const { canDecide, canAuthorizeStop } = this.runPermissions(
+      {
+        organizationId: tenant.organization.id,
+        role: tenant.membership.role,
+        userId: account.account.id,
+      },
+      run,
+    );
     const reruns = await this.database.reruns.list(tenant.organization.id, runId);
     const stopDetails = shouldReadStopDetails(detail, canAuthorizeStop)
       ? await this.database.readRunStopDetails(tenant.organization.id, runId)
@@ -335,6 +341,7 @@ export class TriggerDashboard {
     return {
       ...detail,
       canStop,
+      canDecide,
       ...(stopDetails === undefined ? {} : { stopDetails }),
       ...(reruns.length === 0
         ? {}
@@ -344,6 +351,14 @@ export class TriggerDashboard {
               createdAt: rerun.createdAt.toISOString(),
             })),
           }),
+    };
+  }
+
+  private runPermissions(actor: RunStopActor, run: TriggerRunRecord) {
+    const controls = canControlRun(actor, run);
+    return {
+      canDecide: controls && this.options.decideWaitStep !== undefined,
+      canAuthorizeStop: controls && this.options.stopRun !== undefined,
     };
   }
 
@@ -393,6 +408,29 @@ export class TriggerDashboard {
     if (status !== "running") return {};
     const daemonWait = await readRunDaemonWait(this.database, executions);
     return daemonWait === undefined ? {} : { daemonWait };
+  }
+
+  async decideStep(
+    request: Request,
+    input: { organizationSlug: string; runId: string; stepId: string; decision: ApprovalDecision },
+  ): Promise<WaitDecisionResult> {
+    const { account, tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+      organizationSlug: input.organizationSlug,
+    });
+    if (this.options.decideWaitStep === undefined) throw new Error("approvals are unavailable");
+    const actor = {
+      organizationId: tenant.organization.id,
+      role: tenant.membership.role,
+      userId: account.account.id,
+    };
+    return this.options.decideWaitStep({
+      organizationId: tenant.organization.id,
+      runId: input.runId,
+      stepId: input.stepId,
+      decision: input.decision,
+      decidedBy: account.account.email,
+      mayDecide: (run) => canControlRun(actor, run),
+    });
   }
 
   async stopRun({
@@ -544,7 +582,14 @@ export class TriggerDashboard {
       ...(reply === undefined ? {} : { reply: { state: reply.state, failure: reply.failure } }),
       progress: runProgressView(progress, activity.run),
       ...(await this.daemonWaitField(timeline.status, executions)),
+      ...(await this.concurrencyField(activity.run)),
+      ...daemonChoiceField(executions),
     };
+  }
+
+  private async concurrencyField(run: TriggerRunRecord) {
+    const concurrency = await readRunConcurrencyNote(this.database.concurrency, run);
+    return concurrency === undefined ? {} : { concurrency };
   }
 
   async runEvents(
@@ -949,6 +994,7 @@ function activityRow(
       repo: run.payloadExpiredAt == null ? receipt.repo : (run.payloadSummary?.repository ?? null),
       payloadExpiredAt: run.payloadExpiredAt?.toISOString() ?? null,
       status: run.status,
+      ...queuedFlag(run),
       receivedAt: receipt.receivedAt.toISOString(),
       startedAt: run.createdAt.toISOString(),
       completedAt: completionTime(run),
@@ -974,7 +1020,7 @@ interface TriggerViewInput {
   store: OrganizationTriggerStore;
   trigger: OrganizationTriggerRecord;
   lastTriggered:
-    | { provider: string; source: string; status: string; receivedAt: string }
+    | { provider: string; source: string; status: string; queued?: true; receivedAt: string }
     | undefined;
   recentRuns: RecentRuns;
   canManage: boolean;
@@ -999,7 +1045,10 @@ interface ExecutionSource {
 
 function triggerTarget({ draft, readable }: ExecutionSource) {
   if (draft === null) return null;
-  if (readable === undefined) return { daemon: draft.daemon, cwd: draft.cwd };
+  if (readable === undefined) {
+    const daemon = [draft.daemon, ...(draft.fallbackDaemons ?? [])].join(", then ");
+    return { daemon, cwd: draft.cwd };
+  }
   return readable.status === "ready" ? { daemon: readable.daemon, cwd: readable.cwd } : null;
 }
 
@@ -1095,7 +1144,9 @@ function editableDraft(yaml: string): TriggerFormValue | null {
 }
 
 function lastTriggeredView(last: TriggerViewInput["lastTriggered"]) {
-  return last === undefined ? null : { status: last.status, receivedAt: last.receivedAt };
+  if (last === undefined) return null;
+  const { status, receivedAt, queued } = last;
+  return { status, receivedAt, ...(queued === undefined ? {} : { queued }) };
 }
 
 function managerFields({
@@ -1172,5 +1223,18 @@ function timelineSummary(state: RunTimelineState | undefined) {
     stepRowsOmitted: state?.stepRowsOmitted ?? 0,
     origin: state?.origin ?? null,
     droppedCount: state?.droppedCount ?? 0,
+  };
+}
+
+/** The last execution in step order that was placed on one of several daemons. */
+function daemonChoiceField(
+  executions: readonly ({ launchIntent: LaunchMachineIntent | null } | undefined)[],
+): Pick<RunDetailSnapshot, "daemonChoice"> {
+  const intent = executions.findLast(
+    (execution) => execution?.launchIntent?.daemonPlacement !== undefined,
+  )?.launchIntent;
+  if (intent?.daemonPlacement === undefined) return {};
+  return {
+    daemonChoice: { daemon: intent.environment.authoredSlug, ...intent.daemonPlacement },
   };
 }

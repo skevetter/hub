@@ -6,8 +6,8 @@ export function HomeLoading() {
   return (
     <div role="group" aria-busy="true" aria-label="Loading Home">
       <div className="grid gap-8">
-        <Figures label="Loading overview" columns={4}>
-          {Array.from({ length: 4 }, (_, position) => (
+        <Figures label="Loading overview" columns={5}>
+          {Array.from({ length: 5 }, (_, position) => (
             <FigureSkeleton key={position} />
           ))}
         </Figures>

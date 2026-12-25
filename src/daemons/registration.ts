@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ProductRequestError, type OrganizationAccessValue } from "../auth/organization-access.js";
 import type { BrowserOrganizationAccess } from "../auth/browser-organization-access.js";
 import { capabilitiesFor } from "../auth/organization-policy.js";
-import type { Database, DaemonRecord } from "../db/types.js";
+import type { Database, DaemonIdConflict, DaemonRecord, DaemonSlugConflict } from "../db/types.js";
 import type { ActiveDaemonRegistry, DaemonClock } from "./registry.js";
 import { slugify } from "../slug.js";
 import { reportFailure } from "../failures/index.js";
@@ -146,7 +146,7 @@ export async function enrollDaemon(
   if (daemon === undefined) {
     return Response.json({ error: "invalid enrollment token" }, { status: 401 });
   }
-  if (daemon.status === "slug_conflict") return daemonSlugConflict(daemon.slug);
+  if (!("id" in daemon)) return enrollmentConflict(daemon);
   const webSocketUrl = daemonSocketUrl(publicBaseUrl ?? request.url);
   const response = { daemonId: daemon.id, slug: daemon.slug, webSocketUrl };
   return Response.json(
@@ -154,6 +154,11 @@ export async function enrollDaemon(
       ? { ...response, scopes: legacyScopes(daemon.permissions) }
       : { ...response, permissions: daemon.permissions },
   );
+}
+
+function enrollmentConflict(conflict: DaemonSlugConflict | DaemonIdConflict): Response {
+  if (conflict.status === "slug_conflict") return daemonSlugConflict(conflict.slug);
+  return Response.json({ error: "daemon_id_conflict" }, { status: 409 });
 }
 
 function daemonSocketUrl(base: string): string {

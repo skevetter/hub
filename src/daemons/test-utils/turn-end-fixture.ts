@@ -87,7 +87,9 @@ export interface TurnEndFixtureOptions {
 
 export async function turnEndFixture(options: TurnEndFixtureOptions) {
   const { database, organizationId } = options;
-  await enrollTestDaemon(database, organizationId);
+  // Fixtures that share a database share its one daemon.
+  if ((await database.findDaemonById(TEST_DAEMON_ID)) === undefined)
+    await enrollTestDaemon(database, organizationId);
   const project = await database.createProject({
     organizationId,
     name: "Turn end",

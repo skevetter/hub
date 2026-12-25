@@ -57,3 +57,13 @@ export function documentRun(document: Pick<TriggerDocument, "run">): TriggerRun 
 export function stepContinuation(step: TriggerAgentStep): Continuation {
   return step.continuation ?? { mode: "new" };
 }
+
+/** The target's daemons in order of preference; most targets name one. */
+export function targetDaemons({ daemon }: Pick<TriggerTarget, "daemon">): readonly string[] {
+  return typeof daemon === "string" ? [daemon] : daemon;
+}
+
+/** How a sentence names a target's daemons: "vps3", or "vps3, then meridian". */
+export function targetDaemonLabel(target: Pick<TriggerTarget, "daemon">): string {
+  return targetDaemons(target).join(", then ");
+}

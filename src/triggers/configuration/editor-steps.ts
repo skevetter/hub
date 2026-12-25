@@ -31,18 +31,24 @@ import {
   type YamlPath,
 } from "./editor-yaml.js";
 import {
+  DEFAULT_APPROVAL_MAX_RUNTIME,
   DEFAULT_SCRIPT_MAX_RUNTIME,
   IDENTIFIER,
   isRequestStep,
   isScriptStep,
+  isWaitStep,
   MAX_TRIGGER_STEPS,
   type TriggerAgentStep,
   type TriggerScriptStep,
   type TriggerStep,
+  type TriggerWaitStep,
 } from "./schema.js";
 import { SHORTHAND_STEP_ID, stepContinuation } from "./steps.js";
 
-export type TriggerAction = "prompt" | "script";
+export type TriggerAction = "prompt" | "script" | "wait";
+export type TriggerWaitKind = "approval" | "delay";
+
+const DEFAULT_DELAY = "10m";
 
 export const DEFAULT_AGENT_MAX_RUNTIME = "2h";
 
@@ -68,6 +74,9 @@ export type TriggerStepField =
   | ToolErrorField
   | "prompt"
   | "script"
+  | "waitKind"
+  | "waitMessage"
+  | "waitDelay"
   | "runIf"
   | "outputSchema";
 
@@ -99,6 +108,11 @@ export interface TriggerStepFormValue {
   tools: StepToolsFormValue;
   prompt: string;
   script: string;
+  /** What a wait step waits for. */
+  waitKind: TriggerWaitKind;
+  /** What an approval asks. Empty asks with no message. */
+  waitMessage: string;
+  waitDelay: string;
   /** The `if` expression: the step is skipped when it is false. Empty runs the step always. */
   runIf: string;
   /** The JSON schema of the output the agent must write, as text. Empty means none. */
@@ -130,6 +144,9 @@ export function newStepFormValue(
     tools: {},
     prompt: "",
     script: "",
+    waitKind: "approval",
+    waitMessage: "",
+    waitDelay: DEFAULT_DELAY,
     runIf: "",
     outputSchema: "",
     ...overrides,
@@ -150,10 +167,11 @@ export function projectSteps(steps: readonly TriggerStep[]): TriggerStepFormValu
 }
 
 function projectStep(
-  step: TriggerAgentStep | TriggerScriptStep,
+  step: TriggerAgentStep | TriggerScriptStep | TriggerWaitStep,
   origin: number,
 ): TriggerStepFormValue | undefined {
   const common = { origin, id: step.id, runIf: step.if ?? "" };
+  if (isWaitStep(step)) return projectWaitStep(step, common);
   if (isScriptStep(step)) {
     return newStepFormValue({
       ...common,
@@ -166,6 +184,21 @@ function projectStep(
   return projectAgentStep(step, {
     ...common,
     agent: joinAgentId(step.agent.provider, step.agent.model),
+  });
+}
+
+function projectWaitStep(
+  step: TriggerWaitStep,
+  common: Partial<TriggerStepFormValue>,
+): TriggerStepFormValue {
+  const { approval, delay } = step.wait;
+  return newStepFormValue({
+    ...common,
+    action: "wait",
+    waitKind: delay === undefined ? "approval" : "delay",
+    waitMessage: approval?.message ?? "",
+    ...(delay === undefined ? {} : { waitDelay: delay }),
+    maxRuntime: step.max_runtime ?? DEFAULT_APPROVAL_MAX_RUNTIME,
   });
 }
 
@@ -260,7 +293,7 @@ export function addStep<T extends { steps: TriggerStepFormValue[] }>(
   const step = newStepFormValue({
     id: nextStepId(value.steps),
     continuationMode: "new",
-    ...(action === "script" ? { action, maxRuntime: DEFAULT_SCRIPT_MAX_RUNTIME } : {}),
+    ...(action === "prompt" ? {} : { action, maxRuntime: DEFAULT_MAX_RUNTIMES[action] }),
   });
   return { ...value, steps: [...value.steps, step] };
 }
@@ -324,11 +357,17 @@ function proposedStepOrder(
   return steps;
 }
 
+const DEFAULT_MAX_RUNTIMES: Record<TriggerAction, string> = {
+  prompt: DEFAULT_AGENT_MAX_RUNTIME,
+  script: DEFAULT_SCRIPT_MAX_RUNTIME,
+  wait: DEFAULT_APPROVAL_MAX_RUNTIME,
+};
+
 /**
- * Moving between a prompt and a script keeps what the two share and resets what the other
- * action's defaults would get wrong: the run limit and an open audience a script may not have.
- * Values only the other action uses stay in the form, the output schema included. A script step
- * ignores them when it is validated and written, so switching back loses nothing.
+ * Changing what a step does keeps what the actions share and resets what the other action's
+ * defaults would get wrong: the run limit and an open audience a script may not have. Values only
+ * another action uses stay in the form, the output schema included. A step ignores them when it is
+ * validated and written, so switching back loses nothing.
  */
 export function changeStepAction<T extends { steps: TriggerStepFormValue[]; allowedUsers: string }>(
   value: T,
@@ -337,24 +376,14 @@ export function changeStepAction<T extends { steps: TriggerStepFormValue[]; allo
 ): T {
   const step = value.steps[index];
   if (step === undefined || step.action === action) return value;
-  const changed: TriggerStepFormValue =
-    action === "script"
-      ? {
-          ...step,
-          action,
-          maxRuntime:
-            step.maxRuntime === DEFAULT_AGENT_MAX_RUNTIME
-              ? DEFAULT_SCRIPT_MAX_RUNTIME
-              : step.maxRuntime,
-        }
-      : {
-          ...step,
-          action,
-          maxRuntime:
-            step.maxRuntime === DEFAULT_SCRIPT_MAX_RUNTIME
-              ? DEFAULT_AGENT_MAX_RUNTIME
-              : step.maxRuntime,
-        };
+  const changed: TriggerStepFormValue = {
+    ...step,
+    action,
+    maxRuntime:
+      step.maxRuntime === DEFAULT_MAX_RUNTIMES[step.action]
+        ? DEFAULT_MAX_RUNTIMES[action]
+        : step.maxRuntime,
+  };
   return {
     ...value,
     allowedUsers:
@@ -458,13 +487,23 @@ function oneStepErrors(
 ): Partial<Record<TriggerStepField, string>> {
   const step = steps[index];
   if (step === undefined) return {};
+  const delay = step.action === "wait" && step.waitKind === "delay";
   return {
     ...idErrors(steps, index),
-    ...(step.maxRuntime.trim().length === 0 ? { maxRuntime: "Maximum runtime is required." } : {}),
-    ...(step.action === "script" ? scriptErrors(step) : agentErrors(step)),
+    ...(!delay && step.maxRuntime.trim().length === 0
+      ? { maxRuntime: "Maximum runtime is required." }
+      : {}),
+    ...actionErrors(step),
     ...runIfErrors(steps, index),
     ...outputSchemaErrors(step),
   };
+}
+
+function actionErrors(step: TriggerStepFormValue): Partial<Record<TriggerStepField, string>> {
+  if (step.action === "script") return scriptErrors(step);
+  if (step.action === "prompt") return agentErrors(step);
+  if (step.waitKind !== "delay" || step.waitDelay.trim().length > 0) return {};
+  return { waitDelay: "Delay is required." };
 }
 
 function idErrors(
@@ -523,7 +562,7 @@ export function parseOutputSchema(text: string): Record<string, unknown> | undef
 }
 
 function outputSchemaErrors(step: TriggerStepFormValue): Partial<Record<TriggerStepField, string>> {
-  if (step.action === "script") return {};
+  if (step.action !== "prompt") return {};
   const error = refused(() => parseOutputSchema(step.outputSchema));
   return error === undefined ? {} : { outputSchema: error };
 }
@@ -595,6 +634,15 @@ export function stepDocument(
   if (step.action === "script") {
     return { ...head, script: step.script, max_runtime: step.maxRuntime.trim() };
   }
+  if (step.action === "wait") return waitStepDocument(head, step);
+  return agentStepDocument(head, step, shorthand);
+}
+
+function agentStepDocument(
+  head: Record<string, unknown>,
+  step: TriggerStepFormValue,
+  shorthand: boolean,
+): Record<string, unknown> {
   const github = githubAuthority(step);
   const tools = toolsDocument(step.tools);
   const outputSchema = parseOutputSchema(step.outputSchema);
@@ -613,6 +661,19 @@ export function stepDocument(
     prompt: step.prompt,
     ...(outputSchema === undefined ? {} : { output: { schema: outputSchema } }),
   };
+}
+
+function waitStepDocument(
+  head: Record<string, unknown>,
+  step: TriggerStepFormValue,
+): Record<string, unknown> {
+  const limit = step.waitKind === "delay" ? {} : { max_runtime: step.maxRuntime.trim() };
+  return { ...head, wait: waitDocument(step), ...limit };
+}
+
+function waitDocument(step: TriggerStepFormValue): Record<string, unknown> {
+  if (step.waitKind === "delay") return { delay: step.waitDelay.trim() };
+  return { approval: step.waitMessage.trim() === "" ? {} : { message: step.waitMessage } };
 }
 
 /** Only a setting that differs from its default is written. */
@@ -702,6 +763,8 @@ function staysShorthand(
   const addsSchema = only.action === "prompt" && only.outputSchema.trim() !== "";
   return (
     next.length === 1 &&
+    // A wait is only ever a step.
+    only.action !== "wait" &&
     only.id === SHORTHAND_STEP_ID &&
     conditionText(only.runIf) === undefined &&
     (existingSchema || !addsSchema)
@@ -728,7 +791,10 @@ function patchShorthandLayout(
   };
 }
 
-function convertRunToSteps(document: Document, previous: TriggerStepFormValue | undefined): void {
+export function convertRunToSteps(
+  document: Document,
+  previous: Pick<TriggerStepFormValue, "action"> | undefined,
+): void {
   requireWritableYaml(document, ["run"]);
   const run = document.get("run", true);
   if (!isMap(run)) throw new Error("Expected a run mapping.");
@@ -817,6 +883,11 @@ export function patchStep(
     setOptional(document, [...base, "if"], conditionText(next.runIf));
   }
   patchOutputSchema(document, base, previous, next);
+  if (next.action === "wait") {
+    patchWaitStep(document, planned, next);
+    return;
+  }
+  dropWait(document, base, previous);
   const actionChanged = previous.action !== next.action;
   if (actionChanged || previous.maxRuntime !== next.maxRuntime) {
     setIfChanged(document, [...base, "max_runtime"], next.maxRuntime.trim());
@@ -835,7 +906,7 @@ function patchOutputSchema(
   previous: TriggerStepFormValue,
   next: TriggerStepFormValue,
 ): void {
-  if (next.action === "script") {
+  if (next.action !== "prompt") {
     deleteIfPresent(document, [...base, "output"]);
     return;
   }
@@ -874,6 +945,35 @@ function patchScript(document: Document, planned: PlannedStep, next: TriggerStep
   if (actionChanged || previous?.script !== next.script) {
     setIfChanged(document, [...base, "script"], next.script);
   }
+}
+
+function dropWait(document: Document, base: YamlPath, previous: TriggerStepFormValue): void {
+  if (previous.action === "wait") deleteIfPresent(document, [...base, "wait"]);
+}
+
+function patchWaitStep(
+  document: Document,
+  { base, previous }: PlannedStep,
+  next: TriggerStepFormValue,
+): void {
+  const before = previous?.action === "wait" ? previous : undefined;
+  if (before === undefined) {
+    for (const key of [...AGENT_ONLY_KEYS, "script"]) deleteIfPresent(document, [...base, key]);
+  }
+  const waitChanged = before === undefined || !sameWait(before, next);
+  if (waitChanged) setIfChanged(document, [...base, "wait"], waitDocument(next));
+  if (next.waitKind === "delay") deleteIfPresent(document, [...base, "max_runtime"]);
+  else if (waitChanged || before.maxRuntime !== next.maxRuntime) {
+    setIfChanged(document, [...base, "max_runtime"], next.maxRuntime.trim());
+  }
+}
+
+function sameWait(before: TriggerStepFormValue, next: TriggerStepFormValue): boolean {
+  return (
+    before.waitKind === next.waitKind &&
+    before.waitMessage === next.waitMessage &&
+    before.waitDelay === next.waitDelay
+  );
 }
 
 function patchAgentStep(
@@ -999,6 +1099,9 @@ const STEP_FIELD_PATHS: [TriggerStepField, ...string[]][] = [
   ["tools", "tools"],
   ["prompt", "prompt"],
   ["script", "script"],
+  ["waitKind", "wait"],
+  ["waitMessage", "wait", "approval", "message"],
+  ["waitDelay", "wait", "delay"],
 ];
 
 /** The fields of one step that another node of the document shares through a YAML anchor. */

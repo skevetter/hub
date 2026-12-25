@@ -27,6 +27,7 @@ import {
 import { useDaemonProviderCatalog } from "../use-daemon-provider-catalog.js";
 import type { TriggerSnapshot } from "../functions.js";
 import { AccessCard, descriptionProp } from "./access-card.js";
+import { ConcurrencyFields } from "./concurrency-fields.js";
 import { EDITOR_STEPS, TriggerEventCard } from "./event-card.js";
 import { TriggerTargetCard, triggerFieldUpdate, triggerTextField } from "./target-card.js";
 
@@ -92,6 +93,7 @@ export function TriggerForm({
         {stepCards({ listed: showList, rows, step })}
       </Steps>
       <StepListFooter rows={rows} count={form.steps.length} />
+      <ConcurrencyFields {...fields} />
       <TriggerExecutionNote steps={form.steps} />
     </div>
   );
@@ -116,7 +118,7 @@ function stepCards({
     <Card
       title={EDITOR_STEPS.agent.title}
       {...descriptionProp(
-        agentStepDescription(step.form.steps[0]?.action === "script", step.hasDaemon),
+        agentStepDescription(step.form.steps[0]?.action ?? "prompt", step.hasDaemon),
       )}
     >
       <StepBody {...step} index={0} />
@@ -136,7 +138,7 @@ const MIXED_NOTE =
 function executionNote(steps: TriggerFormValue["steps"]): string {
   const scripts = steps.filter((step) => step.action === "script").length;
   if (scripts === 0) return AGENT_NOTE;
-  return scripts === steps.length ? SCRIPT_NOTE : MIXED_NOTE;
+  return steps.some((step) => step.action === "prompt") ? MIXED_NOTE : SCRIPT_NOTE;
 }
 
 function TriggerExecutionNote({ steps }: { steps: TriggerFormValue["steps"] }) {

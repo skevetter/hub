@@ -3,6 +3,9 @@ import type { AuthServer } from "../auth/server.js";
 import type { Database } from "../db/types.js";
 import { resolveRouteTenant } from "../projects/access.js";
 import { ProjectCommandError } from "../projects/command-error.js";
+import { checkUrl, findService } from "../services/catalog.js";
+import { sendKeyCheck, type KeyTestResult } from "../services/test-key.js";
+import { createRequestSender, type SendRequest } from "../workflows/http-request.js";
 import type { StoredKeyInput } from "./input.js";
 import type { StoredKeys } from "./keys.js";
 
@@ -22,6 +25,8 @@ export interface StoredKeyDashboardOptions {
   database: Database;
   auth: AuthServer;
   storedKeys: StoredKeys;
+  /** Replaces the transport of a key test. */
+  sendRequest?: SendRequest;
 }
 
 /** Only people who may manage the organization's resources see or change its stored keys. */
@@ -49,6 +54,27 @@ export class StoredKeyDashboard {
   async remove(request: Request, organizationSlug: string, name: string): Promise<void> {
     const organizationId = await this.manage(request, organizationSlug);
     await this.options.database.storedKeys.remove(organizationId, name);
+  }
+
+  async test(
+    request: Request,
+    organizationSlug: string,
+    input: { serviceId: string; name: string },
+  ): Promise<KeyTestResult> {
+    const organizationId = await this.manage(request, organizationSlug);
+    const service = findService(input.serviceId);
+    if (service === undefined) throw new ProjectCommandError("not_found");
+    const saved = await this.options.database.storedKeys.find(organizationId, input.name);
+    const url = saved === undefined ? null : checkUrl(service, saved);
+    if (url === null) throw new ProjectCommandError("not_found");
+    return sendKeyCheck({
+      service,
+      keyName: input.name,
+      url,
+      organizationId,
+      storedKeys: this.options.storedKeys,
+      send: this.options.sendRequest ?? createRequestSender(),
+    });
   }
 
   private async manage(request: Request, organizationSlug: string): Promise<string> {

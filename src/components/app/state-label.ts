@@ -82,10 +82,21 @@ export function runState(status: string): StateView {
   return RUN.get(status) ?? { label: statusLabel(status), tone: "off" };
 }
 
+/** A run step that is holding for a person, or for time. */
+export function waitStepState(wait: "approval" | "delay"): StateView {
+  return wait === "approval"
+    ? { label: "Waiting for approval", tone: "attention" }
+    : { label: "Waiting", tone: "live" };
+}
+
 const DID_NOT_FINISH: StateView = { label: "Did not finish", tone: "attention" };
 
+/** Accepted, and waiting for its trigger's concurrency limit to make room. */
+const QUEUED: StateView = { label: "Queued", tone: "off" };
+
 /** A run wherever it shows one status: failed and timed out read as Did not finish. */
-export function runListState(status: string): StateView {
+export function runListState(status: string, queued = false): StateView {
+  if (queued) return QUEUED;
   return status === "failed" || status === "timed_out" ? DID_NOT_FINISH : runState(status);
 }
 

@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { ManualRunRejected } from "../triggers/manual/provider.js";
-import { createMemoryDatabase } from "./memory.js";
 import { createDatabase } from "./pg.js";
 import { embeddedDatabaseRuntime } from "./runtime/index.js";
 import type { Database, PersistManualEventInput } from "./types.js";
@@ -17,21 +16,6 @@ interface Harness {
   database: Database;
   deactivateProject: (projectId: string) => Promise<void>;
   close: () => Promise<void>;
-}
-
-async function memoryHarness(): Promise<Harness> {
-  const database = createMemoryDatabase({ organizationIds: [ORGANIZATION_A, ORGANIZATION_B] });
-  return {
-    database,
-    deactivateProject: async (projectId) => {
-      const project = await database.findProjectForOrganization(ORGANIZATION_A, projectId);
-      assert.ok(project);
-      project.status = "archived";
-      project.archivedAt = new Date();
-      project.activeConfigurationRevisionId = null;
-    },
-    close: () => database.close(),
-  };
 }
 
 async function embeddedHarness(): Promise<Harness> {
@@ -98,10 +82,7 @@ function delivery(projectId: string, organizationId = ORGANIZATION_A): PersistMa
   };
 }
 
-const backends = [
-  ["in-memory", memoryHarness],
-  ["embedded PostgreSQL", embeddedHarness],
-] as const;
+const backends = [["embedded PostgreSQL", embeddedHarness]] as const;
 
 describe.each(backends)("manual receipt replay (%s)", (_name, open) => {
   let harness: Harness;

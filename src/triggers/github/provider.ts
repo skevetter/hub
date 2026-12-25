@@ -21,7 +21,8 @@ import {
 } from "../failure-notice.js";
 import type { Conversation } from "../continuation.js";
 import { formatInvocationRejection, type InvocationParseResult } from "../invocation.js";
-import type { GitHubCommentClient } from "./reply.js";
+import { postFailedRunComment, type FailedRunCommentClient } from "./failed-run-comment.js";
+import { githubReplyTarget } from "./reply.js";
 import { billingNoticeSince, executionLimitNoticeMarker } from "./billing-notice.js";
 import { matchGitHubInvocations } from "./match.js";
 import {
@@ -38,6 +39,7 @@ import {
   type GitHubFailedJob,
   type GitHubWorkflowRun,
   type GitHubWorkflowRunClient,
+  isForkRun,
 } from "./workflow-run.js";
 import { isFailedConclusion } from "./workflow-conclusions.js";
 import {
@@ -104,6 +106,8 @@ interface GitHubWorkflowRunData {
   url: string;
   consecutive_failures: number;
   failed_jobs: GitHubFailedJob[];
+  /** The run's code is in another repository, as with a pull request from a fork. */
+  fork: boolean;
 }
 
 interface GitHubContextItem {
@@ -248,6 +252,8 @@ export interface GitHubTriggerContext {
   target: { installationId: number; repository: string };
   event: GitHubMergeData;
   reactionSubject: GitHubReactionSubject | null;
+  /** The trigger asked for a comment with the agent's words when a run fails. */
+  reportOnFailure?: true;
 }
 
 interface GitHubReactionState {
@@ -258,7 +264,7 @@ interface GitHubReactionState {
 interface GitHubTriggerProviderOptions {
   configurationStoreForProject: (projectId: string) => ProjectConfigurationStore;
   reactions: GitHubReactionClient;
-  comments?: Pick<GitHubCommentClient, "createIssueComment" | "findIssueCommentByMarker">;
+  comments?: FailedRunCommentClient;
   billingUrlForOrganization?: (organizationId: string) => Promise<string>;
   workflowRuns?: GitHubWorkflowRunClient;
   /** Lets review triggers ignore the Hub's own replies. */
@@ -314,6 +320,9 @@ export function createGitHubTriggerProvider(
       );
       return null;
     },
+    async onFailedRunReport(triggerContext, failed) {
+      await reportFailedRun(options, triggerContext, failed);
+    },
     async onMachineTerminated(triggerContext, _reason, reactionState) {
       return reactToLifecycle(options.reactions, triggerContext, "-1", reactionState);
     },
@@ -353,6 +362,9 @@ async function matchTrigger(
         target: { installationId: event.installationId, repository: event.repo },
         event: data,
         reactionSubject: reactionSubjectForEvent(event),
+        ...(wantsFailureReport(stored.configuration.triggers, triggerName)
+          ? { reportOnFailure: true as const }
+          : {}),
       };
       const match = {
         conversation: githubConversation(event),
@@ -408,7 +420,7 @@ async function guardWorkflowRun<
       matches: matches.map((match) =>
         failures <= limitFor(match) ? match : overFailureLimit(match, limitFor(match)),
       ),
-      workflowRun: workflowRunData(run, failures, failedJobs),
+      workflowRun: workflowRunData(run, event.repositoryId, failures, failedJobs),
     };
   } catch (error) {
     if (!isActionsAccessDenied(error)) throw error;
@@ -419,6 +431,32 @@ async function guardWorkflowRun<
     });
     return "configuration_unavailable" as const;
   }
+}
+
+function wantsFailureReport(
+  triggers: readonly CompiledTriggerConfig[],
+  triggerName: string,
+): boolean {
+  return (
+    triggers.find((trigger) => trigger.name === triggerName)?.filters?.report_on_failure === true
+  );
+}
+
+async function reportFailedRun(
+  options: GitHubTriggerProviderOptions,
+  triggerContext: GitHubTriggerContext,
+  failed: { triggerRunId: string; reason: string; report: string },
+): Promise<void> {
+  if (triggerContext.reportOnFailure !== true) return;
+  const target = githubReplyTarget(triggerContext);
+  if (target === null) return;
+  if (options.comments === undefined) throw new Error("GitHub comment client unavailable");
+  await postFailedRunComment(options.comments, {
+    installationId: triggerContext.target.installationId,
+    repository: triggerContext.target.repository,
+    target,
+    ...failed,
+  });
 }
 
 function wantsLogs(triggers: readonly CompiledTriggerConfig[], triggerName: string): boolean {
@@ -447,6 +485,7 @@ function overFailureLimit<Match extends { invocation: InvocationParseResult }>(
 
 function workflowRunData(
   run: GitHubWorkflowRun,
+  repositoryId: number,
   failures: number,
   failedJobs: GitHubFailedJob[],
 ): GitHubWorkflowRunData {
@@ -461,6 +500,7 @@ function workflowRunData(
     url: run.html_url,
     consecutive_failures: failures,
     failed_jobs: failedJobs,
+    fork: isForkRun(run, repositoryId),
   };
 }
 

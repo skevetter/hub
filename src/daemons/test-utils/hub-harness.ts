@@ -50,7 +50,7 @@ import {
 } from "../../execution-capabilities/outputs.js";
 import type { DaemonClock } from "../registry.js";
 import { ENROLLMENT_LIFETIME_MS } from "../registration.js";
-import { createUnlimitedEntitlementsService } from "../../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../../entitlements/test-utils.js";
 import type { TriggerProvider } from "../../triggers/index.js";
 import type { StopRunResult } from "../../triggers/run-stop.js";
 import { ProjectConfigurationStore } from "../../configuration/store.js";
@@ -246,7 +246,6 @@ export class HubHarness {
   private postgres: StartedPostgreSqlContainer | undefined;
   private isolatedDatabase: Awaited<ReturnType<typeof clonedPostgresDatabase>> | undefined;
   private database: Database | undefined;
-  private readonly entitlements = createUnlimitedEntitlementsService();
   private server: Server | undefined;
   private shutdownServer: (() => Promise<boolean>) | undefined;
   private hub: HubRuntime | undefined;
@@ -508,6 +507,25 @@ export class HubHarness {
       consumedTokenStatus,
       persistedDaemons: persisted.filter((daemon) => daemon !== undefined).length,
     };
+  }
+
+  /** A second ceremony claiming a daemon id that is already enrolled, then a fresh daemon on the same token. */
+  async enrollAlreadyEnrolledDaemonId(): Promise<{
+    duplicate: { status: number; body: unknown };
+    freshDaemonWithSameTokenStatus: number;
+  }> {
+    const enrolled = await this.issueEnrollment();
+    const retried = await this.issueEnrollment();
+    if (!("token" in enrolled) || !("token" in retried)) {
+      throw new Error("Enrollment token was not issued");
+    }
+    const daemon = TestDaemon.create(this.origin);
+    await daemon.enroll(enrolled.token);
+    const duplicate = await daemon.enrollmentAttempt(retried.token);
+    const freshDaemonWithSameTokenStatus = await TestDaemon.create(this.origin).enrollmentStatus(
+      retried.token,
+    );
+    return { duplicate, freshDaemonWithSameTokenStatus };
   }
 
   async replaceDaemon(options: { acceptSpawns?: boolean } = {}): Promise<void> {
@@ -2083,7 +2101,7 @@ export class HubHarness {
     });
     return createHubApplication({
       database: this.databaseForApplication(),
-      entitlements: this.entitlements,
+      entitlements: unlimitedEntitlementsFor(this.databaseForApplication()),
       providers: [this.recordingProvider()],
       providerFactories: [
         ...this.registrations.flatMap((registration) => registration.triggerProviders),
@@ -2611,6 +2629,9 @@ export class TestDaemon {
     return enrollment;
   }
   async enrollmentStatus(token: string): Promise<number> {
+    return (await this.enrollmentAttempt(token)).status;
+  }
+  async enrollmentAttempt(token: string): Promise<{ status: number; body: unknown }> {
     const response = await fetch(`${this.origin}/api/daemons/enroll`, {
       method: "POST",
       headers: {
@@ -2625,7 +2646,7 @@ export class TestDaemon {
         credentialVerifier: createHash("sha256").update(this.credential).digest("base64url"),
       }),
     });
-    return response.status;
+    return { status: response.status, body: await response.json().catch(() => undefined) };
   }
 
   async enrollLegacy(token: string): Promise<z.infer<typeof LegacyEnrollmentSchema>> {

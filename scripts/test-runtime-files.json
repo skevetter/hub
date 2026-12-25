@@ -4,6 +4,7 @@
     "src/run-stream/bundle-lifecycle.integration.test.ts",
     "src/run-stream/methods.built-server.integration.test.ts"
   ],
+  "docs/github-ci-triggers.md": ["src/triggers/github/publish-recipe.test.ts"],
   "docs/linear-pilot.md": ["src/linear-pilot/manual-close.integration.test.ts"],
   "docs/public-api.md": ["src/run-stream/built-server.integration.test.ts"],
   "docs/webhook-rollback.sql": ["src/auth/webhook-rollback.test.ts"],
@@ -40,8 +41,6 @@
     "src/workflows/engine.test.ts"
   ],
   "src/config/index.ts": ["src/config/runtime-source.test.ts"],
-  "src/db/memory.ts": ["src/run-timeline/status-paths.test.ts"],
-  "src/db/memory/": ["src/run-timeline/status-paths.test.ts"],
   "src/db/migrations/": ["src/db/migrations.integration.test.ts", "src/db/migrations.test.ts"],
   "src/db/pg.ts": ["src/run-timeline/status-paths.test.ts"],
   "src/db/pg/": ["src/run-timeline/status-paths.test.ts"],

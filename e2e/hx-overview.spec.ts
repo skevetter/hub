@@ -87,7 +87,7 @@ for (const width of [390, 1280])
       await expect
         .poll(async () => {
           loadingHeights = await dimensions(cells);
-          return loadingHeights.length === 4 && loadingHeights.every((height) => height > 0);
+          return loadingHeights.length === 5 && loadingHeights.every((height) => height > 0);
         })
         .toBe(true);
     } finally {

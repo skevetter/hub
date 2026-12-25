@@ -4,6 +4,7 @@ import { z } from "zod";
 import { respondOk, type Result } from "../contract/respond.js";
 import { respondWithFailure } from "../failures/index.js";
 import { getApplication } from "../server/runtime.js";
+import type { KeyTestResult } from "../services/test-key.js";
 import type { StoredKeyList } from "./dashboard.js";
 import { storedKeyInputSchema } from "./input.js";
 
@@ -70,6 +71,27 @@ export const removeStoredKey = createServerFn({ method: "POST" })
         "stored-keys.remove",
         data.organizationSlug,
         "Hub couldn't delete the key.",
+      );
+    }
+  });
+
+export const testStoredKey = createServerFn({ method: "POST" })
+  .validator(scopeSchema.extend({ serviceId: z.string().max(64), name: z.string().min(1).max(64) }))
+  .handler(async ({ data }): Promise<Result<KeyTestResult>> => {
+    try {
+      const dashboard = await storedKeyDashboard();
+      return respondOk(
+        await dashboard.test(getRequest(), data.organizationSlug, {
+          serviceId: data.serviceId,
+          name: data.name,
+        }),
+      );
+    } catch (error) {
+      return failure(
+        error,
+        "stored-keys.test",
+        data.organizationSlug,
+        "Hub couldn't test the key.",
       );
     }
   });

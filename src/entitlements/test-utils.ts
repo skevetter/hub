@@ -1,4 +1,3 @@
-import { createMemoryDatabase } from "../db/memory.js";
 import type { Database, OrganizationEntitlementsRecord } from "../db/types.js";
 import { hashTemplate, UNLIMITED_TEMPLATE } from "./catalog.js";
 import { EntitlementsService } from "./service.js";
@@ -7,15 +6,9 @@ import { EntitlementsService } from "./service.js";
  * An `EntitlementsService` for tests that don't exercise entitlements themselves —
  * dispatch, workflow, and daemon lifecycle tests seed organizations directly with SQL and
  * never call `provisionOrganization`, so a real service would throw reading an org that
- * was never stamped. This auto-stamps the unlimited template on first read, backed by an
- * isolated in-memory database, so every organization behaves as unlimited without every
- * caller needing to know about entitlements.
+ * was never stamped. This auto-stamps the unlimited template on first read, so every
+ * organization behaves as unlimited without every caller needing to know about entitlements.
  */
-export function createUnlimitedEntitlementsService(): EntitlementsService {
-  return unlimitedEntitlementsFor(createMemoryDatabase());
-}
-
-/** The same service over the test's own database, where its organizations exist. */
 export function unlimitedEntitlementsFor(database: Database): EntitlementsService {
   const autoStamping = new Proxy(database, {
     get(target, property, receiver): unknown {

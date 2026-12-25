@@ -450,6 +450,9 @@ const runSummaryShape = {
   source: z.string(),
   repo: z.string().nullable(),
   status: RunStatusSchema,
+  queued: z
+    .boolean()
+    .describe("Waiting for the trigger's concurrency limit. The status stays running."),
   createdAt: TimestampSchema,
   completedAt: TimestampSchema.nullable(),
   payloadExpiredAt: TimestampSchema.nullable().describe(
@@ -497,6 +500,14 @@ export const RunDetailSchema = z
   .openapi("RunDetail");
 
 export const RunStopPathSchema = z.object({ id: z.uuid() });
+export const RunStepPathSchema = z.object({
+  runId: z.uuid(),
+  stepId: z.string().min(1),
+});
+export const DecideStepRequestSchema = z
+  .object({ decision: z.enum(["approved", "rejected"]) })
+  .strict();
+export const DecidedStepSchema = z.object({ status: z.enum(["succeeded", "failed"]) }).strict();
 export const RerunRunInputSchema = z
   .object({ id: z.uuid(), idempotencyKey: z.string().optional() })
   .strict();

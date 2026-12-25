@@ -38,7 +38,7 @@ export function TriggerActivityTable({
       {activity.map((run) => (
         <DataRow key={run.id}>
           <DataCell>
-            <StateBlock state={runListState(run.status)} />
+            <StateBlock state={runListState(run.status, run.queued)} />
           </DataCell>
           <DataCell>
             <a

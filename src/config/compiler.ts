@@ -46,6 +46,11 @@ import {
 import { REVIEW_STATES } from "../triggers/github/review-states.js";
 import { WORKFLOW_CONCLUSIONS } from "../triggers/github/workflow-conclusions.js";
 import { validateConnectionTemplate } from "./connection-template.js";
+import {
+  CompiledConcurrencySchema,
+  ConcurrencySchema,
+  type CompiledConcurrency,
+} from "./concurrency.js";
 import { McpServersSchema, validateMcpServers, type AuthoredMcpServers } from "./mcp-servers.js";
 import {
   HttpRequestSchema,
@@ -60,6 +65,7 @@ const IDENTIFIER = /^[a-z][a-z0-9_-]*$/u;
 const EVENT_NAME = /^[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*$/u;
 const DURATION = /^([1-9][0-9]*)(ms|s|m|h)$/u;
 export const MAX_DURATION_MS = 24 * 60 * 60_000;
+const MIN_DELAY_MS = 1_000;
 const INPUT_NAME = /^[a-z][a-z0-9_-]*$/u;
 const DYNAMIC_INPUT_REFERENCE = /^\$\{\{\s*paseo\.inputs\.([a-z][a-z0-9_-]*)\s*\}\}$/u;
 const MAX_SCRIPT_BYTES = 64 * 1024;
@@ -132,6 +138,8 @@ const AuthoredTriggerFilterSchema = z
     max_consecutive_failures: z.number().int().positive().max(50).optional(),
     /** Adds the end of each failed job's log to the run's context. */
     include_failed_logs: z.boolean().optional(),
+    /** Posts what the agent had said when a run fails or runs out of time. */
+    report_on_failure: z.boolean().optional(),
     /** The one GitHub pull request or issue which may start a run. */
     number: z.number().int().positive().optional(),
     /** GitHub pull request review states which may start a run. */
@@ -253,13 +261,31 @@ const RequestStepSchema = z
   })
   .strict();
 
+const WaitStepSchema = z
+  .object({
+    id: z.string().min(1),
+    max_runtime: z.string().min(1),
+    wait: z
+      .object({
+        approval: z
+          .object({ message: z.string().min(1).optional() })
+          .strict()
+          .optional(),
+        delay: z.string().min(1).optional(),
+      })
+      .strict(),
+    if: z.string().min(1).optional(),
+  })
+  .strict();
+
 function stepSchemaFor(value: unknown) {
+  if (isRecord(value) && "wait" in value) return WaitStepSchema;
   if (isRecord(value) && "script" in value) return ScriptStepSchema;
   if (isRecord(value) && "request" in value) return RequestStepSchema;
   return AgentStepSchema;
 }
 
-/** Picks the step kind by its `script` or `request` key so each kind reports its own field errors. */
+/** Picks the step kind by its `script`, `request` or `wait` key so each kind reports its own field errors. */
 const StepSchema = z.unknown().transform((value, context) => {
   const parsed = stepSchemaFor(value).safeParse(value);
   if (parsed.success) return parsed.data;
@@ -297,6 +323,7 @@ const AuthoredTriggerSchema = z
     max_runtime: z.string().min(1),
     progress_message: z.boolean().optional(),
     reply_message: z.boolean().optional(),
+    concurrency: ConcurrencySchema.extend({ scope: z.string().min(1).optional() }).optional(),
     steps: z.array(StepSchema).min(1),
     inputs: z.record(z.string(), AuthoredInputSchema).optional(),
     values: z.record(z.string(), z.string().min(1)).optional(),
@@ -320,7 +347,12 @@ export type AuthoredEnvironment = z.infer<typeof EnvironmentSchema>;
 export type AuthoredAgentStep = z.infer<typeof AgentStepSchema>;
 export type AuthoredScriptStep = z.infer<typeof ScriptStepSchema>;
 export type AuthoredRequestStep = z.infer<typeof RequestStepSchema>;
-export type AuthoredStep = AuthoredAgentStep | AuthoredScriptStep | AuthoredRequestStep;
+export type AuthoredWaitStep = z.infer<typeof WaitStepSchema>;
+export type AuthoredStep =
+  | AuthoredAgentStep
+  | AuthoredScriptStep
+  | AuthoredRequestStep
+  | AuthoredWaitStep;
 export type AuthoredTrigger = z.infer<typeof AuthoredTriggerSchema>;
 export type AuthoredTriggerFilter = z.infer<typeof AuthoredTriggerFilterSchema>;
 export type AuthoredHubConfig = z.infer<typeof AuthoredSchema>;
@@ -371,7 +403,11 @@ export interface CompiledAgentStep {
   tools?: IntegrationToolGrants | undefined;
   condition?: Expression | undefined;
   output?: { schema: JsonValue } | undefined;
-  allowOutputs: readonly { type: string; max?: number | undefined; required: boolean }[];
+  allowOutputs: readonly {
+    type: string;
+    max?: number | undefined;
+    required: boolean;
+  }[];
   autoArchive: boolean;
   background: boolean;
   /** Absent means off. A finished agent turn then completes the step without finish_execution. */
@@ -400,7 +436,28 @@ export interface CompiledRequestStep {
   output?: undefined;
 }
 
-export type CompiledStep = CompiledAgentStep | CompiledScriptStep | CompiledRequestStep;
+export type CompiledWait =
+  | { type: "approval"; message?: string | undefined }
+  | { type: "delay"; delayMs: number };
+
+/** A step that holds the run for a person or for time. It runs nothing and has no environment. */
+export const MAX_APPROVAL_MESSAGE_LENGTH = 2000;
+
+export interface CompiledWaitStep {
+  kind: "wait";
+  id: string;
+  /** How long an approval may take to be answered, or how long a delay lasts. */
+  maxRuntimeMs: number;
+  wait: CompiledWait;
+  condition?: Expression | undefined;
+  output?: undefined;
+}
+
+export type CompiledStep =
+  | CompiledAgentStep
+  | CompiledScriptStep
+  | CompiledRequestStep
+  | CompiledWaitStep;
 
 export function isScriptStep(step: CompiledStep): step is CompiledScriptStep {
   return step.kind === "script";
@@ -408,6 +465,10 @@ export function isScriptStep(step: CompiledStep): step is CompiledScriptStep {
 
 export function isRequestStep(step: CompiledStep): step is CompiledRequestStep {
   return step.kind === "request";
+}
+
+export function isWaitStep(step: CompiledStep): step is CompiledWaitStep {
+  return step.kind === "wait";
 }
 
 export function isAgentStep(step: CompiledStep): step is CompiledAgentStep {
@@ -440,7 +501,14 @@ export type CompiledTriggerFilter = Readonly<
 >;
 
 export type CompiledEnvironment =
-  | (Extract<AuthoredEnvironment, { kind: "daemon" }> & { daemonId?: string | undefined })
+  | (Extract<AuthoredEnvironment, { kind: "daemon" }> & {
+      daemonId?: string | undefined;
+      /**
+       * Present only when a trigger lists several daemons, in order of preference. `daemon` and
+       * `daemonId` hold the first, so a reader of one target still sees a valid one.
+       */
+      daemons?: readonly { name: string; daemonId?: string | undefined }[] | undefined;
+    })
   | Exclude<AuthoredEnvironment, { kind: "daemon" }>;
 
 export interface CompiledTrigger {
@@ -450,6 +518,7 @@ export interface CompiledTrigger {
   maxRuntimeMs: number;
   progressMessage?: true | undefined;
   replyMessage?: true | undefined;
+  concurrency?: CompiledConcurrency | undefined;
   steps: CompiledSteps;
   inputs: Readonly<Record<string, CompiledInput>>;
   values: Readonly<Record<string, Expression>>;
@@ -529,6 +598,17 @@ const CompiledEnvironmentSchema = z.discriminatedUnion("kind", [
       kind: z.literal("daemon"),
       daemon: z.string().min(1),
       daemonId: z.string().min(1).optional(),
+      daemons: z
+        .array(
+          z
+            .object({
+              name: z.string().min(1),
+              daemonId: z.string().min(1).optional(),
+            })
+            .strict(),
+        )
+        .min(2)
+        .optional(),
       cwd: z.string().min(1),
       worktree: WorktreeTargetSchema.optional(),
     })
@@ -609,7 +689,31 @@ const CompiledRequestStepSchema = z
   })
   .strict();
 
+const CompiledWaitStepSchema = z
+  .object({
+    kind: z.literal("wait"),
+    id: z.string().regex(IDENTIFIER),
+    maxRuntimeMs: z.number().int().positive().max(MAX_DURATION_MS),
+    wait: z.discriminatedUnion("type", [
+      z
+        .object({
+          type: z.literal("approval"),
+          message: z.string().min(1).max(MAX_APPROVAL_MESSAGE_LENGTH).optional(),
+        })
+        .strict(),
+      z
+        .object({
+          type: z.literal("delay"),
+          delayMs: z.number().int().min(MIN_DELAY_MS).max(MAX_DURATION_MS),
+        })
+        .strict(),
+    ]),
+    condition: z.custom<Expression>(isExpression).optional(),
+  })
+  .strict();
+
 const CompiledStepSchema: z.ZodType<CompiledStep> = z.union([
+  CompiledWaitStepSchema,
   CompiledScriptStepSchema,
   CompiledRequestStepSchema,
   CompiledAgentStepSchema,
@@ -623,6 +727,7 @@ const CompiledTriggerSchema: z.ZodType<CompiledTrigger> = z
     maxRuntimeMs: z.number().int().positive().max(MAX_DURATION_MS),
     progressMessage: z.literal(true).optional(),
     replyMessage: z.literal(true).optional(),
+    concurrency: CompiledConcurrencySchema.optional(),
     steps: z.array(CompiledStepSchema),
     inputs: z.record(z.string(), CompiledInputSchema),
     values: z.record(z.string(), z.custom<Expression>(isExpression)),
@@ -779,6 +884,7 @@ function compileTrigger(
     ),
     ...(trigger.progress_message === true ? { progressMessage: true as const } : {}),
     ...(trigger.reply_message === true ? { replyMessage: true as const } : {}),
+    ...compileConcurrency(trigger),
     steps,
     inputs,
     values,
@@ -788,12 +894,29 @@ function compileTrigger(
   return compiled;
 }
 
+function compileConcurrency(
+  trigger: AuthoredTrigger,
+): { concurrency: CompiledConcurrency } | undefined {
+  const { concurrency } = trigger;
+  if (concurrency === undefined) return undefined;
+  const { group } = concurrency;
+  return {
+    concurrency: {
+      scope: concurrency.scope ?? trigger.name,
+      limit: concurrency.limit,
+      ...(group === undefined ? {} : { group }),
+      whenFull: concurrency.when_full ?? "queue",
+    },
+  };
+}
+
 function compileStep(
   trigger: AuthoredTrigger,
   step: AuthoredStep,
   options: StepCompilationOptions,
 ): CompiledStep {
   const { environmentNames, environments, resolvedPromptPartials, namedAgents } = options;
+  if ("wait" in step) return compileWaitStep(trigger, step);
   if ("request" in step) return compileRequestStep(trigger, step);
   checkStepEnvironment(trigger, step, environmentNames, environments);
   if ("script" in step) return compileScriptStep(trigger, step);
@@ -859,6 +982,33 @@ function compileRequestStep(
     id: step.id,
     maxRuntimeMs,
     request: step.request,
+    ...(condition === undefined ? {} : { condition }),
+  };
+}
+
+function compileWaitStep(trigger: AuthoredTrigger, step: AuthoredWaitStep): CompiledWaitStep {
+  const stepPath = ["triggers", trigger.name, "steps", step.id] as const;
+  const { delay, approval } = step.wait;
+  const durationPath = delay === undefined ? ["max_runtime"] : ["wait", "delay"];
+  const maxRuntimeMs = compileAt([...stepPath, ...durationPath], () => {
+    const runtime = parseDurationMs(
+      delay ?? step.max_runtime,
+      `trigger ${trigger.name} step ${step.id} ${durationPath.join(".")}`,
+    );
+    if (delay !== undefined && runtime < MIN_DELAY_MS) {
+      throw new Error(`step ${step.id} delay must be from 1s to 24h`);
+    }
+    return runtime;
+  });
+  const condition = compileStepCondition(step.if, stepPath);
+  return {
+    kind: "wait",
+    id: step.id,
+    maxRuntimeMs,
+    wait:
+      delay === undefined
+        ? { type: "approval", ...(approval?.message ? { message: approval.message } : {}) }
+        : { type: "delay", delayMs: maxRuntimeMs },
     ...(condition === undefined ? {} : { condition }),
   };
 }
@@ -1002,7 +1152,11 @@ function compileAgentOutputOptions(step: AuthoredAgentStep) {
 /** A finished turn carries free text, so it cannot satisfy a declared output contract. */
 function assertTurnEndCompletionAllowed(
   stepId: string,
-  step: { enabled: boolean; structuredOutput: boolean; requiredOutputs: boolean },
+  step: {
+    enabled: boolean;
+    structuredOutput: boolean;
+    requiredOutputs: boolean;
+  },
 ): void {
   if (!step.enabled) return;
   if (step.structuredOutput) {
@@ -1185,7 +1339,7 @@ function validateEnvironmentInputChoices(
   environments: ReadonlyMap<string, AuthoredEnvironment>,
 ): void {
   for (const step of trigger.steps) {
-    if ("request" in step) continue;
+    if ("request" in step || "wait" in step) continue;
     for (const choice of environmentInputChoices(step.environment, inputs)) {
       if (typeof choice !== "string" || !environmentNames.has(choice)) {
         throw new Error(
@@ -1258,15 +1412,29 @@ function validateExpressionContract(
   };
 
   for (const name of contract.valueNames) validateValue(contract, name);
+  validateConcurrencyGroup(contract, triggerName);
   for (const [ordinal, step] of trigger.steps.entries()) {
     validateStepExpressions(contract, step, ordinal, ["triggers", triggerName, "steps", step.id]);
   }
   if (
-    trigger.steps.some((step) => !isRequestStep(step) && step.environment.includes("${{")) &&
+    trigger.steps.some((step) => hasEnvironment(step) && step.environment.includes("${{")) &&
     contract.environmentNames.size === 0
   ) {
     throw new Error(`trigger ${triggerName} has no configured environments`);
   }
+}
+
+/** The group is read before any step has run, so only the event and its inputs exist. */
+function validateConcurrencyGroup(contract: ExpressionContract, triggerName: string): void {
+  const group = contract.trigger.concurrency?.group;
+  if (group === undefined) return;
+  const path = ["triggers", triggerName, "concurrency", "group"];
+  compileAt(path, () => {
+    if (expressionPathsInTemplate(group).some((reference) => reference.namespace !== "paseo")) {
+      throw new Error("concurrency group may only read paseo values: no step has run yet");
+    }
+    validateTemplate(contract, group, { ordinal: 0, path: "concurrency group" });
+  });
 }
 
 function validateStepExpressions(
@@ -1280,6 +1448,12 @@ function validateStepExpressions(
     compileAt([...stepPath, "if"], () =>
       validateExpression(contract, condition, { ordinal, path: `step ${step.id} if` }),
     );
+  if (isWaitStep(step)) {
+    compileAt([...stepPath, "wait", "approval", "message"], () =>
+      validateWaitExpressions(contract, step, ordinal),
+    );
+    return;
+  }
   if (isRequestStep(step)) {
     compileAt([...stepPath, "request"], () => validateRequestExpressions(contract, step, ordinal));
     return;
@@ -1308,6 +1482,31 @@ function validateRequestExpressions(
   for (const reference of requestExpressionPaths(step.request)) {
     validateReference(contract, reference, site);
   }
+}
+
+function validateWaitExpressions(
+  contract: ExpressionContract,
+  step: CompiledWaitStep,
+  ordinal: number,
+): void {
+  if (step.wait.type !== "approval" || step.wait.message === undefined) return;
+  const site = { ordinal, path: `step ${step.id} wait.approval.message` };
+  validateTemplate(contract, step.wait.message, site);
+}
+
+/** The output a step is known to write, which later steps may read. */
+function declaredOutputSchema(step: CompiledStep): JsonValue | undefined {
+  if (!isWaitStep(step)) return step.output?.schema;
+  if (step.wait.type === "delay") return { type: "object", properties: {} };
+  return {
+    type: "object",
+    properties: { decision: { const: "approved" }, decided_by: { type: "string" } },
+    required: ["decision", "decided_by"],
+  };
+}
+
+function hasEnvironment(step: CompiledStep): step is CompiledAgentStep | CompiledScriptStep {
+  return !isRequestStep(step) && !isWaitStep(step);
 }
 
 function validateAgentStepExpressions(
@@ -1559,6 +1758,14 @@ function validatePaseoReference(
   }
 }
 
+/**
+ * A request step records status, body and truncated, and a script step exit_code, output_tail and
+ * truncated, so neither declares a schema.
+ */
+function recordsOwnOutput(step: CompiledStep): boolean {
+  return isRequestStep(step) || isScriptStep(step);
+}
+
 function validateStepReference(
   contract: ExpressionContract,
   reference: Extract<ExpressionPath, { namespace: "steps" }>,
@@ -1571,14 +1778,14 @@ function validateStepReference(
     throw new Error(`${path} cannot reference forward step ${reference.stepId}`);
   }
   const referencedStep = contract.trigger.steps[referencedOrdinal];
-  // A request step always records status, body and truncated, so it declares no schema.
-  if (referencedStep !== undefined && isRequestStep(referencedStep) && !authorityBearing) return;
-  if (referencedStep?.output === undefined) {
+  if (referencedStep !== undefined && recordsOwnOutput(referencedStep) && !authorityBearing) return;
+  const schema = referencedStep === undefined ? undefined : declaredOutputSchema(referencedStep);
+  if (schema === undefined) {
     throw new Error(
       `${path} references output from step ${reference.stepId} without an output schema`,
     );
   }
-  if (authorityBearing && !hasFiniteSchemaChoices(referencedStep.output.schema, reference.path)) {
+  if (authorityBearing && !hasFiniteSchemaChoices(schema, reference.path)) {
     throw new Error(
       `${path} uses agent output without provable finite choices for authority; use a finite enum or const`,
     );
@@ -1620,7 +1827,8 @@ function isFiniteAuthorityReference(
   const referencedOrdinal = contract.stepOrdinals.get(reference.stepId);
   const step =
     referencedOrdinal === undefined ? undefined : contract.trigger.steps[referencedOrdinal];
-  return step?.output !== undefined && hasFiniteSchemaChoices(step.output.schema, reference.path);
+  const schema = step === undefined ? undefined : declaredOutputSchema(step);
+  return schema !== undefined && hasFiniteSchemaChoices(schema, reference.path);
 }
 
 function compileAt<T>(path: readonly (string | number)[], operation: () => T): T {
@@ -1724,6 +1932,10 @@ function validateCompiledSteps(
     assertContextName(step.id, "step id");
     if (stepIds.has(step.id)) throw new Error(`duplicate step id: ${step.id}`);
     stepIds.add(step.id);
+    if (isWaitStep(step)) {
+      validateCompiledStepCondition(step);
+      continue;
+    }
     if (isRequestStep(step)) {
       validateHttpRequest(step.request);
       validateCompiledStepCondition(step);

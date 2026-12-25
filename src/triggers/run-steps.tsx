@@ -1,16 +1,20 @@
 import { useCallback, useState } from "react";
 import { CodeBlock } from "../components/app/copy-field.js";
+import { PHONE_LINK } from "../components/app/phone-link.js";
+import { cn } from "../lib/utils.js";
 import { DataCell, DataRow, DataTable } from "../components/app/data-table.js";
 import { Disclosure } from "../components/app/disclosure.js";
 import { RelativeTime } from "../components/app/relative-time.js";
 import { Section } from "../components/app/section.js";
 import { StateBlock } from "../components/app/state-block.js";
-import { runState } from "../components/app/state-label.js";
+import { runState, waitStepState } from "../components/app/state-label.js";
 import type { ActivityRunDetail as RunDetail } from "../projects/activity-run-view.js";
 import { formatCost, formatTokens } from "../usage/format.js";
 import { isScriptStepOutput, ScriptStepOutput } from "../projects/script-step-output.js";
+import { readApprovalAnswer, readWaitingStep } from "../workflows/wait-output.js";
 import type { RunEvent } from "./run-events.js";
 
+const OPEN_LINK = cn("block w-fit text-xs text-link underline underline-offset-4", PHONE_LINK);
 const OUTPUT_LIMIT = 64 * 1024;
 const STEP_COLUMNS = [
   { header: "Status", lead: true },
@@ -55,15 +59,10 @@ export function RunSteps({
           return (
             <DataRow key={step.id}>
               <DataCell>
-                <StateBlock state={runState(status)} />
+                <StateBlock state={stepBlock(step, status)} />
               </DataCell>
               <DataCell>
-                {step.ordinal + 1}. {step.stepId}
-                {showUsage && step.usage ? (
-                  <span className="block text-xs text-muted-foreground">
-                    {formatCost(step.usage.costUsd)} · {formatTokens(step.usage)}
-                  </span>
-                ) : null}
+                <StepName step={step} showUsage={showUsage} />
               </DataCell>
               <DataCell muted>{time(started)}</DataCell>
               <DataCell muted>{time(completed)}</DataCell>
@@ -81,6 +80,59 @@ export function RunSteps({
         })}
       </DataTable>
     </Section>
+  );
+}
+
+function stepBlock(step: RunDetail["steps"][number], status: string) {
+  const waiting = status === "running" ? readWaitingStep(step.output) : undefined;
+  return waiting === undefined ? runState(status) : waitStepState(waiting.wait);
+}
+
+/** What a wait step says about itself, or undefined for any other step. */
+function waitOutput(step: RunDetail["steps"][number], status: string) {
+  if (step.isAgent) return undefined;
+  const waiting = readWaitingStep(step.output);
+  if (waiting?.wait === "delay") {
+    return status === "running" ? (
+      <span>
+        Waiting until <RelativeTime value={waiting.until} />
+      </span>
+    ) : (
+      <span>The delay did not finish</span>
+    );
+  }
+  if (waiting?.wait === "approval") {
+    if (status === "timed_out") return <span>Nobody answered in time</span>;
+    return <span>{status === "running" ? "Not answered yet" : "Not answered"}</span>;
+  }
+  return answeredOutput(step);
+}
+
+function answeredOutput(step: RunDetail["steps"][number]) {
+  const answer = readApprovalAnswer(step.output);
+  if (answer === undefined) return undefined;
+  return (
+    <span>
+      {answer.decision === "approved" ? "Approved" : "Rejected"} by {answer.decided_by}
+    </span>
+  );
+}
+
+function StepName({ step, showUsage }: { step: RunDetail["steps"][number]; showUsage: boolean }) {
+  return (
+    <>
+      {step.ordinal + 1}. {step.stepId}
+      {step.openPath === undefined ? null : (
+        <a className={OPEN_LINK} href={step.openPath}>
+          Open in Paseo
+        </a>
+      )}
+      {showUsage && step.usage ? (
+        <span className="block text-xs text-muted-foreground">
+          {formatCost(step.usage.costUsd)} · {formatTokens(step.usage)}
+        </span>
+      ) : null}
+    </>
   );
 }
 
@@ -110,17 +162,24 @@ function isInProgress(status: string): boolean {
 
 function StepOutput({ step, status }: { step: RunDetail["steps"][number]; status: string }) {
   const completion = step.isAgent ? step.completion : null;
+  const waited = waitOutput(step, status);
+  if (waited !== undefined) return waited;
   if (step.outputExpired || step.payloadSummary != null) return <ExpiredStepOutput step={step} />;
   if (!step.isAgent && isScriptStepOutput(step.output)) {
     return <ScriptStepOutput stepId={step.id} status={status} output={step.output} />;
   }
-  const output = unwrappedOutput(step.output, completion);
+  const output = emptyOutput(step) ? null : unwrappedOutput(step.output, completion);
   return (
     <>
       {completion === null ? null : <span>Completion: {completion}</span>}
       {output === null ? "No output" : <PlainOutput id={step.id} value={output} />}
     </>
   );
+}
+
+/** A finished delay stores an empty object, which is nothing to show. */
+function emptyOutput({ isAgent, output }: RunDetail["steps"][number]) {
+  return !isAgent && typeof output === "object" && output !== null && !Object.keys(output).length;
 }
 
 export function unwrappedOutput(

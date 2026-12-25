@@ -150,6 +150,30 @@ describe("alerts", () => {
     );
   });
 
+  it("alerts once for a run waiting for approval, with what was asked", async () => {
+    const { database, runtime, notifier, sent } = await setup();
+    await database.alerts.saveDestination(ORGANIZATION, HOOK, new Date(Date.now() - 60_000));
+    const runId = await seedTerminalNotification(database, new Date());
+    await runtime.query(
+      "update trigger_runs set status = 'running', completed_at = null where id = $1",
+      [runId],
+    );
+    await runtime.query(
+      `update workflow_step_runs
+          set status = 'running', agent_execution_id = null, completed_at = null,
+              started_at = now(), output = '{"wait":"approval","message":"Ship it?"}'
+        where trigger_run_id = $1`,
+      [runId],
+    );
+    await notifier.runOnce();
+    await notifier.runOnce();
+    assert.deepEqual(
+      sent.map(({ subject }) => subject.kind),
+      ["run_needs_approval"],
+    );
+    assert.match(sent[0]?.message.text ?? "", /is waiting for approval\.[\s\S]*Ship it\?/u);
+  });
+
   it("retries a passing failure and reports the last one", async () => {
     const { database, notifier, sent, failures, later, daemonOffline } = await setup();
     await database.alerts.saveDestination(ORGANIZATION, HOOK, new Date(0));

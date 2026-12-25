@@ -6,7 +6,9 @@ import {
   type AgentConnection,
   type AgentSnapshot,
 } from "../daemons/agents/index.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { seedProject } from "../db/test-utils/seed-run.js";
+import { enrollTestDaemon } from "../test-utils/project-configuration.js";
 import type { StopInterruptCoverage } from "../db/stop-interrupt.js";
 import type { Database } from "../db/types.js";
 import { OutputExecutorRegistry } from "../execution-capabilities/outputs.js";
@@ -16,6 +18,11 @@ import {
 } from "../dispatcher/launch-machine-intent.js";
 import { AgentSessionError, AgentSessions, sessionLock } from "./index.js";
 
+const DAEMON = "6d0f0c0a-1111-4a0b-9d57-2f9d3f6f1c01";
+const EXECUTION = "6d0f0c0a-3333-4a0b-9d57-2f9d3f6f1c03";
+const NEXT = "6d0f0c0a-4444-4a0b-9d57-2f9d3f6f1c04";
+const THIRD = "6d0f0c0a-5555-4a0b-9d57-2f9d3f6f1c05";
+
 const intent: LaunchMachineIntent = {
   kind: "launch_machine",
   organizationId: "org",
@@ -23,7 +30,7 @@ const intent: LaunchMachineIntent = {
   triggerRunId: "run",
   triggerName: "trigger",
   environmentName: "target",
-  environment: { kind: "daemon", daemonId: "daemon", cwd: "/repo", authoredSlug: "target" },
+  environment: { kind: "daemon", daemonId: DAEMON, cwd: "/repo", authoredSlug: "target" },
   agent: { provider: "codex" },
   prompt: "hello",
   env: {},
@@ -37,22 +44,29 @@ const intent: LaunchMachineIntent = {
 
 const agent: AgentSnapshot = { id: "agent", workspaceId: "workspace", status: "idle" };
 
-function insertExecution(database: Database, id: string, deadlineAt?: Date) {
+function insertExecution(
+  database: Database,
+  seeded: { projectId: string; configurationRevisionId: string },
+  id: string,
+  deadlineAt?: Date,
+) {
   return database.insertAgentExecution({
     id,
     organizationId: "org",
-    projectId: "project",
+    projectId: seeded.projectId,
     machineId: null,
     triggerContext: {},
     outputContext: {},
-    configurationRevisionId: "revision",
+    configurationRevisionId: seeded.configurationRevisionId,
     ...(deadlineAt === undefined ? {} : { deadlineAt }),
   });
 }
 
 async function fixture() {
-  const database = createMemoryDatabase();
-  const execution = await insertExecution(database, "execution", new Date(1000));
+  const database = await createTestDatabase({ organizationIds: ["org"] });
+  const seeded = await seedProject(database, "org");
+  await enrollTestDaemon(database, "org", DAEMON);
+  const execution = await insertExecution(database, seeded, EXECUTION, new Date(1000));
   const sessions = new AgentSessions(database, "fixture-secret", "https://hub.test", {
     outputs: new OutputExecutorRegistry(),
     now: () => 0,
@@ -89,7 +103,7 @@ async function fixture() {
   const dispatch = (overrides: Partial<LaunchMachineIntent> = {}, executionId = execution.id) =>
     sessions.dispatch({
       executionId,
-      intent: { ...intent, ...overrides },
+      intent: { ...intent, projectId: seeded.projectId, ...overrides },
       connection,
       onEvent: () => {},
       createOptions: async () => {
@@ -100,7 +114,7 @@ async function fixture() {
         events.push(["beforePromptSend"]);
       },
     });
-  return { database, sessions, execution, events, unsubscribe, connection, dispatch };
+  return { database, seeded, sessions, execution, events, unsubscribe, connection, dispatch };
 }
 
 function traceDatabase(database: Database, events: unknown[][]) {
@@ -166,7 +180,7 @@ test("dispatch prepares outside the lock and saves, attaches and delivers in ord
     ["create", id, { provider: "codex", cwd: "/repo", env: {} }, DEFAULT_STARTUP_TIMEOUT_MS],
     ["attachSession", f.execution.id, id, "created"],
     ["save", sessionKeys, "agent", null],
-    ["attachAgent", f.execution.id, "daemon", "agent"],
+    ["attachAgent", f.execution.id, DAEMON, "agent"],
     ["get", "agent"],
     ["attachSession", f.execution.id, id, "created"],
     ["watch", "agent"],
@@ -184,11 +198,17 @@ test("dispatch restores archived agents, rejects incompatible settings and repor
   assert.ok(execution?.agentSessionId);
   const session = await f.database.findAgentSession(execution.agentSessionId);
   assert.ok(session && session.optionsReducedAt == null);
-  assert.deepEqual(Object.keys(session.creationOptions), ["provider", "cwd", "env", "mcpServers"]);
-  assert.deepEqual(Object.keys(session.creationOptions.mcpServers?.["hub"] ?? {}), [
+  // Sorted because jsonb does not keep the order the keys were written in.
+  assert.deepEqual(Object.keys(session.creationOptions).toSorted(), [
+    "cwd",
+    "env",
+    "mcpServers",
+    "provider",
+  ]);
+  assert.deepEqual(Object.keys(session.creationOptions.mcpServers?.["hub"] ?? {}).toSorted(), [
+    "headers",
     "type",
     "url",
-    "headers",
   ]);
   const lock = sessionLock(session);
   traceDatabase(f.database, f.events);
@@ -203,7 +223,7 @@ test("dispatch restores archived agents, rejects incompatible settings and repor
     ["lock", lock],
     ["limit", execution.id, execution.deadlineAt],
     ["attachSession", execution.id, session.id],
-    ["attachAgent", execution.id, "daemon", "agent"],
+    ["attachAgent", execution.id, DAEMON, "agent"],
     ["restore", "workspace", 23],
     ["attachSession", execution.id, session.id, "restored"],
     ["watch", "agent"],
@@ -271,7 +291,7 @@ test("dispatch inherits an active deadline before attachment, then rotates a fin
   const first = await f.dispatch({ continuation });
   const original = await f.database.findAgentExecutionById(f.execution.id);
   assert.ok(original?.agentSessionId);
-  const next = await insertExecution(f.database, "next");
+  const next = await insertExecution(f.database, f.seeded, NEXT);
   traceDatabase(f.database, f.events);
   f.events.length = 0;
   await f.dispatch({ continuation }, next.id);
@@ -283,7 +303,7 @@ test("dispatch inherits an active deadline before attachment, then rotates a fin
   const list = f.database.listAgentSessionExecutions.bind(f.database);
   f.database.listAgentSessionExecutions = (id) =>
     id === original.agentSessionId ? Promise.resolve([older]) : list(id);
-  const third = await insertExecution(f.database, "third");
+  const third = await insertExecution(f.database, f.seeded, THIRD);
   f.connection.create = async () => ({ ...agent, id: "fresh" });
   f.connection.get = async () => ({ ...agent, id: "fresh" });
   f.events.length = 0;
@@ -315,7 +335,7 @@ async function stopFixture(options: StopCase) {
   const current = {
     ...f.execution,
     hubAction: options.stale ? null : ("interrupt" as const),
-    daemonId: "daemon",
+    daemonId: DAEMON,
     daemonAgentId: options.noTarget ? null : agent.id,
   };
   traceDatabase(f.database, f.events);
@@ -329,6 +349,8 @@ async function stopFixture(options: StopCase) {
 
 function configureStopStore(f: Awaited<ReturnType<typeof fixture>>, options: StopCase) {
   const store = f.database.stopInterrupts;
+  // PgDatabase builds a new store on every read, so pin this one for the stubs.
+  Object.defineProperty(f.database, "stopInterrupts", { value: store });
   store.coverage = async (...args) => {
     f.events.push(["coverage", ...args]);
     return options.coverage;
@@ -404,21 +426,21 @@ for (const scenario of cases) {
       scenario.result,
     );
     const callArgs: Record<string, unknown[]> = {
-      coverage: ["execution", "agent"],
+      coverage: [EXECUTION, "agent"],
       get: ["agent"],
-      start: ["execution", "token", "agent"],
+      start: [EXECUTION, "token", "agent"],
       control: ["agent", "workspace", "interrupt"],
-      reset: ["execution", "token"],
-      record: ["execution", "token"],
-      ack: ["execution", "token", []],
+      reset: [EXECUTION, "token"],
+      record: [EXECUTION, "token"],
+      ack: [EXECUTION, "token", []],
     };
-    const target = scenario.noTarget ? "execution" : "agent";
+    const target = scenario.noTarget ? EXECUTION : "agent";
     const trace = scenario.trace.map((name) =>
       Array.of<unknown>(name).concat(callArgs[name] ?? []),
     );
     assert.deepEqual(f.events, [
-      ["lock", `stop-agent:daemon:${target}`],
-      ["execution", "execution"],
+      ["lock", `stop-agent:${DAEMON}:${target}`],
+      ["execution", EXECUTION],
       ...trace,
       ["unlock"],
     ]);
@@ -437,7 +459,7 @@ test("interrupt checks active peers in session order before writing under the se
     projectId: "project",
     organizationId: "org",
     continuationKey: null,
-    daemonId: "daemon",
+    daemonId: DAEMON,
     agentId: "agent",
     workspaceId: "workspace",
     compatibility: "",
@@ -464,9 +486,9 @@ test("interrupt checks active peers in session order before writing under the se
   const prefix = [
     ["session", "session"],
     ["lock", "agent-session:session"],
-    ["execution", "execution"],
+    ["execution", EXECUTION],
     ["session", "session"],
-    ["coverage", "execution", "agent"],
+    ["coverage", EXECUTION, "agent"],
     ["peers", "session"],
   ];
   assert.deepEqual(f.events, [...prefix, ["unlock"]]);
@@ -478,9 +500,9 @@ test("interrupt checks active peers in session order before writing under the se
   assert.deepEqual(f.events, [
     ...prefix,
     ["get", "agent"],
-    ["start", "execution", "token", "agent"],
+    ["start", EXECUTION, "token", "agent"],
     ["control", "agent", "workspace", "interrupt"],
-    ["ack", "execution", "token", ["b", "a"]],
+    ["ack", EXECUTION, "token", ["b", "a"]],
     ["unlock"],
   ]);
 });

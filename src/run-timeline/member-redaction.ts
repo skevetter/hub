@@ -1,4 +1,5 @@
 import { readScriptStepResult } from "../workflows/script-output.js";
+import { readApprovalAnswer, readWaitingStep } from "../workflows/wait-output.js";
 import { failurePhrase } from "./failures.js";
 import type { TimelineData, TimelineKind } from "./store.js";
 
@@ -18,6 +19,14 @@ function stepStatus(value: unknown): StepStatus | undefined {
 /** One of a fixed set of sentences for the failure, never the stored text. */
 export function memberFailureText(reason: string | null, status?: unknown): string | null {
   return reason === null ? null : failurePhrase(reason, stepStatus(status)).phrase;
+}
+
+/**
+ * What a member sees of a step with no agent. A wait keeps its message and answer: a member who
+ * started the run is asked to approve it. Otherwise a script keeps its exit code only.
+ */
+export function memberStepOutput(output: unknown) {
+  return readWaitingStep(output) ?? readApprovalAnswer(output) ?? memberScriptOutput(output);
 }
 
 /** The exit code of a finished script and nothing it printed. Null for anything else. */

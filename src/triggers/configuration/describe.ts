@@ -15,11 +15,12 @@ import { eventDefinition, isEditorEvent, type QualifierDefinition } from "./even
 import {
   isRequestStep,
   isScriptStep,
+  isWaitStep,
   TriggerDocumentSchema,
   type TriggerDocument,
   type TriggerStep,
 } from "./schema.js";
-import { normalizeSteps } from "./steps.js";
+import { normalizeSteps, targetDaemonLabel } from "./steps.js";
 
 const alternatives = new Intl.ListFormat("en", { type: "disjunction" });
 const together = new Intl.ListFormat("en", { type: "conjunction" });
@@ -76,7 +77,7 @@ export function describeTrigger(
   if (eligible.length === 0) return `${joinClauses(blocked)}.`;
   const { target, steps, shorthand } = normalizeSteps(document);
   const daemon = literal([...(shorthand ? ["run"] : []), "target", "daemon"])
-    ? `daemon ${target.daemon}`
+    ? `daemon ${targetDaemonLabel(target)}`
     : "the configured daemon";
   const action = describeSteps(steps, literal, shorthand);
   const excluded = blocked.length === 0 ? "" : `, while ${lowerFirst(joinClauses(blocked))}`;
@@ -165,6 +166,7 @@ function describeAction(
 ): string {
   if (isScriptStep(step)) return "a script";
   if (isRequestStep(step)) return "an HTTP request";
+  if (isWaitStep(step)) return step.wait.delay === undefined ? "an approval" : "a delay";
   if ("choices" in step.agent || !literal([...path, "agent", "provider"])) {
     return "the selected agent";
   }
@@ -228,6 +230,11 @@ function describeAudience(
     : undefined;
 }
 
+const FLAG_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
+  include_failed_logs: "with failed job logs",
+  report_on_failure: "posting findings from unfinished runs",
+};
+
 function describeQualifier(
   { key, label }: QualifierDefinition,
   value: NonNullable<Filters>[QualifierDefinition["key"]],
@@ -236,7 +243,8 @@ function describeQualifier(
   if (value === undefined || value === "") return undefined;
   const name = label.toLowerCase();
   if (key === "number") return `for number ${JSON.stringify(value)}`;
-  if (key === "include_failed_logs") return value === true ? "with failed job logs" : undefined;
+  const flag = FLAG_DESCRIPTIONS[key];
+  if (flag !== undefined) return value === true ? flag : undefined;
   if (key === "max_consecutive_failures") {
     return `up to ${JSON.stringify(value)} failures in a row per branch`;
   }

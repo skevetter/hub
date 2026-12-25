@@ -56,7 +56,10 @@ import { ScheduleRepository } from "../triggers/schedule/index.js";
 import { deleteTrigger, listDeletedTriggers } from "./trigger-deletion.js";
 import { GitHubNotificationRepository } from "../triggers/github-notifications/index.js";
 import { AlertRepository } from "../alerts/store.js";
+import { TimedOutReportRepository } from "../daemons/report-store.js";
 import { AgentUsageRepository } from "../usage/store.js";
+import { queuedFlag } from "../triggers/run-queue.js";
+import { ConcurrencyRepository } from "../workflows/concurrency-store.js";
 import { StoredKeyRepository } from "../stored-keys/store.js";
 import {
   acceptWorkflowRun,
@@ -458,7 +461,8 @@ async function stageRunPayload(client: QueryHandle, row: TriggerRunRow, now: Dat
   await client.query(
     `update trigger_runs set payload_expiry_state = 'expiring', payload_expired_at = $2,
       payload_summary = $3, prompt = '', inputs = '{}', values = '{}', trigger_context = '{}',
-      output_context = '{}', conversation = null, failure_reason = $4, rejection = $5
+      output_context = '{}', conversation = null, failure_reason = $4, rejection = $5,
+      concurrency_group = split_part(concurrency_group, ':', 1) || ':'
      where id = $1 and payload_expiry_state is null`,
     [
       run.id,
@@ -663,6 +667,8 @@ class PgDatabase implements Database {
   readonly agentUsage;
   readonly storedKeys;
   readonly reruns;
+  readonly concurrency;
+  readonly timedOutReports;
   readonly executionAuthority;
   private readonly connections;
   private readonly triggerAcceptance;
@@ -776,6 +782,8 @@ class PgDatabase implements Database {
     this.agentUsage = new AgentUsageRepository(this.pool);
     this.storedKeys = new StoredKeyRepository(this.pool);
     this.reruns = new RerunRepository(this.pool);
+    this.concurrency = new ConcurrencyRepository(this.pool);
+    this.timedOutReports = new TimedOutReportRepository(this.pool);
     this.executionAuthority = new ExecutionAuthorityRepository(this.pool);
     this.connections = new ConnectionRepository(this.pool, locks);
     this.triggerAcceptance = new ProviderEventAcceptanceRepository(
@@ -2215,6 +2223,7 @@ class PgDatabase implements Database {
       if (state.requestedSlug !== undefined && isDaemonSlugConflict(error)) {
         return { status: "slug_conflict" as const, slug: state.requestedSlug };
       }
+      if (isDaemonIdConflict(error)) return { status: "daemon_id_conflict" as const };
       throw toDatabaseError(error);
     }
   }
@@ -4595,6 +4604,7 @@ class PgDatabase implements Database {
       `select runs.id,
               coalesce(triggers.deleted_name, triggers.name, runs.configured_trigger_name) as trigger_name,
               runs.status, receipts.provider, receipts.source, receipts.received_at, runs.payload_expired_at,
+              runs.concurrency_group, runs.concurrency_started_at,
               (select case when runs.payload_expiry_state is null then executions.launch_intent -> 'agent'
                            when steps.payload_summary ->> 'provider' is not null then steps.payload_summary
                            else executions.launch_agent end
@@ -4615,16 +4625,25 @@ class PgDatabase implements Database {
        limit $3`,
       [organizationId, since, limit],
     );
-    return rows.rows.map((row) => ({
-      id: row.id,
-      triggerName: row.trigger_name,
-      provider: row.provider,
-      source: row.source,
-      status: row.status,
-      receivedAt: row.received_at,
-      agent: launchedAgent(row.agent),
-      payloadExpiredAt: row.payload_expired_at?.toISOString() ?? null,
-    }));
+    return rows.rows.map((row) =>
+      Object.assign(
+        {
+          id: row.id,
+          triggerName: row.trigger_name,
+          provider: row.provider,
+          source: row.source,
+          status: row.status,
+          receivedAt: row.received_at,
+          agent: launchedAgent(row.agent),
+          payloadExpiredAt: row.payload_expired_at?.toISOString() ?? null,
+        },
+        queuedFlag({
+          status: row.status,
+          concurrencyGroup: row.concurrency_group,
+          concurrencyStartedAt: row.concurrency_started_at,
+        }),
+      ),
+    );
   }
 
   summarizeTriggerRuns: Database["summarizeTriggerRuns"] = (...args) =>
@@ -5074,6 +5093,10 @@ async function insertProject(pool: QueryHandle, input: CreateProjectInput) {
   }
 }
 
+function isDaemonIdConflict(error: unknown): boolean {
+  return isUniqueViolation(error, "daemons_pkey");
+}
+
 function isDaemonSlugConflict(error: unknown): boolean {
   return isUniqueViolation(error, "daemons_organization_slug_unique");
 }
@@ -5330,6 +5353,9 @@ interface TriggerRunRow extends QueryRow {
   terminal_notification_next_attempt_at: Date | null;
   terminal_notification_abandoned_at: Date | null;
   rejection: unknown;
+  concurrency_group: string | null;
+  concurrency_started_at: Date | null;
+  superseded_by_run_id: string | null;
   created_at: Date;
   completed_at: Date | null;
 }
@@ -5362,6 +5388,8 @@ interface OrganizationRunRow extends QueryRow {
   received_at: Date;
   agent: unknown;
   payload_expired_at: Date | null;
+  concurrency_group: string | null;
+  concurrency_started_at: Date | null;
 }
 
 interface ProjectActivityRunListRow extends TriggerRunRow {
@@ -6111,6 +6139,9 @@ export function toTriggerRunRecord(row: TriggerRunRow): TriggerRunRecord {
     terminalNotificationAttempts: row.terminal_notification_attempts,
     terminalNotificationNextAttemptAt: row.terminal_notification_next_attempt_at,
     terminalNotificationAbandonedAt: row.terminal_notification_abandoned_at,
+    concurrencyGroup: row.concurrency_group,
+    concurrencyStartedAt: row.concurrency_started_at,
+    supersededByRunId: row.superseded_by_run_id,
     completedAt: row.completed_at,
   };
   return accepted;

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
+import type { Database } from "../db/types.js";
 import { createDiscordAttachmentResolver } from "../triggers/discord/attachments.js";
 import { createAttachmentCapabilityRegistry } from "./capabilities.js";
+
+const CONNECTION = "6d0f0c0a-6666-4a0b-9d57-2f9d3f6f1c06";
 
 describe("attachment capability boundary", () => {
   it("streams a provider attachment only through its durable workflow receipt", async () => {
@@ -25,7 +28,7 @@ describe("attachment capability boundary", () => {
     const attachment = await registry.register({
       providerEventReceiptId: fixture.providerEventReceiptId,
       organizationId: "org-1",
-      connectionId: "connection-1",
+      connectionId: CONNECTION,
       provider: "slack",
       sourceId: "F1",
       locator: { fileId: "F1" },
@@ -48,7 +51,7 @@ describe("attachment capability boundary", () => {
     assert.deepEqual(resolverCalls, [
       {
         organizationId: "org-1",
-        connectionId: "connection-1",
+        connectionId: CONNECTION,
         executionId: fixture.executionId,
         locator: { fileId: "F1" },
       },
@@ -76,7 +79,7 @@ describe("attachment capability boundary", () => {
     const attachment = await registry.register({
       providerEventReceiptId: fixture.providerEventReceiptId,
       organizationId: "org-1",
-      connectionId: "connection-1",
+      connectionId: CONNECTION,
       provider: "discord",
       sourceId: "attachment-1",
       locator: { url: "https://cdn.discordapp.com/attachments/1/2/image.png" },
@@ -138,7 +141,7 @@ describe("attachment capability boundary", () => {
     const attachment = await registry.register({
       providerEventReceiptId: fixture.providerEventReceiptId,
       organizationId: "org-1",
-      connectionId: "connection-1",
+      connectionId: CONNECTION,
       provider: "discord",
       sourceId: "attachment-1",
       locator: { url: "https://cdn.discordapp.com/attachments/1/2/file.bin" },
@@ -173,7 +176,7 @@ describe("attachment capability boundary", () => {
     const attachment = await registry.register({
       providerEventReceiptId: fixture.providerEventReceiptId,
       organizationId: "org-1",
-      connectionId: "connection-1",
+      connectionId: CONNECTION,
       provider: "slack",
       sourceId: "encoded-file",
       locator: { fileId: "encoded-file" },
@@ -191,7 +194,8 @@ describe("attachment capability boundary", () => {
   });
 });
 
-async function workflowExecution(database = createMemoryDatabase(), deliveryId = "delivery-1") {
+async function workflowExecution(existing?: Database, deliveryId = "delivery-1") {
+  const database = existing ?? (await createTestDatabase({ organizationIds: ["org-1"] }));
   let project = (await database.listProjectsForOrganization("org-1"))[0];
   project ??= await database.createProject({
     organizationId: "org-1",

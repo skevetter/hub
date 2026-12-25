@@ -10,7 +10,7 @@ import {
   ProductRequestError,
   type OrganizationAccessValue,
 } from "../../auth/organization-access.js";
-import { createMemoryDatabase } from "../../db/memory.js";
+import { createTestDatabase } from "../../db/test-utils/embedded.js";
 import { logger } from "../../logger.js";
 import {
   createActiveProjectConfiguration,
@@ -30,9 +30,9 @@ import { configurationBundleFixture } from "../../test-utils/configuration-bundl
 import { WebhookSpool } from "../../triggers/github/webhook-spool.js";
 
 describe("GitHub registration", () => {
-  it("registers GitHub progress only for an enabled and configured App", () => {
+  it("registers GitHub progress only for an enabled and configured App", async () => {
     const options = {
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: null,
       applicationBaseUrl: "https://hub.test",
       publicBaseUrl: "https://hub.test",
@@ -56,7 +56,42 @@ describe("GitHub registration", () => {
   });
 
   it("synchronizes the default branch at the exact push SHA and preserves the valid revision", async () => {
-    const database = createMemoryDatabase();
+    const connectionId = "5b9d3a52-6f0e-4a0b-9d57-2f9d3f6f1c01";
+    const database = await createTestDatabase({
+      memberships: [
+        {
+          userId: "user",
+          organizationId: "org_1",
+          organizationName: "Org",
+          organizationSlug: "org",
+          membershipId: "membership",
+          role: "owner",
+        },
+      ],
+      githubConnections: [
+        {
+          id: connectionId,
+          organizationId: "org_1",
+          slug: "github",
+          installationId: 42,
+          accountId: "account-42",
+          accountLogin: "acme",
+          accountType: "Organization",
+          status: "active",
+          providerApplicationId: null,
+        },
+      ],
+      githubRepositories: [
+        {
+          id: "repository-1",
+          organizationId: "org_1",
+          connectionId,
+          repositoryId: 9001,
+          fullName: "acme/app",
+          defaultBranch: "main",
+        },
+      ],
+    });
     await enrollTestDaemon(database);
     const {
       project,
@@ -68,7 +103,7 @@ describe("GitHub registration", () => {
     });
     await database.setProjectGitHubConfigurationSource({
       projectId: project.id,
-      githubConnectionId: "connection-1",
+      githubConnectionId: "5b9d3a52-6f0e-4a0b-9d57-2f9d3f6f1c01",
       githubRepositoryId: 9001,
       githubRepositoryFullName: "acme/app",
       githubDefaultBranch: "main",
@@ -77,9 +112,9 @@ describe("GitHub registration", () => {
     });
     database.findGitHubConnection = () =>
       Promise.resolve({
-        id: "connection-1",
+        id: "5b9d3a52-6f0e-4a0b-9d57-2f9d3f6f1c01",
         organizationId: project.organizationId,
-        slug: "connection-1",
+        slug: "5b9d3a52-6f0e-4a0b-9d57-2f9d3f6f1c01",
         installationId: 42,
         accountId: "account-42",
         accountLogin: "acme",
@@ -91,7 +126,7 @@ describe("GitHub registration", () => {
       id: "repository-catalog-1",
       organizationId: project.organizationId,
       projectId: project.id,
-      connectionId: "connection-1",
+      connectionId: "5b9d3a52-6f0e-4a0b-9d57-2f9d3f6f1c01",
       installationId: 42,
       repositoryId: 9001,
       fullName: "acme/app",
@@ -113,7 +148,7 @@ describe("GitHub registration", () => {
             source: input.source,
             payload: input.payload,
             receivedAt: input.receivedAt,
-            connectionId: "connection-1",
+            connectionId: "5b9d3a52-6f0e-4a0b-9d57-2f9d3f6f1c01",
             resourceId: input.repositoryId === undefined ? null : String(input.repositoryId),
           },
         ],
@@ -164,7 +199,7 @@ describe("GitHub registration", () => {
   });
 
   it("constructs the complete GitHub slice and delegates connection start", async () => {
-    const database = createMemoryDatabase({
+    const database = await createTestDatabase({
       memberships: [
         {
           userId: "user",
@@ -235,9 +270,9 @@ describe("GitHub registration", () => {
     assert.match(body.url, /^https:\/\/github\.test\/setup/u);
   });
 
-  it("reports readiness without constructing partial provider behavior", () => {
+  it("reports readiness without constructing partial provider behavior", async () => {
     const registration = createGitHubRegistration({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: new RegistrationAuth(),
       applicationBaseUrl: "https://hub.test",
       publicBaseUrl: "https://hub.test",
@@ -255,7 +290,7 @@ describe("GitHub registration", () => {
   });
 
   it("resolves the project's active GitHub installation token", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     database.findProjectById = async (projectId) =>
       testProject(projectId, projectId === "project-1" ? "org_1" : "org_2");
     database.organizationConnectionUsage = async (_organizationId) => ({
@@ -318,7 +353,7 @@ describe("GitHub registration", () => {
   });
 
   it("mints and revokes explicit scoped authority only for the project's active organization connection", async () => {
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     database.findProjectById = async (projectId) =>
       testProject(projectId, projectId === "project-1" ? "org_1" : "org_2");
     database.organizationConnectionUsage = async (_organizationId) => ({
@@ -482,7 +517,7 @@ describe("GitHub registration", () => {
 
   it("returns a setup callback that carries no session to the connections landing", async () => {
     const registration = createGitHubRegistration({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: new SignedOutAuth(),
       applicationBaseUrl: "https://hub.test",
       publicBaseUrl: "https://hub.test",
@@ -510,7 +545,7 @@ describe("GitHub registration", () => {
 
   it("keeps provider runtime active without browser authentication", async () => {
     const registration = createGitHubRegistration({
-      database: createMemoryDatabase(),
+      database: await createTestDatabase(),
       auth: null,
       applicationBaseUrl: "https://hub.test",
       publicBaseUrl: "https://hub.test",
@@ -583,7 +618,7 @@ describe("GitHub registration", () => {
       database: null,
       webhookSpool: initialSpool,
     });
-    const database = createMemoryDatabase();
+    const database = await createTestDatabase();
     const results: GitHubInstallationSyncClaim[] = [];
     const claimReceipt = database.claimGitHubLifecycleReceipt.bind(database);
     const claim = vi

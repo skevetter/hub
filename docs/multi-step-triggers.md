@@ -41,6 +41,38 @@ steps:
 A document with `run` is unchanged. It is the same as one step with the id `run`, and its target
 stays inside `run`. Existing triggers, their saved text, and their hashes do not change.
 
+## Running on one of several daemons
+
+`target.daemon` takes a name, or a list of 2 to 5 names in order of preference. It works in a
+`run` target too.
+
+```yaml
+target:
+  daemon: [vps, laptop]
+  cwd: /workspace/webapp
+```
+
+Each step chooses its daemon when it is about to start:
+
+1. A step that continues a conversation goes to the daemon holding it, and waits for that daemon
+   if it is offline, even when the list no longer names it.
+2. Otherwise it stays on the daemon an earlier step of the run used, so it finds that step's files.
+3. Otherwise it takes the first listed daemon that can take work now.
+4. With none available it waits for any of them, checking every 30 seconds.
+
+If the daemon an earlier step used has gone away, the next step runs on another listed one, which
+does not have that step's files. List several only when each step can cope with that, for example
+by working from a pushed branch.
+
+`cwd` and `worktree` are the same on every listed daemon, so the directory has to exist on each.
+Once a step has been sent to a daemon it stays there: a daemon that refuses the agent's settings
+at launch fails the step instead of trying the next. Saving checks the agents against every
+listed daemon that is connected, and is refused when none is.
+
+In the trigger form, **Add a fallback daemon** adds to the list. The run page names the daemon the
+latest agent step ran on, what it was chosen from, and which earlier ones were offline. Releases before this one cannot read it, so disable such a trigger
+before rolling Hub back past this release.
+
 ## Rules
 
 | Rule             | Detail                                                                                               |
@@ -49,13 +81,14 @@ stays inside `run`. Existing triggers, their saved text, and their hashes do not
 | Step count       | 1 to 20. A longer list is refused at `steps`.                                                        |
 | `target`         | Top level, with `steps`. A step with its own `target` is refused. With `run`, target stays in `run`. |
 | `id`             | Required on every step. Letters, digits, `_` and `-`. Unique within the trigger.                     |
-| Step kind        | A step with `script` is a script step. Otherwise it is an agent step with `agent` and `prompt`.      |
+| Step kind        | `script`, `request` or `wait`. A step with none of these is an agent step with `agent` and `prompt`. |
 | `if`             | Optional. Skips the step when it is false. It may read `steps.<id>.outputs` of earlier steps.        |
 | `continuation`   | Per agent step, opt in. A step without one starts a new agent. No document-level `continuation`.     |
+| Script output    | Later steps read `steps.<id>.outputs.exit_code` and `output_tail`, but not where authority is set.   |
 | Reply            | `reply_message` adds the reply output to the last agent step only.                                   |
 
 A step accepts the fields `run` accepts for its kind, except `target`. A script step refuses the
-same agent options as a script `run`. See [script actions](script-actions.md). A step can also send an [HTTP request](http-request-step.md). An agent step can be given [MCP servers](agent-mcp-servers.md). A `worktree` under
+same agent options as a script `run`. See [script actions](script-actions.md). A step can also send an [HTTP request](http-request-step.md), or [wait](wait-step.md) for an approval or a fixed time. An agent step can be given [MCP servers](agent-mcp-servers.md). A `worktree` under
 `target` is refused when any step is a script, because a script runs in the directory as it is.
 
 ## When a step fails
@@ -67,6 +100,13 @@ continue-on-failure option. A step skipped by `if` does not stop the run.
 sum of its steps' deadlines, up to the 24 hour limit every deadline has. Each step keeps its own
 `max_runtime`, `idle_timeout` and `startup_timeout`. Any of them ending the run records
 `timed_out`.
+
+While an agent keeps working, Hub writes its idle deadline at most once every 15 seconds, or every
+quarter of `idle_timeout` if that is shorter, and stores it that much later. An agent that goes
+quiet can therefore be timed out up to one such interval after `idle_timeout`.
+
+To stop several runs of one trigger from going at once, set a
+[concurrency limit](concurrency.md).
 
 ## Continuation
 

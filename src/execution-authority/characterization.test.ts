@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { it, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
 import {
   createExecutionAuthority,
   type CreateExecutionAuthorityOptions,
   type ExecutionAuthorityClock,
   type ExecutionAuthorityMaterialization,
 } from "./index.js";
+import { executionDatabase, executionUuid } from "./test-utils.js";
+
+const EXECUTIONS = ["execution"];
 
 const input = {
-  executionId: "execution",
+  executionId: executionUuid("execution"),
   projectId: "project",
   triggerContext: {},
   github: {
@@ -20,8 +22,8 @@ const input = {
   },
 } satisfies ExecutionAuthorityMaterialization;
 
-function fixture() {
-  const database = createMemoryDatabase();
+async function fixture() {
+  const database = await executionDatabase(EXECUTIONS);
   const clock = new ManualClock();
   const mint = vi.fn(async (_request: unknown) => ({
     token: "test-token",
@@ -76,7 +78,7 @@ class ManualClock implements ExecutionAuthorityClock {
 it("revokes and clears the watchdog if registration fails before a lease is durable", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
-    const { authority, store, revoke, clock } = fixture();
+    const { authority, store, revoke, clock } = await fixture();
     const error = new Error("lease write failed");
     vi.spyOn(store, "saveLease").mockRejectedValueOnce(error);
 
@@ -93,7 +95,7 @@ it("revokes and clears the watchdog if registration fails before a lease is dura
 });
 
 it("releases an owned lease when commit fails and the execution stays active", async () => {
-  const { authority, store, revoke, clock } = fixture();
+  const { authority, store, revoke, clock } = await fixture();
   const error = new Error("commit failed");
   vi.spyOn(store, "commit").mockRejectedValueOnce(error);
 
@@ -106,7 +108,7 @@ it("releases an owned lease when commit fails and the execution stays active", a
 });
 
 it("preserves committed credentials when the authority stops during commit", async () => {
-  const { authority, store, revoke, clock } = fixture();
+  const { authority, store, revoke, clock } = await fixture();
   const commit = store.commit.bind(store);
   vi.spyOn(store, "commit").mockImplementationOnce(async (record) => {
     const committed = await commit(record);
@@ -125,7 +127,7 @@ it("preserves committed credentials when the authority stops during commit", asy
 });
 
 it("does not resume a record whose credential is being revoked", async () => {
-  const { authority, options, store, clock, mint } = fixture();
+  const { authority, options, store, clock, mint } = await fixture();
   await authority.materialize(input);
   await authority.stop();
   for (const lease of await store.leases(input.executionId)) {
@@ -142,7 +144,7 @@ it("does not resume a record whose credential is being revoked", async () => {
 });
 
 it("recovers a revoking lease with a future retry without issuing another upstream call", async () => {
-  const { authority, store, options, clock, revoke } = fixture();
+  const { authority, store, options, clock, revoke } = await fixture();
   await authority.materialize(input);
   await authority.stop();
   for (const lease of await store.leases(input.executionId)) {
@@ -159,7 +161,7 @@ it("recovers a revoking lease with a future retry without issuing another upstre
 });
 
 it("retries the scheduled wakeup one second after a database read failure", async () => {
-  const { authority, store, clock, revoke, logger } = fixture();
+  const { authority, store, clock, revoke, logger } = await fixture();
   await authority.materialize(input);
   vi.spyOn(store, "leases").mockRejectedValueOnce(new Error("database unavailable"));
 
@@ -173,7 +175,7 @@ it("retries the scheduled wakeup one second after a database read failure", asyn
 });
 
 it("persists exponential retry times capped by the upstream expiry", async () => {
-  const { authority, store, clock, revoke } = fixture();
+  const { authority, store, clock, revoke } = await fixture();
   revoke.mockRejectedValue(new Error("upstream unavailable"));
   await authority.materialize(input);
   await clock.advance(86_000);
@@ -206,7 +208,7 @@ it.each([
 ])(
   "rejects a repository fallback for malformed or non-GitHub context %j",
   async (triggerContext) => {
-    const { authority, mint } = fixture();
+    const { authority, mint } = await fixture();
     const { connection, permissions, durationMs } = input.github;
 
     await assert.rejects(

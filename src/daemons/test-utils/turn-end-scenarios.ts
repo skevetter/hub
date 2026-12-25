@@ -85,8 +85,7 @@ function registerOptionAndCompletion(open: OpenFixture, workflow: boolean): void
       assert.deepEqual(failed.result, {
         status: "failed",
         reason: workflow ? "step_idle_timeout" : "idle_timeout",
-        // A step's deadline is settled by the database, which keeps only the reason.
-        ...(workflow ? {} : { report: "ok" }),
+        report: "ok",
       });
       if (step !== undefined) {
         const stepRun = await fixture.database.findWorkflowStepRunById(step.id);

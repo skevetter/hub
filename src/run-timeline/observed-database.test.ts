@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { describe, it, vi } from "vitest";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { Database, WorkflowStepExecutionInput } from "../db/types.js";
 import { RunTimelineBus } from "./bus.js";
 import { RunTimeline } from "./index.js";
@@ -22,7 +22,7 @@ function isStepFinished(row: { kind: string }): boolean {
 }
 
 async function fixture(stepIds = ["work", "later"], deadlineAt = new Date(Date.now() + DAY)) {
-  const database = createMemoryDatabase({ organizationIds: [ORGANIZATION] });
+  const database = await createTestDatabase({ organizationIds: [ORGANIZATION] });
   const project = await database.createProject({
     organizationId: ORGANIZATION,
     name: "Observed",
@@ -149,7 +149,7 @@ describe("observed workflow database", () => {
     const raw = Object.assign(new PrivateDatabase(), database);
     const observed = createObservedDatabase(raw, observers());
     const detached = observed.listTriggerRunsForProject.bind(observed);
-    assert.deepEqual(await detached("missing-project", 10), []);
+    assert.deepEqual(await detached("00000000-0000-4000-8000-000000000000", 10), []);
     assert.equal(
       Reflect.get(observed, "listTriggerRunsForProject"),
       Reflect.get(observed, "listTriggerRunsForProject"),

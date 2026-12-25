@@ -10,7 +10,12 @@ import {
 } from "../configuration/editor.js";
 import { describeTriggerYaml, triggerEventClause } from "../configuration/describe.js";
 import { reservedStepIdErrors, saveFieldErrors } from "../step-form-model.js";
-import { useEditorModeSwitch, type EditorMode, type EditorProjection } from "../editor-mode.js";
+import {
+  draftTriggerYaml,
+  useEditorModeSwitch,
+  type EditorMode,
+  type EditorProjection,
+} from "../editor-mode.js";
 import type { TriggerSnapshot } from "../functions.js";
 
 export type BrowserTrigger = TriggerSnapshot["triggers"][number];
@@ -67,10 +72,16 @@ export function useTriggerEditorState({
   const { drafting, switchMode } = useEditorModeSwitch(representations, other, refuse);
   const reservedId = Object.keys(reservedStepIdErrors(form.steps)).length > 0;
   const submit = editorSubmit({ mode, other, yaml, onSave: save, refuse, reservedId });
+  const openYaml = (next: string) => {
+    setYaml(next);
+    representations.setMode("yaml");
+  };
   return {
     mode,
     yaml,
     form,
+    openYaml,
+    insertSource: insertSource({ mode, yaml, form, other }),
     description,
     errors: refused ? errors : NO_FIELD_ERRORS,
     fieldErrors: { ...(refused ? errors : NO_FIELD_ERRORS), ...saved },
@@ -139,6 +150,23 @@ function useEditorRepresentations(
   return { mode, setMode, yaml, setYaml, form, setForm, initialProjection };
 }
 
+/** The YAML a catalog entry would be added to. Undefined while the form cannot be written. */
+function insertSource({
+  mode,
+  yaml,
+  form,
+  other,
+}: {
+  mode: EditorMode;
+  yaml: string;
+  form: TriggerFormValue;
+  other: EditorProjection;
+}): string | undefined {
+  if (mode === "yaml") return yaml;
+  if (other.status === "ok" || other.status === "invalid_document") return other.yaml;
+  return yaml === "" ? draftTriggerYaml(form) : undefined;
+}
+
 function projectionBlock(other: EditorProjection) {
   return other.status === "ok" || other.status === "editable" ? undefined : other.reason;
 }
@@ -190,7 +218,8 @@ function describeEditor({
 
 export function describeUnprojectedEditor(form: TriggerFormValue, yaml: string) {
   if (yaml !== "") return `When ${triggerEventClause(form.event)}, run the configured action.`;
-  const target = form.daemon === "" ? "the selected daemon" : `daemon ${form.daemon}`;
+  const daemons = [form.daemon, ...(form.fallbackDaemons ?? [])].filter((name) => name !== "");
+  const target = daemons.length === 0 ? "the selected daemon" : `daemon ${daemons.join(", then ")}`;
   const action =
     firstStep(form).action === "script"
       ? "a script"

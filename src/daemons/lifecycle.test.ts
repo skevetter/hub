@@ -540,12 +540,12 @@ describe("durable Hub action acknowledgement state", () => {
   });
 
   it.each([
-    { description: "ordinary finish", reads: 4, records: true },
-    { description: "OpenCode finish", name: "hub_finish_execution", reads: 4, records: true },
-    { description: "continued finish", continuationKey: "continued", reads: 3, records: false },
-    { description: "unrelated tool", name: "shell", reads: 2, records: false },
-    { description: "unrecognised status", status: "unknown", reads: 2, records: false },
-    { description: "missing call ID", missingCallId: true, reads: 2, records: false },
+    { description: "ordinary finish", reads: 3, records: true },
+    { description: "OpenCode finish", name: "hub_finish_execution", reads: 3, records: true },
+    { description: "continued finish", continuationKey: "continued", reads: 2, records: false },
+    { description: "unrelated tool", name: "shell", reads: 1, records: false },
+    { description: "unrecognised status", status: "unknown", reads: 1, records: false },
+    { description: "missing call ID", missingCallId: true, reads: 1, records: false },
   ])("checks acknowledgement reads and writes for $description", async (scenario) => {
     const organizationId = "org-finish-ack";
     const database = await createTestDatabase({ organizationIds: [organizationId] });
@@ -1031,7 +1031,11 @@ describe("dispatch retries transient failures", () => {
         throw new Error("not used");
       },
       reactions: { createReaction: async () => null, deleteReaction: async () => {} },
-      comments: { findIssueCommentByMarker, createIssueComment },
+      comments: {
+        findIssueCommentByMarker,
+        createIssueComment,
+        createCommitComment: async () => ({ id: 0 }),
+      },
       billingUrlForOrganization: async () => "https://hub.test/settings/billing",
     });
     const failure = new DaemonDispatchFailure(GITHUB_BILLING_DENIAL);

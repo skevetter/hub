@@ -51,7 +51,13 @@ export const alertDeliveries = pgTable(
     /** Names what happened, so one failure or outage is queued once. */
     dedupeKey: text("dedupe_key").notNull(),
     kind: text()
-      .$type<"run_failed" | "run_timed_out" | "run_needs_permission" | "daemon_offline">()
+      .$type<
+        | "run_failed"
+        | "run_timed_out"
+        | "run_needs_permission"
+        | "run_needs_approval"
+        | "daemon_offline"
+      >()
       .notNull(),
     subjectId: uuid("subject_id").notNull(),
     triggerId: uuid("trigger_id"),

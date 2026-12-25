@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it, vi } from "vitest";
 import type { AuthServer } from "../auth/server.js";
-import { createMemoryDatabase } from "../db/memory.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { Database } from "../db/types.js";
 import { parseCompiledHubConfig } from "../config/compiler.js";
 import { buildLaunchMachineIntent } from "../dispatcher/index.js";
@@ -25,7 +25,7 @@ const request = new Request("https://hub.test/o/acme/home");
 
 describe("home read model", () => {
   it("describes a fresh organization as nothing connected and nothing run", async () => {
-    const database = memberDatabase({ slack: false });
+    const database = await memberDatabase({ slack: false });
     const snapshot = await new HomeDashboard(database, accountAuth(), APPS_CONFIGURED, {
       now: () => NOW,
     }).snapshot(request, "acme");
@@ -40,7 +40,7 @@ describe("home read model", () => {
   });
 
   it("reads daemons with whether they can run agents, triggers with their event, and the newest run with the agent that ran", async () => {
-    const database = memberDatabase();
+    const database = await memberDatabase();
     await enrollTestDaemon(database, "org-1");
     await enrollConnectedOnlyDaemon(database);
     await database.setDaemonPresence(TEST_DAEMON_ID, "connected");
@@ -104,7 +104,7 @@ describe("home read model", () => {
   });
 
   it("reads the event of a trigger written as steps, which the form can now edit", async () => {
-    const database = memberDatabase();
+    const database = await memberDatabase();
     await enrollTestDaemon(database, "org-1");
     const stepsYaml = `name: two-steps
 on:
@@ -134,7 +134,7 @@ steps:
   });
 
   it("reads every trigger's revision in one statement, however many triggers there are", async () => {
-    const database = memberDatabase();
+    const database = await memberDatabase();
     await enrollTestDaemon(database, "org-1");
     const store = new OrganizationTriggerStore(database, "org-1", acceptingAgentValidator());
     for (const name of ["a", "b", "c", "d", "e"])
@@ -164,7 +164,7 @@ steps:
   });
 
   it("names a run after its trigger, not after the event within the trigger that started it", async () => {
-    const database = memberDatabase();
+    const database = await memberDatabase();
     await enrollTestDaemon(database, "org-1");
     const trigger = await new OrganizationTriggerStore(
       database,
@@ -188,7 +188,7 @@ steps:
   });
 
   it("summarizes each trigger's runs in the window and keeps how its newest run ended", async () => {
-    const database = memberDatabase();
+    const database = await memberDatabase();
     await enrollTestDaemon(database, "org-1");
     const trigger = await new OrganizationTriggerStore(
       database,
@@ -236,7 +236,7 @@ steps:
   });
 
   it("reports a trigger that went quiet by how it last ended, with no runs in the window", async () => {
-    const database = memberDatabase();
+    const database = await memberDatabase();
     await enrollTestDaemon(database, "org-1");
     const trigger = await new OrganizationTriggerStore(
       database,
@@ -261,7 +261,7 @@ steps:
   });
 
   it("lists a trigger that never ran with no run to show", async () => {
-    const database = memberDatabase();
+    const database = await memberDatabase();
     await enrollTestDaemon(database, "org-1");
     const trigger = await new OrganizationTriggerStore(
       database,
@@ -279,7 +279,7 @@ steps:
   });
 
   it("does not flag a connection whose grant covers what Hub needs", async () => {
-    const database = memberDatabase({ slackScopes: [...SLACK_REQUIRED_BOT_SCOPES] });
+    const database = await memberDatabase({ slackScopes: [...SLACK_REQUIRED_BOT_SCOPES] });
     const snapshot = await new HomeDashboard(database, accountAuth(), APPS_CONFIGURED, {
       now: () => NOW,
     }).snapshot(request, "acme");
@@ -291,7 +291,7 @@ steps:
   });
 
   it("reports a reply output only when the stored trigger event grants it", async () => {
-    const database = memberDatabase();
+    const database = await memberDatabase();
     for (const [name, run] of [
       ["agent-reply", triggerYaml.slice(triggerYaml.indexOf("run:\n"))],
       [
@@ -348,7 +348,7 @@ ${run}`;
   });
 
   it("makes a copied comment match the real GitHub matcher and links to scoped triggers", async () => {
-    const database = memberDatabase({ github: true });
+    const database = await memberDatabase({ github: true });
     const agent = triggerYaml.slice(triggerYaml.indexOf("run:\n"));
     const connections = [
       { provider: "github" as const, slug: "fixture", label: "Fixture", needsAuthorization: false },
@@ -442,18 +442,28 @@ ${agent}`;
   });
 
   it("reports no session facts while interactive sessions are off", async () => {
-    const snapshot = await new HomeDashboard(memberDatabase(), accountAuth(), APPS_CONFIGURED, {
-      now: () => NOW,
-    }).snapshot(request, "acme");
+    const snapshot = await new HomeDashboard(
+      await memberDatabase(),
+      accountAuth(),
+      APPS_CONFIGURED,
+      {
+        now: () => NOW,
+      },
+    ).snapshot(request, "acme");
 
     assert.equal(snapshot.sessionStarted, null);
   });
 
   it("reports that the reader has not started a session when no session exists", async () => {
-    const snapshot = await new HomeDashboard(memberDatabase(), accountAuth(), APPS_CONFIGURED, {
-      now: () => NOW,
-      interactiveSessions: true,
-    }).snapshot(request, "acme");
+    const snapshot = await new HomeDashboard(
+      await memberDatabase(),
+      accountAuth(),
+      APPS_CONFIGURED,
+      {
+        now: () => NOW,
+        interactiveSessions: true,
+      },
+    ).snapshot(request, "acme");
     assert.equal(snapshot.sessionStarted, false);
   });
 
@@ -466,7 +476,7 @@ ${agent}`;
   });
 
   it("asks the provider registrations whether any app is configured, with the organization's bindings", async () => {
-    const database = memberDatabase();
+    const database = await memberDatabase();
     const seen: unknown[] = [];
     const snapshot = await new HomeDashboard(
       database,
@@ -486,7 +496,7 @@ ${agent}`;
 const CONNECTED_ONLY_DAEMON_ID = "20000000-0000-4000-8000-000000000002";
 
 async function withSession(closed: boolean): Promise<Database> {
-  const database = memberDatabase();
+  const database = await memberDatabase();
   const principal = { organizationId: "org-1", userId: "user-1", role: "owner" } as const;
   await enrollTestDaemon(database, principal.organizationId);
   await database.setDaemonPresence(TEST_DAEMON_ID, "connected");
@@ -536,13 +546,12 @@ async function withSession(closed: boolean): Promise<Database> {
   return database;
 }
 
-function memberDatabase({
+async function memberDatabase({
   github = false,
   slack = true,
   slackScopes = ["app_mentions:read"],
-}: { github?: boolean; slack?: boolean; slackScopes?: string[] } = {}): Database {
-  return createMemoryDatabase({
-    now: () => NOW,
+}: { github?: boolean; slack?: boolean; slackScopes?: string[] } = {}): Promise<Database> {
+  return createTestDatabase({
     memberships: [
       {
         userId: "user-1",
@@ -556,7 +565,7 @@ function memberDatabase({
     githubConnections: github
       ? [
           {
-            id: "github-1",
+            id: "0d6a1f37-52b8-4c49-9e1a-3b7c8d2f4e01",
             organizationId: "org-1",
             slug: "fixture",
             installationId: 42,
@@ -571,7 +580,7 @@ function memberDatabase({
     slackConnections: slack
       ? [
           {
-            id: "slack-1",
+            id: "1e7b2048-63c9-4d5a-8f2b-4c8d9e305f02",
             organizationId: "org-1",
             slug: "acme-slack",
             teamId: "T-ACME",
@@ -589,7 +598,7 @@ function memberDatabase({
 /** A daemon enrolled with the CLI's default answer of No to running Hub automations. */
 async function enrollConnectedOnlyDaemon(database: Database): Promise<void> {
   await database.issueEnrollmentToken({
-    id: "connected-only-token",
+    id: "6d20759d-b81f-42a0-8470-91d2e385a417",
     verifier: "connected-only-verifier",
     organizationId: "org-1",
     expiresAt: new Date("2026-09-22T00:00:00.000Z"),
@@ -669,9 +678,9 @@ interface ExecutionOptions {
 
 async function recordExecution(
   database: Database,
-  { projectId, revisionId, runId, deliveryId }: ExecutionOptions,
+  { projectId, revisionId, runId }: ExecutionOptions,
 ): Promise<void> {
-  const executionId = `execution-${deliveryId}`;
+  const executionId = randomUUID();
   await database.createWorkflowStepExecution({
     triggerRunId: runId,
     stepId: "run",

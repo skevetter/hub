@@ -422,58 +422,54 @@ describe("GitHub signer webhook intake", () => {
     }
   });
 
-  it("settles simultaneous and permanently filtered deliveries identically in both dispatch stores", async () => {
-    for (const memory of [false, true]) {
-      const isolated = await webhookFixture({}, { signing: testSigningSettings(), memory });
-      try {
-        const filtered = await isolated.save("build-finished", { filtered: true });
-        const signer = await isolated.createSigner(filtered.id);
-        const filteredBody = '{"message":"filtered","status":"passed"}';
-        assert.deepEqual(await result(await signed(isolated, signer, filteredBody), 202), {
-          status: "filtered",
-          duplicate: false,
-        });
-        if (!memory) {
-          await new ReceiptRetention(isolated.runtime).runBatch(
-            new Date(Date.now() + 8 * 24 * 3600_000),
-          );
-        }
-        const active = await isolated.save("build-finished", { triggerId: filtered.id });
-        assert.deepEqual(await result(await signed(isolated, signer, filteredBody), 200), {
-          status: "filtered",
-          duplicate: true,
-        });
+  it("settles simultaneous and permanently filtered deliveries once", async () => {
+    const isolated = await webhookFixture({}, { signing: testSigningSettings() });
+    try {
+      const filtered = await isolated.save("build-finished", { filtered: true });
+      const signer = await isolated.createSigner(filtered.id);
+      const filteredBody = '{"message":"filtered","status":"passed"}';
+      assert.deepEqual(await result(await signed(isolated, signer, filteredBody), 202), {
+        status: "filtered",
+        duplicate: false,
+      });
+      await new ReceiptRetention(isolated.runtime).runBatch(
+        new Date(Date.now() + 8 * 24 * 3600_000),
+      );
+      const active = await isolated.save("build-finished", { triggerId: filtered.id });
+      assert.deepEqual(await result(await signed(isolated, signer, filteredBody), 200), {
+        status: "filtered",
+        duplicate: true,
+      });
 
-        const persist = isolated.database.persistManualEvent.bind(isolated.database);
-        const persisted = Promise.withResolvers<void>();
-        const resume = Promise.withResolvers<void>();
-        let first = true;
-        isolated.database.persistManualEvent = async (input) => {
-          const saved = await persist(input);
-          if (first) {
-            first = false;
-            persisted.resolve();
-            await resume.promise;
-          }
-          return saved;
-        };
-        const pending = signed(isolated, signer);
-        await persisted.promise;
-        try {
-          const second = await signed(isolated, signer);
-          assert.ok(second.status === 200 || second.status === 409);
-          await assertDuplicateIfSuccessful(second);
-        } finally {
-          resume.resolve();
+      const persist = isolated.database.persistManualEvent.bind(isolated.database);
+      const persisted = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      let first = true;
+      isolated.database.persistManualEvent = async (input) => {
+        const saved = await persist(input);
+        if (first) {
+          first = false;
+          persisted.resolve();
+          await resume.promise;
         }
-        assert.equal((await result(await pending, 202)).duplicate, false);
-        assert.equal(
-          (await isolated.database.listTriggerRunsForProject(active.runtimeProjectId, 10)).length,
-          1,
-        );
+        return saved;
+      };
+      const pending = signed(isolated, signer);
+      await persisted.promise;
+      try {
+        const second = await signed(isolated, signer);
+        assert.ok(second.status === 200 || second.status === 409);
+        await assertDuplicateIfSuccessful(second);
       } finally {
-        await isolated.close();
+        resume.resolve();
       }
+      assert.equal((await result(await pending, 202)).duplicate, false);
+      assert.equal(
+        (await isolated.database.listTriggerRunsForProject(active.runtimeProjectId, 10)).length,
+        1,
+      );
+    } finally {
+      await isolated.close();
     }
   });
 

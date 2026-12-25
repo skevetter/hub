@@ -1,3 +1,4 @@
+import type { RunConcurrencyNote } from "./run-queue.js";
 import { z } from "zod";
 import { TIMELINE_KINDS } from "../run-timeline/store.js";
 import type { ActivityRunDetail } from "../projects/activity-run-view.js";
@@ -6,14 +7,26 @@ import type { RunStopDetails } from "./run-stop.js";
 import type { ProgressMessageState, ProgressProviderName } from "../run-timeline/store.js";
 import type { RunReplyRecord } from "../run-replies/store.js";
 
+export interface RunDaemonChoice {
+  daemon: string;
+  listed: readonly string[];
+  unavailable: readonly string[];
+}
+
 export interface RunDetailSnapshot extends Omit<ActivityRunDetail, "steps"> {
   steps: (ActivityRunDetail["steps"][number] & { timelineStepId: string })[];
   timeline: RunEventPage;
   canStop?: boolean;
+  /** The reader may answer this run's approvals. */
+  canDecide?: boolean;
   /** Runs started by running this one again, newest first. */
   reruns?: { runId: string; createdAt: string }[];
   stopDetails?: RunStopDetails;
   daemonWait?: RunDaemonWait;
+  /** What the trigger's concurrency limit has to do with where this run is. */
+  concurrency?: RunConcurrencyNote;
+  /** Present when the trigger lists several daemons: where its latest agent step ran. */
+  daemonChoice?: RunDaemonChoice;
   progressMessagesEnabled: boolean;
   progressUnavailable?: boolean;
   reply?: Pick<RunReplyRecord, "state" | "failure">;

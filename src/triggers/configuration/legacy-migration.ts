@@ -1,3 +1,4 @@
+import type { CompiledConcurrency } from "../../config/concurrency.js";
 import { createHash } from "node:crypto";
 import { dump } from "js-yaml";
 import { compileHubBundle, type HubBundleFile } from "../../config/bundle.js";
@@ -35,7 +36,7 @@ import {
   withStepContinuation,
 } from "./compile-steps.js";
 import type { TriggerAgentRun, TriggerDocument, TriggerStep } from "./schema.js";
-import { normalizeSteps } from "./steps.js";
+import { normalizeSteps, targetDaemons } from "./steps.js";
 
 export type MigratedLegacyTrigger =
   | {
@@ -187,6 +188,7 @@ function singleRunDocument(
       : { max_runtime: duration(trigger.maxRuntimeMs) }),
     ...(trigger.progressMessage === true ? { progress_message: true } : {}),
     ...(trigger.replyMessage === true ? { reply_message: true } : {}),
+    ...authoredConcurrency(trigger.concurrency),
     run: singleAgentRun(step, environment, outputs),
   };
 }
@@ -341,10 +343,12 @@ export function compileTriggerDocument(
   const normalized = normalizeSteps(authored);
   const { target, steps } = normalized;
   const namedAgents = sharedNamedAgents(steps);
+  const daemons = targetDaemons(target);
   const environment = {
     name: "target",
     kind: "daemon" as const,
     ...target,
+    daemon: daemons[0] ?? "",
   };
   let compiled: ReturnType<typeof compileHubConfig>;
   let triggers: AuthoredTrigger[];
@@ -369,7 +373,7 @@ export function compileTriggerDocument(
     ]);
   }
   const compiledEnvironment = compiled.environments[0];
-  if (compiledEnvironment === undefined) {
+  if (compiledEnvironment?.kind !== "daemon") {
     throw new Error("compiled trigger target is missing");
   }
   const events = compiled.triggers.map((trigger) =>
@@ -378,7 +382,13 @@ export function compileTriggerDocument(
   assertContinuations(events);
   return {
     authored,
-    environment: compiledEnvironment,
+    environment:
+      daemons.length === 1
+        ? compiledEnvironment
+        : {
+            ...compiledEnvironment,
+            daemons: daemons.map((name) => ({ name })),
+          },
     events,
     authoredHash: createHash("sha256").update(yaml).digest("hex"),
   };
@@ -411,6 +421,9 @@ function authoredEventTriggers(
       max_runtime: authored.max_runtime ?? defaultRunDeadline(steps),
       ...(authored.progress_message === true ? { progress_message: true } : {}),
       ...(authored.reply_message === true ? { reply_message: true } : {}),
+      ...(authored.concurrency === undefined
+        ? {}
+        : { concurrency: { ...authored.concurrency, scope: authored.name } }),
       filters: compileEventFilters(event, definition),
       steps: authoredSteps(steps),
     };
@@ -442,4 +455,12 @@ export function serializeTriggerDocument(trigger: TriggerDocument): string {
 
 function internalEventName(name: string, index: number, named: number): string {
   return index === named ? name : `${name}-event-${String(index + 1)}`;
+}
+
+function authoredConcurrency(concurrency: CompiledConcurrency | undefined) {
+  if (concurrency === undefined) return {};
+  const { limit, group, whenFull } = concurrency;
+  return {
+    concurrency: { limit, ...(group === undefined ? {} : { group }), when_full: whenFull },
+  };
 }

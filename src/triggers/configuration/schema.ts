@@ -14,7 +14,10 @@ import {
   replyMessageError,
 } from "./events.js";
 import { AuthoredGitHubAuthoritySchema } from "../../config/github-authority.js";
+import { MAX_APPROVAL_MESSAGE_LENGTH } from "../../config/compiler.js";
+import { ConcurrencySchema } from "../../config/concurrency.js";
 import { McpServersSchema } from "../../config/mcp-servers.js";
+import { leftoverPlaceholder } from "../../services/placeholders.js";
 import { DEFAULT_REQUEST_MAX_RUNTIME, HttpRequestSchema } from "../../config/request-step.js";
 
 type JsonPrimitive = string | number | boolean | null;
@@ -62,6 +65,7 @@ export const TriggerFilterSchema = z
     /** Stops a branch that keeps failing from starting run after run. */
     max_consecutive_failures: z.number().int().positive().max(50).optional(),
     include_failed_logs: z.boolean().optional(),
+    report_on_failure: z.boolean().optional(),
     number: z.number().int().positive().optional(),
     /** GitHub pull request review states which may start a run. */
     review_states: z.array(z.enum(REVIEW_STATES)).min(1).optional(),
@@ -116,9 +120,20 @@ export const TriggerAgentSelectionSchema = z.union(
   },
 );
 
+export const MAX_TARGET_DAEMONS = 5;
+
+/** One daemon, or several in order of preference: a step runs on the first that is available. */
+const TargetDaemonSchema = z
+  .union([z.string().min(1), z.array(z.string().min(1)).min(2).max(MAX_TARGET_DAEMONS)], {
+    error: `A daemon is a name, or a list of 2 to ${MAX_TARGET_DAEMONS} different names.`,
+  })
+  .refine((daemon) => typeof daemon === "string" || new Set(daemon).size === daemon.length, {
+    error: "A daemon can be listed only once.",
+  });
+
 export const TriggerTargetSchema = z
   .object({
-    daemon: z.string().min(1),
+    daemon: TargetDaemonSchema,
     cwd: z.string().min(1),
     worktree: WorktreeTargetSchema.optional(),
   })
@@ -163,7 +178,7 @@ export const DEFAULT_SCRIPT_MAX_RUNTIME = "10m";
 
 export const TriggerScriptRunSchema = z
   .object({
-    target: z.object({ daemon: z.string().min(1), cwd: z.string().min(1) }).strict(),
+    target: z.object({ daemon: TargetDaemonSchema, cwd: z.string().min(1) }).strict(),
     /** The script text `/bin/sh -c` runs. It is literal: event data arrives in HUB_EVENT_JSON. */
     script: z.string().refine((script) => script.trim().length > 0, "script must not be blank"),
     max_runtime: z.string().min(1).default(DEFAULT_SCRIPT_MAX_RUNTIME),
@@ -195,6 +210,39 @@ export const TriggerRequestStepSchema = z
   })
   .strict();
 
+export const DEFAULT_APPROVAL_MAX_RUNTIME = "24h";
+
+const TriggerWaitSchema = z
+  .object({
+    approval: z
+      .object({ message: z.string().min(1).max(MAX_APPROVAL_MESSAGE_LENGTH).optional() })
+      .strict()
+      .optional(),
+    delay: z.string().min(1).optional(),
+  })
+  .strict()
+  .refine((wait) => (wait.approval === undefined) !== (wait.delay === undefined), {
+    message: "wait needs exactly one of approval or delay.",
+  });
+
+/** A step that holds the run until a person approves it, or for a fixed time. It runs nothing. */
+export const TriggerWaitStepSchema = z
+  .object({
+    ...StepIdentitySchema,
+    wait: TriggerWaitSchema,
+    max_runtime: z.string().min(1).optional(),
+  })
+  .strict()
+  .superRefine((step, context) => {
+    if (step.wait.delay !== undefined && step.max_runtime !== undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["max_runtime"],
+        message: "max_runtime does not apply to a delay. The delay is how long the step takes.",
+      });
+    }
+  });
+
 /** The most steps one trigger may have. It bounds a run's size and its step table. */
 export const MAX_TRIGGER_STEPS = 20;
 
@@ -204,7 +252,12 @@ export type TriggerRun = TriggerAgentRun | TriggerScriptRun;
 export type TriggerAgentStep = z.infer<typeof TriggerAgentStepSchema>;
 export type TriggerScriptStep = z.infer<typeof TriggerScriptStepSchema>;
 export type TriggerRequestStep = z.infer<typeof TriggerRequestStepSchema>;
-export type TriggerStep = TriggerAgentStep | TriggerScriptStep | TriggerRequestStep;
+export type TriggerWaitStep = z.infer<typeof TriggerWaitStepSchema>;
+export type TriggerStep =
+  | TriggerAgentStep
+  | TriggerScriptStep
+  | TriggerRequestStep
+  | TriggerWaitStep;
 export type TriggerTarget = z.infer<typeof TriggerTargetSchema>;
 
 export function isScriptStep(step: TriggerStep): step is TriggerScriptStep {
@@ -215,8 +268,18 @@ export function isRequestStep(step: TriggerStep): step is TriggerRequestStep {
   return "request" in step;
 }
 
+export function isWaitStep(step: TriggerStep): step is TriggerWaitStep {
+  return "wait" in step;
+}
+
 export function isAgentStep(step: TriggerStep): step is TriggerAgentStep {
-  return !isScriptStep(step) && !isRequestStep(step);
+  return !isScriptStep(step) && !isRequestStep(step) && !isWaitStep(step);
+}
+
+/** How long a step may take: its `max_runtime`, or for a wait the time it waits. */
+export function stepMaxRuntime(step: TriggerStep): string {
+  if (!isWaitStep(step)) return step.max_runtime;
+  return step.wait.delay ?? step.max_runtime ?? DEFAULT_APPROVAL_MAX_RUNTIME;
 }
 
 export function isScriptRun(run: TriggerRun): run is TriggerScriptRun {
@@ -261,6 +324,10 @@ export const TriggerRunSchema = z.unknown().transform((value, context): TriggerR
     context.addIssue({ code: "custom", path, message });
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     issue([], "run must be an object with a target and an action: agent and prompt, or script.");
+    return z.NEVER;
+  }
+  if ("wait" in value) {
+    issue(["wait"], "A wait is a step. Write it under steps, with a top-level target.");
     return z.NEVER;
   }
   if ("request" in value) {
@@ -317,9 +384,8 @@ export const TriggerStepSchema = z.unknown().transform((value, context): Trigger
     issue(["target"], STEP_TARGET_MESSAGE);
     return z.NEVER;
   }
-  if ("request" in value) {
-    return readRunResult(TriggerRequestStepSchema.safeParse(value), issue);
-  }
+  const agentless = parseAgentlessStep(value, issue);
+  if (agentless !== undefined) return agentless;
   if ("script" in value) {
     if (refuseAgentOptions(value, issue)) return z.NEVER;
     return readRunResult(TriggerScriptStepSchema.safeParse(value), issue);
@@ -330,6 +396,13 @@ export const TriggerStepSchema = z.unknown().transform((value, context): Trigger
   }
   return readRunResult(TriggerAgentStepSchema.safeParse(value), issue);
 });
+
+/** The kinds of step Hub runs itself, chosen by their key. */
+function parseAgentlessStep(value: object, issue: RunIssue): TriggerStep | undefined {
+  if ("wait" in value) return readRunResult(TriggerWaitStepSchema.safeParse(value), issue);
+  if (!("request" in value)) return undefined;
+  return readRunResult(TriggerRequestStepSchema.safeParse(value), issue);
+}
 
 function readRunResult<T>(parsed: z.ZodSafeParseResult<T>, issue: RunIssue): T {
   if (parsed.success) return parsed.data;
@@ -343,6 +416,22 @@ function issuePath(path: readonly PropertyKey[]): (string | number)[] {
   );
 }
 
+/** A request inserted from the service catalog is saved only once it has been filled in. */
+function refuseServicePlaceholders(steps: readonly TriggerStep[], context: z.RefinementCtx): void {
+  for (const [index, step] of steps.entries()) {
+    if (!isRequestStep(step)) continue;
+    for (const [field, value] of Object.entries(step.request)) {
+      const found = leftoverPlaceholder(value);
+      if (found === undefined) continue;
+      context.addIssue({
+        code: "custom",
+        path: ["steps", index, "request", field],
+        message: `Replace ${found}`,
+      });
+    }
+  }
+}
+
 export const TriggerDocumentSchema = z
   .object({
     name: z.string().regex(IDENTIFIER),
@@ -353,6 +442,8 @@ export const TriggerDocumentSchema = z
     max_runtime: z.string().min(1).optional(),
     progress_message: z.boolean().optional(),
     reply_message: z.boolean().optional(),
+    /** How many runs of this trigger may go at once. Absent means any number. */
+    concurrency: ConcurrencySchema.optional(),
     /** One step, with its own target. Use `steps` for several. */
     run: TriggerRunSchema.optional(),
     /** The target every step shares. Only with `steps`. */
@@ -361,6 +452,7 @@ export const TriggerDocumentSchema = z
   })
   .strict()
   .superRefine((trigger, context) => {
+    refuseServicePlaceholders(trigger.steps ?? [], context);
     if (
       trigger.progress_message === true &&
       Object.keys(trigger.on).some((event) => !hasProgressDestination(event))

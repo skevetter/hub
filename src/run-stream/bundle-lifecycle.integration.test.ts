@@ -4,7 +4,7 @@ import type { ServerResponse } from "node:http";
 import { connect } from "node:net";
 import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { afterAll, afterEach, beforeAll, describe, it, vi } from "vitest";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import { beginHttpShutdown, createFetchServer } from "../http/node-server.js";
 import { takeResponseLifecycle } from "../http/response-lifecycle.js";
 import type { ApplicationRuntime } from "../server/runtime.js";
@@ -26,7 +26,7 @@ describe("compiled response lifecycle ownership", () => {
     application = await compiled.createApplicationRuntime({
       database: harness.database,
       auth: harness.auth,
-      entitlements: createUnlimitedEntitlementsService(),
+      entitlements: unlimitedEntitlementsFor(harness.database),
       billing: null,
       runProgress: settings,
       close: async () => undefined,

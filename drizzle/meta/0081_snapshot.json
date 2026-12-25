@@ -1,5 +1,5 @@
 {
-  "id": "cb28f4f6-394a-4edc-9add-6afb2632292f",
+  "id": "98d39e78-2737-40d5-9035-4082786ca06b",
   "prevId": "9e02618c-a82d-4795-b037-b037402f3d9e",
   "version": "7",
   "dialect": "postgresql",
@@ -4551,24 +4551,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "webhook_signature_header": {
-          "name": "webhook_signature_header",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "webhook_signature_prefix": {
-          "name": "webhook_signature_prefix",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "webhook_secret_source": {
-          "name": "webhook_secret_source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "webhook_target_trigger_id": {
           "name": "webhook_target_trigger_id",
           "type": "uuid",
@@ -4698,7 +4680,7 @@
       "checkConstraints": {
         "organization_api_keys_webhook_auth_check": {
           "name": "organization_api_keys_webhook_auth_check",
-          "value": "(\n        \"organization_api_keys\".\"webhook_auth_mode\" is null and \"organization_api_keys\".\"webhook_signature_profile\" is null\n        and \"organization_api_keys\".\"webhook_target_trigger_id\" is null and \"organization_api_keys\".\"webhook_signature_header\" is null\n        and \"organization_api_keys\".\"webhook_signature_prefix\" is null and \"organization_api_keys\".\"webhook_secret_source\" is null\n      ) or (\n        \"organization_api_keys\".\"webhook_auth_mode\" is not null and \"organization_api_keys\".\"webhook_auth_mode\" = 'hmac'\n        and \"organization_api_keys\".\"webhook_signature_profile\" is not null\n        and \"organization_api_keys\".\"webhook_signature_profile\" in ('github_sha256', 'hmac_sha256_hex', 'shared_token', 'stripe', 'standard_webhooks')\n        and (\"organization_api_keys\".\"webhook_signature_header\" is not null)\n          = (\"organization_api_keys\".\"webhook_signature_profile\" in ('hmac_sha256_hex', 'shared_token'))\n        and (\"organization_api_keys\".\"webhook_signature_prefix\" is null or \"organization_api_keys\".\"webhook_signature_profile\" = 'hmac_sha256_hex')\n        and coalesce(\"organization_api_keys\".\"webhook_secret_source\", 'generated') in ('generated', 'provided')\n        and \"organization_api_keys\".\"webhook_target_trigger_id\" is not null and \"organization_api_keys\".\"actor\" is not null\n        and \"organization_api_keys\".\"scopes\" = ARRAY['events:send']::text[]\n        and \"organization_api_keys\".\"allowed_triggers\" is not null and cardinality(\"organization_api_keys\".\"allowed_triggers\") = 1\n        and coalesce(\"organization_api_keys\".\"allowed_triggers\"[1] ~ '^[a-z][a-z0-9_-]*$', false)\n      )"
+          "value": "(\n        \"organization_api_keys\".\"webhook_auth_mode\" is null and \"organization_api_keys\".\"webhook_signature_profile\" is null\n        and \"organization_api_keys\".\"webhook_target_trigger_id\" is null\n      ) or (\n        \"organization_api_keys\".\"webhook_auth_mode\" is not null and \"organization_api_keys\".\"webhook_auth_mode\" = 'hmac'\n        and \"organization_api_keys\".\"webhook_signature_profile\" is not null\n        and \"organization_api_keys\".\"webhook_signature_profile\" = 'github_sha256'\n        and \"organization_api_keys\".\"webhook_target_trigger_id\" is not null and \"organization_api_keys\".\"actor\" is not null\n        and \"organization_api_keys\".\"scopes\" = ARRAY['events:send']::text[]\n        and \"organization_api_keys\".\"allowed_triggers\" is not null and cardinality(\"organization_api_keys\".\"allowed_triggers\") = 1\n        and coalesce(\"organization_api_keys\".\"allowed_triggers\"[1] ~ '^[a-z][a-z0-9_-]*$', false)\n      )"
         },
         "organization_api_keys_scopes_check": {
           "name": "organization_api_keys_scopes_check",
@@ -8993,6 +8975,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "concurrency_group": {
+          "name": "concurrency_group",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "concurrency_started_at": {
+          "name": "concurrency_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "superseded_by_run_id": {
+          "name": "superseded_by_run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -9008,6 +9008,34 @@
         }
       },
       "indexes": {
+        "trigger_runs_concurrency_idx": {
+          "name": "trigger_runs_concurrency_idx",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "concurrency_group",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"trigger_runs\".\"status\" = 'running' and \"trigger_runs\".\"concurrency_group\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "trigger_runs_id_organization_unique": {
           "name": "trigger_runs_id_organization_unique",
           "columns": [
@@ -10127,54 +10155,6 @@
           "tableTo": "organization",
           "columnsFrom": ["organization_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.webhook_provided_secrets": {
-      "name": "webhook_provided_secrets",
-      "schema": "",
-      "columns": {
-        "api_key_id": {
-          "name": "api_key_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ciphertext": {
-          "name": "ciphertext",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "webhook_provided_secrets_parent_fk": {
-          "name": "webhook_provided_secrets_parent_fk",
-          "tableFrom": "webhook_provided_secrets",
-          "tableTo": "organization_api_keys",
-          "columnsFrom": ["organization_id", "api_key_id"],
-          "columnsTo": ["organization_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }

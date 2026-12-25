@@ -5,7 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { DaemonResponseLostError } from "../daemons/protocol.js";
-import { createMemoryDatabase, type MemoryDatabaseOptions } from "../db/memory.js";
+import {
+  createTestDatabase,
+  testDatabaseRuntime,
+  type TestDatabaseOptions,
+} from "../db/test-utils/embedded.js";
 import { createDatabase } from "../db/pg.js";
 import type { Database } from "../db/types.js";
 import { embeddedDatabaseRuntime, type DatabaseRuntime } from "../db/runtime/index.js";
@@ -36,20 +40,22 @@ async function fixture(stopTimeoutMs = 2_000, maxActive?: number) {
   const tenant = surfaceTenant();
   const { organizationId } = tenant;
   const principal = { organizationId, userId: tenant.userId, role: "owner" as const };
-  const membership: NonNullable<MemoryDatabaseOptions["memberships"]>[number] = {
+  const membership: NonNullable<TestDatabaseOptions["memberships"]>[number] = {
     ...principal,
     organizationSlug: "tenant",
     organizationName: "Tenant",
     membershipId: tenant.userId,
   };
-  const database = createMemoryDatabase({
+  const database = await createTestDatabase({
     memberships: [membership],
     linearConnections: [tenant.connection],
   });
   return {
     ...(await preparedFixture(database, tenant, stopTimeoutMs, maxActive)),
-    demote: () => {
-      membership.role = "admin";
+    demote: async () => {
+      await testDatabaseRuntime(database).query("update member set role = 'admin' where id = $1", [
+        membership.membershipId,
+      ]);
     },
   };
 }
@@ -193,10 +199,10 @@ async function preparedFixture(
   };
 }
 
-test("memory refuses a pilot starter demoted after the config authorizer without charging", async () => {
+test("refuses a pilot starter demoted after the config authorizer without charging", async () => {
   const f = await fixture();
   f.authorizeStart.mockImplementationOnce(async () => {
-    f.demote();
+    await f.demote();
     return true;
   });
   await expect(f.coordinator.startLinearPilot(f.principal, f.input)).resolves.toEqual({
@@ -435,7 +441,7 @@ test("retirement refusals leave the predecessor and daemon effects unchanged", a
   f.authorizes.mockResolvedValueOnce(false);
   await expect(f.coordinator.retireLinearPilotTurn(f.principal, prior)).resolves.toBe(false);
   f.authorizes.mockImplementationOnce(async () => {
-    f.demote();
+    await f.demote();
     return true;
   });
   await expect(f.coordinator.retireLinearPilotTurn(f.principal, prior)).resolves.toBe(false);

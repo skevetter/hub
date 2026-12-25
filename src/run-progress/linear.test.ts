@@ -6,7 +6,7 @@ import { createApplicationRuntime } from "../application-runtime.js";
 import { createTestDatabase } from "../db/test-utils/embedded.js";
 import { manualReceipt, seedProject } from "../db/test-utils/seed-run.js";
 import type { Database, LinearConnectionRecord, LinearConnectionTokenUpdate } from "../db/types.js";
-import { createUnlimitedEntitlementsService } from "../entitlements/test-utils.js";
+import { unlimitedEntitlementsFor } from "../entitlements/test-utils.js";
 import { logger } from "../logger.js";
 import {
   createLinearApiClient,
@@ -190,7 +190,7 @@ describe("Linear run progress", () => {
       runtime = await createApplicationRuntime({
         database,
         auth: null,
-        entitlements: createUnlimitedEntitlementsService(),
+        entitlements: unlimitedEntitlementsFor(database),
         billing: null,
         progressProviders: [provider],
         runProgress: readRunProgressSettings({
