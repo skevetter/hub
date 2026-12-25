@@ -34,6 +34,9 @@ const KILL_GRACE_MS = 60_000;
 /** A step held back by a concurrency cap is looked at again after this long. */
 const CAP_RETRY_MS = 2_000;
 const ACTIVE_WATCHER_RETRY_MS = 1_000;
+/** How long a script waits for the daemon to archive the workspace of an agent that just ended. */
+const ARCHIVE_WAIT_MS = 60_000;
+const ARCHIVE_RETRY_MS = 1_000;
 /** The sweep runs at most this often on its own. */
 const SWEEP_INTERVAL_MS = 60_000;
 /** Recording a finished script is worth waiting out a database outage for: about a minute. */
@@ -161,14 +164,15 @@ export class ScriptStepRuntime {
       return undefined;
     }
     if (await this.deferUnavailableDispatch(launch.daemonId, wakeup)) return "deferred";
-    if (this.atCapacity(launch)) {
+    const heldFor = await this.holdFor(launch);
+    if (heldFor !== undefined) {
       // The step stays pending. Its wakeup comes back after a pause, not at the next tick.
       const now = this.options.now();
       await database.releaseWorkflowWakeup(
         run.id,
         now,
         wakeup.leaseExpiresAt,
-        new Date(now.getTime() + CAP_RETRY_MS),
+        new Date(now.getTime() + heldFor),
       );
       return "deferred";
     }
@@ -194,6 +198,30 @@ export class ScriptStepRuntime {
     this.trackScript(launch, run, eventJson, timeoutMs);
     await database.deleteWorkflowWakeup(run.id, wakeup.leaseExpiresAt);
     return undefined;
+  }
+
+  /** How long to hold the step back, or `undefined` to start it now. */
+  private async holdFor(launch: ScriptStepLaunch): Promise<number | undefined> {
+    if (this.atCapacity(launch)) return CAP_RETRY_MS;
+    return (await this.archivePending(launch.run.id)) ? ARCHIVE_RETRY_MS : undefined;
+  }
+
+  /**
+   * The daemon puts a terminal in a workspace open on its directory, and an agent's workspace is
+   * one until it is archived, which also ends the terminals in it.
+   */
+  private async archivePending(triggerRunId: string): Promise<boolean> {
+    const { database } = this.options;
+    const since = this.options.now().getTime() - ARCHIVE_WAIT_MS;
+    for (const { agentExecutionId } of await database.listWorkflowStepRunsForTriggerRun(
+      triggerRunId,
+    )) {
+      if (agentExecutionId === null) continue;
+      const execution = await database.findAgentExecutionById(agentExecutionId);
+      if (execution?.hubAction !== "archive" || execution.hubActionCompletedAt !== null) continue;
+      if (execution.completedAt !== null && execution.completedAt.getTime() >= since) return true;
+    }
+    return false;
   }
 
   private recordTimelineStart(
