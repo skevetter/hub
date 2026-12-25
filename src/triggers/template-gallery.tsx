@@ -19,6 +19,9 @@ import {
 import type { TemplateValues, WorkflowTemplate } from "./configuration/workflow-templates.js";
 import { TemplateDialog } from "./template-dialog.js";
 
+/** Enough to choose from without pushing the form off the screen. */
+const SHOWN_FIRST = 4;
+
 /** Ready-made starting points for a new trigger. Picking one fills the editor. */
 export function TemplateGallery({
   form,
@@ -35,6 +38,8 @@ export function TemplateGallery({
 }) {
   const [asking, setAsking] = useState<WorkflowTemplate>();
   const context = useTemplateContext(connections, storedKeys);
+  const [all, setAll] = useState(false);
+  const toggleAll = useCallback(() => setAll((shown) => !shown), []);
   const use = useCallback(
     (entry: GalleryEntry) => {
       if (entry.kind === "workflow") setAsking(entry.template);
@@ -52,7 +57,7 @@ export function TemplateGallery({
       description="A template is a starting point. Read what it wrote before you save."
     >
       <RecordList label="Trigger templates">
-        {TEMPLATE_GALLERY.map((entry) => (
+        {TEMPLATE_GALLERY.slice(0, all ? undefined : SHOWN_FIRST).map((entry) => (
           <TemplateRow
             key={entry.template.id}
             entry={entry}
@@ -62,6 +67,9 @@ export function TemplateGallery({
           />
         ))}
       </RecordList>
+      <Button type="button" variant="outline" size="sm" onClick={toggleAll} aria-expanded={all}>
+        {all ? "Show fewer templates" : `Show all ${String(TEMPLATE_GALLERY.length)} templates`}
+      </Button>
       {asking === undefined ? null : (
         <TemplateDialog
           template={asking}
