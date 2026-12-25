@@ -5,6 +5,8 @@ import type { LimitsStore } from "./store.js";
 export const RUN_COST_LIMIT_REASON = "run_cost_limit";
 /** "In 24 hours" is the last 24 hours, whenever it is asked. */
 export const LIMIT_WINDOW_MS = 24 * 60 * 60_000;
+/** How long a run with its own cost limit waits for a finished agent to report what it cost. */
+export const COST_REPORT_WAIT_MS = 2 * 60_000;
 
 export interface LimitedAdmission {
   projectId: string;
@@ -75,6 +77,19 @@ export class LimitsGate {
       return { code: "daily_cost_limit", trigger, limit: dailyCostUsd };
     }
     return undefined;
+  }
+
+  /**
+   * True while an agent's cost is still on its way: it is reported when the turn ends, which is
+   * after the step settled. A cost which never comes holds the run for `COST_REPORT_WAIT_MS`.
+   */
+  async awaitingCost(runId: string, limits: CompiledLimits | undefined): Promise<boolean> {
+    if (limits?.runCostUsd === undefined) return false;
+    const since = await this.store.unreportedSince(runId);
+    if (since === undefined || this.now().getTime() - since.getTime() >= COST_REPORT_WAIT_MS) {
+      return false;
+    }
+    return !(await this.spentRunLimit(runId, limits));
   }
 
   /** True when the run has spent its own limit, so it takes no further step. */

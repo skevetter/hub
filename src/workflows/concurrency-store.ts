@@ -1,5 +1,6 @@
 import type { DatabaseRuntime, QueryRow } from "../db/runtime/index.js";
 import type { ConcurrencyMode } from "../config/concurrency.js";
+import { countUnstartedRuns } from "../db/unstarted-runs.js";
 
 /** The runs a limit is counted across: one trigger's, in one group. */
 export interface ConcurrencySlot {
@@ -29,6 +30,8 @@ export interface ConcurrencyStore {
   oldestWaiting(slot: ConcurrencySlot): Promise<string | undefined>;
   /** Unfinished runs of the same slot which a waiting run starts after. */
   countAhead(runId: string): Promise<number>;
+  /** Runs of one trigger which turning it off or deleting it would cancel. */
+  countUnstarted(organizationId: string, triggerId: string): Promise<number>;
 }
 
 interface MemberRow extends QueryRow {
@@ -84,6 +87,10 @@ export class ConcurrencyRepository implements ConcurrencyStore {
       [projectId, group],
     );
     return rows[0]?.id;
+  }
+
+  countUnstarted(organizationId: string, triggerId: string): Promise<number> {
+    return countUnstartedRuns(this.runtime, organizationId, triggerId);
   }
 
   async countAhead(runId: string): Promise<number> {

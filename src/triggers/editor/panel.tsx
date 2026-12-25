@@ -15,6 +15,7 @@ import { useRouteTenant } from "../../projects/context.js";
 import { triggerEditorSnapshot, type TriggerSnapshot } from "../functions.js";
 import { editorQueryKey } from "../editor-query.js";
 import { useSaveTrigger } from "../save-trigger.js";
+import { useTurnOffConfirmation } from "../unstarted-runs.js";
 import { TemplateGallery } from "../template-gallery.js";
 import { ServicePicker } from "../service-picker.js";
 import {
@@ -137,7 +138,14 @@ function TriggerEditor({
   onSave,
 }: TriggerEditorProps) {
   const legacy = trigger?.format === "legacy_multistep";
-  const editor = useTriggerEditorState({ trigger, snapshot, legacy, saveFailure, onSave });
+  const turnOff = useTurnOffConfirmation(snapshot.organization.slug, trigger, onSave);
+  const editor = useTriggerEditorState({
+    trigger,
+    snapshot,
+    legacy,
+    saveFailure,
+    onSave: turnOff.save,
+  });
   const webhook = useMemo(
     () => editorWebhook({ mode: editor.mode, form: editor.form, yaml: editor.yaml }),
     [editor.mode, editor.form, editor.yaml],
@@ -174,18 +182,35 @@ function TriggerEditor({
               enabled={webhook.enabled}
             />
           )}
-          <FormActions pinned>
-            <Button type="button" variant="ghost" onClick={onCancel}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={saveDisabled} aria-busy={saving}>
-              {saving ? <Spinner /> : null}
-              {submitLabel}
-            </Button>
-          </FormActions>
+          <EditorFormActions {...{ onCancel, saveDisabled, saving, submitLabel }} />
         </form>
+        {turnOff.dialog}
       </div>
     </>
+  );
+}
+
+function EditorFormActions({
+  onCancel,
+  saveDisabled,
+  saving,
+  submitLabel,
+}: {
+  onCancel: () => void;
+  saveDisabled: boolean;
+  saving: boolean;
+  submitLabel: string;
+}) {
+  return (
+    <FormActions pinned>
+      <Button type="button" variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
+      <Button type="submit" disabled={saveDisabled} aria-busy={saving}>
+        {saving ? <Spinner /> : null}
+        {submitLabel}
+      </Button>
+    </FormActions>
   );
 }
 
