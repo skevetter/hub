@@ -6,6 +6,12 @@ import type { RunStopDetails } from "./run-stop.js";
 import type { ProgressMessageState, ProgressProviderName } from "../run-timeline/store.js";
 import type { RunReplyRecord } from "../run-replies/store.js";
 
+export interface RunDaemonChoice {
+  daemon: string;
+  listed: readonly string[];
+  unavailable: readonly string[];
+}
+
 export interface RunDetailSnapshot extends Omit<ActivityRunDetail, "steps"> {
   steps: (ActivityRunDetail["steps"][number] & { timelineStepId: string })[];
   timeline: RunEventPage;
@@ -16,6 +22,8 @@ export interface RunDetailSnapshot extends Omit<ActivityRunDetail, "steps"> {
   reruns?: { runId: string; createdAt: string }[];
   stopDetails?: RunStopDetails;
   daemonWait?: RunDaemonWait;
+  /** Present when the trigger lists several daemons: where its latest agent step ran. */
+  daemonChoice?: RunDaemonChoice;
   progressMessagesEnabled: boolean;
   progressUnavailable?: boolean;
   reply?: Pick<RunReplyRecord, "state" | "failure">;

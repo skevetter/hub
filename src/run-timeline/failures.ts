@@ -50,6 +50,7 @@ const REASONS: Readonly<Record<string, FixedFailureCode>> = {
   workflow_configuration_revision_required: "configuration_error",
   workflow_value_evaluation_failed: "configuration_error",
   workflow_condition_evaluation_failed: "configuration_error",
+  concurrency_group_invalid: "configuration_error",
   "script interrupted: Hub restarted while it was running": "script_interrupted",
   "This Hub cannot run scripts: it has no daemon terminal channel.": "script_unavailable",
   [REQUEST_INTERRUPTED_REASON]: "request_interrupted",

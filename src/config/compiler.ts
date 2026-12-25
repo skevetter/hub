@@ -46,6 +46,11 @@ import {
 import { REVIEW_STATES } from "../triggers/github/review-states.js";
 import { WORKFLOW_CONCLUSIONS } from "../triggers/github/workflow-conclusions.js";
 import { validateConnectionTemplate } from "./connection-template.js";
+import {
+  CompiledConcurrencySchema,
+  ConcurrencySchema,
+  type CompiledConcurrency,
+} from "./concurrency.js";
 import { McpServersSchema, validateMcpServers, type AuthoredMcpServers } from "./mcp-servers.js";
 import {
   HttpRequestSchema,
@@ -316,6 +321,7 @@ const AuthoredTriggerSchema = z
     max_runtime: z.string().min(1),
     progress_message: z.boolean().optional(),
     reply_message: z.boolean().optional(),
+    concurrency: ConcurrencySchema.extend({ scope: z.string().min(1).optional() }).optional(),
     steps: z.array(StepSchema).min(1),
     inputs: z.record(z.string(), AuthoredInputSchema).optional(),
     values: z.record(z.string(), z.string().min(1)).optional(),
@@ -510,6 +516,7 @@ export interface CompiledTrigger {
   maxRuntimeMs: number;
   progressMessage?: true | undefined;
   replyMessage?: true | undefined;
+  concurrency?: CompiledConcurrency | undefined;
   steps: CompiledSteps;
   inputs: Readonly<Record<string, CompiledInput>>;
   values: Readonly<Record<string, Expression>>;
@@ -718,6 +725,7 @@ const CompiledTriggerSchema: z.ZodType<CompiledTrigger> = z
     maxRuntimeMs: z.number().int().positive().max(MAX_DURATION_MS),
     progressMessage: z.literal(true).optional(),
     replyMessage: z.literal(true).optional(),
+    concurrency: CompiledConcurrencySchema.optional(),
     steps: z.array(CompiledStepSchema),
     inputs: z.record(z.string(), CompiledInputSchema),
     values: z.record(z.string(), z.custom<Expression>(isExpression)),
@@ -874,6 +882,7 @@ function compileTrigger(
     ),
     ...(trigger.progress_message === true ? { progressMessage: true as const } : {}),
     ...(trigger.reply_message === true ? { replyMessage: true as const } : {}),
+    ...compileConcurrency(trigger),
     steps,
     inputs,
     values,
@@ -881,6 +890,22 @@ function compileTrigger(
   };
   validateExpressionContract(trigger.name, compiled, environments);
   return compiled;
+}
+
+function compileConcurrency(
+  trigger: AuthoredTrigger,
+): { concurrency: CompiledConcurrency } | undefined {
+  const { concurrency } = trigger;
+  if (concurrency === undefined) return undefined;
+  const { group } = concurrency;
+  return {
+    concurrency: {
+      scope: concurrency.scope ?? trigger.name,
+      limit: concurrency.limit,
+      ...(group === undefined ? {} : { group }),
+      whenFull: concurrency.when_full ?? "queue",
+    },
+  };
 }
 
 function compileStep(
@@ -1385,6 +1410,7 @@ function validateExpressionContract(
   };
 
   for (const name of contract.valueNames) validateValue(contract, name);
+  validateConcurrencyGroup(contract, triggerName);
   for (const [ordinal, step] of trigger.steps.entries()) {
     validateStepExpressions(contract, step, ordinal, ["triggers", triggerName, "steps", step.id]);
   }
@@ -1394,6 +1420,19 @@ function validateExpressionContract(
   ) {
     throw new Error(`trigger ${triggerName} has no configured environments`);
   }
+}
+
+/** The group is read before any step has run, so only the event and its inputs exist. */
+function validateConcurrencyGroup(contract: ExpressionContract, triggerName: string): void {
+  const group = contract.trigger.concurrency?.group;
+  if (group === undefined) return;
+  const path = ["triggers", triggerName, "concurrency", "group"];
+  compileAt(path, () => {
+    if (expressionPathsInTemplate(group).some((reference) => reference.namespace !== "paseo")) {
+      throw new Error("concurrency group may only read paseo values: no step has run yet");
+    }
+    validateTemplate(contract, group, { ordinal: 0, path: "concurrency group" });
+  });
 }
 
 function validateStepExpressions(

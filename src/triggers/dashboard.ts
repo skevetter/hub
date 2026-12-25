@@ -28,6 +28,7 @@ import {
 import { describeTriggerYaml, literalPathReader } from "./configuration/describe.js";
 import { CONFIGURED_EVENT, declaredTriggerEvent, declaresReusedEvent } from "./event-key.js";
 import { OrganizationTriggerStore } from "./store.js";
+import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import { triggerRunFacts } from "./run-facts.js";
 import { memberTimelineData } from "../run-timeline/member-redaction.js";
 import { triggerStepsView, type TriggerStepsView } from "./step-view.js";
@@ -580,6 +581,7 @@ export class TriggerDashboard {
       ...(reply === undefined ? {} : { reply: { state: reply.state, failure: reply.failure } }),
       progress: runProgressView(progress, activity.run),
       ...(await this.daemonWaitField(timeline.status, executions)),
+      ...daemonChoiceField(executions),
     };
   }
 
@@ -1035,7 +1037,10 @@ interface ExecutionSource {
 
 function triggerTarget({ draft, readable }: ExecutionSource) {
   if (draft === null) return null;
-  if (readable === undefined) return { daemon: draft.daemon, cwd: draft.cwd };
+  if (readable === undefined) {
+    const daemon = [draft.daemon, ...(draft.fallbackDaemons ?? [])].join(", then ");
+    return { daemon, cwd: draft.cwd };
+  }
   return readable.status === "ready" ? { daemon: readable.daemon, cwd: readable.cwd } : null;
 }
 
@@ -1208,5 +1213,18 @@ function timelineSummary(state: RunTimelineState | undefined) {
     stepRowsOmitted: state?.stepRowsOmitted ?? 0,
     origin: state?.origin ?? null,
     droppedCount: state?.droppedCount ?? 0,
+  };
+}
+
+/** The last execution in step order that was placed on one of several daemons. */
+function daemonChoiceField(
+  executions: readonly ({ launchIntent: LaunchMachineIntent | null } | undefined)[],
+): Pick<RunDetailSnapshot, "daemonChoice"> {
+  const intent = executions.findLast(
+    (execution) => execution?.launchIntent?.daemonPlacement !== undefined,
+  )?.launchIntent;
+  if (intent?.daemonPlacement === undefined) return {};
+  return {
+    daemonChoice: { daemon: intent.environment.authoredSlug, ...intent.daemonPlacement },
   };
 }

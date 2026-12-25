@@ -362,15 +362,18 @@ export const droppedActivityPage = createServerFn({ method: "GET" })
 
 export const saveTrigger = createServerFn({ method: "POST" })
   .validator(saveSchema)
-  .handler(async ({ data }): Promise<Result<{ state: "complete" }>> => {
+  .handler(async ({ data }): Promise<Result<{ state: "complete"; warnings?: string[] }>> => {
     try {
       const dashboard = (await getApplication()).triggerDashboard;
       if (dashboard == null) throw new Error("trigger dashboard unavailable");
-      await dashboard.save(getRequest(), data.organizationSlug, {
+      const { warnings } = await dashboard.save(getRequest(), data.organizationSlug, {
         ...(data.triggerId === undefined ? {} : { triggerId: data.triggerId }),
         yaml: data.yaml,
       });
-      return respondOk({ state: "complete" });
+      return respondOk({
+        state: "complete",
+        ...(warnings === undefined ? {} : { warnings: [...warnings] }),
+      });
     } catch (error) {
       return respondRefusing(error, triggerContext("trigger.save", data.organizationSlug), {
         fallback: error instanceof Error ? error.message : "Hub couldn't save this trigger.",

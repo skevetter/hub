@@ -101,6 +101,7 @@ export function authoredIssuePath(
   const [root, , section, key, ...rest] = path;
   if (root !== "triggers") return [];
   if (section === "max_runtime" && authored.max_runtime !== undefined) return ["max_runtime"];
+  if (section === "concurrency") return key === undefined ? [section] : [section, key];
   if (section !== "steps" || shorthand) return [];
   const index = steps.findIndex((step) => step.id === key);
   return index === -1 ? [] : ["steps", index, ...rest];
