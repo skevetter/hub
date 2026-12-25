@@ -5,7 +5,7 @@ import {
   type Recurrence,
 } from "../schedule/recurrence.js";
 import { hasProgressDestination, PROGRESS_DESTINATION_REQUIRED } from "../progress-events.js";
-import { isAlias, isMap, isScalar, parseDocument, stringify, type Document } from "yaml";
+import { isMap, isScalar, parseDocument, stringify, type Document } from "yaml";
 import { z } from "zod";
 import { parseTriggerDocument } from "./document.js";
 import {
@@ -47,6 +47,14 @@ import {
   sharedYamlPath,
   yamlAliases,
 } from "./editor-yaml.js";
+import { messageFormFields, patchMessageFlags } from "./editor-messages.js";
+import {
+  concurrencyErrors,
+  patchConcurrency,
+  readConcurrency,
+  writtenConcurrency,
+  type ConcurrencyFormValue,
+} from "./editor-concurrency.js";
 import {
   IDENTIFIER,
   TriggerDocumentSchema,
@@ -84,6 +92,7 @@ export {
   stepListEditError,
 };
 export type { TriggerAction, TriggerStepField, TriggerStepFormValue };
+export type { ConcurrencyFormValue } from "./editor-concurrency.js";
 export { joinAgentId, parseProviderOptions, splitAgentId } from "./editor-text.js";
 
 export interface TriggerFormValue extends StepOrderMetadata {
@@ -107,6 +116,8 @@ export interface TriggerFormValue extends StepOrderMetadata {
   cwd: string;
   /** The whole-run deadline. Empty leaves it to the steps' own limits. */
   runMaxRuntime: string;
+  /** How many runs may go at once. Absent, or with a blank limit, means any number. */
+  concurrency?: ConcurrencyFormValue;
   /** What the trigger runs, in order. One plain step is written as `run`, several as `steps`. */
   steps: TriggerStepFormValue[];
 }
@@ -179,6 +190,7 @@ function projectEditorEvent(
     ...formDaemons(target),
     cwd: target.cwd,
     runMaxRuntime: trigger.max_runtime ?? "",
+    ...readConcurrency(trigger.concurrency),
     steps: projected.map((step, index) =>
       withSharedFields(
         step,
@@ -216,6 +228,7 @@ function sharedTriggerFields(source: Document, event: EditorEvent): TriggerFormF
     ["daemon", ...targetBase, "daemon"],
     ["cwd", ...targetBase, "cwd"],
     ["runMaxRuntime", "max_runtime"],
+    ["concurrency", "concurrency"],
     ["steps", "steps"],
   ];
   const definition = eventDefinition(event);
@@ -248,15 +261,6 @@ function toBaseFormValue(
       : {}),
     qualifiers: readQualifiers(event, definition.filters),
     recurrence: definition.recurrence ?? DEFAULT_RECURRENCE,
-  };
-}
-
-function messageFormFields(trigger: TriggerDocument) {
-  return {
-    ...(trigger.progress_message === undefined
-      ? {}
-      : { progressMessage: trigger.progress_message }),
-    ...(trigger.reply_message === undefined ? {} : { replyMessage: trigger.reply_message }),
   };
 }
 
@@ -300,24 +304,8 @@ function patchExistingDocument(
   if (previous.name !== value.name) setIfChanged(document, ["name"], value.name);
   if (previous.enabled !== value.enabled) setIfChanged(document, ["enabled"], value.enabled);
   patchEvent(document, previous, value);
+  patchConcurrency(document, previous.concurrency, value.concurrency);
   patchRun(document, previous, value);
-}
-
-function patchMessageFlags(
-  document: Document,
-  previous: TriggerFormValue,
-  value: TriggerFormValue,
-) {
-  for (const [field, key] of [
-    ["progressMessage", "progress_message"],
-    ["replyMessage", "reply_message"],
-  ] as const) {
-    const path = [key];
-    const linked =
-      previous.sharedFields?.includes(field) === true || isAlias(document.getIn(path, true));
-    if (!linked || previous[field] !== value[field])
-      setOptional(document, path, value[field] === true ? true : undefined);
-  }
 }
 
 function patchRun(document: Document, previous: TriggerFormValue, next: TriggerFormValue): void {
@@ -474,6 +462,7 @@ export function createTriggerYaml(value: TriggerFormValue, { unfinished = false 
     on: { [value.event]: formEventDefinition(value) },
     ...(value.progressMessage === true ? { progress_message: true } : {}),
     ...(value.replyMessage === true ? { reply_message: true } : {}),
+    ...writtenConcurrency(value.concurrency),
   };
   const runMaxRuntime = blankToUndefined(value.runMaxRuntime);
   const target = { daemon: targetDaemonValue(value), cwd: value.cwd };
@@ -575,6 +564,7 @@ export function triggerFormErrors(value: TriggerFormValue): TriggerFieldErrors {
   if (value.daemon.trim().length === 0) errors.daemon = "Daemon is required.";
   Object.assign(errors, fallbackDaemonErrors(value));
   Object.assign(errors, workingDirectoryErrors(value));
+  Object.assign(errors, concurrencyErrors(value.concurrency));
   Object.assign(errors, stepFormErrors(value.steps));
   return errors;
 }

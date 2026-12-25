@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { compileTriggerDocument, type TriggerDocumentError } from "./index.js";
-import { patchTriggerYaml, projectTriggerForm } from "./editor.js";
+import {
+  patchTriggerYaml,
+  projectTriggerForm,
+  triggerFormErrors,
+  type TriggerFormValue,
+} from "./editor.js";
 
 function document(concurrency: string): string {
   return `
@@ -82,5 +87,67 @@ describe("concurrency in a trigger document", () => {
       () => compileTriggerDocument(document(`concurrency:\n  ${body}`)),
       (error: TriggerDocumentError) => reports(error, path),
     );
+  });
+});
+
+function readForm(yaml: string): TriggerFormValue {
+  const projected = projectTriggerForm(yaml);
+  assert.ok(projected.status === "editable");
+  return projected.value;
+}
+
+describe("concurrency fields in the trigger form", () => {
+  const manual = (concurrency: string): string =>
+    document(concurrency).replace(/  github\.push:[\s\S]*?from_users: \[alice\]\n/u, "");
+  const compiled = (yaml: string) => compileTriggerDocument(yaml).events[0]?.concurrency;
+
+  it("adds the key only once there is a limit", () => {
+    const yaml = manual("");
+    const value = readForm(yaml);
+
+    const untouched = patchTriggerYaml(yaml, {
+      ...value,
+      concurrency: { limit: "", group: "deploys", whenFull: "cancel_running" },
+    });
+    assert.doesNotMatch(untouched, /concurrency/u);
+
+    const limited = patchTriggerYaml(yaml, {
+      ...value,
+      concurrency: { limit: "2", group: " ", whenFull: "queue" },
+    });
+    assert.deepEqual(compiled(limited), { scope: "deploy", limit: 2, whenFull: "queue" });
+    assert.doesNotMatch(limited, /group|when_full/u);
+  });
+
+  it("changes only the keys that were edited", () => {
+    const yaml = manual("concurrency:\n  limit: 1 # one deploy at a time\n  when_full: queue");
+
+    const patched = patchTriggerYaml(yaml, {
+      ...readForm(yaml),
+      concurrency: { limit: "1", group: "production", whenFull: "queue" },
+    });
+
+    assert.match(patched, /limit: 1 # one deploy at a time\n {2}when_full: queue/u);
+    assert.equal(compiled(patched)?.group, "production");
+  });
+
+  it("removes the key when the limit is cleared", () => {
+    const yaml = manual("concurrency:\n  limit: 4\n  group: production");
+
+    const patched = patchTriggerYaml(yaml, {
+      ...readForm(yaml),
+      concurrency: { limit: "", group: "production", whenFull: "queue" },
+    });
+
+    assert.equal(compiled(patched), undefined);
+  });
+
+  it.each(["0", "21", "1.5", "two"])("reports a limit of %s", (limit) => {
+    const errors = triggerFormErrors({
+      ...readForm(manual("")),
+      concurrency: { limit, group: "", whenFull: "queue" },
+    });
+
+    assert.equal(errors.concurrency, "Use a whole number from 1 to 20.");
   });
 });
