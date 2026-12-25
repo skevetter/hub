@@ -2,7 +2,7 @@ import { TriggerAlerts } from "../alerts/trigger-alerts.js";
 import { TriggerLimits, TriggerPauseAlert } from "../limits/trigger-limits.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine, Spinner } from "../components/app/loading.js";
@@ -25,6 +25,8 @@ import {
   triggerTestEvents,
   type TriggerSnapshot,
 } from "./functions.js";
+import { RunNowDialog, type RunNowOutcome } from "./run-now-dialog.js";
+import type { RunNowPayload } from "./run-now-form.js";
 import { TestTrigger, type TriggerTestActions } from "./test-dialog.js";
 import { TRIGGER_PROVIDER_LABELS } from "./list-providers.js";
 import {
@@ -101,7 +103,7 @@ function TriggerReadView({
 }) {
   useCrumbLabel(`/o/${scope.organizationSlug}/triggers/${scope.triggerId}`, trigger.name);
   const state = triggerState(trigger);
-  const runner = useManualRun(scope);
+  const runner = useManualRun(scope, trigger);
   const reason = triggerRunReason(trigger, canManage);
   const description = triggerDescription(trigger);
   return (
@@ -138,6 +140,7 @@ function TriggerReadView({
         <TriggerFacts trigger={trigger} />
       </div>
       <PhoneRunBar scope={scope} reason={reason} runner={runner} />
+      <RunNowPrompt triggerId={scope.triggerId} runner={runner} />
     </>
   );
 }
@@ -316,6 +319,9 @@ function RunStatus({
   );
 }
 
+const UNCONFIRMED_RUN =
+  "Hub couldn't confirm that a run started. Check Recent runs before you try again.";
+
 /** A click that started no run says so as an alert, not in the quiet line a started run uses. */
 function RunFailure({
   scope,
@@ -345,7 +351,7 @@ function RunFailure({
       page={page}
       title="Run not started"
       error={answer}
-      fallback="Hub couldn't confirm that a run started. Check Recent runs before you try again."
+      fallback={UNCONFIRMED_RUN}
       details={details}
     />
   );
@@ -358,25 +364,79 @@ function refusedRunId(refusal: object | undefined) {
     : undefined;
 }
 
-function useManualRun(scope: TriggerReadScope) {
+interface DispatchRefusal {
+  message: string;
+  issues?: Extract<RunNowOutcome, { status: "failed" }>["issues"];
+}
+
+interface ManualStart {
+  key: string;
+  input?: RunNowPayload;
+}
+
+function useManualRun(scope: TriggerReadScope, { runNow }: Trigger) {
+  const form = runNow?.eligible === true ? runNow.form : undefined;
   const start = useServerFn(runManualTrigger);
   const queryClient = useQueryClient();
   // A retry after a failed or uncertain dispatch reuses the key so it cannot start a second run.
-  const deliveryKey = useRef<string>(undefined);
+  const delivery = useRef<{ key: string; input: string }>(undefined);
+  const [asking, setAsking] = useState(false);
   const run = useMutation({
-    mutationFn: (key: string) => start({ data: { ...scope, deliveryKey: key } }),
+    mutationFn: ({ key, input }: ManualStart) =>
+      start({ data: { ...scope, deliveryKey: key, ...(input === undefined ? {} : { input }) } }),
     onSuccess: async (result) => {
       // Hub answers a repeated key with the first answer, so only an unsettled request keeps it.
-      if (result.status === "ok" || isSettledRefusal(result.error)) deliveryKey.current = undefined;
+      if (result.status === "ok" || isSettledRefusal(result.error)) delivery.current = undefined;
       await queryClient.invalidateQueries({ queryKey: triggerReadRunsKey(scope) });
     },
   });
-  const { mutate } = run;
+  const { mutateAsync } = run;
+  const dispatch = useCallback(
+    async (input?: RunNowPayload): Promise<RunNowOutcome> => {
+      // Other values are another request.
+      const sent = JSON.stringify(input ?? null);
+      if (delivery.current?.input !== sent) {
+        delivery.current = { key: crypto.randomUUID(), input: sent };
+      }
+      try {
+        const result = await mutateAsync({
+          key: delivery.current.key,
+          ...(input === undefined ? {} : { input }),
+        });
+        if (result.status === "ok") return { status: "started" };
+        const { message, issues }: DispatchRefusal = result.error;
+        return { status: "failed", message, issues };
+      } catch {
+        return { status: "failed", message: UNCONFIRMED_RUN };
+      }
+    },
+    [mutateAsync],
+  );
   const startRun = useCallback(() => {
-    deliveryKey.current ??= crypto.randomUUID();
-    mutate(deliveryKey.current);
-  }, [mutate]);
-  return { run, startRun };
+    if (form === undefined) void dispatch();
+    else setAsking(true);
+  }, [form, dispatch]);
+  return { run, startRun, dispatch, form, asking, setAsking };
+}
+
+function RunNowPrompt({
+  triggerId,
+  runner: { run, form, asking, setAsking, dispatch },
+}: {
+  triggerId: string;
+  runner: ManualRun;
+}) {
+  if (form === undefined || !asking) return null;
+  return (
+    <RunNowDialog
+      triggerId={triggerId}
+      form={form}
+      open
+      busy={run.isPending}
+      onOpenChange={setAsking}
+      run={dispatch}
+    />
+  );
 }
 
 function isSettledRefusal(error: object) {
