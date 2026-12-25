@@ -96,6 +96,7 @@ function triggerYaml(options: {
   scheduled?: boolean;
   required?: boolean;
   filtered?: boolean;
+  limited?: boolean;
 }) {
   const event = options.scheduled
     ? "  schedule.tick:\n    recurrence: { start: '2099-01-01T00:00:00', rule: FREQ=DAILY, timezone: UTC }"
@@ -104,7 +105,8 @@ function triggerYaml(options: {
     ? "  script: printf ok"
     : "  agent: { provider: codex, mode: full-access }\n  prompt: Run it";
   const mode = options.filtered ? "\n  mode: { type: string, default: dev }" : "";
-  return `name: manual-task\non:\n${event}\ninputs:\n  count: { type: number${options.required ? ", required: true" : ""} }${mode}\nrun:\n  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }\n${action}\n`;
+  const limits = options.limited ? "limits: { daily_runs: 1 }\n" : "";
+  return `name: manual-task\n${limits}on:\n${event}\ninputs:\n  count: { type: number${options.required ? ", required: true" : ""} }${mode}\nrun:\n  target: { daemon: ${TEST_DAEMON_SLUG}, cwd: /workspace }\n${action}\n`;
 }
 
 describe("Run now", () => {
@@ -362,12 +364,27 @@ describe("Run now", () => {
       status: "error",
       error: {
         code: "invalid_input",
-        message: "Check the trigger inputs and try again.",
+        message: "input count must be a number",
         issues: [{ path: ["input", "count"], message: "input count must be a number" }],
       },
     });
     expect(setResponseStatus).toHaveBeenCalledWith(422);
     expect(await hub.database.listTriggerRunsForProject(trigger.runtimeProjectId, 10)).toEqual([]);
+  });
+
+  it("says which limit refused a click and names the run it recorded", async () => {
+    const trigger = await save({ limited: true });
+    expect(await run(trigger.id)).toMatchObject({ status: "ok" });
+    const refused = await run(trigger.id);
+    const runs = await hub.database.listTriggerRunsForProject(trigger.runtimeProjectId, 10);
+    expect(refused).toMatchObject({
+      status: "error",
+      error: {
+        code: "invalid_input",
+        message: "Not started: manual-task reached its limit of 1 run in 24 hours",
+        runId: runs.find(({ outcome }) => outcome === "rejected")?.id,
+      },
+    });
   });
 
   it.each([
