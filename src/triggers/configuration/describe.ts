@@ -170,7 +170,9 @@ function describeSteps(
 ): string {
   const [only] = steps;
   if (steps.length === 1 && only !== undefined) {
-    return describeAction(only, literal, shorthand ? ["run"] : ["steps", 0]);
+    const action = describeAction(only, literal, shorthand ? ["run"] : ["steps", 0]);
+    const retry = retryOf(only);
+    return retry === undefined ? action : `${action}, retried ${times(retry.max)}`;
   }
   const names = steps.map((step, index) =>
     literal(["steps", index, "id"]) ? step.id : `step ${String(index + 1)}`,
@@ -182,7 +184,20 @@ function describeSteps(
       from === index ? names[index] : `${names[from] ?? "an earlier step"} to ${names[index]}`;
     return [`, repeating ${range} up to ${String(step.repeat.max)} times`];
   });
-  return `${String(steps.length)} steps (${together.format(names)})${loops.join("")}`;
+  const retries = steps.flatMap((step, index) => {
+    const retry = retryOf(step);
+    return retry === undefined ? [] : [`, retrying ${names[index]} ${times(retry.max)}`];
+  });
+  const extra = [...loops, ...retries].join("");
+  return `${String(steps.length)} steps (${together.format(names)})${extra}`;
+}
+
+function retryOf(step: TriggerStep) {
+  return "retry" in step ? step.retry : undefined;
+}
+
+function times(max: number): string {
+  return max === 1 ? "once" : `up to ${String(max)} times`;
 }
 
 function describeAction(
