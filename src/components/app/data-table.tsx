@@ -1,10 +1,18 @@
 /* oxlint-disable eslint-plugin-jsx-a11y/prefer-tag-over-role, eslint-plugin-react-perf/jsx-no-new-function-as-prop -- a table row cannot itself be a <button>, and its onKeyDown handler is scoped per rendered row */
-import { Children, createContext, isValidElement, useContext, type ReactNode } from "react";
+import {
+  Children,
+  createContext,
+  isValidElement,
+  useContext,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 
 import { cn } from "../../lib/utils.js";
 import { Skeleton } from "../ui/skeleton.js";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table.js";
 import { EmptyState } from "./empty-state.js";
+import { SelectionBox, type RowSelection } from "./selection.js";
 
 export interface DataColumn {
   /** Visible header text. Empty for a trailing action column. */
@@ -41,12 +49,15 @@ export function DataTable({
   columns,
   empty,
   isEmpty,
+  selectable = false,
   children,
 }: {
   label: string;
   columns: readonly DataColumn[];
   empty: { title: string; description?: string; action?: ReactNode };
   isEmpty: boolean;
+  /** Rows open with a selection box, so every `DataRow` passes `selection`. */
+  selectable?: boolean;
   children: ReactNode;
 }) {
   if (isEmpty) {
@@ -60,7 +71,7 @@ export function DataTable({
     );
   }
   return (
-    <TableShell label={label} columns={columns}>
+    <TableShell label={label} columns={columns} selectable={selectable}>
       {children}
     </TableShell>
   );
@@ -110,10 +121,12 @@ function placeholderWidth(columns: readonly DataColumn[], index: number): string
 function TableShell({
   label,
   columns,
+  selectable = false,
   children,
 }: {
   label: string;
   columns: readonly DataColumn[];
+  selectable?: boolean;
   children: ReactNode;
 }) {
   const firstFill = columns.findIndex((column) => column.fill === true);
@@ -125,6 +138,11 @@ function TableShell({
       <Table aria-label={label} className="tabular-nums max-sm:block" role="table">
         <TableHeader role="rowgroup" className="max-sm:sr-only">
           <TableRow role="row">
+            {selectable ? (
+              <TableHead role="columnheader" className="w-px">
+                <span className="sr-only">Selected</span>
+              </TableHead>
+            ) : null}
             {columns.map((column, index) => (
               <TableHead
                 key={columnKey(column, index)}
@@ -161,6 +179,10 @@ function columnKey(column: DataColumn, index: number): string {
   return column.header === "" ? `actions-${String(index)}` : column.header;
 }
 
+function stopRowSelect(event: MouseEvent) {
+  event.stopPropagation();
+}
+
 /**
  * A record row. Cells align to the column rails established by `DataTable`. Pass `onSelect` to
  * let the whole row take the click that its first cell's link already takes — and only then does
@@ -172,7 +194,15 @@ function columnKey(column: DataColumn, index: number): string {
  * `nested-interactive` failure. The keyboard and a screen reader use the link in the row, so
  * `onSelect` requires one.
  */
-export function DataRow({ children, onSelect }: { children: ReactNode; onSelect?: () => void }) {
+export function DataRow({
+  children,
+  onSelect,
+  selection,
+}: {
+  children: ReactNode;
+  onSelect?: () => void;
+  selection?: RowSelection | undefined;
+}) {
   // Each cell learns its column from its position, so a cell never restates how its column
   // reads. A cell left out with `cond ? <DataCell /> : null` drops out here too.
   const cells = Children.toArray(children).map((cell, index) => (
@@ -180,9 +210,18 @@ export function DataRow({ children, onSelect }: { children: ReactNode; onSelect?
       {cell}
     </CellIndex.Provider>
   ));
+  // Outside the column count, so the columns and their stacked labels stay as they were.
+  const box =
+    selection === undefined ? null : (
+      // A click on the box, or beside it, never opens the row.
+      <TableCell role="cell" className="max-sm:h-auto max-sm:px-0" onClick={stopRowSelect}>
+        <SelectionBox {...selection} />
+      </TableCell>
+    );
   if (onSelect === undefined) {
     return (
       <TableRow role="row" className={STACKED_ROW}>
+        {box}
         {cells}
       </TableRow>
     );
@@ -194,6 +233,7 @@ export function DataRow({ children, onSelect }: { children: ReactNode; onSelect?
       className={cn("cursor-pointer", STACKED_ROW)}
       onClick={onSelect}
     >
+      {box}
       {cells}
     </TableRow>
   );

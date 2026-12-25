@@ -14,6 +14,7 @@ import type {
 } from "../db/types.js";
 import type { DeploymentProjectResolution } from "../project-deployments/index.js";
 import type { StoredProjectConfiguration } from "../configuration/store.js";
+import type { TriggerBulkAction, TriggerBulkResult } from "../triggers/bulk-contract.js";
 
 export type PublicAuthorization = OperationAuthorization & {
   user?: { email?: string; emailVerified?: boolean };
@@ -196,6 +197,16 @@ export type ListTriggersResult =
   | { status: "listed"; triggers: readonly PublicTrigger[] }
   | InfrastructureUnavailable;
 
+export interface BulkTriggersInput {
+  action: TriggerBulkAction;
+  names: readonly string[];
+}
+
+export type BulkTriggersResult =
+  | { status: "applied"; action: TriggerBulkAction; results: readonly TriggerBulkResult[] }
+  | { status: "forbidden" }
+  | InfrastructureUnavailable;
+
 export interface DecideStepInput {
   runId: string;
   stepId: string;
@@ -207,6 +218,10 @@ export type DecideStepResult = WaitDecisionResult | InfrastructureUnavailable;
 export interface PublicOperations {
   listRuns?(authorization: PublicAuthorization, query: ListRunsQuery): Promise<ListRunsResult>;
   getRun?(authorization: PublicAuthorization, runId: string): Promise<ReadRunResult>;
+  bulkTriggers?(
+    authorization: PublicAuthorization,
+    input: BulkTriggersInput,
+  ): Promise<BulkTriggersResult>;
   stopRun?(
     authorization: PublicAuthorization,
     runId: string,
@@ -304,6 +319,13 @@ export interface PublicOperationCapabilities {
   triggerForOrganization?(organizationId: string): {
     list(): Promise<readonly PublicTrigger[]>;
     validate(yaml: string): Promise<{ name: string }>;
+    bulk(input: {
+      action: TriggerBulkAction;
+      names: readonly string[];
+      userId: string | null;
+      credentialId: string;
+      credentialKind: "apiKey" | "cliCredential";
+    }): Promise<readonly TriggerBulkResult[]>;
     install(input: {
       yaml: string;
       credentialId: string;

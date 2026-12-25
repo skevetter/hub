@@ -7,6 +7,7 @@ Hub exposes organization-scoped operator operations under `/api/v1`:
 | List active projects                        | `projects:read`          | `GET /api/v1/projects`                           |
 | List organization triggers                  | `configuration:validate` | `GET /api/v1/triggers`                           |
 | Validate one trigger without writing        | `configuration:validate` | `POST /api/v1/triggers/validate`                 |
+| Turn on, turn off or delete triggers        | `configuration:install`  | `POST /api/v1/triggers/bulk`                     |
 | Install or replace one trigger              | `configuration:install`  | `POST /api/v1/triggers/install`                  |
 | Validate configuration without writing      | `configuration:validate` | `POST /api/v1/configurations/validate`           |
 | List resolvable configuration resources     | `configuration:validate` | `GET /api/v1/configuration-resources`            |
@@ -50,6 +51,26 @@ Every canonical `/api/v1` response, including unknown paths and wrong methods, u
 Configuration YAML may include an optional top-level `name` slug as deployment metadata. An explicit request `projectSlug` (including the CLI's `--project`/`-p` option) is authoritative. Otherwise Hub resolves or creates the named project in the authenticated organization; without either field, it resolves or restores that organization's `default` project. Changing `name` targets a different project and leaves the old project's history intact.
 
 Configuration validation and installation accept the same YAML, optional `projectSlug`, and prompt-partial bundle. Both use the same parser, compiler, project selection, daemon/provider resolution, and business validation. Validation returns the resolved `projectSlug` and `wouldCreateProject` without creating a project, recording a revision, or changing active configuration. Installation silently creates a missing bundle-named or default project, then records and activates the revision.
+
+## Changing several triggers
+
+`POST /api/v1/triggers/bulk` turns on, turns off or deletes up to 100 triggers by name. The trigger
+list in the app does the same for the rows you select.
+
+```sh
+curl -sS -X POST -H "Authorization: Bearer $PASEO_HUB_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"disable","names":["nightly","triage"]}' \
+  "$PASEO_HUB_URL/api/v1/triggers/bulk"
+```
+
+`action` is `enable`, `disable` or `delete`. The answer is `200` with one entry per name in
+`results`, each with a `status` of `done`, `unchanged`, `not_found` or `failed`, and a `message`
+when it failed. One failure does not stop the others, so check every entry. Turning a trigger on or
+off saves a new revision with only `enabled` changed.
+
+`delete` cannot be undone, keeps past runs, and requires a CLI login from `paseo hub login`. An API
+key gets `403 forbidden`.
 
 ## Reading runs
 

@@ -1,0 +1,61 @@
+import type { PublicOperationCapabilities } from "../public-operations/types.js";
+import { runTriggerBulkAction } from "./bulk.js";
+import type { OrganizationTriggerStore } from "./store.js";
+
+/** What a credential can do with its organization's triggers. */
+export function createOrganizationTriggerOperations(
+  store: OrganizationTriggerStore,
+): ReturnType<NonNullable<PublicOperationCapabilities["triggerForOrganization"]>> {
+  return {
+    async list() {
+      return Promise.all(
+        (await store.list()).map(async (trigger) => ({
+          id: trigger.id,
+          name: trigger.name,
+          enabled: trigger.enabled,
+          format: trigger.format,
+          yaml: (await store.activeRevision(trigger)).yaml,
+        })),
+      );
+    },
+    async validate(yaml) {
+      const prepared = await store.validate(yaml);
+      return { name: prepared.compiled.authored.name };
+    },
+    bulk(input) {
+      return runTriggerBulkAction(store, {
+        action: input.action,
+        targets: { names: input.names },
+        userId: input.userId,
+        sourceEvidence: {
+          kind: input.credentialKind === "apiKey" ? "api-key" : "cli-credential",
+          credentialId: input.credentialId,
+          authoredFormat: "self_contained_trigger_v1",
+        },
+      });
+    },
+    async install(input) {
+      const prepared = await store.validate(input.yaml);
+      const existing = (await store.list()).find(
+        ({ name }) => name === prepared.compiled.authored.name,
+      );
+      const trigger = await store.save({
+        ...(existing === undefined ? {} : { triggerId: existing.id }),
+        yaml: input.yaml,
+        userId: null,
+        sourceEvidence: {
+          kind: input.credentialKind === "apiKey" ? "api-key" : "cli-credential",
+          credentialId: input.credentialId,
+          authoredFormat: "self_contained_trigger_v1",
+        },
+      });
+      const revision = await store.activeRevision(trigger);
+      return {
+        triggerId: trigger.id,
+        name: trigger.name,
+        revisionId: revision.id,
+        version: revision.version,
+      };
+    },
+  };
+}

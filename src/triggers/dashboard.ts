@@ -28,6 +28,8 @@ import {
 } from "./configuration/editor.js";
 import { describeTriggerYaml, literalPathReader } from "./configuration/describe.js";
 import { CONFIGURED_EVENT, declaredTriggerEvent, declaresReusedEvent } from "./event-key.js";
+import { runTriggerBulkAction } from "./bulk.js";
+import type { TriggerBulkAction } from "./bulk-contract.js";
 import { OrganizationTriggerStore } from "./store.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import { triggerRunFacts } from "./run-facts.js";
@@ -808,6 +810,26 @@ export class TriggerDashboard {
       tenant.organization.id,
       this.agentValidator,
     ).delete(triggerId);
+  }
+
+  /** Turns on, turns off or deletes several triggers, answering for each. */
+  async bulk(
+    request: Request,
+    organizationSlug: string,
+    { action, ids }: { action: TriggerBulkAction; ids: readonly string[] },
+  ) {
+    const { account, tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+      organizationSlug,
+    });
+    if (!capabilitiesFor(tenant.membership.role).manageResources) {
+      throw new ProjectCommandError("forbidden");
+    }
+    const store = new OrganizationTriggerStore(
+      this.database,
+      tenant.organization.id,
+      this.agentValidator,
+    );
+    return runTriggerBulkAction(store, { action, targets: { ids }, userId: account.account.id });
   }
 
   async save(
