@@ -24,7 +24,8 @@ const CHECKOUT_LIMITS: Readonly<Record<string, CheckoutLimit>> = {
       // Claude still asks about some commands, such as ones with `$?`, inside its sandbox.
       // The sandbox is what holds them, so no command needs an approval.
       allowedTools: ["Bash"],
-      disallowedTools: ["AskUserQuestion", "WebFetch", "WebSearch"],
+      // `mcp__paseo` is the daemon's own tools, which start and steer other agents.
+      disallowedTools: ["AskUserQuestion", "WebFetch", "WebSearch", "mcp__paseo"],
       // The checkout's own settings can add hooks, which run outside the sandbox.
       extraArgs: { "setting-sources": "user" },
     },

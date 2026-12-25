@@ -39,6 +39,10 @@ counts as nothing.
 
 ## One run's cost
 
+The number compared with `run_cost_usd`, and with `daily_cost_usd`, is the agent's own estimate. It
+can be too high for custom model names, so a limit can be reached before that much is billed. See
+[What a run costs](#what-a-run-costs).
+
 `run_cost_usd` is checked before each step of a run. When the run has spent that much, it fails
 before the next step, with `run_cost_limit`. A step in progress is never interrupted, so one long
 step can spend past the limit.
@@ -46,6 +50,42 @@ step can spend past the limit.
 An agent reports its cost when its turn ends, which can be shortly after its step is done. The next
 step waits for that report, for up to two minutes. A cost which has not arrived by then counts as
 nothing.
+
+## What a run costs
+
+An agent sends its whole context to the model on every turn: its instructions, the definition of
+each tool it has, the host's instruction file and everything it has read so far. What it carries
+before it starts is therefore paid again on each turn.
+
+This is the first request of a gallery agent in characters, measured with Claude Code 2.1.358 on a
+Paseo 0.22.4 daemon with a nearly empty user configuration. Four characters are roughly one token.
+
+| Claude options                      | System prompt | Tools  | Whole request |
+| ----------------------------------- | ------------- | ------ | ------------- |
+| Lean, with the daemon's Paseo tools | 7,300         | 43,400 | 53,900        |
+| Lean, with `mcp__paseo` disallowed  | 7,300         | 12,300 | 22,700        |
+
+A model Claude Code does not know by name, and older Claude Code versions, get a longer system
+prompt and longer tool descriptions. A large instruction file on the daemon host adds to every row.
+
+What moves the cost, largest first:
+
+- **The model.** A step's `agent.model` sets it. Use a small model for short work such as triage,
+  planning or a summary.
+- **Turns.** Each one sends the context again. Put what the agent needs in the prompt, such as
+  `include_failed_logs` for a CI failure, so it does not spend turns fetching it.
+- **What the agent starts with.** The options above. `setting-sources: user` still loads the
+  daemon user's instruction file, hooks and settings; an empty value leaves those out, along with
+  any model mapping or gateway set in that user's Claude settings, so the templates keep it.
+
+The cost Hub shows is what the agent reports, not a bill. Claude Code works it out from its own
+price list, and prices a model name it does not know, such as a gateway's alias, as a large model.
+Cache writes are not listed among the token counts but are part of the cost. A daemon may also make
+a short model call of its own to name a new workspace, which no run reports.
+
+The gallery templates start with a cost cap. `run_cost_usd` stops a run before its next step. A
+template whose run is a single agent has `daily_cost_usd` instead, since nothing stops a step part
+way.
 
 ## Failures in a row
 
