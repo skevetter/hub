@@ -192,7 +192,7 @@ function TriggerReadHeader({
             </Link>
           </Button>
         ) : null}
-        {canManage ? <DeleteTriggerButton name={title} runner={remover} /> : null}
+        {canManage ? <DeleteTriggerButton name={title} scope={scope} runner={remover} /> : null}
       </PageHeader>
       {remover.failure ? (
         <FailureAlert

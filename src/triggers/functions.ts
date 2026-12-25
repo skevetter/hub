@@ -384,6 +384,25 @@ export const saveTrigger = createServerFn({ method: "POST" })
     }
   });
 
+export const unstartedRunCount = createServerFn({ method: "GET" })
+  .validator(scopeSchema.extend({ triggerId: z.uuid() }))
+  .handler(async ({ data }): Promise<Result<{ count: number }>> => {
+    setResponseHeader("cache-control", "private, no-store");
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      const { organizationSlug, triggerId } = data;
+      return respondOk({
+        count: await dashboard.unstartedRunCount(getRequest(), organizationSlug, triggerId),
+      });
+    } catch (error) {
+      return respondRefusing(error, triggerContext("trigger.unstarted", data.organizationSlug), {
+        fallback: "Hub couldn't count this trigger's waiting runs.",
+        forbidden: "You don't have permission to manage triggers.",
+      });
+    }
+  });
+
 export const deleteTrigger = createServerFn({ method: "POST" })
   .validator(scopeSchema.extend({ triggerId: z.uuid() }))
   .handler(async ({ data }): Promise<Result<{ state: "complete" }>> => {
