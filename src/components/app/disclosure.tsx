@@ -88,9 +88,7 @@ function DisclosureTrigger({
         </span>
       )}
       <span className="contents sm:grid sm:min-w-0 sm:flex-1 sm:gap-0.5">
-        <span className={cn("row-start-1 truncate text-sm sm:col-auto sm:row-auto", compact.title)}>
-          {title}
-        </span>
+        <span className={cn(TITLE, compact.title)}>{title}</span>
         {description === undefined ? null : (
           <span
             className={cn(
@@ -120,6 +118,10 @@ function DisclosureTrigger({
     </CollapsibleTrigger>
   );
 }
+
+/** A title is never cut. In a table cell it keeps to one line and the column makes room. */
+const TITLE =
+  "row-start-1 text-sm wrap-break-word in-data-[slot=fill-cell]:whitespace-nowrap sm:col-auto sm:row-auto";
 
 /** Where the title, the stacked lines, and the chevron sit in the compact header's grid. */
 const COMPACT_WITH_MEDIA = {
