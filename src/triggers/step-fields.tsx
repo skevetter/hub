@@ -1,6 +1,6 @@
 /* oxlint-disable eslint-plugin-react-perf/jsx-no-new-function-as-prop, eslint-plugin-react-perf/jsx-no-new-object-as-prop, eslint-plugin-react-perf/jsx-no-new-array-as-prop -- the controls bind one trigger form */
 import { MessageSquareText, SquareTerminal } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactElement } from "react";
+import { useLayoutEffect, useRef, type ComponentProps, type ReactElement } from "react";
 
 import { CheckboxField } from "../components/app/checkbox-field.js";
 import { Combobox, type ComboboxOption } from "../components/app/combobox.js";
@@ -25,6 +25,7 @@ import {
   stepAt,
   stepFieldId,
   stepFieldKey,
+  useFlaggedOpen,
   type StepFieldProps,
 } from "./step-form-model.js";
 import type { DaemonProviderCatalog } from "./use-daemon-provider-catalog.js";
@@ -35,6 +36,7 @@ import {
   unattendedModeOptions,
 } from "./provider-catalog.js";
 import { UnattendedPermissions } from "./unattended-permissions.js";
+import { StepToolFields } from "./step-tool-fields.js";
 
 type StepFieldUpdate = <Key extends TriggerStepField & keyof TriggerStepFormValue>(
   key: Key,
@@ -49,20 +51,6 @@ function stepUpdate({ form, onChange, index }: StepFieldProps): StepFieldUpdate 
 /** Whether any of these fields of the step carries an error the reader has to see. */
 function stepHasError(props: StepFieldProps, fields: readonly TriggerStepField[]): boolean {
   return fields.some((field) => props.errors[stepFieldKey(props.index, field)] !== undefined);
-}
-
-/**
- * A section that holds a flagged field is open, including when the step it belongs to is drawn
- * again after being a one-line summary.
- */
-export function useFlaggedOpen(flagged: boolean, initial: boolean) {
-  const [open, setOpen] = useState(initial || flagged);
-  const [wasFlagged, setWasFlagged] = useState(flagged);
-  if (flagged !== wasFlagged) {
-    setWasFlagged(flagged);
-    if (flagged) setOpen(true);
-  }
-  return [open, setOpen] as const;
 }
 
 function stepFieldState(props: StepFieldProps, field: TriggerStepField) {
@@ -194,6 +182,7 @@ export function StepAgentFields(props: StepAgentProps) {
       <StepContinuityFields {...fields} />
       <StepPromptFields {...fields} />
       <StepGitHubFields {...fields} connections={connections} />
+      <StepToolFields {...fields} connections={connections} />
     </>
   );
 }
