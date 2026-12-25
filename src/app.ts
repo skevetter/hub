@@ -133,7 +133,11 @@ export interface HubRuntime extends RunControls {
   processWorkflowOutbox(): Promise<void>;
   handleUpgrade: ReturnType<typeof createDaemonUpgradeHandler> | null;
   beginDaemonShutdown(): void;
-  start(sources?: readonly TriggerSource[]): Promise<void>;
+  /**
+   * `ready` finishes setting up what `sources` serve, such as their provider applications. Nothing
+   * that works on runs starts before it has.
+   */
+  start(sources?: readonly TriggerSource[], ready?: () => Promise<void>): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -444,7 +448,9 @@ function createRuntimeLifecycle(
   const { manualSource, scheduleSource, notificationSource } = triggerSources;
   let activeSources: readonly TriggerSource[] = [];
   return {
-    async start(sources = []) {
+    async start(sources = [], ready) {
+      activeSources = sources;
+      await startProviders(sources, workflowDispatcher, ready);
       await options.executionAuthority?.recover();
       await Promise.all([
         daemonModule?.lifecycle.recoverAgentExecutionDeadlines(),
@@ -453,13 +459,11 @@ function createRuntimeLifecycle(
       daemonModule?.lifecycle.startPeriodicRecovery();
       if (interactiveSessions !== null) await interactiveSessions.begin();
       workflowEngine.start();
-      activeSources = [
-        ...(manualSource === undefined ? [] : [manualSource]),
-        ...(scheduleSource === undefined ? [] : [scheduleSource]),
-        ...(notificationSource === undefined ? [] : [notificationSource]),
-        ...sources,
-      ];
-      await Promise.all(activeSources.map(async (source) => source.start(workflowDispatcher)));
+      const own = [manualSource, scheduleSource, notificationSource].filter(
+        (source) => source !== undefined,
+      );
+      activeSources = [...own, ...sources];
+      await Promise.all(own.map(async (source) => source.start(workflowDispatcher)));
     },
     async stop() {
       if (options.runStream !== undefined) await options.runStream.beginShutdown();
@@ -488,6 +492,17 @@ function createRuntimeLifecycle(
       }
     },
   };
+}
+
+/** The sources take their handler first, so a provider which `ready` sets up starts with it. */
+async function startProviders(
+  sources: readonly TriggerSource[],
+  handler: Parameters<TriggerSource["start"]>[0],
+  ready: (() => Promise<void>) | undefined,
+) {
+  await Promise.all(sources.map(async (source) => source.start(handler)));
+  // A run resumed before its provider is set up would find its connection unusable.
+  await ready?.();
 }
 
 function stopTriggerSource(

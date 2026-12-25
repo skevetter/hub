@@ -100,6 +100,8 @@ export interface ApplicationCompositionOptions {
   billing: BillingRuntime | null;
   registrations?: readonly ProviderRegistration[];
   providerApplications?: ProviderApplications;
+  /** Sets up the provider applications behind `registrations`, before any run is worked on. */
+  activateProviders?: () => Promise<void>;
   publicBaseUrl?: string;
   completionTokenSecret?: string;
   /** Encrypts stored keys. Without it none can be saved or used. */
@@ -157,13 +159,13 @@ async function createOwnedApplicationRuntime(
   const outputRegistry = createOutputRegistry(registrations);
 
   const progress = createProgressReporter(options, timelineRuntime.timelineBus, ownership);
-  const replyOptions = createRunReplyReporter(options, ownership);
+  const replies = createRunReplyReporter(options, ownership);
   const interactiveSessions = createInteractiveSessionsRuntime(options, (daemonId) =>
     application.hub.connectionForDaemon(daemonId),
   );
   const application: HubApplication = createHubApplication({
     ...progress.hubOptions,
-    ...replyOptions,
+    ...replies.hubOptions,
     ...timelineRuntime,
     ...streamOptions,
     ...interactiveSessions?.hubOptions,
@@ -176,8 +178,7 @@ async function createOwnedApplicationRuntime(
   });
   ownership.own(() => application.hub.stop(), "composition.hub");
   interactiveSessions?.ownStream(ownership);
-  progress.start();
-  await application.hub.start(registrations.flatMap(triggerSourcesFor));
+  await startHub(application.hub, options, registrations, [progress, replies]);
 
   startRunPayloadRetention(options, ownership);
   const sendAlert = startAlertNotifier(options, ownership, registrations);
@@ -195,6 +196,17 @@ async function createOwnedApplicationRuntime(
     sendAlert,
     storedKeys,
   });
+}
+
+/** The reporters write through providers, which the Hub's start sets up. */
+async function startHub(
+  hub: HubApplication["hub"],
+  options: ApplicationCompositionOptions,
+  registrations: readonly ProviderRegistration[],
+  reporters: readonly { start: () => void }[],
+): Promise<void> {
+  await hub.start(registrations.flatMap(triggerSourcesFor), options.activateProviders);
+  for (const reporter of reporters) reporter.start();
 }
 
 function createOutputRegistry(
@@ -581,9 +593,9 @@ function billingManagementHandlers(
 function createRunReplyReporter(
   options: ApplicationCompositionOptions,
   ownership: CompositionResources,
-): Pick<HubRuntimeOptions, "onRunReplyAnswer"> {
+): { hubOptions: Pick<HubRuntimeOptions, "onRunReplyAnswer">; start: () => void } {
   const { database } = options;
-  if (database === null) return {};
+  if (database === null) return { hubOptions: {}, start: () => undefined };
   const linear = options.registrations?.find(
     (registration) => registration.connection.name === "linear",
   );
@@ -594,8 +606,10 @@ function createRunReplyReporter(
     onFailure: () => logger.warn("run reply delivery cycle failed"),
   });
   ownership.own(() => reporter.stop(), "composition.run_replies");
-  reporter.start();
-  return { onRunReplyAnswer: reporter.capture };
+  return {
+    hubOptions: { onRunReplyAnswer: reporter.capture },
+    start: () => reporter.start(),
+  };
 }
 
 function createProgressReporter(

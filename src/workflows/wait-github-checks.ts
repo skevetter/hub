@@ -11,6 +11,7 @@ import {
   type GitHubChecksResult,
   type WaitingChecks,
 } from "./wait-output.js";
+import { ConnectionNotReadyError } from "../providers/request-credentials.js";
 
 export type GitHubChecksWait = Extract<CompiledWaitStep["wait"], { type: "github_checks" }>;
 
@@ -223,7 +224,7 @@ export class GitHubChecksReader {
         body: undefined,
       });
     } catch (error) {
-      throw credentialError(error);
+      throw credentialError(error, waiting.errorCount);
     }
     const get: Get = async (path, request) => {
       try {
@@ -258,8 +259,14 @@ type Get = (
   request: { accept: string; signal: AbortSignal },
 ) => Promise<OutboundResponse>;
 
+/** How many reads in a row may find the provider not set up before the wait gives up. */
+const NOT_READY_READS = 10;
+
 /** A GitHub or database outage is worth another read; a missing connection is not. */
-function credentialError(error: unknown): Error {
+function credentialError(error: unknown, errorCount = 0): Error {
+  if (error instanceof ConnectionNotReadyError && errorCount < NOT_READY_READS) {
+    return new ReadAgain(error.message);
+  }
   if (isTransientDatabaseError(error)) return new ReadAgain("the database is unavailable");
   const status = z.object({ status: z.number() }).safeParse(error).data?.status;
   if (status !== undefined && (status === 429 || status >= 500)) {
