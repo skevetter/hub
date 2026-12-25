@@ -184,7 +184,10 @@ export const WorktreeTargetSchema = z.discriminatedUnion("mode", [
     base: z.string().min(1).optional(),
   }),
   z.object({ mode: z.literal("checkout-branch"), branch: z.string().min(1) }),
-  z.object({ mode: z.literal("checkout-pr"), prNumber: z.number().int().positive() }),
+  z.object({
+    mode: z.literal("checkout-pr"),
+    prNumber: z.number().int().positive(),
+  }),
 ]);
 
 const EnvironmentSchema = z.discriminatedUnion("kind", [
@@ -261,6 +264,9 @@ const RequestStepSchema = z
   })
   .strict();
 
+/** The most workflow names a CI wait may list. */
+export const MAX_WAIT_WORKFLOWS = 20;
+
 const WaitStepSchema = z
   .object({
     id: z.string().min(1),
@@ -272,6 +278,16 @@ const WaitStepSchema = z
           .strict()
           .optional(),
         delay: z.string().min(1).optional(),
+        github_checks: z
+          .object({
+            connection: z.string().min(1),
+            repo: z.string().min(1),
+            ref: z.string().min(1),
+            workflows: z.array(z.string().min(1)).min(1).max(MAX_WAIT_WORKFLOWS).optional(),
+            poll: z.string().min(1).optional(),
+          })
+          .strict()
+          .optional(),
       })
       .strict(),
     if: z.string().min(1).optional(),
@@ -323,7 +339,9 @@ const AuthoredTriggerSchema = z
     max_runtime: z.string().min(1),
     progress_message: z.boolean().optional(),
     reply_message: z.boolean().optional(),
-    concurrency: ConcurrencySchema.extend({ scope: z.string().min(1).optional() }).optional(),
+    concurrency: ConcurrencySchema.extend({
+      scope: z.string().min(1).optional(),
+    }).optional(),
     steps: z.array(StepSchema).min(1),
     inputs: z.record(z.string(), AuthoredInputSchema).optional(),
     values: z.record(z.string(), z.string().min(1)).optional(),
@@ -438,9 +456,20 @@ export interface CompiledRequestStep {
 
 export type CompiledWait =
   | { type: "approval"; message?: string | undefined }
-  | { type: "delay"; delayMs: number };
+  | { type: "delay"; delayMs: number }
+  | {
+      type: "github_checks";
+      connection: string;
+      repo: string;
+      ref: string;
+      workflows?: string[] | undefined;
+      pollMs: number;
+    };
+const DEFAULT_CHECKS_POLL = "30s";
+const MIN_CHECKS_POLL_MS = 15_000;
+const MAX_CHECKS_POLL_MS = 5 * 60_000;
 
-/** A step that holds the run for a person or for time. It runs nothing and has no environment. */
+/** A step that holds the run for a person, time or CI. It runs nothing and has no environment. */
 export const MAX_APPROVAL_MESSAGE_LENGTH = 2000;
 
 export interface CompiledWaitStep {
@@ -707,6 +736,16 @@ const CompiledWaitStepSchema = z
           delayMs: z.number().int().min(MIN_DELAY_MS).max(MAX_DURATION_MS),
         })
         .strict(),
+      z
+        .object({
+          type: z.literal("github_checks"),
+          connection: z.string().min(1),
+          repo: z.string().min(1),
+          ref: z.string().min(1),
+          workflows: z.array(z.string().min(1)).min(1).max(MAX_WAIT_WORKFLOWS).optional(),
+          pollMs: z.number().int().min(MIN_CHECKS_POLL_MS).max(MAX_CHECKS_POLL_MS),
+        })
+        .strict(),
     ]),
     condition: z.custom<Expression>(isExpression).optional(),
   })
@@ -763,7 +802,10 @@ export function compileHubConfig(
       sourceFile: options.sourceFiles?.[trigger.name],
     }),
   );
-  const compiled = { environments: authored.environments, triggers } satisfies CompiledHubConfig;
+  const compiled = {
+    environments: authored.environments,
+    triggers,
+  } satisfies CompiledHubConfig;
   validateCompiledContract(compiled);
   if (options.allowStoredLinearWildcard !== true) validateLinearAudiences(triggers);
   return deepFreeze(compiled);
@@ -988,7 +1030,7 @@ function compileRequestStep(
 
 function compileWaitStep(trigger: AuthoredTrigger, step: AuthoredWaitStep): CompiledWaitStep {
   const stepPath = ["triggers", trigger.name, "steps", step.id] as const;
-  const { delay, approval } = step.wait;
+  const { delay } = step.wait;
   const durationPath = delay === undefined ? ["max_runtime"] : ["wait", "delay"];
   const maxRuntimeMs = compileAt([...stepPath, ...durationPath], () => {
     const runtime = parseDurationMs(
@@ -1005,11 +1047,49 @@ function compileWaitStep(trigger: AuthoredTrigger, step: AuthoredWaitStep): Comp
     kind: "wait",
     id: step.id,
     maxRuntimeMs,
-    wait:
-      delay === undefined
-        ? { type: "approval", ...(approval?.message ? { message: approval.message } : {}) }
-        : { type: "delay", delayMs: maxRuntimeMs },
+    wait: compileWait(step, maxRuntimeMs, stepPath),
     ...(condition === undefined ? {} : { condition }),
+  };
+}
+
+function compileWait(
+  step: AuthoredWaitStep,
+  maxRuntimeMs: number,
+  stepPath: readonly string[],
+): CompiledWait {
+  const { delay, approval, github_checks: checks } = step.wait;
+  if (delay !== undefined) return { type: "delay", delayMs: maxRuntimeMs };
+  if (checks === undefined) {
+    return {
+      type: "approval",
+      ...(approval?.message ? { message: approval.message } : {}),
+    };
+  }
+  const path = [...stepPath, "wait", "github_checks"];
+  const pollMs = compileAt([...path, "poll"], () => {
+    const poll = parseDurationMs(checks.poll ?? DEFAULT_CHECKS_POLL, `step ${step.id} poll`);
+    if (poll < MIN_CHECKS_POLL_MS || poll > MAX_CHECKS_POLL_MS) {
+      throw new Error(`step ${step.id} poll must be from 15s to 5m`);
+    }
+    return poll;
+  });
+  compileAt([...path, "repo"], () => {
+    if (!checks.repo.includes("${{") && !/^[\w.-]+\/[\w.-]+$/u.test(checks.repo)) {
+      throw new Error(`step ${step.id} repo must be owner/name`);
+    }
+  });
+  compileAt([...path, "connection"], () => {
+    if (checks.connection.includes("${{")) {
+      throw new Error(`step ${step.id} connection must be written out, not an expression`);
+    }
+  });
+  return {
+    type: "github_checks",
+    connection: checks.connection,
+    repo: checks.repo,
+    ref: checks.ref,
+    ...(checks.workflows === undefined ? {} : { workflows: checks.workflows }),
+    pollMs,
   };
 }
 
@@ -1433,7 +1513,10 @@ function validateConcurrencyGroup(contract: ExpressionContract, triggerName: str
     if (expressionPathsInTemplate(group).some((reference) => reference.namespace !== "paseo")) {
       throw new Error("concurrency group may only read paseo values: no step has run yet");
     }
-    validateTemplate(contract, group, { ordinal: 0, path: "concurrency group" });
+    validateTemplate(contract, group, {
+      ordinal: 0,
+      path: "concurrency group",
+    });
   });
 }
 
@@ -1446,12 +1529,13 @@ function validateStepExpressions(
   const { condition } = step;
   if (condition !== undefined)
     compileAt([...stepPath, "if"], () =>
-      validateExpression(contract, condition, { ordinal, path: `step ${step.id} if` }),
+      validateExpression(contract, condition, {
+        ordinal,
+        path: `step ${step.id} if`,
+      }),
     );
   if (isWaitStep(step)) {
-    compileAt([...stepPath, "wait", "approval", "message"], () =>
-      validateWaitExpressions(contract, step, ordinal),
-    );
+    validateWaitExpressions(contract, step, ordinal, stepPath);
     return;
   }
   if (isRequestStep(step)) {
@@ -1488,19 +1572,54 @@ function validateWaitExpressions(
   contract: ExpressionContract,
   step: CompiledWaitStep,
   ordinal: number,
+  stepPath: readonly string[],
 ): void {
-  if (step.wait.type !== "approval" || step.wait.message === undefined) return;
-  const site = { ordinal, path: `step ${step.id} wait.approval.message` };
-  validateTemplate(contract, step.wait.message, site);
+  const check = (template: string, field: readonly string[]) => {
+    const site = { ordinal, path: `step ${step.id} wait.${field.join(".")}` };
+    compileAt([...stepPath, "wait", ...field], () => validateTemplate(contract, template, site));
+  };
+  const { wait } = step;
+  if (wait.type === "approval" && wait.message !== undefined) {
+    check(wait.message, ["approval", "message"]);
+  }
+  if (wait.type === "github_checks") {
+    check(wait.repo, ["github_checks", "repo"]);
+    check(wait.ref, ["github_checks", "ref"]);
+  }
 }
+
+const GITHUB_CHECKS_OUTPUT: JsonValue = {
+  type: "object",
+  properties: {
+    conclusion: { enum: ["success", "failure", "none"] },
+    sha: { type: "string" },
+    runs: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          conclusion: { type: "string" },
+          url: { type: "string" },
+        },
+      },
+    },
+    failed: { type: "string" },
+  },
+  required: ["conclusion", "sha", "runs", "failed"],
+};
 
 /** The output a step is known to write, which later steps may read. */
 function declaredOutputSchema(step: CompiledStep): JsonValue | undefined {
   if (!isWaitStep(step)) return step.output?.schema;
   if (step.wait.type === "delay") return { type: "object", properties: {} };
+  if (step.wait.type === "github_checks") return GITHUB_CHECKS_OUTPUT;
   return {
     type: "object",
-    properties: { decision: { const: "approved" }, decided_by: { type: "string" } },
+    properties: {
+      decision: { const: "approved" },
+      decided_by: { type: "string" },
+    },
     required: ["decision", "decided_by"],
   };
 }

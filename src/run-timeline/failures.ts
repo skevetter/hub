@@ -1,6 +1,6 @@
 import { PERMISSION_REQUIRED_PREFIX } from "../daemons/permission-wait.js";
 import { decodeEntitlementDenialFailureReason } from "../entitlements/denial.js";
-import { APPROVAL_REJECTED_REASON } from "../workflows/wait-output.js";
+import { APPROVAL_REJECTED_REASON, CHECKS_UNAVAILABLE_REASON } from "../workflows/wait-output.js";
 import { REQUEST_INTERRUPTED_REASON } from "../workflows/request-step-reasons.js";
 
 const PHRASES = {
@@ -21,6 +21,7 @@ const PHRASES = {
   request_interrupted: "the HTTP request was interrupted by a restart",
   request_failed: "the HTTP request could not be sent",
   approval_rejected: "the approval was rejected",
+  checks_unavailable: "the CI checks could not be read",
   failed: "the run failed",
 } as const;
 
@@ -63,6 +64,7 @@ const PREFIXES: readonly (readonly [string, FixedFailureCode])[] = [
   ["request timed out", "request_timeout"],
   ["request failed", "request_failed"],
   [PERMISSION_REQUIRED_PREFIX, "permission_required"],
+  [CHECKS_UNAVAILABLE_REASON, "checks_unavailable"],
 ];
 
 /** A reason that ends in a number, which is the only part of it that is shown. */
@@ -71,12 +73,18 @@ function numberedPhrase(reason: string): TimelineFailurePhrase | undefined {
   if (exit !== null && exit[0] === reason) {
     const code = Number(exit[1]);
     if (code <= 255)
-      return { code: "script_failed", phrase: `the script exited with code ${code}` };
+      return {
+        code: "script_failed",
+        phrase: `the script exited with code ${code}`,
+      };
   }
   const rejected = /^request returned HTTP ([1-5][0-9]{2})$/u.exec(reason);
   if (rejected !== null && rejected[0] === reason) {
     const answered = Number(rejected[1]);
-    return { code: "request_rejected", phrase: `the service answered HTTP ${answered}` };
+    return {
+      code: "request_rejected",
+      phrase: `the service answered HTTP ${answered}`,
+    };
   }
   return undefined;
 }

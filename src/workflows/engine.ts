@@ -308,7 +308,9 @@ export class DurableWorkflowEngine {
       }
       return "deferred";
     }
-    this.report(admission.error, "workflow.concurrency.group", { triggerRunId: run.id });
+    this.report(admission.error, "workflow.concurrency.group", {
+      triggerRunId: run.id,
+    });
     const failed = await database.failWorkflowRun(
       run.id,
       "failed",
@@ -342,6 +344,8 @@ export class DurableWorkflowEngine {
   private createWaitRuntime(database: Database): WaitStepRuntime {
     return new WaitStepRuntime({
       database,
+      send: this.options.sendRequest ?? createRequestSender(),
+      credentials: this.options.requestCredentials,
       now: () => this.now(),
       report: (error, operation, diagnostic) => this.report(error, operation, diagnostic),
       failRun: async (triggerRunId, reason, stepId) => {
@@ -361,6 +365,11 @@ export class DurableWorkflowEngine {
       throw new Error("workflow engine invariant: wait runtime is not configured");
     }
     return this.waits;
+  }
+
+  /** Resolves once no CI wait is being read. */
+  waitReadsSettled(): Promise<void> {
+    return this.waits?.settled() ?? Promise.resolve();
   }
 
   async decideWaitStep(request: WaitDecisionRequest): Promise<WaitDecisionResult> {
@@ -439,6 +448,7 @@ export class DurableWorkflowEngine {
     await this.processing;
     await this.scripts?.stop();
     await this.requests?.stop();
+    await this.waits?.stop();
     await Promise.all(this.background);
     await this.awaitTerminalNotificationsOnStop();
   }
@@ -491,7 +501,10 @@ export class DurableWorkflowEngine {
     });
     if (cancellation === undefined) return { status: "run_not_found" };
     if (cancellation.conflict !== undefined)
-      return { status: "conflict", otherAttachedRunCount: cancellation.conflict };
+      return {
+        status: "conflict",
+        otherAttachedRunCount: cancellation.conflict,
+      };
     return this.finishRunStop(database, actor, runId, cancellation);
   }
 
@@ -546,6 +559,7 @@ export class DurableWorkflowEngine {
         this.requests?.stopRun(runId) ?? Promise.resolve(),
         "workflow.request.stop",
       ),
+      this.runInBackground(this.waits?.stopRun(runId) ?? Promise.resolve(), "workflow.wait.stop"),
       this.runInBackground(
         this.options.onWorkflowExecutionsTerminal?.(cancellation.executionIds) ?? Promise.resolve(),
         "workflow.agent.stop",
@@ -580,7 +594,10 @@ export class DurableWorkflowEngine {
       matches.map((match) => this.createMatchedRun(database, trigger, match, createdAt)),
     );
     if (replays.some(Boolean))
-      return { providerEventReceiptId: trigger.providerEventReceiptId, replayed: true };
+      return {
+        providerEventReceiptId: trigger.providerEventReceiptId,
+        replayed: true,
+      };
     logProviderEventRouting({
       source: trigger.source,
       deliveryId: trigger.deliveryId,
@@ -620,7 +637,11 @@ export class DurableWorkflowEngine {
       dropReason,
       trigger.organizationId,
     );
-    if (!dropped) return { providerEventReceiptId: trigger.providerEventReceiptId, replayed: true };
+    if (!dropped)
+      return {
+        providerEventReceiptId: trigger.providerEventReceiptId,
+        replayed: true,
+      };
     logProviderEventRouting({
       source: trigger.source,
       deliveryId: trigger.deliveryId,
@@ -803,7 +824,11 @@ export class DurableWorkflowEngine {
         isRetryable: (error) => !this.stopped && isTransientDatabaseError(error),
         onRetry: ({ attempt, delayMs }) => {
           this.logger.warn(
-            { triggerRunId: wakeup.triggerRunId, attempt, delayMs: Math.round(delayMs) },
+            {
+              triggerRunId: wakeup.triggerRunId,
+              attempt,
+              delayMs: Math.round(delayMs),
+            },
             "workflow wakeup hit a transient database error and will be retried",
           );
         },
@@ -871,7 +896,10 @@ export class DurableWorkflowEngine {
     error: unknown,
   ): Promise<void> {
     const reason = error instanceof Error ? error.message : "workflow_condition_evaluation_failed";
-    this.report(error, "workflow.condition.evaluate", { triggerRunId: run.id, stepId: step.id });
+    this.report(error, "workflow.condition.evaluate", {
+      triggerRunId: run.id,
+      stepId: step.id,
+    });
     const failed = await database.failWorkflowRun(run.id, "failed", reason, step.id);
     if (failed?.transitioned === true) await this.notifyWorkflowRunTerminal(failed.run);
   }
@@ -982,7 +1010,10 @@ export class DurableWorkflowEngine {
       return true;
     } catch (error) {
       const reason = error instanceof Error ? error.message : "workflow_value_evaluation_failed";
-      this.report(error, "workflow.values.evaluate", { triggerRunId: run.id, stepId });
+      this.report(error, "workflow.values.evaluate", {
+        triggerRunId: run.id,
+        stepId,
+      });
       const failed = await requireWorkflowDatabase(database).failWorkflowRun(
         run.id,
         "failed",
@@ -1177,7 +1208,10 @@ export class DurableWorkflowEngine {
         runAlreadyStarted: steps.some((candidate) => candidate.startedAt !== null),
       };
     } catch (error) {
-      this.report(error, "workflow.script.environment", { triggerRunId: run.id, stepId: step.id });
+      this.report(error, "workflow.script.environment", {
+        triggerRunId: run.id,
+        stepId: step.id,
+      });
       const failed = await requireWorkflowDatabase(database).failWorkflowRun(
         run.id,
         "failed",
@@ -1199,7 +1233,7 @@ export class DurableWorkflowEngine {
       const step = trigger.steps[stepRun.ordinal];
       if (stepRun.status !== "running" || step === undefined) continue;
       if (isRequestStep(step) || isWaitStep(step)) {
-        return this.recoverDaemonlessStep(step, stepRun, wakeup);
+        return this.recoverDaemonlessStep(prepared.run, step, stepRun, wakeup);
       }
       if (!isScriptStep(step)) continue;
       const launch = await this.scriptLaunch(prepared, step, stepRun);
@@ -1210,11 +1244,12 @@ export class DurableWorkflowEngine {
   }
 
   private async recoverDaemonlessStep(
+    run: AcceptedWorkflowRun,
     step: CompiledRequestStep | CompiledWaitStep,
     stepRun: WorkflowStepRun,
     wakeup: WorkflowWakeupRecord,
   ): Promise<"deferred" | "handled"> {
-    if (isWaitStep(step)) return this.requireWaitRuntime().resume(stepRun, wakeup);
+    if (isWaitStep(step)) return this.requireWaitRuntime().resume(step, run, stepRun, wakeup);
     return (await this.requests?.recoverOrphan(stepRun, wakeup)) ?? "handled";
   }
 
@@ -1518,7 +1553,9 @@ export class DurableWorkflowEngine {
       );
     } catch (error) {
       const reason = error instanceof Error ? error.message : "workflow_value_evaluation_failed";
-      this.report(error, "workflow.final-values.evaluate", { triggerRunId: run.id });
+      this.report(error, "workflow.final-values.evaluate", {
+        triggerRunId: run.id,
+      });
       const failed = await database.failWorkflowRun(run.id, "failed", reason);
       if (failed?.transitioned === true) await this.notifyWorkflowRunTerminal(failed.run);
       return;
@@ -1546,7 +1583,9 @@ export class DurableWorkflowEngine {
         failure: "no_agent_step",
       });
     } catch (error) {
-      this.report(error, "workflow.reply.no-agent-step", { triggerRunId: run.id });
+      this.report(error, "workflow.reply.no-agent-step", {
+        triggerRunId: run.id,
+      });
     }
   }
 
@@ -1577,7 +1616,9 @@ export class DurableWorkflowEngine {
     try {
       await this.concurrency?.released(run);
     } catch (error) {
-      this.report(error, "workflow.concurrency.release", { triggerRunId: run.id });
+      this.report(error, "workflow.concurrency.release", {
+        triggerRunId: run.id,
+      });
     }
   }
 
@@ -1725,7 +1766,9 @@ export class DurableWorkflowEngine {
   ): void {
     const tracked = work
       .catch((error: unknown) =>
-        this.report(error, "workflow.notification.terminal.abandoned", { triggerRunId: run.id }),
+        this.report(error, "workflow.notification.terminal.abandoned", {
+          triggerRunId: run.id,
+        }),
       )
       .finally(() => this.abandonedTerminalNotifications.delete(tracked));
     this.abandonedTerminalNotifications.add(tracked);
@@ -1742,7 +1785,10 @@ export class DurableWorkflowEngine {
     );
     if (abandonedPending >= ABANDONED_TERMINAL_WARN_AT) {
       this.logger.warn(
-        { operation: "workflow.notification.terminal.abandoned_backlog", abandonedPending },
+        {
+          operation: "workflow.notification.terminal.abandoned_backlog",
+          abandonedPending,
+        },
         "Abandoned terminal notification handlers are still running",
       );
     }
@@ -1824,7 +1870,9 @@ export class DurableWorkflowEngine {
         { logger: this.logger, diagnostic: { triggerRunId: id } },
       );
     } catch (settleError) {
-      this.report(settleError, "workflow.notification.terminal.settle", { triggerRunId: id });
+      this.report(settleError, "workflow.notification.terminal.settle", {
+        triggerRunId: id,
+      });
     }
   }
 
@@ -1846,7 +1894,10 @@ export class DurableWorkflowEngine {
     reportFailure(
       error,
       { operation, component: "workflows" },
-      { logger: this.logger, ...(diagnostic === undefined ? {} : { diagnostic }) },
+      {
+        logger: this.logger,
+        ...(diagnostic === undefined ? {} : { diagnostic }),
+      },
     );
   }
 
@@ -2050,7 +2101,9 @@ function buildAgentLaunchIntent(
       cwd: environment.cwd,
       ...(environment.worktree === undefined
         ? {}
-        : { worktree: materializeExecutionWorktree(environment.worktree, executionId) }),
+        : {
+            worktree: materializeExecutionWorktree(environment.worktree, executionId),
+          }),
     },
     ...stepGrants(step),
     ...(step.title === undefined
@@ -2235,7 +2288,10 @@ function authorityString(value: string, field: string): string {
 
 function materializeExecutionWorktree(worktree: WorktreeTarget, executionId: string) {
   if (worktree.mode !== "branch-off") return worktree;
-  return { ...worktree, newBranch: renderExecutionTemplate(worktree.newBranch, executionId) };
+  return {
+    ...worktree,
+    newBranch: renderExecutionTemplate(worktree.newBranch, executionId),
+  };
 }
 
 function inputContext(value: unknown): Readonly<Record<string, JsonPrimitive>> {
@@ -2335,7 +2391,11 @@ function readExecutionCandidate(
   value: unknown,
 ): Pick<AgentExecutionRecord, "id" | "status" | "result"> | undefined {
   if (!isRecord(value) || typeof value["id"] !== "string") return undefined;
-  return { id: value["id"], status: readExecutionStatus(value["status"]), result: value["result"] };
+  return {
+    id: value["id"],
+    status: readExecutionStatus(value["status"]),
+    result: value["result"],
+  };
 }
 
 function readExecutionStatus(value: unknown): AgentExecutionStatus {
