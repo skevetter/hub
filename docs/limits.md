@@ -71,7 +71,8 @@ prompt and longer tool descriptions. A large instruction file on the daemon host
 What moves the cost, largest first:
 
 - **The model.** A step's `agent.model` sets it. Use a small model for short work such as triage,
-  planning or a summary.
+  planning or a summary. A Claude template on a new trigger asks which model each step should use
+  once a daemon and working directory are filled in.
 - **Turns.** Each one sends the context again. Put what the agent needs in the prompt, such as
   `include_failed_logs` for a CI failure, so it does not spend turns fetching it.
 - **What the agent starts with.** The options above. `setting-sources: user` still loads the

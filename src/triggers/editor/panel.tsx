@@ -254,12 +254,17 @@ function NewTriggerTemplates({
     () => snapshot.storedKeys.map(({ name }) => name),
     [snapshot.storedKeys],
   );
+  const host = useMemo(
+    () => ({ organizationSlug: snapshot.organization.slug, daemons: snapshot.daemons }),
+    [snapshot.organization.slug, snapshot.daemons],
+  );
   if (trigger !== null || editor.mode !== "form") return null;
   return (
     <TemplateGallery
       form={editor.form}
       connections={snapshot.connections}
       storedKeys={storedKeys}
+      host={host}
       onChange={editor.setForm}
       onYaml={editor.openYaml}
     />
