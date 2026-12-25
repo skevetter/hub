@@ -1,4 +1,5 @@
 import type { DatabaseRuntime, QueryRow } from "../db/runtime/index.js";
+import { PERMISSION_REQUIRED_PREFIX } from "../daemons/permission-wait.js";
 import { notATestDelivery } from "../reruns/delivery.js";
 
 /** One trigger's runs: its own project, under the names its events record them with. */
@@ -10,9 +11,13 @@ export interface LimitedTrigger {
 export interface LimitUsage {
   /** Runs accepted in the window. */
   runs: number;
-  /** How many of them have an agent with no reported cost, which counts as nothing. */
+  /** How many of them have an agent with no reported cost and no estimate: it counts as nothing. */
   runsWithoutCost: number;
+  /** What agents reported. */
   costUsd: number;
+  /** Counted on top of `costUsd` for runs stopped before their cost was reported. Never a bill. */
+  estimatedUsd: number;
+  estimatedRuns: number;
 }
 
 export interface TriggerPause {
@@ -35,7 +40,8 @@ export interface PauseRequest extends PauseKey {
 }
 
 export interface LimitsStore {
-  usage(trigger: LimitedTrigger, since: Date): Promise<LimitUsage>;
+  /** `runCostUsd`, the trigger's limit for one run, is what a stopped run is estimated at. */
+  usage(trigger: LimitedTrigger, since: Date, runCostUsd?: number): Promise<LimitUsage>;
   /** What one run's agents have reported spending. */
   runCost(runId: string): Promise<number>;
   /** When the last of the run's agents finished whose turn has not reported its end yet. */
@@ -51,6 +57,8 @@ interface UsageRow extends QueryRow {
   runs: number;
   runs_without_cost: number;
   cost_usd: number;
+  estimated_usd: number;
+  estimated_runs: number;
 }
 
 interface PauseRow extends QueryRow {
@@ -59,14 +67,36 @@ interface PauseRow extends QueryRow {
   paused_at: Date;
 }
 
+/** The query counts over every run, so it always has a row. */
+function limitUsage(row: UsageRow | undefined): LimitUsage {
+  if (row === undefined) throw new Error("the limit usage query returned no row");
+  return {
+    runs: row.runs,
+    runsWithoutCost: row.runs_without_cost,
+    costUsd: row.cost_usd,
+    estimatedUsd: row.estimated_usd,
+    estimatedRuns: row.estimated_runs,
+  };
+}
+
 export class LimitsRepository implements LimitsStore {
   constructor(private readonly runtime: DatabaseRuntime) {}
 
-  async usage({ projectId, runNames }: LimitedTrigger, since: Date): Promise<LimitUsage> {
+  async usage(
+    { projectId, runNames }: LimitedTrigger,
+    since: Date,
+    runCostUsd?: number,
+  ): Promise<LimitUsage> {
+    // Claude on Paseo reports no cost for a turn Hub interrupts, as it does for an unanswered
+    // permission request. Such a run counts as `run_cost_usd`, or else as the costliest run of the
+    // window which reported a cost. With neither, its cost stays unknown.
     const { rows } = await this.runtime.query<UsageRow>(
       `with per_run as (
          select run.id,
            bool_or(execution.id is not null and (execution.usage->>'costUsd') is null) as without_cost,
+           bool_or((execution.usage->>'costUsd') is null
+             and execution.launch_intent->'agent'->>'provider' = 'claude'
+             and starts_with(execution.result->>'reason', $5)) as stopped,
            sum((execution.usage->>'costUsd')::numeric) as cost_usd
          from trigger_runs run
          left join workflow_step_runs step on step.trigger_run_id = run.id
@@ -74,19 +104,23 @@ export class LimitsRepository implements LimitsStore {
          where run.project_id = $1 and run.created_at > $3
            and run.configured_trigger_name = any($2::text[]) and run.outcome = 'accepted'
          group by run.id
+       ), estimated as (
+         select without_cost, cost_usd,
+           case when stopped then greatest(
+             coalesce($4::numeric, (select max(cost_usd) from per_run)) - coalesce(cost_usd, 0), 0)
+           end as estimate_usd
+         from per_run
        )
        select count(*)::int as runs,
-         count(*) filter (where without_cost)::int as runs_without_cost,
-         coalesce(sum(cost_usd), 0)::float8 as cost_usd
-       from per_run`,
-      [projectId, [...runNames], since],
+         count(*) filter (where without_cost and coalesce(estimate_usd, 0) = 0)::int
+           as runs_without_cost,
+         coalesce(sum(cost_usd), 0)::float8 as cost_usd,
+         coalesce(sum(estimate_usd), 0)::float8 as estimated_usd,
+         count(*) filter (where estimate_usd > 0)::int as estimated_runs
+       from estimated`,
+      [projectId, [...runNames], since, runCostUsd ?? null, PERMISSION_REQUIRED_PREFIX],
     );
-    const row = rows[0];
-    return {
-      runs: row?.runs ?? 0,
-      runsWithoutCost: row?.runs_without_cost ?? 0,
-      costUsd: row?.cost_usd ?? 0,
-    };
+    return limitUsage(rows[0]);
   }
 
   async runCost(runId: string): Promise<number> {

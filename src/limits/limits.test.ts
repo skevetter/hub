@@ -300,7 +300,7 @@ describe("daily limits", () => {
         { projectId: context.project.id, runNames: ["deploy"] },
         new Date(context.now().getTime() - 24 * HOUR),
       ),
-      { runs: 3, runsWithoutCost: 1, costUsd: 1 },
+      { runs: 3, runsWithoutCost: 1, costUsd: 1, estimatedUsd: 0, estimatedRuns: 0 },
     );
   });
 });

@@ -34,8 +34,11 @@ the limit which works without cost data. A run's cost is only counted once its a
 it, so runs which are already going can take the total past `daily_cost_usd`.
 
 An agent stopped in the middle of a turn may never report that turn's cost. Claude Code on Paseo
-reports none when Hub interrupts it, as for an unanswered permission request, so what the turn spent
-counts as nothing.
+reports none when Hub interrupts it, as for an unanswered permission request. For `daily_cost_usd`,
+a run stopped on a permission request counts as an estimate: the trigger's `run_cost_usd`, or without
+one, the costliest run of the last 24 hours which reported a cost. The trigger page shows it apart
+from the reported cost, and it is not added to any other cost figure. With neither to go on, the
+cost stays unknown and counts as nothing. A real figure needs a change in the Paseo daemon.
 
 ## One run's cost
 

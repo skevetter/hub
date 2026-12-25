@@ -63,6 +63,7 @@ export class LimitsGate {
     test,
   }: LimitedAdmission): Promise<LimitRejection | undefined> {
     const { scope: trigger, runNames, dailyRuns, dailyCostUsd, consecutiveFailures } = limits;
+    const { runCostUsd } = limits;
     if (consecutiveFailures !== undefined && test !== true) {
       await this.pauseIfFailing(projectId, revisionId, limits);
       const pause = await this.store.openPause({ projectId, scope: trigger, revisionId });
@@ -72,11 +73,12 @@ export class LimitsGate {
     const usage = await this.store.usage(
       { projectId, runNames },
       new Date(this.now().getTime() - LIMIT_WINDOW_MS),
+      runCostUsd,
     );
     if (dailyRuns !== undefined && usage.runs >= dailyRuns) {
       return { code: "daily_run_limit", trigger, limit: dailyRuns };
     }
-    if (dailyCostUsd !== undefined && usage.costUsd >= dailyCostUsd) {
+    if (dailyCostUsd !== undefined && usage.costUsd + usage.estimatedUsd >= dailyCostUsd) {
       return { code: "daily_cost_limit", trigger, limit: dailyCostUsd };
     }
     return undefined;
