@@ -961,6 +961,7 @@ run:
       reactions: { createReaction: async () => null, deleteReaction: async () => {} },
       billingUrlForOrganization: async () => "https://hub.test/settings/billing",
       comments: {
+        createCommitComment: async () => ({ id: 0 }),
         findIssueCommentByMarker,
         createIssueComment: async ({ body }) => ({ id: notices.push(body) }),
       },

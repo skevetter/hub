@@ -137,6 +137,8 @@ const AuthoredTriggerFilterSchema = z
     max_consecutive_failures: z.number().int().positive().max(50).optional(),
     /** Adds the end of each failed job's log to the run's context. */
     include_failed_logs: z.boolean().optional(),
+    /** Posts what the agent had said when a run fails or runs out of time. */
+    report_on_failure: z.boolean().optional(),
     /** The one GitHub pull request or issue which may start a run. */
     number: z.number().int().positive().optional(),
     /** GitHub pull request review states which may start a run. */

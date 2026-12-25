@@ -56,6 +56,7 @@ import { ScheduleRepository } from "../triggers/schedule/index.js";
 import { deleteTrigger, listDeletedTriggers } from "./trigger-deletion.js";
 import { GitHubNotificationRepository } from "../triggers/github-notifications/index.js";
 import { AlertRepository } from "../alerts/store.js";
+import { TimedOutReportRepository } from "../daemons/report-store.js";
 import { AgentUsageRepository } from "../usage/store.js";
 import { queuedFlag } from "../triggers/run-queue.js";
 import { ConcurrencyRepository } from "../workflows/concurrency-store.js";
@@ -667,6 +668,7 @@ class PgDatabase implements Database {
   readonly storedKeys;
   readonly reruns;
   readonly concurrency;
+  readonly timedOutReports;
   readonly executionAuthority;
   private readonly connections;
   private readonly triggerAcceptance;
@@ -781,6 +783,7 @@ class PgDatabase implements Database {
     this.storedKeys = new StoredKeyRepository(this.pool);
     this.reruns = new RerunRepository(this.pool);
     this.concurrency = new ConcurrencyRepository(this.pool);
+    this.timedOutReports = new TimedOutReportRepository(this.pool);
     this.executionAuthority = new ExecutionAuthorityRepository(this.pool);
     this.connections = new ConnectionRepository(this.pool, locks);
     this.triggerAcceptance = new ProviderEventAcceptanceRepository(
