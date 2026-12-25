@@ -1,3 +1,4 @@
+import type { UsageReading } from "../usage-meter.js";
 import type { RunTimeline } from "../../run-timeline/index.js";
 import type { TriggerProvider } from "../../triggers/index.js";
 import { randomUUID } from "node:crypto";
@@ -188,7 +189,10 @@ function createFixtureAgent(options: TurnEndFixtureOptions) {
     /** What the daemon answers when Hub reads the agent after a restart. */
     timeline: undefined as AgentTimelinePage | undefined,
     pendingPermissions: [] as unknown[],
+    /** What the agent reports as its turn is interrupted. */
+    interruptUsage: undefined as UsageReading | undefined,
   };
+  const usageListeners = new Set<(reading: UsageReading) => void>();
   const listeners = new Set<(event: AgentEvent) => void>();
   const sends: string[] = [];
   const controls: string[] = [];
@@ -218,6 +222,12 @@ function createFixtureAgent(options: TurnEndFixtureOptions) {
     restore: async () => true,
     control: async (_agentId, _workspaceId, action) => {
       controls.push(action);
+      const usage = action === "interrupt" ? state.interruptUsage : undefined;
+      if (usage !== undefined) for (const listener of usageListeners) listener(usage);
+    },
+    watchUsage: (_agentId, listener) => {
+      usageListeners.add(listener);
+      return () => usageListeners.delete(listener);
     },
     watch: async (_agentId, listener) => {
       listeners.add(listener);
