@@ -127,6 +127,8 @@ export interface OrganizationRunRecord {
   provider: ProviderEventReceiptRecord["provider"];
   source: string;
   status: TriggerRunRecord["status"];
+  /** Waiting for its trigger's concurrency limit. */
+  queued?: true;
   receivedAt: Date;
   payloadExpiredAt?: string | null;
   /** The agent the dispatched launch intent named; null before dispatch or when nothing launched. */

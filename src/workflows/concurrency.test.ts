@@ -10,6 +10,7 @@ import { EntitlementsService } from "../entitlements/service.js";
 import { compileTriggerDocument } from "../triggers/configuration/index.js";
 import type { AcceptedTriggerProviderMatch, TriggerProvider } from "../triggers/index.js";
 import { parseInvocation } from "../triggers/invocation.js";
+import { isQueuedRun, readRunConcurrencyNote } from "../triggers/run-queue.js";
 import { createDurableWorkflowHandler } from "./engine.js";
 import type { SendRequest } from "./http-request.js";
 
@@ -207,6 +208,22 @@ describe("trigger concurrency limit", () => {
     await context.tick();
     await context.sent("first", "second", "third");
     await context.finish("third");
+  });
+
+  it("shows a waiting run as queued, behind the runs ahead of it", async () => {
+    const context = await fixture("concurrency:\n  limit: 1");
+    for (const name of ["first", "second", "third"]) await context.accept(name);
+    await context.tick();
+    await context.sent("first");
+    const third = await context.run("third");
+
+    assert.deepEqual(await readRunConcurrencyNote(context.database.concurrency, third), {
+      state: "waiting",
+      ahead: 2,
+    });
+    assert.equal(isQueuedRun(await context.run("first")), false);
+    const listed = await context.database.listOrganizationRunsSince(ORGANIZATION, new Date(0), 10);
+    assert.equal(listed.filter((run) => run.queued).length, 2);
   });
 
   it("runs as many as the limit allows", async () => {

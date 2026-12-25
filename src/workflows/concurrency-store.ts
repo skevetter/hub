@@ -27,6 +27,8 @@ export interface ConcurrencyStore {
   markSuperseded(runId: string, supersededByRunId: string): Promise<void>;
   /** The run next in line, when any is waiting. */
   oldestWaiting(slot: ConcurrencySlot): Promise<string | undefined>;
+  /** Unfinished runs of the same slot which a waiting run starts after. */
+  countAhead(runId: string): Promise<number>;
 }
 
 interface MemberRow extends QueryRow {
@@ -82,6 +84,21 @@ export class ConcurrencyRepository implements ConcurrencyStore {
       [projectId, group],
     );
     return rows[0]?.id;
+  }
+
+  async countAhead(runId: string): Promise<number> {
+    const { rows } = await this.runtime.query<{ ahead: number }>(
+      `select count(*)::int as ahead from trigger_runs waiting
+       join trigger_runs other
+         on other.project_id = waiting.project_id
+        and other.concurrency_group = waiting.concurrency_group
+        and other.status = 'running' and other.id <> waiting.id
+       where waiting.id = $1
+         and (other.concurrency_started_at is not null
+           or (other.created_at, other.id) < (waiting.created_at, waiting.id))`,
+      [runId],
+    );
+    return rows[0]?.ahead ?? 0;
   }
 }
 

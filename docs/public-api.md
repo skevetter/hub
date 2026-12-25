@@ -68,6 +68,9 @@ curl -sS -H "Authorization: Bearer $PASEO_HUB_KEY" \
   "$PASEO_HUB_URL/api/v1/runs?trigger=deploy&status=failed&limit=10"
 ```
 
+`queued` is `true` while a run waits for its trigger's [concurrency limit](concurrency.md); its
+`status` is `running`.
+
 `nextCursor` is `null` on the last page. `GET /api/v1/runs/{id}` adds the run's `prompt`,
 `failureReason` and `steps`, each with its `status`, `output` and `failureReason`. A webhook run's
 `prompt` is `null`. After payload retention removes a run's content, `payloadExpiredAt` is set,

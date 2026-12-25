@@ -1994,7 +1994,12 @@ class MemoryDatabase implements Database {
   }
   get concurrency(): ConcurrencyStore {
     const unsupported = () => Promise.reject(new Error("concurrency needs an SQL database"));
-    return { admit: unsupported, markSuperseded: unsupported, oldestWaiting: unsupported };
+    return {
+      admit: unsupported,
+      markSuperseded: unsupported,
+      oldestWaiting: unsupported,
+      countAhead: unsupported,
+    };
   }
 
   get storedKeys(): StoredKeyStore {
