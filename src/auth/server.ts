@@ -6,6 +6,7 @@ import { z } from "zod";
 import * as schema from "../db/schema.js";
 import type { DatabaseRuntime } from "../db/runtime/index.js";
 import type { Locks } from "../db/runtime/locks/index.js";
+import { createKeyCipher } from "../stored-keys/cipher.js";
 import { OrganizationApiKeys } from "./api-keys.js";
 import { OrganizationCliCredentials } from "./cli-credentials.js";
 import { PublicCredentialAuthenticator } from "./public-credentials.js";
@@ -86,6 +87,8 @@ export interface AuthServer {
 
 export interface AuthServerOptions {
   webhookSigning?: WebhookSigningSettings;
+  /** `PASEO_HUB_SECRETS_KEY`, which encrypts the signing secrets senders provide. */
+  secretsKey?: string;
   database: DatabaseRuntime;
   locks: Locks;
   /** Owned by the composition root, injected here — auth consumes entitlements, never owns them. */
@@ -141,7 +144,12 @@ export function createAuthServer(options: AuthServerOptions): AuthServer {
   const policy = options.policy ?? defaultInstanceAuthPolicy();
   const provisioningEntitlements =
     options.provisioningEntitlements ?? (() => Promise.resolve(UNLIMITED_PROVISIONING));
-  const apiKeys = new OrganizationApiKeys(options.database, options.locks, options.webhookSigning);
+  const apiKeys = new OrganizationApiKeys(
+    options.database,
+    options.locks,
+    options.webhookSigning,
+    options.secretsKey === undefined ? undefined : createKeyCipher(options.secretsKey),
+  );
   const cliCredentials = new OrganizationCliCredentials(options.database);
   const publicCredentials = new PublicCredentialAuthenticator(apiKeys, cliCredentials);
   const registration = new RegistrationAdmission(options.database, options.locks, policy);
@@ -330,7 +338,8 @@ function createAuthRequestHandlers(
         path === "/api/auth/change-password" ||
         path === "/api/auth/paseo/api-keys" ||
         path === "/api/auth/paseo/rotate-api-key-signing-secret" ||
-        path === "/api/auth/paseo/retire-api-key-signing-secret"
+        path === "/api/auth/paseo/retire-api-key-signing-secret" ||
+        path === "/api/auth/paseo/replace-api-key-provided-secret"
       ) {
         const rejected = rejectCrossOriginCookieMutation(
           request,

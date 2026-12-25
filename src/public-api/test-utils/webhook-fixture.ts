@@ -1,3 +1,4 @@
+import type { KeyCipher } from "../../stored-keys/cipher.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -42,6 +43,7 @@ export function testSigningSettings(overrides: Partial<WebhookSigningSettings> =
 
 interface FixtureOptions {
   signing?: WebhookSigningSettings;
+  cipher?: KeyCipher;
   bundle?: DatabaseRuntimeBundle;
 }
 
@@ -128,7 +130,9 @@ function createSignerWith(context: { runtime: FixtureRuntime; keys: Organization
         input,
         authentication,
       });
-      return issued;
+      const { signingSecret } = issued;
+      if (signingSecret === undefined) throw new Error("expected a generated secret");
+      return { ...issued, signingSecret };
     });
   };
 }
@@ -205,7 +209,12 @@ export async function webhookFixture(
   await seedWebhookRows(runtime);
   const database = createDatabase(runtime, locks);
   await enrollTestDaemon(database, "webhook-a");
-  const keys = new OrganizationApiKeys(runtime, locks, fixtureOptions.signing);
+  const keys = new OrganizationApiKeys(
+    runtime,
+    locks,
+    fixtureOptions.signing,
+    fixtureOptions.cipher,
+  );
   const authenticator = new PublicCredentialAuthenticator(
     keys,
     new OrganizationCliCredentials(runtime),

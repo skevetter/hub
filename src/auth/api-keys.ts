@@ -18,6 +18,8 @@ import {
   type ApiKeyIdentityOptions,
   type ApiKeyRevokedReason,
   type ApiKeyScope,
+  type SecretSource,
+  type SignatureProfile,
   type WebhookSigningAuthentication,
   type WebhookSigningSummary,
 } from "./api-key-contract.js";
@@ -25,6 +27,8 @@ import { withApiKeySerialization } from "../db/api-key-serialization.js";
 
 import { SigningRequestError, WebhookSecretStore } from "./webhook-secret-store.js";
 import type { WebhookSigningSettings } from "./webhook-signatures.js";
+import type { KeyCipher } from "../stored-keys/cipher.js";
+import { removeProvidedSecret } from "../webhooks/store.js";
 
 const API_KEY_PREFIX = "paseo_pk_";
 const API_KEY_PREFIX_LENGTH = 12;
@@ -102,6 +106,10 @@ interface ApiKeyRow extends QueryRow {
   expires_at: Date | null;
   webhook_auth_mode: "hmac" | null;
   webhook_target_trigger_id: string | null;
+  webhook_signature_profile?: SignatureProfile | null;
+  webhook_signature_header?: string | null;
+  webhook_signature_prefix?: string | null;
+  webhook_secret_source?: SecretSource | null;
   current_version_id?: string | null;
   previous_version_id?: string | null;
   previous_accept_until?: Date | null;
@@ -121,8 +129,9 @@ export class OrganizationApiKeys {
     private readonly pool: DatabaseRuntime,
     private readonly locks: Locks,
     settings?: WebhookSigningSettings,
+    cipher?: KeyCipher,
   ) {
-    this.signing = new WebhookSecretStore(pool, locks, settings);
+    this.signing = new WebhookSecretStore(pool, locks, settings, cipher);
   }
 
   async reauthorize(
@@ -155,6 +164,7 @@ export class OrganizationApiKeys {
   async createSigned(options: CreateSignedApiKeyOptions) {
     const { client, organizationId, createdByUserId, input, authentication } = options;
     this.signing.requireAvailable(organizationId);
+    if (authentication.secretSource === "provided") this.signing.requireProvidedSecrets();
     const { name } = await requireWebhookTarget(client, organizationId, {
       id: authentication.targetTriggerId,
     });
@@ -169,15 +179,10 @@ export class OrganizationApiKeys {
       allowedTriggers: [name],
       authentication,
     });
-    const revealed = await this.signing.createCurrent(
-      client,
-      organizationId,
-      row.id,
-      authentication.targetTriggerId,
-    );
+    const created = await this.signing.create(client, organizationId, row.id, authentication);
     return {
-      summary: { ...summary(row), authentication: revealed.authentication },
-      signingSecret: revealed.signingSecret,
+      summary: { ...summary(row), authentication: created.authentication },
+      ...(created.signingSecret === undefined ? {} : { signingSecret: created.signingSecret }),
     };
   }
 
@@ -306,8 +311,9 @@ export class OrganizationApiKeys {
       `insert into organization_api_keys
          (id, organization_id, name, prefix, verifier, scopes, created_by_user_id,
           actor, allowed_triggers, webhook_auth_mode, webhook_signature_profile,
-          webhook_target_trigger_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+          webhook_target_trigger_id, webhook_signature_header, webhook_signature_prefix,
+          webhook_secret_source)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
        returning *`,
       [
         randomUUID(),
@@ -319,9 +325,7 @@ export class OrganizationApiKeys {
         createdByUserId,
         input.actor,
         input.allowedTriggers,
-        input.authentication?.mode ?? null,
-        input.authentication?.profile ?? null,
-        input.authentication?.targetTriggerId ?? null,
+        ...signingColumns(input.authentication),
       ],
     );
     const row = result.rows[0];
@@ -333,7 +337,9 @@ export class OrganizationApiKeys {
     const result = await this.pool.query<ApiKeyRow>(
       `select keys.id, keys.name, keys.prefix, keys.scopes, keys.actor, keys.allowed_triggers,
               keys.created_at, keys.last_used_at, keys.revoked_at, keys.revoked_reason, keys.expires_at, keys.webhook_auth_mode,
-              keys.webhook_target_trigger_id, current.version_id as current_version_id,
+              keys.webhook_target_trigger_id, keys.webhook_signature_profile,
+              keys.webhook_signature_header, keys.webhook_signature_prefix,
+              keys.webhook_secret_source, current.version_id as current_version_id,
               previous.version_id as previous_version_id, previous.accept_until as previous_accept_until
        from organization_api_keys keys
        left join organization_webhook_secrets current
@@ -521,6 +527,7 @@ async function revokeWithClient(
   );
   if (result.rowCount !== 1) return false;
   await client.query("delete from organization_webhook_secrets where api_key_id = $1", [id]);
+  await removeProvidedSecret(client, id);
   await client.query(
     `update daemon_enrollment_tokens
      set expires_at = to_timestamp(0)
@@ -543,18 +550,52 @@ function summary(row: ApiKeyRow): ApiKeySummary {
     revokedAt: row.revoked_at,
     revokedReason: row.revoked_reason,
     expiresAt: row.expires_at,
-    ...(row.webhook_auth_mode === "hmac" && row.webhook_target_trigger_id !== null
-      ? {
-          authentication: {
-            mode: "hmac",
-            profile: "github_sha256",
-            targetTriggerId: row.webhook_target_trigger_id,
-            currentVersionId: row.current_version_id ?? null,
-            previousVersionId: row.previous_version_id ?? null,
-            previousAcceptUntil: row.previous_accept_until?.toISOString() ?? null,
-          },
-        }
-      : {}),
+    ...signingSummary(row),
+  };
+}
+
+/** Mode, profile, target, header, prefix and secret source, all null on a bearer key. */
+function signingColumns(authentication: WebhookSigningAuthentication | undefined) {
+  if (authentication === undefined) return [null, null, null, null, null, null];
+  const { mode, profile, targetTriggerId, header, prefix, secretSource } = authentication;
+  return [
+    mode,
+    profile,
+    targetTriggerId,
+    header ?? null,
+    prefix ?? null,
+    secretSource ?? "generated",
+  ];
+}
+
+function signingSummary(row: ApiKeyRow): { authentication?: WebhookSigningSummary } {
+  const profile = row.webhook_signature_profile;
+  const targetTriggerId = row.webhook_target_trigger_id;
+  if (row.webhook_auth_mode !== "hmac" || targetTriggerId === null || profile == null) return {};
+  return {
+    authentication: {
+      mode: "hmac",
+      profile,
+      targetTriggerId,
+      ...signingScheme(row),
+      ...signingVersions(row),
+    },
+  };
+}
+
+function signingScheme(row: ApiKeyRow) {
+  return {
+    header: row.webhook_signature_header ?? null,
+    prefix: row.webhook_signature_prefix ?? null,
+    secretSource: row.webhook_secret_source ?? "generated",
+  };
+}
+
+function signingVersions(row: ApiKeyRow) {
+  return {
+    currentVersionId: row.current_version_id ?? null,
+    previousVersionId: row.previous_version_id ?? null,
+    previousAcceptUntil: row.previous_accept_until?.toISOString() ?? null,
   };
 }
 

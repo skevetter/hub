@@ -3,3 +3,4 @@ export * from "./schema.js";
 export * from "../alerts/db-schema.js";
 export * from "../limits/db-schema.js";
 export * from "../stored-keys/db-schema.js";
+export * from "../webhooks/db-schema.js";

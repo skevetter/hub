@@ -15,6 +15,7 @@ import { withApiKeySerialization } from "../db/api-key-serialization.js";
 import type { OrganizationCliCredentials } from "./cli-credentials.js";
 import {
   apiKeyCreateSchema,
+  replaceProvidedSecretSchema,
   retireSigningSecretSchema,
   rotateSigningSecretSchema,
   revokeTriggerWebhookKeyPath,
@@ -210,6 +211,8 @@ export class OrganizationAccess {
     "/api/auth/paseo/revoke-cli-credential": (request) => this.revokeCliCredential(request),
     "/api/auth/paseo/rotate-api-key-signing-secret": (request) => this.rotateSigningSecret(request),
     "/api/auth/paseo/retire-api-key-signing-secret": (request) => this.retireSigningSecret(request),
+    "/api/auth/paseo/replace-api-key-provided-secret": (request) =>
+      this.replaceProvidedSecret(request),
   };
 
   private route(request: Request): RouteHandler | undefined {
@@ -392,6 +395,7 @@ export class OrganizationAccess {
     return Response.json({
       keys: keys.map(apiKeyJson),
       signingAvailability: this.options.apiKeys.signing.availability(access.organization.id),
+      providedSecretsAvailable: this.options.apiKeys.signing.providedSecretsAvailable,
       cliCredentials: cliCredentials.map((credential) => ({
         id: credential.id,
         prefix: credential.prefix,
@@ -444,7 +448,7 @@ export class OrganizationAccess {
     return Response.json(
       {
         key: apiKeyJson(created.summary),
-        signingSecret: created.signingSecret,
+        ...(created.signingSecret === undefined ? {} : { signingSecret: created.signingSecret }),
       },
       { status: 201, headers: secretResponseHeaders },
     );
@@ -567,6 +571,28 @@ export class OrganizationAccess {
       versionId: input.expectedPreviousVersionId,
     });
     return Response.json({ retired: true });
+  }
+
+  private async replaceProvidedSecret(request: Request): Promise<Response> {
+    const session = await this.requireSession(request);
+    const { organizationSlug, input } = await parseOrganizationBody(
+      request,
+      replaceProvidedSecretSchema,
+    );
+    const access = await this.requireRouteAccess(session, organizationSlug);
+    const organizationId = access.organization.id;
+    await this.withApiKeyManager(
+      access,
+      (client) => this.options.apiKeys.signing.replaceProvided(client, organizationId, input),
+      input.id,
+    );
+    logger.info({
+      event: "webhook_signing.secret_replaced",
+      organizationId,
+      userId: session.userId,
+      keyId: input.id,
+    });
+    return Response.json({ replaced: true });
   }
 
   private async revokeApiKey(request: Request): Promise<Response> {
