@@ -306,6 +306,8 @@ describe("which failures are retried", () => {
     assert.deepEqual(
       NAMED_FAILURE_REASONS.filter((reason) => !passing.includes(reason)).toSorted(),
       [
+        // Also what a host without a usable \`stty\` says every time.
+        "The GitHub token did not reach the script.",
         "This Hub cannot run scripts: it has no daemon terminal channel.",
         "agent_execution_failed",
         "agent_interrupted",
