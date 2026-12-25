@@ -27,10 +27,10 @@ import {
   StepLimitFields,
   StepScriptFields,
   agentStepDescription,
-  useFlaggedOpen,
   type StepAgentProps,
 } from "./step-fields.js";
 import {
+  useFlaggedOpen,
   fieldError,
   outputReferences,
   patchStepAt,

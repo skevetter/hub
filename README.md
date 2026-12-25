@@ -182,8 +182,8 @@ authorization remains enforced by the execution MCP server.
 ### Scoped Slack and Discord tools
 
 A trigger's `run.tools`, or a step's `tools`, grants an agent Slack or Discord tools for chosen
-channels, whatever event starts it. Write it in the trigger editor's YAML view or in
-`.paseo/triggers/*.yml`, with **read**, **post**, or both:
+channels, whatever event starts it. Set it under **Slack and Discord access** on an
+agent step, in the trigger editor's YAML view, or in `.paseo/triggers/*.yml`, with **read**, **post**, or both:
 
 ```yaml
 run:
