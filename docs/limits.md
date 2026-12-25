@@ -33,6 +33,10 @@ Cost is what each agent reports. Some agents report none, and they count as noth
 the limit which works without cost data. A run's cost is only counted once its agent has reported
 it, so runs which are already going can take the total past `daily_cost_usd`.
 
+An agent stopped in the middle of a turn may never report that turn's cost. Claude Code on Paseo
+reports none when Hub interrupts it, as for an unanswered permission request, so what the turn spent
+counts as nothing.
+
 ## One run's cost
 
 `run_cost_usd` is checked before each step of a run. When the run has spent that much, it fails

@@ -627,6 +627,8 @@ function runSummaryRows({
   ];
 }
 
+const STOPPED_STEP = new Set(["failed", "timed_out", "canceled"]);
+
 /** Nothing for a run without an agent; otherwise says what was and was not reported. */
 function runUsageRows(steps: RunDetailSnapshot["steps"]) {
   const agents = steps.filter((step) => step.isAgent);
@@ -637,8 +639,15 @@ function runUsageRows(steps: RunDetailSnapshot["steps"]) {
     total.costUsd === null || unpriced === 0
       ? ""
       : `, without ${unpriced} of ${agents.length} steps that did not report one`;
+  // An agent stopped mid-turn never says what the turn cost, and limits cannot count what is unsaid.
+  const stopped = agents.some(
+    (step) => (step.usage?.costUsd ?? null) === null && STOPPED_STEP.has(step.status),
+  );
+  const counted = stopped
+    ? ". A stopped agent may not report its cost, and spending limits count that as $0."
+    : "";
   return [
-    { label: "Estimated cost", value: `${formatCost(total.costUsd)}${note}` },
+    { label: "Estimated cost", value: `${formatCost(total.costUsd)}${note}${counted}` },
     { label: "Tokens", value: formatTokens(total) },
   ];
 }
