@@ -38,6 +38,7 @@ import {
   type GitHubFailedJob,
   type GitHubWorkflowRun,
   type GitHubWorkflowRunClient,
+  isForkRun,
 } from "./workflow-run.js";
 import { isFailedConclusion } from "./workflow-conclusions.js";
 import {
@@ -104,6 +105,8 @@ interface GitHubWorkflowRunData {
   url: string;
   consecutive_failures: number;
   failed_jobs: GitHubFailedJob[];
+  /** The run's code is in another repository, as with a pull request from a fork. */
+  fork: boolean;
 }
 
 interface GitHubContextItem {
@@ -408,7 +411,7 @@ async function guardWorkflowRun<
       matches: matches.map((match) =>
         failures <= limitFor(match) ? match : overFailureLimit(match, limitFor(match)),
       ),
-      workflowRun: workflowRunData(run, failures, failedJobs),
+      workflowRun: workflowRunData(run, event.repositoryId, failures, failedJobs),
     };
   } catch (error) {
     if (!isActionsAccessDenied(error)) throw error;
@@ -447,6 +450,7 @@ function overFailureLimit<Match extends { invocation: InvocationParseResult }>(
 
 function workflowRunData(
   run: GitHubWorkflowRun,
+  repositoryId: number,
   failures: number,
   failedJobs: GitHubFailedJob[],
 ): GitHubWorkflowRunData {
@@ -461,6 +465,7 @@ function workflowRunData(
     url: run.html_url,
     consecutive_failures: failures,
     failed_jobs: failedJobs,
+    fork: isForkRun(run, repositoryId),
   };
 }
 
