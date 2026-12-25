@@ -25,7 +25,8 @@ const RetryConfigurationSchema = z.object({
   triggers: z.array(
     z.object({
       name: z.string(),
-      steps: z.array(z.object({ kind: z.string().optional(), retry: z.unknown() })),
+      // `retry` is absent on most steps, and a bare `z.unknown()` key is required.
+      steps: z.array(z.object({ kind: z.string().optional(), retry: z.unknown().optional() })),
     }),
   ),
 });
