@@ -5,7 +5,13 @@ import {
   type AlertDestination,
   type TriggerAlertSetting,
 } from "./destination.js";
-import type { AlertKind, AlertSubject } from "./message.js";
+import type { AlertKind, AlertSubject, EventKind } from "./message.js";
+import {
+  dailySummarySchema,
+  readDailySummary,
+  type DailySummary,
+  type SummarySettings,
+} from "./summary.js";
 
 export interface AlertDelivery {
   id: string;
@@ -33,7 +39,30 @@ export interface AlertWindows {
   offlineBefore: Date;
 }
 
+export interface DueSummary {
+  organizationId: string;
+  settings: SummarySettings;
+  dueAt: Date;
+}
+
 export interface AlertStore {
+  readSummarySettings(organizationId: string): Promise<SummarySettings | undefined>;
+  /**
+   * Does nothing without a destination. `nextAt` applies when the summary is turned on or its
+   * time changes; otherwise the one already due stays.
+   */
+  saveSummarySettings(
+    organizationId: string,
+    settings: SummarySettings,
+    nextAt: Date,
+  ): Promise<boolean>;
+  readSummary(organizationId: string, now: Date): Promise<DailySummary>;
+  dueSummaries(now: Date): Promise<DueSummary[]>;
+  /**
+   * Moves a due summary on to `nextAt` and queues it, in one step, so it is sent once. Without a
+   * summary the day is skipped.
+   */
+  claimSummary(due: DueSummary, nextAt: Date, summary: DailySummary | undefined): Promise<void>;
   readDestination(organizationId: string): Promise<AlertDestination | undefined>;
   /** Undefined turns the organization's alerts off. */
   saveDestination(
@@ -73,6 +102,33 @@ interface DeliveryRow extends QueryRow {
   organization_name: string;
   destination: unknown;
   detail: string | null;
+  payload: unknown;
+}
+
+interface SummaryRow extends QueryRow {
+  organization_id: string;
+  summary_enabled: boolean;
+  summary_time: string;
+  summary_timezone: string;
+  summary_next_at: Date;
+}
+
+function subjectOf(row: DeliveryRow): AlertSubject {
+  const organization = {
+    organizationSlug: row.organization_slug,
+    organizationName: row.organization_name,
+  };
+  if (row.kind === "daily_summary") {
+    return { kind: row.kind, summary: dailySummarySchema.parse(row.payload), ...organization };
+  }
+  const kind: EventKind = row.kind;
+  return {
+    kind,
+    subjectId: row.subject_id,
+    name: row.name,
+    ...organization,
+    ...(row.detail === null || row.detail === "" ? {} : { detail: row.detail }),
+  };
 }
 
 /** The trigger's own destination when it has a setting, else the organization's. */
@@ -167,6 +223,80 @@ export class AlertRepository implements AlertStore {
         now,
       ],
     );
+  }
+
+  async readSummarySettings(organizationId: string): Promise<SummarySettings | undefined> {
+    const { rows } = await this.runtime.query<SummaryRow>(
+      `select summary_enabled, summary_time, summary_timezone from alert_settings
+        where organization_id = $1 and summary_time is not null`,
+      [organizationId],
+    );
+    const row = rows[0];
+    return row === undefined
+      ? undefined
+      : { enabled: row.summary_enabled, time: row.summary_time, timezone: row.summary_timezone };
+  }
+
+  async saveSummarySettings(
+    organizationId: string,
+    { enabled, time, timezone }: SummarySettings,
+    nextAt: Date,
+  ): Promise<boolean> {
+    const { rows } = await this.runtime.query(
+      `update alert_settings set
+         summary_next_at = case
+           when not $2::boolean then null
+           when summary_enabled and summary_time = $3 and summary_timezone = $4
+             then summary_next_at
+           else $5::timestamptz end,
+         summary_enabled = $2, summary_time = $3, summary_timezone = $4
+       where organization_id = $1
+       returning organization_id`,
+      [organizationId, enabled, time, timezone, nextAt],
+    );
+    return rows.length > 0;
+  }
+
+  async readSummary(organizationId: string, now: Date): Promise<DailySummary> {
+    return readDailySummary(this.runtime, organizationId, now);
+  }
+
+  async dueSummaries(now: Date): Promise<DueSummary[]> {
+    const { rows } = await this.runtime.query<SummaryRow>(
+      `select organization_id, summary_enabled, summary_time, summary_timezone, summary_next_at
+         from alert_settings
+        where summary_enabled and summary_next_at <= $1
+        order by summary_next_at`,
+      [now],
+    );
+    return rows.map((row) => ({
+      organizationId: row.organization_id,
+      settings: { enabled: true, time: row.summary_time, timezone: row.summary_timezone },
+      dueAt: row.summary_next_at,
+    }));
+  }
+
+  async claimSummary(
+    { organizationId, dueAt }: DueSummary,
+    nextAt: Date,
+    summary: DailySummary | undefined,
+  ): Promise<void> {
+    await this.runtime.transaction(async (client) => {
+      const claimed = await client.query(
+        `update alert_settings set summary_next_at = $3
+          where organization_id = $1 and summary_enabled and summary_next_at = $2
+          returning organization_id`,
+        [organizationId, dueAt, nextAt],
+      );
+      if (claimed.rows.length === 0 || summary === undefined) return;
+      await client.query(
+        `insert into alert_deliveries
+           (organization_id, dedupe_key, kind, subject_id, name, payload)
+         values ($1, $2, 'daily_summary', gen_random_uuid(), 'Daily summary', $3::jsonb)
+         on conflict (organization_id, dedupe_key) do nothing`,
+        [organizationId, `summary:${dueAt.toISOString()}`, JSON.stringify(summary)],
+      );
+    });
   }
 
   async lastFailure(organizationId: string): Promise<AlertFailure | undefined> {
@@ -307,7 +437,7 @@ export class AlertRepository implements AlertStore {
              for update skip locked
              limit 1)
          returning *)
-       select c.id, c.organization_id, c.attempts, c.kind, c.subject_id, c.name,
+       select c.id, c.organization_id, c.attempts, c.kind, c.subject_id, c.name, c.payload,
               org.slug as organization_slug, org.name as organization_name,
               (select step.output ->> 'message' from workflow_step_runs step
                 where c.kind = 'run_needs_approval' and step.trigger_run_id = c.subject_id
@@ -327,14 +457,7 @@ export class AlertRepository implements AlertStore {
       organizationId: row.organization_id,
       attempts: row.attempts,
       destination: destination.success ? destination.data : undefined,
-      subject: {
-        kind: row.kind,
-        subjectId: row.subject_id,
-        name: row.name,
-        organizationSlug: row.organization_slug,
-        organizationName: row.organization_name,
-        ...(row.detail === null || row.detail === "" ? {} : { detail: row.detail }),
-      },
+      subject: subjectOf(row),
     };
   }
 

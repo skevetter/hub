@@ -12,6 +12,7 @@ import { Button } from "../components/ui/button.js";
 import { useRouteTenant } from "../projects/context.js";
 import { useSnapshotQuery, type Snapshot } from "../queries/index.js";
 import type { AlertSettingsView } from "./dashboard.js";
+import { DailySummarySettings } from "./daily-summary.js";
 import { destinationDraft, DestinationFields, draftDestination } from "./destination-fields.js";
 import { alertSettings, saveAlertSettings, sendTestAlert } from "./functions.js";
 
@@ -57,7 +58,16 @@ function AlertsBody({
       />
     );
   }
-  return <AlertSettings key={slug} slug={slug} view={snapshot.data} />;
+  return (
+    <>
+      <AlertSettings key={slug} slug={slug} view={snapshot.data} />
+      <DailySummarySettings
+        key={`summary-${slug}-${String(snapshot.data.destination === null)}`}
+        slug={slug}
+        view={snapshot.data}
+      />
+    </>
+  );
 }
 
 function useAlertForm(slug: string, view: AlertSettingsView) {

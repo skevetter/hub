@@ -16,6 +16,22 @@ Approval alerts read the run timeline, so they need `PASEO_HUB_RUN_TIMELINE=true
 still waits after two minutes fails, which sends the failure alert too. Daemon alerts go
 to the organization's destination only. Nothing that happened before alerts were turned on is sent.
 
+## Daily summary
+
+**Daily summary**, under the same settings, sends one message a day to the organization's
+destination: the last 24 hours of runs, their reported cost, which triggers did not finish, what
+waits for a person, and which daemons are online. It is off until turned on, at 08:00 by default in
+your browser's timezone, and turning alerts off removes it. No agent writes it, so it costs nothing.
+**Send now** sends it once, to check the destination and the format.
+
+The first two lines are always sent, so a day with no runs says "No runs." and a morning without a
+message means the Hub is down. Test runs are counted apart, and their cost is included. A Hub which
+was down at the time sends when it comes back, unless it is more than six hours late. A time the
+clock skips for daylight saving is handled as a [scheduled trigger](scheduled-triggers.md) handles
+it. Every trigger counts, whatever its own alert setting.
+
+A webhook receives `kind: "daily_summary"` with the same facts as fields.
+
 ## Delivery
 
 Each event is queued once in `alert_deliveries` and retried on the same schedule as a run's final

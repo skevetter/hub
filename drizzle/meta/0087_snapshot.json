@@ -1,5 +1,5 @@
 {
-  "id": "25f8622b-3323-44fb-be19-49b7ea33be73",
+  "id": "3f595883-7988-4b19-8fbc-7e457731f18b",
   "prevId": "550f1894-b1b6-4365-b680-458d8aa95b9d",
   "version": "7",
   "dialect": "postgresql",
@@ -1930,23 +1930,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "sequence": {
-          "name": "sequence",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "entitlement_changes_sequence_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "cache": "1",
-            "cycle": false
-          }
         }
       },
       "indexes": {
@@ -9931,6 +9914,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "payload": {
+          "name": "payload",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "attempts": {
           "name": "attempts",
           "type": "integer",
@@ -10094,6 +10083,31 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "summary_enabled": {
+          "name": "summary_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "summary_time": {
+          "name": "summary_time",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary_timezone": {
+          "name": "summary_timezone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary_next_at": {
+          "name": "summary_next_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},

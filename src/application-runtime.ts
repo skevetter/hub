@@ -928,6 +928,7 @@ function alertDashboardFor(
     database: options.database,
     auth: options.auth,
     send,
+    baseUrl: options.publicBaseUrl,
     permissionAlerts: options.runProgress?.runTimelineEnabled === true,
   });
 }

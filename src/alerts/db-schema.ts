@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   foreignKey,
   index,
   integer,
@@ -20,6 +21,11 @@ export const alertSettings = pgTable("alert_settings", {
   destination: jsonb().notNull(),
   enabledAt: timestamp("enabled_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  /** One message a day saying what the Hub did. The next one is due at `summaryNextAt`. */
+  summaryEnabled: boolean("summary_enabled").default(false).notNull(),
+  summaryTime: text("summary_time"),
+  summaryTimezone: text("summary_timezone"),
+  summaryNextAt: timestamp("summary_next_at", { withTimezone: true }),
 });
 
 /** A trigger that does not follow the organization. A null destination sends nothing for it. */
@@ -59,11 +65,14 @@ export const alertDeliveries = pgTable(
         | "daemon_offline"
         | "trigger_paused"
         | "trigger_limit_reached"
+        | "daily_summary"
       >()
       .notNull(),
     subjectId: uuid("subject_id").notNull(),
     triggerId: uuid("trigger_id"),
     name: text().notNull(),
+    /** The facts of a daily summary, read when it was queued. */
+    payload: jsonb(),
     attempts: integer().notNull().default(0),
     attemptedAt: timestamp("attempted_at", { withTimezone: true }),
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
