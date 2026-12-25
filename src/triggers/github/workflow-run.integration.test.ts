@@ -20,7 +20,7 @@ const githubApi: typeof fetch = async (input, init) => {
     return Response.json({ total_count: 0, workflow_runs: [] });
   }
   if (pathname.endsWith("/actions/runs/10/attempts/1/jobs")) {
-    const job = { name: "test", conclusion: "failure", html_url: null, steps: [] };
+    const job = { id: 1, name: "test", conclusion: "failure", html_url: null, steps: [] };
     return Response.json({ total_count: 1, jobs: [job] });
   }
   return Response.json({ message: "Not Found" }, { status: 404 });

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { GitHubAuth } from "../../auth/github.js";
 import type { NormalizedGitHubEvent } from "../../auth/github-events.js";
+import { logTail, MAX_LOG_JOBS } from "./job-log.js";
 import { isFailedConclusion } from "./workflow-conclusions.js";
 
 /** How many failures in a row on one branch may start a run when the trigger does not say. */
@@ -49,6 +50,8 @@ export interface GitHubFailedJob {
   conclusion: string;
   url: string | null;
   failed_steps: string[];
+  /** The end of the job's log, only for a trigger that asks for it. */
+  log_tail?: string;
 }
 
 interface WorkflowRunTarget {
@@ -64,7 +67,7 @@ export interface GitHubWorkflowRunClient {
    * event, back to the last success. Stops counting at `limit + 1`.
    */
   countConsecutiveFailures(input: WorkflowRunTarget & { limit: number }): Promise<number>;
-  listFailedJobs(input: WorkflowRunTarget): Promise<GitHubFailedJob[]>;
+  listFailedJobs(input: WorkflowRunTarget & { logs: boolean }): Promise<GitHubFailedJob[]>;
 }
 
 const RunListSchema = z.object({
@@ -80,6 +83,7 @@ const RunListSchema = z.object({
 const JobListSchema = z.object({
   jobs: z.array(
     z.object({
+      id: z.number(),
       name: z.string(),
       conclusion: z.string().nullable(),
       html_url: z.string().nullable(),
@@ -133,10 +137,10 @@ async function countConsecutiveFailures(
 
 async function listFailedJobs(
   auth: Auth,
-  { installationId, repo, run }: WorkflowRunTarget,
+  { installationId, repo, run, logs }: WorkflowRunTarget & { logs: boolean },
 ): Promise<GitHubFailedJob[]> {
   const octokit = await auth.createInstallationOctokit(installationId);
-  const failed: GitHubFailedJob[] = [];
+  const failed: FailedJob[] = [];
   for (let page = 1; page <= MAX_JOB_PAGES; page += 1) {
     const response = await octokit.request(
       "GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs",
@@ -152,14 +156,51 @@ async function listFailedJobs(
     failed.push(...jobs.flatMap(failedJob));
     if (jobs.length < PAGE_SIZE) break;
   }
-  return failed;
+  return Promise.all(
+    failed.map(async ({ id, job }, index) => {
+      if (!logs || index >= MAX_LOG_JOBS) return job;
+      const tail = await readLogTail(octokit, repo, id);
+      if (tail !== undefined) job.log_tail = tail;
+      return job;
+    }),
+  );
 }
 
-function failedJob(job: z.infer<typeof JobListSchema>["jobs"][number]): GitHubFailedJob[] {
-  const { name, conclusion, html_url: url, steps = [] } = job;
+type Octokit = Awaited<ReturnType<Auth["createInstallationOctokit"]>>;
+
+interface FailedJob {
+  id: number;
+  job: GitHubFailedJob;
+}
+
+/** A log that is gone or refused leaves the job without one; the run still starts. */
+async function readLogTail(
+  octokit: Octokit,
+  repo: string,
+  jobId: number,
+): Promise<string | undefined> {
+  try {
+    const response = await octokit.request("GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs", {
+      ...repositoryParameters(repo),
+      job_id: jobId,
+    });
+    const data: unknown = response.data;
+    const log = data instanceof ArrayBuffer ? Buffer.from(data).toString("utf8") : data;
+    return typeof log === "string" ? logTail(log) || undefined : undefined;
+  } catch (error) {
+    const status: unknown =
+      typeof error === "object" && error !== null ? Reflect.get(error, "status") : undefined;
+    if (status === 403 || status === 404 || status === 410) return undefined;
+    throw error;
+  }
+}
+
+function failedJob(job: z.infer<typeof JobListSchema>["jobs"][number]): FailedJob[] {
+  const { id, name, conclusion, html_url: url, steps = [] } = job;
   if (!isFailedConclusion(conclusion)) return [];
   const failedSteps = steps.filter((step) => isFailedConclusion(step.conclusion));
-  return [{ name, conclusion, url, failed_steps: failedSteps.map((step) => step.name) }];
+  const names = failedSteps.map((step) => step.name);
+  return [{ id, job: { name, conclusion, url, failed_steps: names } }];
 }
 
 /** The App lacks `Actions: read` on this repository. Retrying cannot fix it. */

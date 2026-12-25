@@ -829,8 +829,11 @@ function workflowRunEvent(): NormalizedGitHubEvent {
 }
 
 describe("GitHub workflow run triggers", () => {
-  async function matchWith(client: GitHubWorkflowRunClient) {
-    const { project, revision, store } = await activeConfiguration(workflowRunConfiguration());
+  async function matchWith(client: GitHubWorkflowRunClient, includeLogs = false) {
+    const configuration = workflowRunConfiguration();
+    const [trigger] = configuration.triggers;
+    if (includeLogs) Object.assign(trigger?.filters ?? {}, { include_failed_logs: true });
+    const { project, revision, store } = await activeConfiguration(configuration);
     const provider = createGitHubTriggerProvider({
       configurationStoreForProject: () => store,
       reactions: new TestReactions(),
@@ -861,6 +864,27 @@ describe("GitHub workflow run triggers", () => {
       consecutive_failures: 1,
       failed_jobs: [job],
     });
+  });
+
+  it.each([true, false])("gives a trigger the job logs only if it asks: %s", async (asks) => {
+    const job = { name: "test", conclusion: "failure", url: null, failed_steps: [] };
+    const requested: boolean[] = [];
+    const result = await matchWith(
+      {
+        countConsecutiveFailures: async () => 1,
+        listFailedJobs: async ({ logs }) => {
+          requested.push(logs);
+          return [{ ...job, log_tail: "boom" }];
+        },
+      },
+      asks,
+    );
+    assert(typeof result !== "string");
+    const [match] = result;
+    assert.deepEqual(requested, [asks]);
+    assert.deepEqual(match?.triggerContext.event.github.workflow_run?.failed_jobs, [
+      asks ? { ...job, log_tail: "boom" } : job,
+    ]);
   });
 
   it("rejects the run and names the limit once a branch has failed too many times", async () => {
