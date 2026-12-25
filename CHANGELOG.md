@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- An embedded-mode Hub starts again after a crash, an OOM kill or a restore from backup, instead of refusing its own leftover lock. A second Hub on the same data directory is still refused. Stop the old Hub before starting the new one on the same directory.
+- Enrolling a daemon id that is already enrolled answers 409 and keeps the enrollment token.
 - A new trigger's YAML view opens before the form is filled in, with the missing values left blank.
 - Hub's MCP endpoints speak protocol 2026-07-28, so Claude Code and other current clients connect without a rejected first handshake. Older clients are still served.
 - Saving a trigger checks its model against the daemon's catalog for the trigger's working directory, so a model configured only for that project is no longer rejected.

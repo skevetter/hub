@@ -16,6 +16,7 @@ export default defineConfig({
     hookTimeout: 30_000,
     setupFiles: [
       "./src/test-utils/real-timers.ts",
+      "./src/test-utils/database-timers.ts",
       "./src/test-utils/reset-modules.ts",
       "./src/test-utils/release-test-databases.ts",
     ],
