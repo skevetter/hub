@@ -45,14 +45,48 @@ A script trigger accepts only these fields under `run`:
 | `target`      | `daemon` and `cwd`. The directory must be a project open in Paseo on that host.    |
 | `script`      | The script text, run by `/bin/sh -c`. Multi-line is fine.                          |
 | `max_runtime` | How long the script may run. Defaults to `10m`. Hub stops the script at this time. |
+| `github`      | Optional. A short-lived token for the script. See [GitHub token](#github-token).   |
 
 Every other run option is refused when you save, with the reason: `agent`, `prompt`,
-`continuation`, `output`, `outputs`, `github`, `env`, `idle_timeout`, `startup_timeout`, `title`,
+`continuation`, `output`, `outputs`, `env`, `idle_timeout`, `startup_timeout`, `title`,
 `background`, `auto_archive`, and `worktree` under `target`. A `run` is a script or an agent,
 not both. Use `steps` for both.
 
 The script text is literal. Hub never renders `${{ }}` into it, and a script that contains one is
 refused. Read the event from `HUB_EVENT_JSON` instead.
+
+## GitHub token
+
+A script gets a GitHub token only if it asks for one. `github` takes the same fields as on an agent
+step, with the same checks. See [GitHub authority](workflow-authority.md#github-authority).
+
+```yaml
+steps:
+  - id: push
+    github:
+      connection: your-github
+      repositories: [acme/webapp]
+      permissions:
+        contents: write
+    script: |
+      git -c credential.helper= \
+        -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' \
+        push https://github.com/acme/webapp.git HEAD:refs/heads/hub/example
+```
+
+The script reads the token from `GH_TOKEN`. Hub sets no Git configuration, so pass the credential
+helper yourself, and push from a repository whose hooks and settings you trust.
+
+- Hub mints the token when the step starts and revokes it when the step ends, fails, times out or is
+  stopped. Each new attempt and each repeat pass gets its own.
+- A terminal's arguments are visible in the host's process list, so Hub never puts the token there.
+  It types the token into the terminal once the shell has turned echo off.
+- Hub replaces the token with `[token]` in the output before storing it. That catches the token as
+  it is, not an encoded or split copy, so do not print it.
+- If no token can be minted, the step fails with the reason and nothing runs. If the token does not
+  reach the shell within 30 seconds, the step fails with `The GitHub token did not reach the
+  script.`
+- Other processes of the daemon's user can read the script's environment while it runs.
 
 ## A script and an agent on one event
 
@@ -176,7 +210,9 @@ What Hub guarantees about that stop, and what is best effort:
   Hub reads the last 400 terminal rows, and rows wrap at 240 columns.
 - **Environment.** The script inherits the daemon's environment. Hub cannot change it. Start the
   script with `env -i` or unset what you must hide.
-- **Input.** The terminal has no input. A script that reads from stdin waits until it times out.
+- **Input.** Nobody types into the terminal, apart from Hub handing over a
+  [GitHub token](#github-token) before the script starts. A script that reads from stdin waits until
+  it times out.
 - **Shell.** The script runs under `/bin/sh`, not your login shell. Write POSIX shell, or start the
   script with a different interpreter.
 - **Time limit.** The daemon has no timeout. Hub stops the terminal at `max_runtime`, or earlier if
@@ -238,6 +274,9 @@ If Hub was down past the step's deadline, the database marks the step and the ru
 returns. Hub then stops the terminal as well. If the daemon is not connected yet, the step keeps a
 `cleanup` record and the sweep stops the terminal when the daemon connects.
 
+Hub keeps a record of each script's token until GitHub confirms it is revoked, so one left by a
+restart is revoked afterwards.
+
 ## Security
 
 A script is arbitrary code that runs as the daemon's user on the host. Treat who can start it as a
@@ -266,8 +305,8 @@ permission to run code there. Hub refuses to save a script trigger that is not s
 The same event can still start an agent trigger for everyone. The checks apply to the script
 trigger alone.
 
-A script gets no GitHub token and no Hub connection secrets. It sees the daemon's environment and
-the event, nothing else from Hub. Anyone who can save triggers in an organization can run code on
+A script gets no Hub connection secrets, and a GitHub token only through `github`. Otherwise it
+sees the daemon's environment and the event, nothing else from Hub. Anyone who can save triggers in an organization can run code on
 every daemon that grants Hub the permissions above, so give that role carefully.
 
 ## Troubleshooting

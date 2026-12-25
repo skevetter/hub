@@ -1185,7 +1185,11 @@ function createRuntimeExecutionAuthority(
     ...(storedKeys === undefined ? {} : { storedKeys }),
     isExecutionActive: async (executionId) => {
       const execution = await database.findAgentExecutionById(executionId);
-      return execution?.status === "spawning" || execution?.status === "running";
+      if (execution !== undefined) {
+        return execution.status === "spawning" || execution.status === "running";
+      }
+      // A script step leases its token under the step run's id.
+      return (await database.findWorkflowStepRunById(executionId))?.status === "running";
     },
   });
 }

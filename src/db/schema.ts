@@ -2045,9 +2045,11 @@ export const executionCredentialLeases = pgTable(
   "execution_credential_leases",
   {
     id: uuid("id").primaryKey(),
-    executionId: uuid("execution_id")
-      .notNull()
-      .references(() => agentExecutions.id, { onDelete: "cascade" }),
+    /**
+     * An agent execution, or the step run of a script. No foreign key: a lease whose owner is gone
+     * is revoked at the next start, and must not vanish before that.
+     */
+    executionId: uuid("execution_id").notNull(),
     data: jsonb("data").notNull(),
   },
   (table) => [index("execution_credential_leases_execution_idx").on(table.executionId)],

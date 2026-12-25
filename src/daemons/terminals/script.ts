@@ -11,6 +11,7 @@ import {
   type TerminalConnection,
   type TerminalInfo,
 } from "./index.js";
+import { TOKEN_NOT_RECEIVED_REASON, TokenHandover, tokenPreamble } from "./script-token.js";
 
 export const SCRIPT_PERMISSION_MESSAGE =
   "The daemon does not allow Hub to run scripts: run `paseo hub permissions grant workspace.write` and `paseo hub permissions grant workspace.read` on that host.";
@@ -41,6 +42,8 @@ export interface ScriptRunInput {
   /** Called once the terminal exists, before any polling, so the id can be made durable. */
   onTerminal?: (terminal: { id: string; workspaceId?: string | undefined }) => Promise<void>;
   signal?: AbortSignal;
+  /** The script's `GH_TOKEN`, typed into the terminal and masked in everything read back. */
+  token?: string | undefined;
 }
 
 export interface ScriptRunResult {
@@ -88,8 +91,13 @@ export const systemScriptRunnerClock: ScriptRunnerClock = {
  * `--` keeps a script that starts with a dash from being read as a shell option. The trailing
  * colon keeps a half-written marker from being read as a shorter exit code.
  */
-export function scriptWrapper(markerId: string, lingerSeconds = LINGER_SECONDS): string {
-  return `HUB_EVENT_JSON="$2" /bin/sh -c -- "$1"; rc=$?; printf '\\n${marker(markerId)}%s:\\n' "$rc"; sleep ${String(lingerSeconds)}`;
+export function scriptWrapper(
+  markerId: string,
+  lingerSeconds = LINGER_SECONDS,
+  withToken = false,
+): string {
+  const preamble = withToken ? tokenPreamble(markerId, lingerSeconds) : "";
+  return `${preamble}HUB_EVENT_JSON="$2" /bin/sh -c -- "$1"; rc=$?; printf '\\n${marker(markerId)}%s:\\n' "$rc"; sleep ${String(lingerSeconds)}`;
 }
 
 function marker(markerId: string): string {
@@ -100,11 +108,11 @@ export function scriptTerminalCommand(
   markerId: string,
   script: string,
   eventJson: string,
-  lingerSeconds = LINGER_SECONDS,
+  { lingerSeconds = LINGER_SECONDS, withToken = false } = {},
 ) {
   return {
     command: "/bin/sh",
-    args: ["-c", scriptWrapper(markerId, lingerSeconds), "sh", script, eventJson],
+    args: ["-c", scriptWrapper(markerId, lingerSeconds, withToken), "sh", script, eventJson],
   };
 }
 
@@ -129,7 +137,9 @@ export async function runScript(
 ): Promise<ScriptRunResult> {
   const deadlineAt = clock.now() + input.timeoutMs;
   const markerId = clock.random();
-  const { command, args } = scriptTerminalCommand(markerId, input.script, input.eventJson);
+  const { command, args } = scriptTerminalCommand(markerId, input.script, input.eventJson, {
+    withToken: input.token !== undefined,
+  });
   const created: CreatedTerminal = {};
   let outcome: ScriptRunResult | undefined;
   let thrown: unknown;
@@ -416,6 +426,7 @@ async function poll({
 }: PollOptions): Promise<ScriptRunResult> {
   const startedAt = clock.now();
   const exit = new RegExp(`^${marker(markerId)}(\\d{1,3}):$`, "u");
+  const view = terminalView(terminals, terminalId, markerId, input.token);
   const last: PollTail = { lines: [], total: 0 };
   let lastLivenessCheck = Number.NEGATIVE_INFINITY;
   /** At most every few seconds, asks the daemon whether the terminal still exists. */
@@ -433,7 +444,7 @@ async function poll({
   for (;;) {
     if (isAborted(input.signal)) throw new ScriptRunAborted();
     if (clock.now() >= deadlineAt) {
-      const tail = await captureQuietly(terminals, terminalId, last.lines, last.total);
+      const tail = await captureQuietly(terminals, terminalId, view, last);
       return {
         ...tailOf(tail.lines, tail.total),
         status: "timed_out",
@@ -446,6 +457,7 @@ async function poll({
     if (isAborted(input.signal)) throw new ScriptRunAborted();
     const capture = await terminals
       .capture(terminalId, -CAPTURE_LINES)
+      .then(view)
       .catch((error: unknown) => error);
     const decision = inspectCapture(capture, exit, last, input);
     if (decision === "has-output") continue;
@@ -460,6 +472,26 @@ interface PollTail {
   total: number;
 }
 
+/** A capture as the script's own output, and whether the wrapper gave up on its token. */
+type TerminalView = (capture: TerminalCapture) => TerminalCapture & { lost?: boolean };
+
+function terminalView(
+  terminals: TerminalConnection,
+  terminalId: string,
+  markerId: string,
+  token: string | undefined,
+): TerminalView {
+  if (token === undefined) return (capture) => capture;
+  const handover = new TokenHandover(token, markerId, (data) => terminals.input(terminalId, data));
+  return (capture) => {
+    const { capture: own, lost } = handover.read({
+      lines: capture.lines.map(cleanLine),
+      totalLines: capture.totalLines,
+    });
+    return { ...own, lost };
+  };
+}
+
 function inspectCapture(
   capture: unknown,
   exit: RegExp,
@@ -471,6 +503,14 @@ function inspectCapture(
       return { ...tailOf(last.lines, last.total), ...refusedFields(capture, input.cwd) };
     }
     return undefined;
+  }
+  if (capture.lost === true) {
+    return {
+      ...tailOf([], 0),
+      status: "failed",
+      exitCode: null,
+      failureReason: TOKEN_NOT_RECEIVED_REASON,
+    };
   }
   const lines = capture.lines.map(cleanLine);
   const result = exitResult(lines, capture, exit);
@@ -505,7 +545,7 @@ function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
 }
 
-function isCapture(value: unknown): value is TerminalCapture {
+function isCapture(value: unknown): value is ReturnType<TerminalView> {
   return typeof value === "object" && value !== null && "lines" in value && "totalLines" in value;
 }
 
@@ -525,17 +565,17 @@ async function stillListed(
 async function captureQuietly(
   terminals: TerminalConnection,
   terminalId: string,
-  fallback: readonly string[],
-  fallbackTotal: number,
-): Promise<{ lines: readonly string[]; total: number }> {
+  view: TerminalView,
+  fallback: PollTail,
+): Promise<PollTail> {
   try {
-    const capture = await terminals.capture(terminalId, -CAPTURE_LINES);
+    const capture = view(await terminals.capture(terminalId, -CAPTURE_LINES));
     if (capture.lines.length > 0)
       return { lines: capture.lines.map(cleanLine), total: capture.totalLines };
   } catch {
     // The timeout is already the outcome; the last tail seen is good enough.
   }
-  return { lines: fallback, total: fallbackTotal };
+  return fallback;
 }
 
 function refused(error: unknown, cwd: string): ScriptRunResult {
@@ -635,6 +675,7 @@ export function resolvingTerminals(
     create: (options, timeoutMs) => current().create(options, timeoutMs),
     list: (scope): Promise<readonly TerminalInfo[]> => current().list(scope),
     capture: (terminalId, start) => current().capture(terminalId, start),
+    input: (terminalId, data) => current().input(terminalId, data),
     kill: (terminalId) => current().kill(terminalId),
   };
 }

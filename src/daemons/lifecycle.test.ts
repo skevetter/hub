@@ -1307,6 +1307,7 @@ describe("dispatch retries transient failures", () => {
       executionAuthority: {
         canResume,
         materialize: async () => ({ env: {} }),
+        mintStepToken: () => Promise.reject(new Error("no script step runs here")),
         resolveSecrets: async () => [],
         recover: async () => {},
         onExecutionTerminal: async () => {},

@@ -277,6 +277,7 @@ const ScriptStepSchema = z
     environment: z.string().min(1),
     max_runtime: z.string().min(1),
     script: z.string().refine((script) => script.trim().length > 0, "script must not be blank"),
+    github: AuthoredGitHubAuthoritySchema.optional(),
     if: z.string().min(1).optional(),
     repeat: AuthoredRepeatSchema.optional(),
     retry: AuthoredRetrySchema.optional(),
@@ -480,6 +481,8 @@ export interface CompiledScriptStep {
   maxRuntimeMs: number;
   /** The literal script text. It is never rendered from event data. */
   script: string;
+  /** The token Hub mints for the script's `GH_TOKEN`. */
+  github?: CompiledGitHubAuthority | undefined;
   condition?: Expression | undefined;
   output?: undefined;
   repeat?: CompiledRepeat | undefined;
@@ -752,6 +755,7 @@ const CompiledScriptStepSchema = z
     environment: z.string().min(1),
     maxRuntimeMs: z.number().int().positive().max(MAX_DURATION_MS),
     script: z.string().min(1),
+    github: CompiledGitHubAuthoritySchema.optional(),
     condition: z.custom<Expression>(isExpression).optional(),
     repeat: CompiledRepeatSchema.optional(),
     retry: CompiledRetrySchema.optional(),
@@ -1090,12 +1094,14 @@ function compileScriptStep(trigger: AuthoredTrigger, step: AuthoredScriptStep): 
   );
   const condition = compileStepCondition(step.if, stepPath);
   compileAt([...stepPath, "script"], () => validateScriptText(step.script));
+  const { github } = compileStepAuthority(trigger, { id: step.id, github: step.github });
   return {
     kind: "script",
     id: step.id,
     environment: step.environment,
     maxRuntimeMs,
     script: step.script,
+    ...(github === undefined ? {} : { github }),
     ...(condition === undefined ? {} : { condition }),
   };
 }
@@ -1241,7 +1247,7 @@ function compileAgentStep(
       requiredOutputs: (step.allow_outputs ?? []).some((output) => output.required === true),
     }),
   );
-  const { env, github } = compileAgentEnvironment(trigger, step);
+  const { env, github } = compileStepAuthority(trigger, step);
   const mcpServers = compileMcpServers(step, stepPath);
   const agent = compileAt([...stepPath, "agent"], () =>
     compileAgentSelection(trigger.name, step.id, step.agent, namedAgents),
@@ -1295,7 +1301,10 @@ function compileAgentRuntimes(
   return { maxRuntimeMs, idleTimeoutMs };
 }
 
-function compileAgentEnvironment(trigger: AuthoredTrigger, step: AuthoredAgentStep) {
+function compileStepAuthority(
+  trigger: AuthoredTrigger,
+  step: Pick<AuthoredAgentStep, "id" | "env" | "github">,
+) {
   const env = step.env === undefined ? undefined : { ...step.env };
   const github =
     step.github === undefined
@@ -2251,6 +2260,7 @@ function validateCompiledSteps(
     validateCompiledStepEnvironment(step, trigger.inputs, environments);
     if (isScriptStep(step)) {
       validateScriptText(step.script);
+      validateStepEnvironmentContract(trigger, step.id, { env: undefined, github: step.github });
       validateCompiledStepCondition(step);
     } else {
       validateCompiledAgentStep(trigger, step);

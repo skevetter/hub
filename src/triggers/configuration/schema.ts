@@ -188,6 +188,8 @@ export const TriggerScriptRunSchema = z
     target: z.object({ daemon: TargetDaemonSchema, cwd: z.string().min(1) }).strict(),
     /** The script text `/bin/sh -c` runs. It is literal: event data arrives in HUB_EVENT_JSON. */
     script: z.string().refine((script) => script.trim().length > 0, "script must not be blank"),
+    /** A short-lived token the script reads from `GH_TOKEN`. */
+    github: AuthoredGitHubAuthoritySchema.optional(),
     max_runtime: z.string().min(1).default(DEFAULT_SCRIPT_MAX_RUNTIME),
   })
   .strict();
@@ -339,8 +341,6 @@ const SCRIPT_REJECTED_OPTIONS: Readonly<Record<string, string>> = {
     "continuation does not apply to a script. It has no agent conversation to continue.",
   output: "output does not apply to a script. Hub records the exit code and the output tail.",
   outputs: "outputs does not apply to a script. Hub records the exit code and the output tail.",
-  github:
-    "github does not apply to a script. Hub mints no token for it; the script runs as the daemon's user.",
   mcp_servers: "mcp_servers does not apply to a script. It starts no agent.",
   tools: "tools does not apply to a script. It starts no agent.",
   env: "env does not apply to a script. It inherits the daemon's environment and reads the event from HUB_EVENT_JSON. Set other variables inside the script.",

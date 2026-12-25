@@ -329,6 +329,9 @@ function createAppDispatcher(
   return createDispatcherWithEngine({
     scriptRunner: createScriptStepRunner((id) => daemonConnections.connection(id)),
     ...(daemonModule === null ? {} : { directories: daemonModule.lifecycle.directories }),
+    ...(options.executionAuthority === undefined
+      ? {}
+      : { scriptCredentials: options.executionAuthority }),
     scriptLimits: options.scriptLimits,
     requestCredentials: options.requestCredentials,
     dispatchableDaemonIds: () => daemonConnections.dispatchableDaemonIds(),

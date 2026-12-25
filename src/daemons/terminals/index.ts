@@ -29,6 +29,8 @@ export interface TerminalConnection {
   list(scope: { cwd: string; workspaceId?: string | undefined }): Promise<readonly TerminalInfo[]>;
   /** A negative `start` counts from the end of the scrollback. */
   capture(terminalId: string, start: number): Promise<TerminalCapture>;
+  /** Types into the terminal. The daemon does not answer, so only a refusal to send throws. */
+  input(terminalId: string, data: string): void;
   /** False when the daemon reports nothing was stopped, as for a terminal that already ended. */
   kill(terminalId: string): Promise<boolean>;
 }
@@ -161,6 +163,15 @@ export class DaemonTerminals implements TerminalConnection {
       await this.request({ type: "capture_terminal_request", terminalId, start, stripAnsi: true }),
     );
     return { lines: response.lines, totalLines: response.totalLines };
+  }
+
+  input(terminalId: string, data: string): void {
+    this.sendFrame(
+      JSON.stringify({
+        type: "session",
+        message: { type: "terminal_input", terminalId, message: { type: "input", data } },
+      }),
+    );
   }
 
   async kill(terminalId: string): Promise<boolean> {

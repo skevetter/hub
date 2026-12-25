@@ -234,6 +234,7 @@ function projectStep(
       action: "script",
       maxRuntime: step.max_runtime,
       script: step.script,
+      ...projectGithub(step.github),
     });
   }
   if ("choices" in step.agent) return undefined;
@@ -772,7 +773,13 @@ function scriptErrors(step: TriggerStepFormValue): Partial<Record<TriggerStepFie
         "Script text is not templated. Read event data from the HUB_EVENT_JSON environment variable.",
     };
   }
-  return {};
+  return githubErrors(step);
+}
+
+function githubErrors(step: TriggerStepFormValue): Partial<Record<TriggerStepField, string>> {
+  if (step.githubConnection.trim().length === 0) return {};
+  const permissions = refused(() => parsePermissions(step.githubPermissions));
+  return permissions === undefined ? {} : { githubPermissions: permissions };
 }
 
 function agentErrors(step: TriggerStepFormValue): Partial<Record<TriggerStepField, string>> {
@@ -783,10 +790,7 @@ function agentErrors(step: TriggerStepFormValue): Partial<Record<TriggerStepFiel
   if (step.mode.trim().length === 0) errors.mode = "Execution mode is required.";
   const options = refused(() => parseProviderOptions(step.providerOptions));
   if (options !== undefined) errors.providerOptions = options;
-  if (step.githubConnection.trim().length !== 0) {
-    const permissions = refused(() => parsePermissions(step.githubPermissions));
-    if (permissions !== undefined) errors.githubPermissions = permissions;
-  }
+  Object.assign(errors, githubErrors(step));
   if (refused(() => formContinuation(step)) !== undefined) {
     errors.continuationKey = "Enter a continuation key or expression.";
   }
@@ -837,8 +841,10 @@ export function stepDocument(
         ...retryEntry(step),
       };
   if (step.action === "script") {
+    const github = githubAuthority(step);
     return {
       ...head,
+      ...(github === undefined ? {} : { github }),
       script: step.script,
       max_runtime: step.maxRuntime.trim(),
     };

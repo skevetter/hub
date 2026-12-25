@@ -20,6 +20,7 @@ export interface DispatcherOptions {
   validateLaunchMachineIntent?: DurableWorkflowEngineOptions["validateLaunchMachineIntent"];
   scriptRunner?: DurableWorkflowEngineOptions["scriptRunner"];
   directories?: DurableWorkflowEngineOptions["directories"];
+  scriptCredentials?: DurableWorkflowEngineOptions["scriptCredentials"];
   scriptLimits?: DurableWorkflowEngineOptions["scriptLimits"] | undefined;
   requestCredentials?: DurableWorkflowEngineOptions["requestCredentials"];
   configurationRevisionId?: string;
@@ -59,8 +60,7 @@ export function createDispatcherWithEngine(options: DispatcherOptions): {
     ...(options.validateLaunchMachineIntent === undefined
       ? {}
       : { validateLaunchMachineIntent: options.validateLaunchMachineIntent }),
-    ...(options.scriptRunner === undefined ? {} : { scriptRunner: options.scriptRunner }),
-    ...(options.directories === undefined ? {} : { directories: options.directories }),
+    ...scriptStepOptions(options),
     scriptLimits: options.scriptLimits,
     requestCredentials: options.requestCredentials,
     ...(options.onProgressRequested === undefined
@@ -73,6 +73,14 @@ export function createDispatcherWithEngine(options: DispatcherOptions): {
     ...workflowLifecycleOptions(options),
   };
   return createDurableWorkflowHandler(engineOptions);
+}
+
+function scriptStepOptions({ scriptRunner, directories, scriptCredentials }: DispatcherOptions) {
+  return {
+    ...(scriptRunner === undefined ? {} : { scriptRunner }),
+    ...(directories === undefined ? {} : { directories }),
+    ...(scriptCredentials === undefined ? {} : { scriptCredentials }),
+  };
 }
 
 function workflowLifecycleOptions(options: DispatcherOptions) {

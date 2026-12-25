@@ -54,7 +54,16 @@ export interface ExecutionSecretMaterialization {
   triggerContext: unknown;
   secrets: readonly McpSecretTemplate[];
 }
+/** A token for a script step, leased under the step run's id. */
+export interface StepTokenMaterialization {
+  stepRunId: string;
+  projectId: string;
+  triggerContext: unknown;
+  github: CompiledGitHubAuthority;
+}
 export interface ExecutionAuthority {
+  /** Mints and leases a script's token. `onExecutionTerminal` of the step run revokes it. */
+  mintStepToken(input: StepTokenMaterialization): Promise<string>;
   materialize(input: ExecutionAuthorityMaterialization): Promise<MaterializedExecutionAuthority>;
   /**
    * Fills connection references without storing what they resolve to; only the token leases are
@@ -116,6 +125,7 @@ export function createExecutionAuthority(
   };
   return {
     materialize: (input) => materialize(authority, input),
+    mintStepToken: (input) => mintStepToken(authority, input),
     resolveSecrets: (input) => resolveSecrets(authority, input),
     canResume: (input) => canResume(authority, input),
     recover: () => recover(authority),
@@ -193,6 +203,46 @@ async function materialize(
 const MCP_PROVIDER_HOSTS: Readonly<Record<string, readonly string[]>> = {
   github: ["api.githubcopilot.com"],
 };
+
+async function mintStepToken(
+  authority: AuthorityState,
+  input: StepTokenMaterialization,
+): Promise<string> {
+  const { options, pending } = authority;
+  if (authority.stopped) throw authorityStoppedError();
+  const executionId = input.stepRunId;
+  const state = pending.get(executionId) ?? { count: 0, terminal: false };
+  state.count++;
+  pending.set(executionId, state);
+  const owner = { executionId };
+  const ownedLeases: string[] = [];
+  try {
+    await assertActive(authority, owner, state);
+    const github = await mintGitHubAuthority(options, {
+      executionId,
+      projectId: input.projectId,
+      triggerContext: input.triggerContext,
+      github: input.github,
+    });
+    await registerToken(
+      { authority, input: owner, state, ownedLeases },
+      { provider: "github", token: github.token, expiresAt: github.expiresAt },
+      input.github.durationMs,
+    );
+    await assertActive(authority, owner, state);
+    return github.token;
+  } catch (error) {
+    if (state.terminal || !(await options.isExecutionActive(executionId))) {
+      await onExecutionTerminal(authority, executionId);
+    } else {
+      await releaseOwned(authority, executionId, ownedLeases);
+    }
+    throw error;
+  } finally {
+    state.count--;
+    if (state.count === 0) pending.delete(executionId);
+  }
+}
 
 async function resolveSecrets(
   authority: AuthorityState,

@@ -550,3 +550,54 @@ test("a daemon that cannot be asked at all is waited for, not given up on", asyn
   const result = await run();
   expect(result.status).toBe("timed_out");
 });
+
+const TOKEN = "ghs_0123456789abcdefghijklmnopqrstuvwxyz";
+
+test("types the token once the wrapper is ready, and never into the command", async () => {
+  const { daemon, clock, run } = setup({ token: TOKEN });
+  daemon.onCreate = () => daemon.ready();
+  daemon.onInput = () => {
+    clock.at(clock.now() + 500, () => {
+      daemon.print(`pushed with ${TOKEN}`);
+      daemon.exit(0);
+    });
+  };
+  const result = await run();
+  expect(result).toMatchObject({ status: "succeeded", outputTail: "pushed with [token]" });
+  expect(daemon.inputs).toEqual([{ terminalId: "terminal-1", data: `${TOKEN}\n` }]);
+  expect(JSON.stringify(daemon.created)).not.toContain(TOKEN);
+});
+
+test("masks a token the terminal wrapped, also in the tail of a timeout", async () => {
+  const { daemon, clock, run } = setup({ token: TOKEN, timeoutMs: 2_000 });
+  daemon.onCreate = () => daemon.ready();
+  daemon.onInput = () => {
+    clock.at(clock.now() + 250, () => daemon.print(`${TOKEN.slice(0, 11)}\n${TOKEN.slice(11)}`));
+  };
+  const result = await run();
+  expect(result.status).toBe("timed_out");
+  expect(result.outputTail).toContain("[token]");
+  expect(result.outputTail).not.toContain(TOKEN.slice(11));
+});
+
+test("fails with a plain reason when the token never reached the wrapper", async () => {
+  const { daemon, clock, run } = setup({ token: TOKEN });
+  daemon.onCreate = () => daemon.ready();
+  daemon.onInput = () => clock.at(clock.now() + 250, () => daemon.noToken());
+  const result = await run();
+  expect(result).toMatchObject({
+    status: "failed",
+    failureReason: "The GitHub token did not reach the script.",
+    outputTail: "",
+  });
+  expect(daemon.killed).toEqual(["terminal-1"]);
+});
+
+test("types nothing and keeps the same command for a script without a token", async () => {
+  const { daemon, clock, run } = setup();
+  clock.at(250, () => daemon.exit(0));
+  await run();
+  expect(daemon.inputs).toEqual([]);
+  expect(daemon.created[0]?.args?.[1]).toBe(scriptWrapper(daemon.markerId()));
+  expect(daemon.created[0]?.args?.[1]?.startsWith("HUB_EVENT_JSON=")).toBe(true);
+});

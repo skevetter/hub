@@ -204,6 +204,11 @@ steps:
       ${{ paseo.context }}
     max_runtime: 30m
   - id: push
+    github:
+      connection: your-connection
+      repositories: [acme/webapp]
+      permissions:
+        contents: write
     script: |
       set -eu
       refuse() { echo "refused: $1"; exit 1; }
@@ -222,8 +227,10 @@ steps:
       [ "$(git -C "$clean" rev-parse FETCH_HEAD)" != "$failed" ] || refuse "there is no new commit"
       [ -z "$(git -C "$clean" log --format= --name-only "$failed..FETCH_HEAD" -- .github)" ] ||
         refuse "the commits change .github"
-      out=$(git -C "$clean" push -q https://github.com/acme/webapp.git \
-        "FETCH_HEAD:refs/heads/$fix" 2>&1) || { printf '%s\n' "$out"; exit 1; }
+      out=$(git -C "$clean" -c credential.helper= \
+        -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' \
+        push -q https://github.com/acme/webapp.git "FETCH_HEAD:refs/heads/$fix" 2>&1) ||
+        { printf '%s\n' "$out"; exit 1; }
       printf '%s' "$fix"
     max_runtime: 5m
   - id: pull-request
@@ -242,8 +249,9 @@ steps:
     max_runtime: 30s
 ```
 
-- The push uses the daemon host's own Git credentials. Hub's token never reaches the host; it only
-  opens the pull request. Give the host credentials that can push to this repository and no other.
+- The push uses a [token minted for that step](script-actions.md#github-token), for this repository
+  only and revoked when the step ends. The daemon host needs no Git credentials. The GitHub App
+  needs **Contents: Read and write**.
 - The branch is new and named for the run, so the default and failing branches are never written.
 - Pushing a branch can start workflows that run on every push, with their secrets, on code the agent
   wrote from untrusted logs. Check which of yours do before you add these steps.
@@ -256,6 +264,13 @@ steps:
 The trigger editor offers **Fix failing CI**, **Implement a labelled issue** and **Weekly
 dependency update**, which write the steps on this page into a new trigger. **Review a pull
 request** and **Do what a comment asks** write an agent with a read-only token.
+
+Their push steps ask for a token with contents write, and their `install` steps for one with
+contents read, which is gone from the environment before your install command runs.
+
+**Rolling back.** A Hub older than script step tokens refuses `github` on a script step, so a
+trigger saved with it does not load there. Remove the block, and give the daemon host Git
+credentials, before you go back.
 
 The templates that push start with an `install` step running the install command you give. It
 checks out the base branch (the default branch for **Fix failing CI**) and runs `git clean -fdx`,
