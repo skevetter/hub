@@ -1,11 +1,9 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback, useState, type SyntheticEvent } from "react";
+import { useCallback, useState } from "react";
 import { ConfirmMenuItem } from "../components/app/confirm-action.js";
 import { DataCell, DataRow, DataTable, type DataColumn } from "../components/app/data-table.js";
-import { FailureAlert, WarningAlert } from "../components/app/failure-alert.js";
-import { FormDialog } from "../components/app/form-dialog.js";
-import { FormField } from "../components/app/form-field.js";
+import { FailureAlert, NoticeAlert, WarningAlert } from "../components/app/failure-alert.js";
 import { PanelSkeleton } from "../components/app/loading.js";
 import { PageHeader } from "../components/app/page.js";
 import { RelativeTime } from "../components/app/relative-time.js";
@@ -13,12 +11,24 @@ import { RowActions } from "../components/app/row-actions.js";
 import { Section } from "../components/app/section.js";
 import { toast } from "../components/app/toast-store.js";
 import { Button } from "../components/ui/button.js";
-import { DropdownMenuItem } from "../components/ui/dropdown-menu.js";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu.js";
 import { useRouteTenant } from "../projects/context.js";
+import { SERVICES, serviceForKey, type ServiceDefinition } from "../services/catalog.js";
+import type { KeyTestResult } from "../services/test-key.js";
 import { useSnapshotQuery, type Snapshot } from "../queries/index.js";
 import type { StoredKeyList, StoredKeyView } from "./dashboard.js";
-import { listStoredKeys, removeStoredKey, saveStoredKey } from "./functions.js";
-import { storedKeyInputSchema } from "./input.js";
+import { listStoredKeys, removeStoredKey, testStoredKey } from "./functions.js";
+import {
+  STORED_KEYS_QUERY_KEY,
+  StoredKeyDialog,
+  useInvalidateStoredKeys,
+  type Editing,
+} from "./key-dialog.js";
 
 const DESCRIPTION = "Keys for HTTP request steps and MCP servers, each sent only to its own hosts.";
 const COLUMNS: readonly DataColumn[] = [
@@ -31,14 +41,13 @@ const EMPTY = {
   title: "No stored keys",
   description: "Add one to use it in a trigger without writing it there.",
 };
-const QUERY_KEY = "stored-keys";
 
 export function StoredKeysPanel() {
   const tenant = useRouteTenant();
   const slug = tenant.organization.slug;
   const load = useServerFn(listStoredKeys);
   const snapshot = useSnapshotQuery({
-    queryKey: [QUERY_KEY, tenant.organization.id],
+    queryKey: [STORED_KEYS_QUERY_KEY, tenant.organization.id],
     queryFn: () => load({ data: { organizationSlug: slug } }),
   });
   const reload = snapshot.refetch;
@@ -82,12 +91,6 @@ function StoredKeysBody({
   return <StoredKeyList slug={slug} list={snapshot.data} />;
 }
 
-/** The key being added or replaced. A replacement keeps the name and asks for the value again. */
-interface Editing {
-  name: string;
-  hosts: string;
-}
-
 function StoredKeyList({ slug, list }: { slug: string; list: StoredKeyList }) {
   const [editing, setEditing] = useState<Editing>();
   const add = useCallback(() => setEditing({ name: "", hosts: "" }), []);
@@ -96,9 +99,11 @@ function StoredKeyList({ slug, list }: { slug: string; list: StoredKeyList }) {
   }, []);
   const done = useCallback(() => setEditing(undefined), []);
   const remove = useRemoveKey(slug);
+  const test = useTestKey(slug);
   return (
     <>
       <PageHeader title="Stored keys" description={DESCRIPTION}>
+        {list.available ? <ServiceKeyMenu onSelect={setEditing} /> : null}
         <Button type="button" onClick={add} disabled={!list.available}>
           Add key
         </Button>
@@ -106,7 +111,8 @@ function StoredKeyList({ slug, list }: { slug: string; list: StoredKeyList }) {
       <Section>
         {list.available ? null : (
           <WarningAlert title="Stored keys are off">
-            Set PASEO_HUB_SECRETS_KEY to 32 or more random characters and restart Hub.
+            Set PASEO_HUB_SECRETS_KEY to 32 or more random characters and restart Hub. Services you
+            can then add: {SERVICES.map((service) => service.name).join(", ")}.
           </WarningAlert>
         )}
         {remove.failed ? (
@@ -116,6 +122,7 @@ function StoredKeyList({ slug, list }: { slug: string; list: StoredKeyList }) {
             fallback="Hub couldn't delete the key."
           />
         ) : null}
+        <KeyTestReport test={test} />
         <DataTable
           label="Stored keys"
           columns={COLUMNS}
@@ -129,6 +136,8 @@ function StoredKeyList({ slug, list }: { slug: string; list: StoredKeyList }) {
               canReplace={list.available}
               onReplace={setEditing}
               onDelete={remove.run}
+              onTest={test.run}
+              testing={test.pending}
             />
           ))}
         </DataTable>
@@ -140,14 +149,9 @@ function StoredKeyList({ slug, list }: { slug: string; list: StoredKeyList }) {
   );
 }
 
-function useInvalidate() {
-  const queryClient = useQueryClient();
-  return useCallback(() => queryClient.invalidateQueries({ queryKey: [QUERY_KEY] }), [queryClient]);
-}
-
 function useRemoveKey(slug: string) {
   const command = useServerFn(removeStoredKey);
-  const invalidate = useInvalidate();
+  const invalidate = useInvalidateStoredKeys();
   const remove = useMutation({
     mutationFn: command,
     onSuccess: async (result) => {
@@ -172,11 +176,15 @@ function StoredKeyRow({
   canReplace,
   onReplace,
   onDelete,
+  onTest,
+  testing,
 }: {
   record: StoredKeyView;
   canReplace: boolean;
   onReplace: (editing: Editing) => void;
   onDelete: (name: string) => void;
+  onTest: (target: { serviceId: string; name: string }) => void;
+  testing: boolean;
 }) {
   const replace = useCallback(
     () => onReplace({ name: record.name, hosts: record.hosts.join(", ") }),
@@ -191,6 +199,7 @@ function StoredKeyRow({
         <RelativeTime value={record.updatedAt} />
       </DataCell>
       <DataCell>
+        {canReplace ? <TestButton record={record} onTest={onTest} testing={testing} /> : null}
         <RowActions label={`Actions for ${record.name}`}>
           {canReplace ? <DropdownMenuItem onSelect={replace}>Replace</DropdownMenuItem> : null}
           <ConfirmMenuItem
@@ -208,101 +217,109 @@ function StoredKeyRow({
   );
 }
 
-function textOf(form: FormData, field: string): string {
-  const value = form.get(field);
-  return typeof value === "string" ? value : "";
+/** Shown for a key which matches a catalog service with a check. */
+function TestButton({
+  record,
+  onTest,
+  testing,
+}: {
+  record: StoredKeyView;
+  onTest: (target: { serviceId: string; name: string }) => void;
+  testing: boolean;
+}) {
+  const serviceId = serviceForKey(record)?.id;
+  const check = useCallback(() => {
+    if (serviceId !== undefined) onTest({ serviceId, name: record.name });
+  }, [onTest, serviceId, record.name]);
+  if (serviceId === undefined) return null;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={check}
+      disabled={testing}
+      aria-label={`Test ${record.name}`}
+    >
+      Test
+    </Button>
+  );
 }
 
-function useSaveKey(slug: string, onSaved: () => void) {
-  const command = useServerFn(saveStoredKey);
-  const invalidate = useInvalidate();
-  const [invalid, setInvalid] = useState<string>();
-  const save = useMutation({
-    mutationFn: command,
-    onSuccess: async (result) => {
-      if (result.status !== "ok") return;
-      await invalidate();
-      toast({ id: "stored-key-saved", title: "Key saved" });
-      onSaved();
-    },
-  });
-  const { mutate } = save;
-  const submit = useCallback(
-    (event: SyntheticEvent<HTMLFormElement>, name: string) => {
-      event.preventDefault();
-      const form = new FormData(event.currentTarget);
-      const parsed = storedKeyInputSchema.safeParse({
-        name: name === "" ? form.get("name") : name,
-        hosts: textOf(form, "hosts")
-          .split(/[\s,]+/u)
-          .filter((host) => host !== ""),
-        value: form.get("value"),
-      });
-      setInvalid(parsed.success ? undefined : parsed.error.issues[0]?.message);
-      if (parsed.success) mutate({ data: { organizationSlug: slug, key: parsed.data } });
-    },
+function useTestKey(slug: string) {
+  const command = useServerFn(testStoredKey);
+  const test = useMutation({ mutationFn: command });
+  const { mutate } = test;
+  const run = useCallback(
+    (target: { serviceId: string; name: string }) =>
+      mutate({ data: { organizationSlug: slug, ...target } }),
     [mutate, slug],
   );
-  const failed = save.isError || save.data?.status === "error";
-  return { submit, busy: save.isPending, failure: failed ? save.data : invalid };
+  return {
+    run,
+    pending: test.isPending,
+    name: test.variables?.data.name,
+    failed: test.isError || test.data?.status === "error",
+    answer: test.data,
+  };
 }
 
-function StoredKeyDialog({
-  slug,
-  editing,
-  onOpenChange,
-  onSaved,
-}: {
-  slug: string;
-  editing: Editing;
-  onOpenChange: (open: boolean) => void;
-  onSaved: () => void;
-}) {
-  const { submit, busy, failure } = useSaveKey(slug, onSaved);
-  const replacing = editing.name !== "";
-  const onSubmit = useCallback(
-    (event: SyntheticEvent<HTMLFormElement>) => submit(event, editing.name),
-    [submit, editing.name],
+function testSentence(result: KeyTestResult): { works: boolean; text: string } {
+  if (result.outcome === "unreachable") {
+    return { works: false, text: `Could not reach ${result.host}` };
+  }
+  const { status } = result;
+  if (status >= 200 && status < 300) return { works: true, text: `Works (${String(status)})` };
+  if (status === 401 || status === 403) {
+    return { works: false, text: `Refused (${String(status)})` };
+  }
+  return { works: false, text: `Answered ${String(status)}` };
+}
+
+function KeyTestReport({ test }: { test: ReturnType<typeof useTestKey> }) {
+  const { answer, name, failed, pending } = test;
+  if (pending || name === undefined) return null;
+  const title = `Test of ${name}`;
+  if (failed || answer?.status !== "ok") {
+    return <FailureAlert title={title} error={answer} fallback="Hub couldn't test the key." />;
+  }
+  const { works, text } = testSentence(answer.data);
+  return works ? (
+    <NoticeAlert tone="success" title={title}>
+      {text}
+    </NoticeAlert>
+  ) : (
+    <FailureAlert title={title} error={text} fallback={text} />
   );
+}
+
+function ServiceKeyMenu({ onSelect }: { onSelect: (editing: Editing) => void }) {
   return (
-    <FormDialog
-      open
-      onOpenChange={onOpenChange}
-      title={replacing ? `Replace ${editing.name}` : "Add key"}
-      description="Hub encrypts the value and never shows it again."
-      label={replacing ? "Replace key" : "Add key"}
-      submitLabel="Save key"
-      busy={busy}
-      onSubmit={onSubmit}
-    >
-      {failure === undefined ? null : (
-        <FailureAlert
-          title="Key not saved"
-          error={failure}
-          fallback="Hub couldn't save the key."
-          focusOnArrival
-        />
-      )}
-      {replacing ? null : (
-        <FormField
-          id="stored-key-name"
-          label="Name"
-          kind="text"
-          name="name"
-          description="Used as ${{ paseo.keys.<name> }}."
-          required
-        />
-      )}
-      <FormField
-        id="stored-key-hosts"
-        label="Hosts"
-        kind="text"
-        name="hosts"
-        defaultValue={editing.hosts}
-        description="Where it may be sent, such as api.example.com. Separate several with commas."
-        required
-      />
-      <FormField id="stored-key-value" label="Value" kind="secret" name="value" required />
-    </FormDialog>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline">
+          Add a service key
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {SERVICES.map((service) => (
+          <ServiceKeyItem key={service.id} service={service} onSelect={onSelect} />
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
+}
+
+function ServiceKeyItem({
+  service,
+  onSelect,
+}: {
+  service: ServiceDefinition;
+  onSelect: (editing: Editing) => void;
+}) {
+  const select = useCallback(
+    () => onSelect({ name: service.keyName, hosts: service.hosts.join(", "), service }),
+    [onSelect, service],
+  );
+  return <DropdownMenuItem onSelect={select}>{service.name}</DropdownMenuItem>;
 }

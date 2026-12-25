@@ -19,6 +19,8 @@ Organization owners and admins add keys under **Settings**, **Stored keys**. A k
   `example.com:8443` if the URL has one. There are no wildcards;
 - a value, which Hub never shows again.
 
+**Add a service key** fills this in for a [service Hub knows](services.md).
+
 To change the hosts or the value, replace the key and type the value again. Deleting it makes the
 triggers that use it fail until a key with that name is saved.
 

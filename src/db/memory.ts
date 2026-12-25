@@ -1993,7 +1993,9 @@ class MemoryDatabase implements Database {
   }
   get storedKeys(): StoredKeyStore {
     const unsupported = () => Promise.reject(new Error("stored keys need an SQL database"));
-    return { list: unsupported, find: unsupported, save: unsupported, remove: unsupported };
+    // The trigger editor lists key names, and this double never holds any.
+    const list = () => Promise.resolve([]);
+    return { list, find: unsupported, save: unsupported, remove: unsupported };
   }
   // Running again needs real SQL; a run page asks only for the list.
   get reruns(): RerunStore {
