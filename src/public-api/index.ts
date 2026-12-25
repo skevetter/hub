@@ -74,6 +74,7 @@ import {
   type PublicOperationId,
   type PublicOperationDefinition,
 } from "./operation-manifest.js";
+import { handleOperatorMcp, MCP_PATH } from "./mcp.js";
 import { problem as problemResponse, requestIdentifier } from "./problem.js";
 
 type PublicOperationResult =
@@ -183,6 +184,24 @@ function webhookRoute(pathname: string): WebhookRoute | undefined {
   }
 }
 
+async function serveOperatorMcp(
+  request: Request,
+  composition: PublicApiComposition,
+  handle: (request: Request, operationId: PublicOperationId) => Promise<Response>,
+): Promise<Response> {
+  const unavailable = () => infrastructureProblem(requestIdentifier(request));
+  if (composition.status !== "enabled") return unavailable();
+  try {
+    return await handleOperatorMcp(request, {
+      authenticator: composition.authenticator,
+      invoke: (id, call) => handle(call, id),
+    });
+  } catch (error) {
+    if (!isDatabaseUnavailableError(error)) throw error;
+    return unavailable();
+  }
+}
+
 export function createPublicApi(
   composition: PublicApiComposition,
   operations: PublicOperations | null,
@@ -197,6 +216,9 @@ export function createPublicApi(
   const logger = options.logger ?? defaultLogger;
   async function handle(request: Request, operationId?: PublicOperationId): Promise<Response> {
     const pathname = new URL(request.url).pathname;
+    if (operationId === undefined && pathname === MCP_PATH) {
+      return serveOperatorMcp(request, composition, handle);
+    }
     const isHook =
       pathname === "/api/v1/hooks" ||
       pathname.startsWith("/api/v1/hooks/") ||
