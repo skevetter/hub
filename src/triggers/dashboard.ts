@@ -1,6 +1,14 @@
+import { testOf } from "../reruns/delivery.js";
 import type { ApprovalDecision } from "../workflows/wait-output.js";
 import type { DecideWaitStep, WaitDecisionResult } from "../workflows/wait-step.js";
 import type { RerunActor, RerunCheck, RerunResult, RunReruns } from "../reruns/rerun.js";
+import type {
+  TestActor,
+  TestEventList,
+  TestResult,
+  TestRuns,
+  TestStart,
+} from "../test-runs/service.js";
 import { SlackPickerService } from "./slack/picker-service.js";
 import type { AuthServer } from "../auth/server.js";
 import type { QueryResult } from "../db/runtime/index.js";
@@ -86,6 +94,7 @@ export interface TriggerDashboardOptions {
   stopRun?: StopRun;
   decideWaitStep?: DecideWaitStep;
   runReruns?: RunReruns;
+  testRuns?: TestRuns;
   dispatchManualRun?: DispatchResolvedManualRun;
   verifiedActorEmailRequired?: boolean;
   databaseQuery?: ActorEmailQuery | undefined;
@@ -100,6 +109,11 @@ export interface TriggerDashboardOptions {
     "runTimelineEnabled" | "runStreamEnabled" | "retentionDays" | "progressMessagesEnabled"
   >;
   reconciler?: Pick<RunTimelineReconciler, "reconcileBeforeTerminal">;
+}
+
+interface TriggerScope {
+  organizationSlug: string;
+  triggerId: string;
 }
 
 export class TriggerDashboard {
@@ -273,7 +287,9 @@ export class TriggerDashboard {
       Promise.all(
         triggers.map(async (trigger) => {
           const own = includeActivity ? await this.activityForTrigger(trigger) : [];
-          const latest = own.reduce<(typeof own)[number] | undefined>(
+          // A test says nothing about how the trigger's last real run went.
+          const real = own.filter((run) => run.test !== true);
+          const latest = real.reduce<(typeof own)[number] | undefined>(
             (found, run) =>
               found === undefined || run.receivedAt > found.receivedAt ? run : found,
             undefined,
@@ -282,7 +298,7 @@ export class TriggerDashboard {
             store,
             trigger,
             lastTriggered: latest,
-            recentRuns: summarizeRecentRuns(own, now),
+            recentRuns: summarizeRecentRuns(real, now),
             canManage,
           });
           return { ...view, runNow: await this.runNowFor(trigger, view, viewer) };
@@ -345,6 +361,7 @@ export class TriggerDashboard {
       ...detail,
       canStop,
       canDecide,
+      ...(await this.heldFields(tenant.organization.id, runId, detail.run.test)),
       ...(stopDetails === undefined ? {} : { stopDetails }),
       ...(reruns.length === 0
         ? {}
@@ -354,6 +371,16 @@ export class TriggerDashboard {
               createdAt: rerun.createdAt.toISOString(),
             })),
           }),
+    };
+  }
+
+  private async heldFields(organizationId: string, runId: string, test?: { held: boolean }) {
+    if (test?.held !== true) return {};
+    const held = await this.database.heldReplies.list(organizationId, runId);
+    return {
+      held: held.map((message) =>
+        Object.assign({}, message, { createdAt: message.createdAt.toISOString() }),
+      ),
     };
   }
 
@@ -383,6 +410,40 @@ export class TriggerDashboard {
     }
     const actor = await this.rerunActor(request, organizationSlug);
     return this.requireRunReruns().rerun(actor, runId, requestKey);
+  }
+
+  async testEvents(
+    request: Request,
+    organizationSlug: string,
+    triggerId: string,
+  ): Promise<TestEventList> {
+    const { actor, name } = await this.testTarget(request, organizationSlug, triggerId);
+    if (name === undefined) return { status: "trigger_not_found" };
+    return this.requireTestRuns().events(actor, name);
+  }
+
+  async startTest(
+    request: Request,
+    { organizationSlug, triggerId, ...test }: TestStart & TriggerScope,
+  ): Promise<TestResult> {
+    if (this.auth.rejectCookieMutation(request, { requireOrigin: true }) !== undefined) {
+      return { status: "refused", reason: "not_allowed" };
+    }
+    const { actor, name } = await this.testTarget(request, organizationSlug, triggerId);
+    if (name === undefined) return { status: "trigger_not_found" };
+    return this.requireTestRuns().start(actor, name, test);
+  }
+
+  private async testTarget(request: Request, organizationSlug: string, triggerId: string) {
+    const actor: TestActor = await this.rerunActor(request, organizationSlug);
+    const { organizationId } = actor;
+    const trigger = await this.database.findOrganizationTrigger(organizationId, triggerId);
+    return { actor, name: trigger?.name };
+  }
+
+  private requireTestRuns(): TestRuns {
+    if (this.options.testRuns === undefined) throw new Error("testing a trigger is unavailable");
+    return this.options.testRuns;
   }
 
   private requireRunReruns(): RunReruns {
@@ -1058,6 +1119,7 @@ function activityRow(
       payloadExpiredAt: run.payloadExpiredAt?.toISOString() ?? null,
       status: run.status,
       ...queuedFlag(run),
+      ...(testOf(receipt.deliveryId) === undefined ? {} : { test: true as const }),
       receivedAt: receipt.receivedAt.toISOString(),
       startedAt: run.createdAt.toISOString(),
       completedAt: completionTime(run),

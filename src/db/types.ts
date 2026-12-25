@@ -1,5 +1,6 @@
 import type { ExecutionUsage } from "../daemons/usage-meter.js";
 import type { HeldReplyStore } from "../held-replies/store.js";
+import type { TestRunStore } from "../test-runs/store.js";
 import type { RerunStore } from "../reruns/store.js";
 import type { AlertStore } from "../alerts/store.js";
 import type { TimedOutReportStore } from "../daemons/report-store.js";
@@ -132,6 +133,7 @@ export interface OrganizationRunRecord {
   status: TriggerRunRecord["status"];
   /** Waiting for its trigger's concurrency limit. */
   queued?: true;
+  test?: true;
   receivedAt: Date;
   payloadExpiredAt?: string | null;
   /** The agent the dispatched launch intent named; null before dispatch or when nothing launched. */
@@ -1516,6 +1518,7 @@ export interface Database
   readonly agentUsage: AgentUsageStore;
   readonly storedKeys: StoredKeyStore;
   readonly heldReplies: HeldReplyStore;
+  readonly testRuns: TestRunStore;
   readonly reruns: RerunStore;
   readonly concurrency: ConcurrencyStore;
   readonly limits: LimitsStore;

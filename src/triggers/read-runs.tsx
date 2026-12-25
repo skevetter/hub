@@ -119,6 +119,7 @@ function runTimes(run: RunRow) {
   const timed = run.status === "running" || run.completedAt !== null;
   return (
     <>
+      {run.test ? "Test, " : null}
       <RelativeTime value={run.receivedAt} />
       {timed ? (
         <>

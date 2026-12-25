@@ -1,3 +1,4 @@
+import { notATestDelivery } from "../reruns/delivery.js";
 import type { DatabaseRuntime, QueryRow } from "../db/runtime/index.js";
 import {
   alertDestinationSchema,
@@ -75,12 +76,17 @@ interface DeliveryRow extends QueryRow {
 }
 
 /** The trigger's own destination when it has a setting, else the organization's. */
-const RUN_DESTINATIONS = `
+const DESTINATIONS = `
   join organization org on org.id = r.organization_id
   left join organization_triggers t
     on t.organization_id = r.organization_id and t.runtime_project_id = r.project_id
   left join alert_settings s on s.organization_id = r.organization_id
   left join trigger_alert_settings o on o.trigger_id = t.id`;
+// A test run raises no alert: whoever started it is watching it.
+const RUN_DESTINATIONS = `
+  join provider_event_receipts receipt
+    on receipt.id = r.provider_event_receipt_id and ${notATestDelivery("receipt.delivery_id")}
+  ${DESTINATIONS}`;
 const EFFECTIVE_DESTINATION = `case when o.trigger_id is null then s.destination else o.destination end`;
 const EFFECTIVE_SINCE = `case when o.trigger_id is null then s.enabled_at else o.enabled_at end`;
 const TRIGGER_NAME = `coalesce(t.deleted_name, t.name, r.configured_trigger_name)`;
@@ -239,7 +245,7 @@ export class AlertRepository implements AlertStore {
        select r.organization_id, 'pause:' || r.pause_id, 'trigger_paused', t.id, t.id, t.name
          from (select p.id as pause_id, p.project_id, p.paused_at, project.organization_id
                  from trigger_pauses p join projects project on project.id = p.project_id
-                where p.resumed_at is null and p.paused_at >= $1) r ${RUN_DESTINATIONS}
+                where p.resumed_at is null and p.paused_at >= $1) r ${DESTINATIONS}
         where t.id is not null
           and ${EFFECTIVE_DESTINATION} is not null
           and r.paused_at >= ${EFFECTIVE_SINCE}

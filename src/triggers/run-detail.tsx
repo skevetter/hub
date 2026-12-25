@@ -39,6 +39,7 @@ import {
   type Answering,
 } from "./run-approval.js";
 import { runSourceLabel } from "./run-source-label.js";
+import { WouldHaveSent } from "./held-replies.js";
 import { RunTechnicalDetails } from "./run-technical-details.js";
 import {
   stopCleanupNotes,
@@ -291,7 +292,7 @@ export function RunDetailView({
       <div className="min-w-0 max-w-full overflow-hidden [&_p]:break-words">
         <PageHeader
           title={run.configuredTriggerName}
-          description={`Started with ${runSourceLabel(run.source, run.provider)} on ${formatAbsolute(timing.startedAt)}`}
+          description={`Started with ${runSourceLabel(run.source, run.provider, run.test)} on ${formatAbsolute(timing.startedAt)}`}
         >
           <StopRunAction
             detail={detail}
@@ -306,6 +307,7 @@ export function RunDetailView({
       <RunStanding {...{ detail, organizationSlug, timeline, stopError, timing, connection }} />
       {approval === undefined ? null : <RunApprovalSection {...approval} />}
       <RunOverview run={run} result={result} summary={summary} />
+      <WouldHaveSent detail={detail} />
       {renderRunTimeline(timeline, events, rows)}
       <RunSteps steps={detail.steps} events={events} terminal={terminal} />
       <RunTechnicalDetails detail={detail} rows={rows} />

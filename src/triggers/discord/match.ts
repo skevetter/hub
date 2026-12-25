@@ -12,7 +12,7 @@ export interface MatchedDiscordTrigger {
 }
 
 export function matchDiscordTriggers(
-  config: { triggers: readonly MatchedTriggerDefinition[] },
+  config: { triggers: readonly MatchedTriggerDefinition[]; unfiltered?: true | undefined },
   event: NormalizedDiscordMessageEvent,
   botClientId: string,
   connectionId?: string | null,
@@ -21,8 +21,9 @@ export function matchDiscordTriggers(
   const matches: MatchedDiscordTrigger[] = [];
 
   for (const trigger of config.triggers) {
+    if (trigger.on !== expectedEventName) continue;
     if (
-      trigger.on !== expectedEventName ||
+      config.unfiltered !== true &&
       !matchesFilter(event, trigger.filters, botClientId, connectionId)
     ) {
       continue;

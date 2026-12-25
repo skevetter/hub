@@ -427,6 +427,8 @@ describe("generated public OpenAPI", () => {
       "/api/v1/triggers/install",
       "/api/v1/triggers/validate",
       "/api/v1/triggers/{name}/resume",
+      "/api/v1/triggers/{name}/test-events",
+      "/api/v1/triggers/{name}/tests",
     ]);
     const expectations = {
       "/api/v1/configurations/install": [

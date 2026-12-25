@@ -51,9 +51,15 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a>,
   useLocation: () => undefined,
+  useNavigate: () => () => {},
 }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: () => async () => state.loaded }));
-vi.mock("./functions.js", () => ({ runManualTrigger: () => {}, triggerReadSnapshot: () => {} }));
+vi.mock("./functions.js", () => ({
+  runManualTrigger: () => {},
+  startTriggerTest: () => {},
+  triggerReadSnapshot: () => {},
+  triggerTestEvents: () => {},
+}));
 vi.mock("../navigation/crumb-label-context.js", () => ({ useCrumbLabel: () => {} }));
 vi.mock("../queries/index.js", () => ({
   useSnapshotQuery: (options: { queryKey: unknown; queryFn: () => Promise<unknown> }) => ({

@@ -12,6 +12,8 @@ export interface LimitedAdmission {
   projectId: string;
   revisionId: string;
   limits: CompiledLimits;
+  /** A person asked for this run to try the trigger, so a pause does not stop it. */
+  test?: boolean;
 }
 
 export interface SettledRun {
@@ -58,9 +60,10 @@ export class LimitsGate {
     projectId,
     revisionId,
     limits,
+    test,
   }: LimitedAdmission): Promise<LimitRejection | undefined> {
     const { scope: trigger, runNames, dailyRuns, dailyCostUsd, consecutiveFailures } = limits;
-    if (consecutiveFailures !== undefined) {
+    if (consecutiveFailures !== undefined && test !== true) {
       await this.pauseIfFailing(projectId, revisionId, limits);
       const pause = await this.store.openPause({ projectId, scope: trigger, revisionId });
       if (pause !== undefined) return { code: "trigger_paused", trigger, limit: pause.failures };

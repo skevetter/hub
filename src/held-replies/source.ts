@@ -25,7 +25,7 @@ const ChannelSchema = z.object({
 /** Plain words for the place a reply to this context goes. */
 export function sourceDestination(context: unknown): string {
   const parsed = SourceContextSchema.safeParse(context);
-  if (!parsed.success) return "The source of the event";
+  if (!parsed.success) return "No conversation";
   const source = parsed.data;
   if (source.provider === "linear") return "The Linear issue";
   if (source.provider === "github") return githubDestination(context, source.target.repository);
