@@ -92,6 +92,7 @@ import {
 import type { WorktreeTarget } from "../config/index.js";
 import type { Logger } from "pino";
 import type { ScriptStepRunner } from "../daemons/terminals/script.js";
+import type { DirectoryUse } from "../daemons/directory-use.js";
 import { ScriptStepRuntime, type ScriptStepLaunch } from "./script-step.js";
 import { createRequestSender, type SendRequest } from "./http-request.js";
 import type { RequestCredentials } from "./request-credentials.js";
@@ -204,6 +205,7 @@ export interface DurableWorkflowEngineOptions {
   validateLaunchMachineIntent?: (intent: LaunchMachineIntent) => void;
   /** Runs script steps in daemon terminals. Without it a script step fails the run. */
   scriptRunner?: ScriptStepRunner;
+  directories?: DirectoryUse;
   /** How many script steps may run at once. Defaults to 5 per daemon and 3 per trigger. */
   scriptLimits?: ScriptLimits | undefined;
   /** Resolves and ends the connection tokens a request step's headers name. */
@@ -458,6 +460,7 @@ export class DurableWorkflowEngine {
     return new ScriptStepRuntime({
       database,
       runner: this.options.scriptRunner,
+      directories: this.options.directories,
       providers: this.options.providers ?? [],
       limits: this.options.scriptLimits ?? DEFAULT_SCRIPT_LIMITS,
       retry: this.options.retry,

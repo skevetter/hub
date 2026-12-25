@@ -1,3 +1,5 @@
+import { agentLaunchIntent } from "../test-utils/launch-intent.js";
+import { enrollTestDaemon } from "../test-utils/project-configuration.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "vitest";
@@ -1209,19 +1211,71 @@ describe("script cleanup is only for script steps", () => {
   });
 });
 
+const AGENT_DAEMON = "00000000-0000-4000-8000-0000000000a1";
+
+/** An agent's execution in `cwd`, finished and waiting for Hub to archive its workspace. */
+async function insertPendingArchive(context: Fixture, cwd: string, workflowStepRunId?: string) {
+  const execution = await context.database.insertAgentExecution({
+    organizationId: "org-1",
+    projectId: context.trigger.projectId,
+    machineId: null,
+    daemonId: AGENT_DAEMON,
+    launchIntent: agentLaunchIntent(AGENT_DAEMON, cwd),
+    triggerContext: null,
+    outputContext: null,
+    configurationRevisionId: context.trigger.configurationRevisionId,
+    ...(workflowStepRunId === undefined ? {} : { workflowStepRunId }),
+  });
+  return execution;
+}
+
+describe("a script step while another run's agent workspace is archived", () => {
+  async function started(agentCwd: string) {
+    const context = await fixture(DOCUMENT, undefined, AGENT_DAEMON);
+    await enrollTestDaemon(context.database, "org-1", AGENT_DAEMON);
+    const execution = await insertPendingArchive(context, agentCwd);
+    await context.database.transitionAgentExecution(execution.id, "succeeded", {
+      hubAction: "archive",
+    });
+    const control = controllableRunner();
+    let offset = 0;
+    const { handler, engine } = engineFor(context, {
+      scriptRunner: control.runner,
+      now: () => new Date(Date.now() + offset),
+    });
+    await handler(context.trigger);
+    const advance = async (milliseconds: number) => {
+      offset += milliseconds;
+      await engine.processAvailable();
+    };
+    await advance(5_000);
+    return { context, control, engine, execution, advance };
+  }
+
+  it("waits until the other run's workspace in its directory is archived", async () => {
+    const { context, control, engine, execution, advance } = await started("/workspace/webapp");
+    assert.equal(control.runs.length, 0);
+
+    await context.database.completeHubAction(execution.id, "archive");
+    await advance(5_000);
+
+    await waitFor(() => control.runs.length === 1);
+    await engine.stop();
+  });
+
+  it("does not wait for an archive in another directory", async () => {
+    const { control, engine } = await started("/workspace/webapp-other");
+
+    await waitFor(() => control.runs.length === 1);
+    await engine.stop();
+  });
+});
+
 describe("a script step after an agent step", () => {
   /** The first step ran an agent whose workspace Hub still has to archive. */
   async function awaitingArchive(context: Fixture) {
     const step = await onlyStep(context);
-    const execution = await context.database.insertAgentExecution({
-      organizationId: "org-1",
-      projectId: context.trigger.projectId,
-      machineId: null,
-      triggerContext: null,
-      outputContext: null,
-      configurationRevisionId: context.trigger.configurationRevisionId,
-      workflowStepRunId: step.id,
-    });
+    const execution = await insertPendingArchive(context, "/workspace/webapp", step.id);
     await context.database.linkWorkflowStepRunExecution(step.id, execution.id);
     await context.database.completeWorkflowAgentExecution({
       executionId: execution.id,
@@ -1236,7 +1290,8 @@ describe("a script step after an agent step", () => {
   }
 
   async function held() {
-    const context = await fixture(TWO_STEPS);
+    const context = await fixture(TWO_STEPS, undefined, AGENT_DAEMON);
+    await enrollTestDaemon(context.database, "org-1", AGENT_DAEMON);
     const control = controllableRunner();
     let offset = 0;
     const { handler, engine } = engineFor(context, {
