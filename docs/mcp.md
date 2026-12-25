@@ -17,6 +17,7 @@ claude mcp add --transport http paseo-hub "$PASEO_HUB_URL/api/v1/mcp" \
 | `validate_trigger`             | `configuration:validate` |
 | `install_trigger`              | `configuration:install`  |
 | `change_triggers`              | `configuration:install`  |
+| `resume_trigger`               | `configuration:install`  |
 | `run_trigger`                  | `runs:dispatch`          |
 | `list_runs`, `get_run`         | `runs:read`              |
 | `stop_run`                     | CLI login only           |

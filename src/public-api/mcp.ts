@@ -19,6 +19,7 @@ const TOOLS: readonly HubTool[] = [
   { name: "validate_trigger", operation: "validateTrigger", effect: "read" },
   { name: "install_trigger", operation: "installTrigger", effect: "change" },
   { name: "change_triggers", operation: "bulkTriggers", effect: "destroy" },
+  { name: "resume_trigger", operation: "resumeTrigger", effect: "change" },
   { name: "run_trigger", operation: "dispatchManualRun", effect: "change" },
   { name: "list_runs", operation: "listRuns", effect: "read" },
   { name: "get_run", operation: "getRun", effect: "read" },
