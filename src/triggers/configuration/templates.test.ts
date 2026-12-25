@@ -9,10 +9,8 @@ import {
 } from "./editor.js";
 import {
   applyTriggerTemplate,
-  applyWorkflowTemplate,
   missingTemplateProvider,
   TRIGGER_TEMPLATES,
-  WORKFLOW_TEMPLATES,
   type TemplateContext,
 } from "./templates.js";
 
@@ -110,33 +108,5 @@ describe("trigger templates", () => {
     assert.equal(missingTemplateProvider(review, []), "github");
     assert.equal(missingTemplateProvider(review, CONTEXT.connections), undefined);
     assert.equal(missingTemplateProvider(digest, []), undefined);
-  });
-});
-
-describe("the push, wait, fix template", () => {
-  const [template] = WORKFLOW_TEMPLATES;
-  assert.ok(template !== undefined);
-  const form = applyWorkflowTemplate(BLANK, template, CONTEXT);
-
-  it("saves once the reader names the repository and who may run it", () => {
-    assert.deepEqual(
-      form.steps.map(({ id }) => id),
-      ["run", "ci", "fix"],
-    );
-    assert.equal(form.steps[1]?.waitConnection, "acme-github");
-    assert.equal(form.steps[2]?.agent, "codex");
-    assert.equal(form.steps[2]?.mode, "full-access");
-    assert.ok(Object.keys(triggerFormErrors(form)).length > 0);
-
-    const [run, ci, fix] = form.steps;
-    assert.ok(run !== undefined && ci !== undefined && fix !== undefined);
-    const named = {
-      ...form,
-      allowedUsers: "octocat",
-      steps: [run, { ...ci, waitRepo: "acme/app" }, fix],
-    };
-    assert.deepEqual(triggerFormErrors(named), {});
-    const result = mergeTriggerForm("", named);
-    assert.equal(result.status, "ok", result.status === "ok" ? "" : result.reason);
   });
 });

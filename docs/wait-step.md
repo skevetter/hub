@@ -66,10 +66,6 @@ member of the organization who can open the run sees it, so do not put a secret 
 
 ## CI checks
 
-The **Push, wait for CI, fix once** template in the trigger editor builds these three steps. Choose
-the working directory, agent and mode first, then name the repository in the wait step. The agent
-pushes with the daemon host's own Git credentials.
-
 ```yaml
 steps:
   - id: push

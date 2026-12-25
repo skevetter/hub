@@ -8,80 +8,30 @@ import { findService } from "../services/catalog.js";
 import type { TriggerFormValue } from "./configuration/editor.js";
 import {
   applyTriggerTemplate,
-  applyWorkflowTemplate,
   missingTemplateProvider,
   SERVICE_TEMPLATES,
   serviceTemplateReady,
   serviceTemplateYaml,
   type ServiceTemplate,
   TRIGGER_TEMPLATES,
-  WORKFLOW_TEMPLATES,
   type TemplateContext,
   type TriggerTemplate,
 } from "./configuration/templates.js";
 
-interface GalleryProps {
+/** Ready-made starting points for a new trigger. Picking one fills the form below. */
+export function TemplateGallery({
+  form,
+  connections,
+  storedKeys,
+  onChange,
+  onYaml,
+}: {
   form: TriggerFormValue;
   connections: TemplateContext["connections"];
   storedKeys: TemplateContext["storedKeys"];
   onChange: (form: TriggerFormValue) => void;
   onYaml: (yaml: string) => void;
-}
-
-/** Ready-made starting points for a new trigger. Picking one fills the form below. */
-export function TemplateGallery({ form, connections, storedKeys, onChange, onYaml }: GalleryProps) {
-  const { use, useWorkflow, useService } = useTemplateActions({
-    form,
-    connections,
-    storedKeys,
-    onChange,
-    onYaml,
-  });
-  // The later steps copy the agent, so it has to be chosen first.
-  const ready = serviceTemplateReady(form);
-  return (
-    <Card
-      title="Start from a template"
-      description="A template fills in the event, name and instructions. You choose where it runs."
-    >
-      <RecordList label="Trigger templates">
-        {TRIGGER_TEMPLATES.map((template) => (
-          <TemplateRow
-            key={template.id}
-            template={template}
-            description={describe(template, connections)}
-            onUse={use}
-          />
-        ))}
-        {WORKFLOW_TEMPLATES.map((template) => (
-          <TemplateRow
-            key={template.id}
-            template={template}
-            description={
-              ready
-                ? template.description
-                : `${template.description} First choose the working directory, agent and mode below.`
-            }
-            disabled={!ready}
-            onUse={useWorkflow}
-          />
-        ))}
-        {SERVICE_TEMPLATES.map((template) => (
-          <TemplateRow
-            key={template.id}
-            template={template}
-            description={describeService(template, storedKeys, ready)}
-            disabled={!ready}
-            onUse={useService}
-          />
-        ))}
-      </RecordList>
-    </Card>
-  );
-}
-
-/** What choosing a template of each kind does to the form. */
-function useTemplateActions({ form, connections, storedKeys, onChange, onYaml }: GalleryProps) {
+}) {
   const context = useCallback(
     () => ({
       connections,
@@ -101,14 +51,33 @@ function useTemplateActions({ form, connections, storedKeys, onChange, onYaml }:
     },
     [form, context, onYaml],
   );
-  const useWorkflow = useCallback(
-    (template: TriggerTemplate) => {
-      const found = WORKFLOW_TEMPLATES.find(({ id }) => id === template.id);
-      if (found !== undefined) onChange(applyWorkflowTemplate(form, found, context()));
-    },
-    [form, context, onChange],
+  const ready = serviceTemplateReady(form);
+  return (
+    <Card
+      title="Start from a template"
+      description="A template fills in the event, name and instructions. You choose where it runs."
+    >
+      <RecordList label="Trigger templates">
+        {TRIGGER_TEMPLATES.map((template) => (
+          <TemplateRow
+            key={template.id}
+            template={template}
+            description={describe(template, connections)}
+            onUse={use}
+          />
+        ))}
+        {SERVICE_TEMPLATES.map((template) => (
+          <TemplateRow
+            key={template.id}
+            template={template}
+            description={describeService(template, storedKeys, ready)}
+            disabled={!ready}
+            onUse={useService}
+          />
+        ))}
+      </RecordList>
+    </Card>
   );
-  return { use, useWorkflow, useService };
 }
 
 function TemplateRow({
