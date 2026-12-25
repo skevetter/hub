@@ -1,4 +1,3 @@
-/* oxlint-disable typescript-eslint/no-unsafe-type-assertion -- dynamic remedy URLs are validated by their route owners */
 import { useSnapshotQuery } from "../../queries/index.js";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -87,7 +86,7 @@ export function LockedAction({
   return (
     <span className="grid justify-items-start gap-1.5 sm:justify-items-end">
       <Button asChild>
-        <Link to={remedy.href as never} aria-describedby={reason}>
+        <Link to={remedy.href} aria-describedby={reason}>
           <Lock aria-hidden="true" />
           {label}
         </Link>

@@ -1,4 +1,3 @@
-/* oxlint-disable typescript-eslint/no-unsafe-type-assertion -- the usage and billing routes are addressed by a server-resolved organization slug */
 import { useMemo, useCallback } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Gauge } from "lucide-react";
@@ -83,7 +82,7 @@ export function ExecutionMeter() {
       {remedy.action !== null && (
         <SidebarMenuItem>
           <SidebarMenuButton asChild tooltip={remedy.action}>
-            <Link to={remedy.href as never} onClick={navigate}>
+            <Link to={remedy.href} onClick={navigate}>
               <ArrowUpRight aria-hidden="true" />
               <span>{remedy.action}</span>
             </Link>

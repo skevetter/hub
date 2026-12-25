@@ -1,4 +1,3 @@
-/* oxlint-disable typescript-eslint/no-unsafe-type-assertion -- the generated route type cannot express a server-resolved organization slug */
 import { useSnapshotQuery, type Snapshot } from "../queries/index.js";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -122,7 +121,7 @@ export function DaemonHandoffEntry({
    */
   const leave = useCallback(() => {
     void (async () => {
-      await navigate({ to: organizationHomeRoute(organizationSlug) as never });
+      await navigate({ to: organizationHomeRoute(organizationSlug) });
       onContinue();
     })();
   }, [navigate, onContinue, organizationSlug]);

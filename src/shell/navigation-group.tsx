@@ -1,4 +1,3 @@
-/* oxlint-disable typescript-eslint/no-unsafe-type-assertion -- dynamic tenant URLs are assembled from server-resolved route metadata */
 import { Link } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import { useCallback } from "react";
@@ -122,7 +121,7 @@ export function NavItem({
 
   const link = (
     <Link
-      to={to as never}
+      to={to}
       activeOptions={EXACT_PATH}
       aria-current={active ? "page" : undefined}
       onClick={navigate}
