@@ -65,7 +65,7 @@ case "$command" in
         pre-swap) echo '{"ok":false,"state":"failed","code":"download"}'; exit 3 ;;
         flaky-download)
           if (( $(grep -cx install "$RUNNER_TEMP/calls") < 3 )); then
-            echo '{"ok":false,"state":"failed","code":"download"}'; exit 3
+            echo "{\\"ok\\":false,\\"state\\":\\"failed\\",$FAILURE}"; exit 3
           fi ;;
         invalid) echo '{"ok":false,"state":"failed","code":"ok"}'; exit 3 ;;
       esac
@@ -164,6 +164,7 @@ function execute(action, options = {}) {
         HUB_PUBLIC_URL: "https://public.example.test",
         MANUAL_DEPLOY: "false",
         DOWNLOAD_RETRY_SECONDS: "0",
+        FAILURE: '"code":"download"',
         ...options,
       },
     });
@@ -348,6 +349,16 @@ test("sends the install again when the host could not download the release", () 
     "record",
   ]);
   assert.equal(result.pauseReason, null);
+});
+
+test("retries a failed release lookup and logs the statuses the host reports", () => {
+  const result = execute("deploy", {
+    WAIT: "flaky-download",
+    FAILURE: '"code":"metadata","curl":22,"http":403,"detail":"private"',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /^wait \{[^\n]*"code":"metadata","curl":22,"http":403\}$/mu);
+  assert.doesNotMatch(result.stderr, /private/u);
 });
 
 test("rolls back and pauses after the third failed download", () => {

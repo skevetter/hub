@@ -181,7 +181,7 @@ check_running() {
   exit 0
 }
 
-# A failed download stops the host before it changes anything, so the install can be sent again.
+# A failed download, or a failed lookup of the release, stops the host before it changes anything, so the install can be sent again.
 install_release() {
   local code started reply attempt downloads=3
   reply=$(mktemp "$RUNNER_TEMP/hub-install.XXXXXXXX") || return 1
@@ -204,7 +204,7 @@ install_release() {
     esac
     wait_for_release "$reply" || code=$?
     if [[ "$code" != 3 || "$attempt" -ge "$downloads" ]] ||
-        ! jq -e '.code == "download"' "$reply" >/dev/null; then
+        ! jq -e '.code == "download" or .code == "metadata"' "$reply" >/dev/null; then
       break
     fi
     echo "::warning::Release download failed on the host (attempt $attempt of $downloads); retrying" >&2
