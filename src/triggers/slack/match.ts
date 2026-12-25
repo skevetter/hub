@@ -12,7 +12,7 @@ export interface MatchedSlackTrigger {
 }
 
 export function matchSlackTriggers(
-  config: { triggers: readonly MatchedTriggerDefinition[] },
+  config: { triggers: readonly MatchedTriggerDefinition[]; unfiltered?: true | undefined },
   event: NormalizedSlackMentionEvent,
   botUserId: string,
   connectionId?: string | null,
@@ -20,7 +20,8 @@ export function matchSlackTriggers(
   if (event.author.id === botUserId) return [];
   return config.triggers.flatMap((trigger) => {
     return trigger.on === "slack.mention" &&
-      matchesFilters(event, trigger.filters, botUserId, connectionId)
+      (config.unfiltered === true ||
+        matchesFilters(event, trigger.filters, botUserId, connectionId))
       ? [{ event, trigger }]
       : [];
   });

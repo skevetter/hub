@@ -230,6 +230,11 @@ A trigger can run a shell script on the daemon's host instead of starting an age
 under Action in the trigger editor. See [script actions](docs/script-actions.md) for the YAML, the
 permissions a daemon must grant, the limits of the terminal wrapper, and the security checks.
 
+## Testing a trigger
+
+**Test** on a trigger's page runs it on an event Hub already received, and holds back Hub's replies
+unless you ask for them. See [testing a trigger](docs/testing-a-trigger.md).
+
 ## Unattended prompts
 
 Claude sometimes ends its turn without calling `finish_execution`, and the run then fails at its

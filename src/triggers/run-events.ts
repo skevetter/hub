@@ -6,6 +6,7 @@ import type { RunDaemonWait } from "./run-daemon-wait.js";
 import type { RunStopDetails } from "./run-stop.js";
 import type { ProgressMessageState, ProgressProviderName } from "../run-timeline/store.js";
 import type { RunReplyRecord } from "../run-replies/store.js";
+import type { HeldReply } from "../held-replies/store.js";
 
 export interface RunDaemonChoice {
   daemon: string;
@@ -22,6 +23,8 @@ export interface RunDetailSnapshot extends Omit<ActivityRunDetail, "steps"> {
   /** Runs started by running this one again, newest first. */
   reruns?: { runId: string; createdAt: string }[];
   stopDetails?: RunStopDetails;
+  /** For a test run with replies held: what it would have sent, oldest first. */
+  held?: { kind: HeldReply["kind"]; destination: string; body: string; createdAt: string }[];
   daemonWait?: RunDaemonWait;
   /** What the trigger's concurrency limit has to do with where this run is. */
   concurrency?: RunConcurrencyNote;

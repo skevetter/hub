@@ -18,6 +18,10 @@ export interface ExternalTrigger {
   connectionId?: string | null;
   resourceId?: string | null;
   manualRetryAuthorization?: ManualRunIdentity | null;
+  /** A person chose this event to test a trigger with, so no filter narrows the match. */
+  unfiltered?: true;
+  /** Only asking what would match, so nothing is fetched to describe the event further. */
+  preview?: true;
 }
 
 export interface TriggerDispatchOutcome {

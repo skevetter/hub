@@ -23,6 +23,8 @@ const daemon: BrowserDaemon = {
   lastSeenAt: "2026-11-20T18:00:00.000Z",
   registeredAt: "2026-11-20T18:00:00.000Z",
   permissions: ["hub.execute"],
+  maxAgents: null,
+  agents: 0,
 };
 
 const providers = { labels: ["Claude", "Codex"], message: null };

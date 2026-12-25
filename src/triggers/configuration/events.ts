@@ -371,21 +371,3 @@ export function parseEditorEvent(value: string): EditorEvent {
 export function eventDefinition(eventId: EditorEvent): EventDefinition {
   return EVENTS[eventId];
 }
-
-const CHECKOUT_REPO: QualifierDefinition = {
-  key: "repo",
-  kind: "text",
-  label: "Repository",
-  description: "Use owner/name of the repository checked out there.",
-  required: true,
-};
-
-/** The event's filters. A form tied to one checkout also asks which repository that is. */
-export function formQualifiers(
-  eventId: EditorEvent,
-  repositoryRequired = false,
-): readonly QualifierDefinition[] {
-  const { qualifiers } = eventDefinition(eventId);
-  if (!repositoryRequired) return qualifiers;
-  return qualifiers.map((qualifier) => (qualifier.key === "repo" ? CHECKOUT_REPO : qualifier));
-}

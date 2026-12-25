@@ -38,6 +38,10 @@ import {
   ValidatedTriggerSchema,
   RerunRunInputSchema,
   RerunRunSchema,
+  StartedTriggerTestSchema,
+  StartTriggerTestInputSchema,
+  StartTriggerTestRequestSchema,
+  TriggerTestEventsSchema,
   RunStopPathSchema,
   RunStepPathSchema,
   DecideStepRequestSchema,
@@ -51,6 +55,7 @@ import {
 } from "./contracts.js";
 import type { ListRunsResult, ReadRunResult } from "../public-operations/runs.js";
 import type { RerunResult } from "../reruns/rerun.js";
+import type { TestEventList, TestResult } from "../test-runs/service.js";
 
 export type PublicOperationId =
   | "listTriggers"
@@ -67,6 +72,8 @@ export type PublicOperationId =
   | "stopRun"
   | "decideStep"
   | "rerunRun"
+  | "listTriggerTestEvents"
+  | "startTriggerTest"
   | "listRuns"
   | "getRun"
   | "receiveWebhook"
@@ -85,6 +92,7 @@ export interface PublicOperationDefinition {
     | typeof DispatchManualRunRequestSchema
     | typeof TriggerYamlRequestSchema
     | typeof DecideStepRequestSchema
+    | typeof StartTriggerTestRequestSchema
     | typeof BulkTriggersRequestSchema;
   successSchema:
     | typeof DecidedStepSchema
@@ -104,7 +112,9 @@ export interface PublicOperationDefinition {
     | typeof RerunRunSchema
     | typeof ResumedTriggerSchema
     | typeof RunListSchema
-    | typeof RunDetailSchema;
+    | typeof RunDetailSchema
+    | typeof StartedTriggerTestSchema
+    | typeof TriggerTestEventsSchema;
   successStatus: 200 | 201 | 202;
   webhook?: "bearer" | "signature";
   resultMapping:
@@ -122,6 +132,8 @@ export interface PublicOperationDefinition {
     | "step-decision"
     | "trigger-resume"
     | "run-rerun"
+    | "trigger-test-events"
+    | "trigger-test"
     | "run-list"
     | "run-detail"
     | "webhook"
@@ -146,6 +158,8 @@ export interface PublicOperationDefinition {
     | InstallConfigurationResult
     | DispatchManualRunResult
     | ReceiveWebhookResult
+    | TestEventList
+    | TestResult
     | IssueEnrollmentTokenResult
     | StopRunResult
     | DecideStepResult
@@ -571,6 +585,61 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
     },
     invoke: (operations, authorization, input) =>
       operations.rerunRun?.(authorization, RerunRunInputSchema.parse(input)) ??
+      Promise.resolve({ status: "infrastructure_unavailable" }),
+  },
+  {
+    id: "listTriggerTestEvents",
+    method: "get",
+    path: "/api/v1/triggers/{name}/test-events",
+    pathSchema: TriggerNamePathSchema,
+    scope: "runs:dispatch",
+    successSchema: TriggerTestEventsSchema,
+    successStatus: 200,
+    resultMapping: "trigger-test-events",
+    summary: "List events to test a trigger with",
+    description:
+      "Lists the newest stored events of the trigger's event types, up to 20, and says which the trigger's filters would drop.",
+    tag: "Triggers",
+    responses: {
+      200: "The events.",
+      401: "The bearer credential is missing, malformed, or revoked.",
+      403: "The bearer credential lacks runs:dispatch.",
+      404: "No trigger with that name is readable by this credential.",
+      409: "The trigger cannot be tested: trigger_missing, manual_trigger, or not_allowed.",
+      500: "The operation failed unexpectedly.",
+      503: "Hub authentication or storage is unavailable.",
+    },
+    invoke: (operations, authorization, input) =>
+      operations.listTriggerTestEvents?.(authorization, TriggerNamePathSchema.parse(input)) ??
+      Promise.resolve({ status: "infrastructure_unavailable" }),
+  },
+  {
+    id: "startTriggerTest",
+    method: "post",
+    path: "/api/v1/triggers/{name}/tests",
+    pathSchema: TriggerNamePathSchema,
+    scope: "runs:dispatch",
+    requestSchema: StartTriggerTestRequestSchema,
+    successSchema: StartedTriggerTestSchema,
+    successStatus: 202,
+    resultMapping: "trigger-test",
+    summary: "Test a trigger with a stored event",
+    description:
+      "Starts a run from a stored event, whether the trigger is on or off and whatever its filters say. The agent runs for real. Hub's own replies and reactions are recorded and not sent unless post_replies is true. Send an Idempotency-Key header of 1 to 200 printable ASCII characters to make a retry return the same run.",
+    tag: "Triggers",
+    responses: {
+      202: "The new run.",
+      400: "The body or Idempotency-Key is invalid.",
+      401: "The bearer credential is missing, malformed, or revoked.",
+      403: "The bearer credential lacks runs:dispatch.",
+      404: "No trigger with that name is readable by this credential.",
+      409: "The test cannot start: payload_expired, event_type_mismatch, event_unreadable, trigger_missing, manual_trigger, or not_allowed.",
+      429: "rate_limited: retry after the indicated delay.",
+      500: "The operation failed unexpectedly.",
+      503: "Hub authentication or storage is unavailable.",
+    },
+    invoke: (operations, authorization, input) =>
+      operations.startTriggerTest?.(authorization, StartTriggerTestInputSchema.parse(input)) ??
       Promise.resolve({ status: "infrastructure_unavailable" }),
   },
   {

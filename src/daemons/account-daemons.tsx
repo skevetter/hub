@@ -26,6 +26,7 @@ import {
   daemonList,
   renameDaemon,
   revokeDaemon,
+  setDaemonMaxAgents,
   type BrowserDaemon,
   type BrowserDaemonList,
   type DaemonCommand,
@@ -143,6 +144,35 @@ function useDaemonRefresh(
   return { completedAction, refreshAfterAction };
 }
 
+function useDaemonLimit(
+  organizationSlug: string,
+  refreshAfterAction: ReturnType<typeof useDaemonRefresh>["refreshAfterAction"],
+) {
+  const limitCommand = useServerFn(setDaemonMaxAgents);
+  const limit = useMutation({
+    mutationKey: DAEMON_MUTATION_KEY,
+    mutationFn: limitCommand,
+    onSuccess: refreshAfterAction,
+  });
+  const limitSelected = useCallback(
+    async (daemonId: string, maxAgents: number | null) => {
+      try {
+        const result = await limit.mutateAsync({
+          data: { organizationSlug, daemonId, maxAgents },
+        });
+        if (result.status === "error") return result.error.message;
+        return result.data.state === "complete"
+          ? undefined
+          : "The daemon is no longer available in the current organization. Reload the daemon list.";
+      } catch {
+        return "Hub did not receive the result. Check your connection and reload the daemon list.";
+      }
+    },
+    [organizationSlug, limit],
+  );
+  return { limit, limitSelected };
+}
+
 function useDaemonCommands(
   { accountId, organizationId, organizationSlug }: DaemonsScope,
   queryClient: ReturnType<typeof useQueryClient>,
@@ -164,6 +194,7 @@ function useDaemonCommands(
     mutationFn: revokeDaemonCommand,
     onSuccess: refreshAfterAction,
   });
+  const { limit, limitSelected } = useDaemonLimit(organizationSlug, refreshAfterAction);
   const renameSelected = useCallback(
     async (daemonId: string, slug: string) => {
       try {
@@ -184,8 +215,8 @@ function useDaemonCommands(
     (daemonId: string) => revoke.mutate({ data: { organizationSlug, daemonId } }),
     [organizationSlug, revoke],
   );
-  const busy = rename.isPending || revoke.isPending;
-  return { completedAction, busy, revoke, renameSelected, revokeSelected };
+  const busy = rename.isPending || revoke.isPending || limit.isPending;
+  return { completedAction, busy, revoke, renameSelected, revokeSelected, limitSelected };
 }
 
 function renderDaemonsSnapshot(
@@ -193,7 +224,7 @@ function renderDaemonsSnapshot(
   snapshot: ReturnType<typeof useSnapshotQuery<BrowserDaemonList>>,
   commands: ReturnType<typeof useDaemonCommands>,
 ) {
-  const { completedAction, busy, revoke, renameSelected, revokeSelected } = commands;
+  const { completedAction, busy, revoke, renameSelected, revokeSelected, limitSelected } = commands;
   const revokeFailed = revoke.isError || revoke.data?.status === "error";
   return (
     <>
@@ -229,6 +260,7 @@ function renderDaemonsSnapshot(
           busy={busy}
           onRename={renameSelected}
           onRevoke={revokeSelected}
+          onLimit={limitSelected}
         />
       ) : null}
     </>
@@ -239,6 +271,7 @@ interface DaemonActions {
   busy: boolean;
   onRename: (daemonId: string, slug: string) => Promise<string | undefined>;
   onRevoke: (daemonId: string) => void;
+  onLimit: (daemonId: string, maxAgents: number | null) => Promise<string | undefined>;
 }
 
 interface DaemonsFilters {
@@ -332,8 +365,8 @@ function useRestoreDaemonActionFocus(
 }
 
 function DaemonsContent(props: DaemonsContentProps) {
-  const { snapshot, completedAction, accountId, organizationSlug, busy, onRename, onRevoke } =
-    props;
+  const { snapshot, completedAction, accountId, organizationSlug, busy, ...actions } = props;
+  const { onRename, onRevoke, onLimit } = actions;
   const { daemons, canManage } = snapshot;
   const {
     searchId,
@@ -356,6 +389,7 @@ function DaemonsContent(props: DaemonsContentProps) {
     busy,
     onRename,
     onRevoke,
+    onLimit,
   };
   return (
     <>
@@ -458,6 +492,7 @@ function ConnectedDaemonDevice({
   busy,
   onRename,
   onRevoke,
+  onLimit,
 }: DaemonActions & {
   daemon: BrowserDaemon;
   searchId: string;
@@ -487,9 +522,10 @@ function ConnectedDaemonDevice({
           busy={busy}
           onRename={onRename}
           onRevoke={onRevoke}
+          onLimit={onLimit}
         />
       ) : null,
-    [busy, canManage, daemon, onRename, onRevoke, searchId],
+    [busy, canManage, daemon, onLimit, onRename, onRevoke, searchId],
   );
   return (
     <DaemonDevice
@@ -519,7 +555,10 @@ function DaemonRowActions({
   busy,
   onRename,
   onRevoke,
+  onLimit,
 }: DaemonActions & { daemon: BrowserDaemon; searchId: string }) {
+  const [limiting, setLimiting] = useState(false);
+  const requestLimit = useCallback(() => setLimiting(true), []);
   const [renaming, setRenaming] = useState(false);
   const requestRename = useCallback(() => setRenaming(true), []);
   const revoke = useCallback(() => onRevoke(daemon.id), [daemon.id, onRevoke]);
@@ -531,6 +570,11 @@ function DaemonRowActions({
           <DropdownMenuItem disabled={busy} onSelect={requestRename}>
             Rename
           </DropdownMenuItem>
+          {daemon.status === "revoked" ? null : (
+            <DropdownMenuItem disabled={busy} onSelect={requestLimit}>
+              Agents at once
+            </DropdownMenuItem>
+          )}
           {daemon.status === "revoked" ? null : (
             <ConfirmMenuItem
               busy={busy}
@@ -552,6 +596,14 @@ function DaemonRowActions({
         onRename={onRename}
         open={renaming}
         onOpenChange={setRenaming}
+      />
+      <DaemonLimitDialog
+        daemon={daemon}
+        searchId={searchId}
+        busy={busy}
+        onLimit={onLimit}
+        open={limiting}
+        onOpenChange={setLimiting}
       />
     </>
   );
@@ -636,6 +688,95 @@ function RenameDaemonDialog(props: RenameDaemonDialogProps) {
         defaultValue={daemon.slug}
         maxLength={100}
         required
+        {...(error === undefined ? {} : { error })}
+      />
+    </FormDialog>
+  );
+}
+
+interface DaemonLimitFormOptions {
+  daemon: BrowserDaemon;
+  searchId: string;
+  onLimit: DaemonActions["onLimit"];
+  onOpenChange: (open: boolean) => void;
+}
+
+function useDaemonLimitForm({ daemon, searchId, onLimit, onOpenChange }: DaemonLimitFormOptions) {
+  const [error, setError] = useState<string>();
+  const changeOpen = useCallback(
+    (nextOpen: boolean) => {
+      if (!nextOpen) {
+        setError(undefined);
+        window.setTimeout(() => focusDaemonActions(searchId, daemon.id));
+      }
+      onOpenChange(nextOpen);
+    },
+    [daemon.id, onOpenChange, searchId],
+  );
+  const submit = useCallback(
+    (event: SyntheticEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const entered = new FormData(event.currentTarget).get("maxAgents");
+      if (typeof entered !== "string") return;
+      const maxAgents = entered.trim() === "" ? null : Number(entered);
+      if (
+        maxAgents !== null &&
+        !(Number.isInteger(maxAgents) && maxAgents >= 1 && maxAgents <= 50)
+      ) {
+        setError("Enter a whole number from 1 to 50, or leave it empty for no limit.");
+        return;
+      }
+      void onLimit(daemon.id, maxAgents).then((failure) => {
+        setError(failure);
+        if (failure === undefined) changeOpen(false);
+        return undefined;
+      });
+    },
+    [changeOpen, daemon.id, onLimit],
+  );
+  return { error, changeOpen, submit };
+}
+
+function DaemonLimitDialog({
+  daemon,
+  searchId,
+  busy,
+  onLimit,
+  open,
+  onOpenChange,
+}: {
+  daemon: BrowserDaemon;
+  searchId: string;
+  busy: boolean;
+  onLimit: DaemonActions["onLimit"];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { error, changeOpen, submit } = useDaemonLimitForm({
+    daemon,
+    searchId,
+    onLimit,
+    onOpenChange,
+  });
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={changeOpen}
+      title="Agents at once"
+      label={`Agents at once on ${daemon.slug}`}
+      submitLabel="Save"
+      busy={busy}
+      onSubmit={submit}
+    >
+      <FormField
+        id={`daemon-max-agents-${daemon.id}`}
+        label="Agents at once"
+        description="Workflow steps wait while this many of their agents are running here. Leave empty for no limit."
+        kind="number"
+        name="maxAgents"
+        min={1}
+        step={1}
+        defaultValue={daemon.maxAgents === null ? "" : String(daemon.maxAgents)}
         {...(error === undefined ? {} : { error })}
       />
     </FormDialog>

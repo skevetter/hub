@@ -1,0 +1,132 @@
+/** Text shared by the workflow templates. It is written into the document, for the reader to edit. */
+
+export function indent(text: string, spaces: number): string {
+  const margin = " ".repeat(spaces);
+  return text
+    .split("\n")
+    .map((line) => (line === "" ? line : `${margin}${line}`))
+    .join("\n");
+}
+
+const GITHUB_HOSTS = [
+  "github.com",
+  "api.github.com",
+  '"*.actions.githubusercontent.com"',
+  '"*.blob.core.windows.net"',
+];
+
+/**
+ * A Claude agent held to its checkout. The `extraArgs` also keep the run cheap: the daemon user's
+ * MCP servers, skills and unused tools are never loaded into the agent's context.
+ */
+export function claudeAgent({ edits = true }: { edits?: boolean } = {}): string {
+  const tools = edits ? "Bash,Read,Edit,Write,Glob,Grep" : "Bash,Read,Glob,Grep";
+  const readOnly = edits ? "" : '\n        denyWrite: ["{{CWD}}"]';
+  return `agent:
+  provider: claude
+  mode: acceptEdits
+  options:
+    # Commands run in a sandbox that reaches only these hosts. Add a package registry if needed.
+    # The daemon host needs bubblewrap and socat for it.
+    sandbox:
+      enabled: true
+      failIfUnavailable: true
+      autoAllowBashIfSandboxed: true
+      allowUnsandboxedCommands: false
+      network:
+        strictAllowlist: true
+        allowedDomains: [${GITHUB_HOSTS.join(", ")}]
+      filesystem:
+        # Nothing else under the home directory is readable. Add your toolchain if it lives there.
+        denyRead: ["~/"]
+        allowRead: ["{{CWD}}"]${readOnly}
+    allowedTools: [Bash]
+    disallowedTools: [AskUserQuestion, WebFetch, WebSearch, Skill, Task]
+    # A lean start, so a run costs less: no project settings, only the trigger's own MCP servers,
+    # no skills and only these tools. Remove a line to get that back.
+    extraArgs:
+      setting-sources: user
+      strict-mcp-config: null
+      disable-slash-commands: null
+      tools: ${tools}`;
+}
+
+export function githubToken(permissions: string): string {
+  return `github:
+  connection: "{{CONNECTION}}"
+  repositories: ["{{REPOSITORY}}"]
+  permissions:
+${indent(permissions, 4)}`;
+}
+
+export const UNATTENDED = `This run is unattended and nobody can answer a question. Do not use memory tools,
+skills or subagents.`;
+
+export const COMMIT = `Commit, staging the files you changed by name, with
+\`git -c commit.gpgsign=false -c user.name="Paseo Hub" -c user.email=paseo-hub@localhost commit\`.
+Do not push: a later step does that.`;
+
+export const FETCH = `git -c credential.helper='!gh auth git-credential' fetch`;
+
+export const FINISH = `Then call the Hub finish tool (finish_execution) and stop.`;
+
+/** What a push step prints when the agent committed nothing, so a later step can be skipped. */
+const NOTHING_PUSHED = "nothing to push";
+
+/**
+ * Pushes the agent's commit to a new branch with the daemon host's own Git credentials, from a new
+ * repository so that no hook or setting in the checkout runs with them. It refuses changes to
+ * .github. \`before\` sets `fix`, the branch to push, and `from`, the commit the work must add to.
+ */
+export function pushScript(before: string): string {
+  return `set -eu
+refuse() { echo "refused: $1"; exit 1; }
+remote=https://github.com/{{REPOSITORY}}.git
+clean=$(mktemp -d)
+trap 'rm -rf "$clean"' EXIT
+git init -q --bare "$clean"
+git -C "$clean" fetch -q --no-tags "$PWD" HEAD
+head=$(git -C "$clean" rev-parse FETCH_HEAD)
+${before}
+[ "$head" != "$from" ] || { printf '${NOTHING_PUSHED}'; exit 0; }
+git -C "$clean" merge-base --is-ancestor "$from" "$head" ||
+  refuse "the commit does not build on the starting one"
+[ -z "$(git -C "$clean" log --format= --name-only "$from..$head" -- .github)" ] ||
+  refuse "the commits change .github"
+out=$(git -C "$clean" push -q "$remote" "$head:refs/heads/$fix" 2>&1) ||
+  { printf '%s\\n' "$out"; exit 1; }
+printf '%s' "$fix"`;
+}
+
+/** `from` for work that started at the tip of the base branch, which may have moved since. */
+export const FROM_BASE_BRANCH = `git -C "$clean" fetch -q --no-tags "$remote" {{BASE_BRANCH}}
+from=$(git -C "$clean" merge-base FETCH_HEAD "$head") || refuse "the commit shares no history"
+[ -n "$(git -C "$clean" rev-list "FETCH_HEAD..$head")" ] || from=$head`;
+
+export function draftPullRequest(title: string, body: string): string {
+  return `- id: pull-request
+  if: "\${{ steps.push.outputs.output_tail != '${NOTHING_PUSHED}' }}"
+  request:
+    method: POST
+    url: "https://api.github.com/repos/{{REPOSITORY}}/pulls"
+    headers:
+      accept: application/vnd.github+json
+      authorization: "Bearer \${{ paseo.connections.{{CONNECTION}}.token }}"
+    body:
+      title: ${JSON.stringify(title)}
+      head: "\${{ steps.push.outputs.output_tail }}"
+      base: "{{BASE_BRANCH}}"
+      draft: true
+      body: ${JSON.stringify(body)}
+  max_runtime: 30s`;
+}
+
+export const NEEDS = {
+  claude: "A Claude agent on the daemon, and bubblewrap and socat on its host for the sandbox",
+  checkout: "A checkout of the repository that only this trigger uses; runs discard changes in it",
+  gh: "git and the GitHub CLI (gh) on the daemon host",
+  scripts: "The daemon's permission for Hub to run scripts (workspace.read and workspace.write)",
+  push: "Git credentials on the daemon host that can push to this repository and no other",
+  workflows:
+    "A check of which workflows run on any new branch: they run with their secrets on the agent's code",
+} as const;

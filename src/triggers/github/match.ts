@@ -42,7 +42,7 @@ export function readGitHubMention(
 }
 
 export function matchTriggers(
-  config: { triggers: readonly MatchedTriggerDefinition[] },
+  config: { triggers: readonly MatchedTriggerDefinition[]; unfiltered?: true | undefined },
   event: NormalizedGitHubEvent,
   connectionId?: string | null,
   appSlug?: string,
@@ -55,10 +55,11 @@ export function matchTriggers(
   const matches: MatchedTriggerEvent[] = [];
 
   for (const trigger of config.triggers) {
+    if (!eventNames.has(trigger.on)) continue;
     if (
-      !eventNames.has(trigger.on) ||
-      !matchesFilter(classified, trigger.filters, event, connectionId) ||
-      isOwnReviewActivity(trigger, classified, appSlug)
+      config.unfiltered !== true &&
+      (!matchesFilter(classified, trigger.filters, event, connectionId) ||
+        isOwnReviewActivity(trigger, classified, appSlug))
     ) {
       continue;
     }
@@ -72,7 +73,7 @@ export function matchTriggers(
 export function matchGitHubInvocations(
   configuration: { triggers: readonly CompiledTrigger[] },
   event: NormalizedGitHubEvent,
-  route: Pick<ExternalTrigger, "source" | "connectionId">,
+  route: Pick<ExternalTrigger, "source" | "connectionId" | "unfiltered">,
   appSlug?: string,
 ) {
   const sourceNames = new Set([route.source, classifyGitHubEvent(event).semanticEvent]);
@@ -80,7 +81,10 @@ export function matchGitHubInvocations(
     return "no_trigger_for_source" as const;
   }
   const matches: { triggerName: string; invocation: InvocationParseResult }[] = [];
-  for (const { trigger } of matchTriggers(configuration, event, route.connectionId, appSlug)) {
+  const { connectionId, unfiltered } = route;
+  const config = { triggers: configuration.triggers, unfiltered };
+  const candidates = matchTriggers(config, event, connectionId, appSlug);
+  for (const { trigger } of candidates) {
     const compiled = configuration.triggers.find((candidate) => candidate.name === trigger.name);
     if (compiled === undefined) throw new Error(`compiled trigger not found: ${trigger.name}`);
     const invocation = parseInvocation(
@@ -90,6 +94,7 @@ export function matchGitHubInvocations(
       readGitHubInvocationParserMessage(event, compiled.filters),
     );
     if (
+      unfiltered !== true &&
       invocation.status === "accepted" &&
       !matchesInputFilters(invocation.inputs, compiled.filters?.inputs)
     )

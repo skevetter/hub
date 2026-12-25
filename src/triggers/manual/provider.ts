@@ -228,7 +228,8 @@ export function createManualRunProvider(
           },
         ];
       }
-      if (!manualInvocationPassesFilters(trigger, invocation)) return "trigger_filters_rejected";
+      if (external.unfiltered !== true && !manualInvocationPassesFilters(trigger, invocation))
+        return "trigger_filters_rejected";
       const match: TriggerProviderMatch<ManualRunContext, ManualRunOutputContext> = {
         conversation: null,
         triggerName: trigger.name,

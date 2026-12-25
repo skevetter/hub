@@ -51,7 +51,7 @@ import type {
 } from "./daemons/lifecycle.js";
 import type { TriggerProviderFactory, TriggerProviderResources } from "./providers/registration.js";
 import type { TriggerHandler, TriggerProvider, TriggerSource } from "./triggers/index.js";
-import { createRunControls, type RunControls } from "./run-controls.js";
+import { createRunControls, runControlsOf, type RunControls } from "./run-controls.js";
 import {
   createManualTriggerSource,
   dispatchManualTrigger,
@@ -148,6 +148,7 @@ export interface HubOperations {
   handleOrganizationDaemons(request: Request): Promise<Response>;
   handleOrganizationDaemonRename(request: Request, daemonId: string): Promise<Response>;
   handleOrganizationDaemonRevocation(request: Request, daemonId: string): Promise<Response>;
+  handleOrganizationDaemonLimit(request: Request, daemonId: string): Promise<Response>;
   handleSessionCapabilities(request: Request, sessionId: string): Promise<Response>;
   handleExecutionCapabilities(request: Request, executionId: string): Promise<Response>;
   handleExecutionLauncher(request: Request, executionId: string): Promise<Response>;
@@ -385,9 +386,6 @@ function createAppRuntime(
     agentValidator,
     workflowEngine,
     daemons,
-    stopRun,
-    decideWaitStep,
-    runReruns,
     dispatchManualRun,
   } = dependencies;
   return {
@@ -395,9 +393,7 @@ function createAppRuntime(
     interactiveSessions,
     connectionForDaemon,
     agentValidator,
-    stopRun,
-    decideWaitStep,
-    runReruns,
+    ...runControlsOf(dependencies),
     dispatchManualRun,
     resourceCounts: () => appResourceCounts(options, daemonModule),
     processWorkflowOutbox: () => workflowEngine.processAvailable(),
@@ -515,6 +511,19 @@ interface AppOperationDependencies {
   manualSource: ManualSource;
 }
 
+function organizationDaemonOperations(registration: DaemonRegistration | null) {
+  return {
+    handleOrganizationDaemons: (request: Request) =>
+      registration === null ? databaseUnavailable() : registration.list(request),
+    handleOrganizationDaemonRename: (request: Request, daemonId: string) =>
+      registration === null ? databaseUnavailable() : registration.rename(request, daemonId),
+    handleOrganizationDaemonRevocation: (request: Request, daemonId: string) =>
+      registration === null ? databaseUnavailable() : registration.revoke(request, daemonId),
+    handleOrganizationDaemonLimit: (request: Request, daemonId: string) =>
+      registration === null ? databaseUnavailable() : registration.limit(request, daemonId),
+  };
+}
+
 function createAppOperations(
   options: HubRuntimeOptions,
   {
@@ -547,12 +556,7 @@ function createAppOperations(
       cliAuthorizations === null ? databaseUnavailable() : cliAuthorizations.inspect(request),
     handleCliAuthorizationDecision: (request) =>
       cliAuthorizations === null ? databaseUnavailable() : cliAuthorizations.decide(request),
-    handleOrganizationDaemons: (request) =>
-      registration === null ? databaseUnavailable() : registration.list(request),
-    handleOrganizationDaemonRename: (request, daemonId) =>
-      registration === null ? databaseUnavailable() : registration.rename(request, daemonId),
-    handleOrganizationDaemonRevocation: (request, daemonId) =>
-      registration === null ? databaseUnavailable() : registration.revoke(request, daemonId),
+    ...organizationDaemonOperations(registration),
     handleSessionCapabilities: (request, sessionId) =>
       capabilityServer === null
         ? databaseUnavailable()
@@ -608,9 +612,7 @@ function createAppPublicApi(
       webhookOptions: options.webhookOptions,
     }),
     runOperations: {
-      stopRun: dependencies.stopRun,
-      decideWaitStep: dependencies.decideWaitStep,
-      runReruns: dependencies.runReruns,
+      ...runControlsOf(dependencies),
       dispatchManualRun: async (request) =>
         publicOperations?.dispatchResolvedManualRun(request) ?? {
           status: "infrastructure_unavailable",
@@ -628,6 +630,7 @@ function createAppPublicOperations(
     stopRun,
     decideWaitStep,
     runReruns,
+    testRuns,
   }: AppPublicOperationDependencies,
 ) {
   if (options.database === null || manualSource === undefined || daemonAgentValidator === null) {
@@ -641,6 +644,7 @@ function createAppPublicOperations(
       stopRun,
       decideWaitStep,
       ...(runReruns === null ? {} : { runReruns }),
+      ...(testRuns === null ? {} : { testRuns }),
       runReads: createRunReads(database),
       triggerForOrganization: (organizationId) =>
         createOrganizationTriggerOperations(

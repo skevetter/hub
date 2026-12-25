@@ -144,6 +144,38 @@ these codes:
 | `trigger_disabled` | The trigger is off.                                                |
 | `inputs_changed`   | The trigger now declares inputs the run's values do not fit.       |
 | `not_allowed`      | This caller may not start the trigger.                             |
+| `test_run`         | The run was a test. Test the trigger again.                        |
+
+## Testing a trigger
+
+`GET /api/v1/triggers/{name}/test-events` (scope `runs:dispatch`) lists the stored events the
+trigger can be tested with. Each has `receiptId`, `source`, `receivedAt`, `about` and, when its
+filters would drop it, `filteredBecause`. For a schedule trigger `schedule` is `true` and the list
+is empty. `notHeld` names what the trigger still does during a held test.
+
+`POST /api/v1/triggers/{name}/tests` (scope `runs:dispatch`) starts a test run and answers `202`
+with `runId`. The agent runs for real. Hub's own replies and reactions are recorded on the run and
+not sent, unless `post_replies` is `true`. Leave out `receipt_id` for a schedule trigger.
+
+```sh
+curl -sS -X POST -H "Authorization: Bearer $PASEO_HUB_KEY" -H "Idempotency-Key: test-1" \
+  -H "Content-Type: application/json" -d '{"receipt_id":"'"$RECEIPT_ID"'"}' \
+  "$PASEO_HUB_URL/api/v1/triggers/$TRIGGER/tests"
+```
+
+The same `Idempotency-Key` returns the same run. A trigger this credential cannot read answers
+`404`. A test that cannot start answers `409` with one of these codes:
+
+| Code                  | Why                                                    |
+| --------------------- | ------------------------------------------------------ |
+| `payload_expired`     | Retention removed the event.                           |
+| `event_type_mismatch` | The trigger does not listen for that event.            |
+| `event_unreadable`    | The trigger's inputs cannot be read from that event.   |
+| `trigger_missing`     | The trigger was deleted or changed while being tested. |
+| `manual_trigger`      | Run a manual trigger instead.                          |
+
+A CLI login whose user is not an owner or admin answers `403`. See
+[testing a trigger](testing-a-trigger.md).
 
 ## Resuming a paused trigger
 

@@ -1,7 +1,9 @@
 import type { ExecutionUsage } from "../daemons/usage-meter.js";
 import type { HeldReplyStore } from "../held-replies/store.js";
+import type { TestRunStore } from "../test-runs/store.js";
 import type { RerunStore } from "../reruns/store.js";
 import type { AlertStore } from "../alerts/store.js";
+import type { CapacityStore, FullDaemon, RoomClaim } from "../daemons/capacity-store.js";
 import type { TimedOutReportStore } from "../daemons/report-store.js";
 import type { AgentUsageStore } from "../usage/store.js";
 import type { ConcurrencyStore } from "../workflows/concurrency-store.js";
@@ -133,6 +135,7 @@ export interface OrganizationRunRecord {
   status: TriggerRunRecord["status"];
   /** Waiting for its trigger's concurrency limit. */
   queued?: true;
+  test?: true;
   receivedAt: Date;
   payloadExpiredAt?: string | null;
   /** The agent the dispatched launch intent named; null before dispatch or when nothing launched. */
@@ -1150,6 +1153,8 @@ export interface WorkflowStepExecutionInput {
   };
   /** When set, one meter unit is reserved atomically with creating the execution. */
   reservation?: MeterReservation;
+  /** Asks for a place on the daemon; without one free nothing is created. */
+  room?: RoomClaim;
 }
 
 export interface WorkflowScriptStepStartInput {
@@ -1518,9 +1523,11 @@ export interface Database
   readonly schedules: ScheduleStore;
   readonly githubNotifications: GitHubNotificationStore;
   readonly alerts: AlertStore;
+  readonly capacity: CapacityStore;
   readonly agentUsage: AgentUsageStore;
   readonly storedKeys: StoredKeyStore;
   readonly heldReplies: HeldReplyStore;
+  readonly testRuns: TestRunStore;
   readonly reruns: RerunStore;
   readonly concurrency: ConcurrencyStore;
   readonly limits: LimitsStore;
@@ -1616,6 +1623,9 @@ export interface Database
     created: boolean;
     /** Present only when a reservation was requested and denied; no execution was created. */
     reservationDenied?: MeterReservationDenied;
+    daemonFull?: FullDaemon;
+    /** A run waiting for the same daemon, to be looked at now. */
+    nextForDaemon?: string;
   }>;
   linkWorkflowStepRunExecution(
     stepRunId: string,

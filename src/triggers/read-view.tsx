@@ -1,8 +1,8 @@
 import { TriggerAlerts } from "../alerts/trigger-alerts.js";
 import { TriggerLimits, TriggerPauseAlert } from "../limits/trigger-limits.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef } from "react";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine, Spinner } from "../components/app/loading.js";
@@ -18,7 +18,14 @@ import { useSnapshotQuery } from "../queries/index.js";
 import { triggerEventClause } from "./configuration/describe.js";
 import { DeleteTriggerButton, useDeleteTrigger } from "./delete-trigger.js";
 import { dropManagerQueries, resetManagerQueries } from "./editor-query.js";
-import { runManualTrigger, triggerReadSnapshot, type TriggerSnapshot } from "./functions.js";
+import {
+  runManualTrigger,
+  startTriggerTest,
+  triggerReadSnapshot,
+  triggerTestEvents,
+  type TriggerSnapshot,
+} from "./functions.js";
+import { TestTrigger, type TriggerTestActions } from "./test-dialog.js";
 import { TRIGGER_PROVIDER_LABELS } from "./list-providers.js";
 import {
   RunLink,
@@ -96,9 +103,7 @@ function TriggerReadView({
   const state = triggerState(trigger);
   const runner = useManualRun(scope);
   const reason = triggerRunReason(trigger, canManage);
-  const description =
-    trigger.description ??
-    `When ${triggerEventClause(trigger.event)}, run the configured action on the configured daemon.`;
+  const description = triggerDescription(trigger);
   return (
     <>
       <TriggerReadHeader
@@ -109,6 +114,7 @@ function TriggerReadView({
         reason={reason}
         canManage={canManage}
         runner={runner}
+        testable={!trigger.manual}
       />
       <div className="grid min-w-0 gap-6 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2">
@@ -131,16 +137,58 @@ function TriggerReadView({
         </div>
         <TriggerFacts trigger={trigger} />
       </div>
-      <StickyActions>
-        <RunStatus scope={scope} run={runner.run} reason={reason} id="run-reason-phone" />
-        <RunNowButton
-          reason={reason}
-          reasonId="run-reason-phone"
-          runner={runner}
-          className="max-md:h-11"
-        />
-      </StickyActions>
+      <PhoneRunBar scope={scope} reason={reason} runner={runner} />
     </>
+  );
+}
+
+function triggerDescription({ description, event }: Trigger): string {
+  return (
+    description ??
+    `When ${triggerEventClause(event)}, run the configured action on the configured daemon.`
+  );
+}
+
+function TriggerTest({ scope }: { scope: TriggerReadScope }) {
+  const list = useServerFn(triggerTestEvents);
+  const start = useServerFn(startTriggerTest);
+  const navigate = useNavigate();
+  const { organizationSlug, triggerId } = scope;
+  const actions = useMemo<TriggerTestActions>(
+    () => ({
+      list: () => list({ data: { organizationSlug, triggerId } }),
+      start: (test) => start({ data: { organizationSlug, triggerId, ...test } }),
+      onStarted: (runId) =>
+        void navigate({
+          to: "/o/$organizationSlug/activity/$runId",
+          params: { organizationSlug, runId },
+        }),
+    }),
+    [list, start, navigate, organizationSlug, triggerId],
+  );
+  return <TestTrigger actions={actions} />;
+}
+
+function PhoneRunBar({
+  scope,
+  reason,
+  runner,
+}: {
+  scope: TriggerReadScope;
+  reason: string | null;
+  runner: ManualRun;
+}) {
+  return (
+    <StickyActions>
+      <RunFailure scope={scope} run={runner.run} />
+      <RunStatus scope={scope} run={runner.run} reason={reason} id="run-reason-phone" />
+      <RunNowButton
+        reason={reason}
+        reasonId="run-reason-phone"
+        runner={runner}
+        className="max-md:h-11"
+      />
+    </StickyActions>
   );
 }
 
@@ -166,6 +214,7 @@ function TriggerReadHeader({
   reason,
   canManage,
   runner,
+  testable,
 }: {
   scope: TriggerReadScope;
   title: string;
@@ -174,6 +223,7 @@ function TriggerReadHeader({
   reason: string | null;
   canManage: boolean;
   runner: ManualRun;
+  testable: boolean;
 }) {
   const search =
     useLocation({ select: ({ state: history }) => history.triggerListSearch }) ?? NO_EDITOR_SEARCH;
@@ -187,6 +237,7 @@ function TriggerReadHeader({
           runner={runner}
           className="max-md:hidden"
         />
+        {canManage && testable ? <TriggerTest scope={scope} /> : null}
         {canManage ? (
           <Button variant="outline" asChild>
             <Link to="/o/$organizationSlug/triggers/$triggerId/edit" params={scope} search={search}>
@@ -206,6 +257,7 @@ function TriggerReadHeader({
         />
       ) : null}
       <div className="max-md:hidden">
+        <RunFailure scope={scope} run={runner.run} page />
         <RunStatus scope={scope} run={runner.run} reason={reason} id="run-reason-desktop" />
       </div>
     </div>
@@ -259,11 +311,51 @@ function RunStatus({
             View run
           </RunLink>
         </>
-      ) : (
-        (result?.error.message ?? (run.isError ? "Hub couldn't start this run." : null))
-      )}
+      ) : null}
     </StatusLine>
   );
+}
+
+/** A click that started no run says so as an alert, not in the quiet line a started run uses. */
+function RunFailure({
+  scope,
+  run,
+  page = false,
+}: {
+  scope: TriggerReadScope;
+  run: ManualRun["run"];
+  page?: boolean;
+}) {
+  const answer = run.data?.status === "error" ? run.data : undefined;
+  const runId = refusedRunId(answer?.error);
+  const details = useMemo(
+    () =>
+      runId === undefined ? null : (
+        <p>
+          <RunLink organizationSlug={scope.organizationSlug} runId={runId}>
+            View the refused run
+          </RunLink>
+        </p>
+      ),
+    [scope.organizationSlug, runId],
+  );
+  if (answer === undefined && !run.isError) return null;
+  return (
+    <FailureAlert
+      page={page}
+      title="Run not started"
+      error={answer}
+      fallback="Hub couldn't confirm that a run started. Check Recent runs before you try again."
+      details={details}
+    />
+  );
+}
+
+/** The run Hub recorded for an input or limit refusal, when it made one. */
+function refusedRunId(refusal: object | undefined) {
+  return refusal !== undefined && "runId" in refusal && typeof refusal.runId === "string"
+    ? refusal.runId
+    : undefined;
 }
 
 function useManualRun(scope: TriggerReadScope) {
@@ -274,8 +366,8 @@ function useManualRun(scope: TriggerReadScope) {
   const run = useMutation({
     mutationFn: (key: string) => start({ data: { ...scope, deliveryKey: key } }),
     onSuccess: async (result) => {
-      if (result.status !== "ok") return;
-      deliveryKey.current = undefined;
+      // Hub answers a repeated key with the first answer, so only an unsettled request keeps it.
+      if (result.status === "ok" || isSettledRefusal(result.error)) deliveryKey.current = undefined;
       await queryClient.invalidateQueries({ queryKey: triggerReadRunsKey(scope) });
     },
   });
@@ -285,6 +377,10 @@ function useManualRun(scope: TriggerReadScope) {
     mutate(deliveryKey.current);
   }, [mutate]);
   return { run, startRun };
+}
+
+function isSettledRefusal(error: object) {
+  return "code" in error && error.code !== "infrastructure_unavailable";
 }
 
 function triggerState(trigger: Trigger): TriggerState {

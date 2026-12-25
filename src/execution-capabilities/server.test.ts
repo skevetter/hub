@@ -1,3 +1,4 @@
+import { testDeliveryPrefix } from "../reruns/delivery.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -17,7 +18,7 @@ import { describe, it, vi } from "vitest";
 import { z } from "zod";
 import { hashAgentExecutionCompletionToken } from "../agent-executions/completion-token.js";
 import type { JsonValue } from "../config/compiler.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import { seedRun } from "../db/test-utils/seed-run.js";
 import { enrollTestDaemon, TEST_DAEMON_ID } from "../test-utils/project-configuration.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
@@ -834,6 +835,35 @@ describe("execution capability MCP boundary", () => {
 
     assert.equal(ToolResultSchema.parse(exhausted.result).isError, true);
     assert.equal(fixture.outbound.length, 3);
+  });
+
+  it("records the reply of a held test run instead of sending it", async () => {
+    const fixture = await capabilityFixture({ maxReplies: 1 });
+    await testDatabaseRuntime(fixture.database).query(
+      "update provider_event_receipts set delivery_id = $1",
+      [`${testDeliveryPrefix(randomUUID(), true)}one`],
+    );
+    // The launcher links an execution to its step, which is how a reply finds its run.
+    await testDatabaseRuntime(fixture.database).query(
+      `update agent_executions set workflow_step_run_id =
+         (select id from workflow_step_runs where trigger_run_id = $1 limit 1)
+        where id = $2`,
+      [fixture.intent.triggerRunId, fixture.executionId],
+    );
+    const reply = () =>
+      fixture.call("tools/call", { name: "reply", arguments: { content: "LGTM" } });
+
+    assert.equal(ToolResultSchema.parse((await reply()).result).isError, undefined);
+    // It counts against the output's limit like a sent one.
+    assert.equal(ToolResultSchema.parse((await reply()).result).isError, true);
+    assert.equal(fixture.outbound.length, 0);
+    const runId = fixture.intent.triggerRunId;
+    assert.ok(runId);
+    const held = await fixture.database.heldReplies.list("org-1", runId);
+    assert.deepEqual(
+      held.map(({ kind, body }) => ({ kind, body })),
+      [{ kind: "reply", body: "LGTM" }],
+    );
   });
 
   it("allows a failed required reply delivery to be retried before finish", async () => {

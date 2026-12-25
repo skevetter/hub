@@ -8,6 +8,8 @@ import {
 import { readScriptStepHandle, readScriptStepResult } from "./script-output.js";
 import { parkWorkflowWakeup } from "./wakeup.js";
 import { finishedSessionRotates } from "../agent-sessions/credentials.js";
+import { agentKeyOf, type RoomClaim } from "../daemons/capacity-store.js";
+import { DaemonCapacityGate } from "./daemon-capacity.js";
 import { chooseDaemon, type DaemonChoiceTarget, type ListedDaemon } from "./daemon-choice.js";
 import {
   DEFAULT_MAINTENANCE_INTERVAL_MS,
@@ -68,6 +70,7 @@ import type {
   TriggerDispatchOutcome,
   TriggerEventName,
   TriggerHandler,
+  ExternalTrigger,
   TriggerProvider,
   TriggerProviderMatch,
   AcceptedTriggerProviderMatch,
@@ -94,6 +97,7 @@ import type { RequestCredentials } from "./request-credentials.js";
 import { WaitStepRuntime, type WaitDecisionRequest, type WaitDecisionResult } from "./wait-step.js";
 import { RequestStepRuntime } from "./request-step.js";
 import { CONCURRENCY_GROUP_INVALID_REASON, ConcurrencyGate } from "./concurrency.js";
+import { testOf } from "../reruns/delivery.js";
 import { LimitsGate, RUN_COST_LIMIT_REASON } from "../limits/gate.js";
 import { storedLimits, type CompiledLimits } from "../config/limits.js";
 import { canControlRun, type RunStopActor, type StopRunResult } from "../triggers/run-stop.js";
@@ -132,6 +136,16 @@ interface PreparedWorkflowWakeup {
 }
 
 type RunCancellation = NonNullable<Awaited<ReturnType<Database["cancelTriggerRun"]>>>;
+interface StepExecutionPlan {
+  executionId: string;
+  intent: LaunchMachineIntent;
+  /** Every daemon the step could have run on. */
+  wanted: readonly string[];
+  startedAt: Date;
+  deadlineAt: Date;
+  idleDeadlineAt: Date;
+}
+
 type CreatedWorkflowExecution = Awaited<ReturnType<Database["createWorkflowStepExecution"]>>;
 type WorkflowPreparation = Pick<
   PreparedWorkflowWakeup,
@@ -236,6 +250,7 @@ export class DurableWorkflowEngine {
   private readonly waits: WaitStepRuntime | undefined;
   private readonly concurrency: ConcurrencyGate | undefined;
   private readonly limits: LimitsGate | undefined;
+  private readonly capacity: DaemonCapacityGate | undefined;
   private readonly background = new Set<Promise<void>>();
   private readonly reactions = new ReactionQueue();
   private workerTimer: NodeJS.Timeout | undefined;
@@ -266,6 +281,7 @@ export class DurableWorkflowEngine {
     this.waits = runtimes.waits;
     this.concurrency = runtimes.concurrency;
     this.limits = runtimes.limits;
+    this.capacity = runtimes.capacity;
   }
 
   private createStepRuntimes(database: Database | null) {
@@ -276,6 +292,7 @@ export class DurableWorkflowEngine {
         waits: undefined,
         concurrency: undefined,
         limits: undefined,
+        capacity: undefined,
       };
     }
     return {
@@ -284,7 +301,19 @@ export class DurableWorkflowEngine {
       waits: this.createWaitRuntime(database),
       concurrency: this.createConcurrencyGate(database),
       limits: new LimitsGate(database.limits, () => this.now()),
+      capacity: this.createCapacityGate(database),
     };
+  }
+
+  private createCapacityGate(database: Database): DaemonCapacityGate {
+    return new DaemonCapacityGate({
+      store: database.capacity,
+      now: () => this.now(),
+      dispatchableDaemonIds: this.options.dispatchableDaemonIds,
+      release: (runId, now, lease, retryAt) =>
+        database.releaseWorkflowWakeup(runId, now, lease, retryAt),
+      wake: (runId) => database.wakeWorkflowRun(runId, this.now()),
+    });
   }
 
   private createConcurrencyGate(database: Database): ConcurrencyGate {
@@ -632,6 +661,16 @@ export class DurableWorkflowEngine {
     return { providerEventReceiptId: trigger.providerEventReceiptId };
   }
 
+  /** What the providers make of a stored event, without recording anything about it. */
+  async previewMatches(trigger: ExternalTrigger) {
+    const selection = await collectProviderMatches(
+      this.options.providers ?? [],
+      trigger,
+      async () => false,
+    );
+    return selection ?? { matches: [], dropReason: "no_trigger_for_source" as const };
+  }
+
   /**
    * Starts a run for a match the caller has already decided on, without asking any provider or
    * filter. Running a past run again is the one such caller.
@@ -761,6 +800,7 @@ export class DurableWorkflowEngine {
         projectId: trigger.projectId,
         revisionId: admission.configurationRevisionId,
         limits: admission.limits,
+        test: testOf(trigger.deliveryId) !== undefined,
       },
       async (rejection) => {
         if (rejection === undefined) {
@@ -999,6 +1039,7 @@ export class DurableWorkflowEngine {
     prepared: AgentWakeup,
   ): Promise<"deferred" | void> {
     const { configuration, triggerName, trigger, run, step, context, next } = prepared;
+    if ((await this.capacity?.stillWaiting(next, wakeup)) === true) return "deferred";
     const startedAt = this.now();
     const deadlineAt = new Date(
       Math.min(run.deadlineAt.getTime(), startedAt.getTime() + step.maxRuntimeMs),
@@ -1021,11 +1062,33 @@ export class DurableWorkflowEngine {
       deadlineAt,
     });
     if (preparedIntent === undefined) return;
-    const { executionId, intent } = preparedIntent;
+    const { executionId, intent, wanted } = preparedIntent;
     if (await this.deferUnavailableDispatch(intent, wakeup)) return "deferred";
     if (await this.failInvalidLaunchIntent(database, run, step, intent)) return;
+    const created = await this.createStepExecution(database, prepared, {
+      executionId,
+      intent,
+      wanted,
+      startedAt,
+      deadlineAt,
+      idleDeadlineAt,
+    });
+    if (created.daemonFull !== undefined) {
+      await this.capacity?.hold(wakeup, created.daemonFull);
+      return "deferred";
+    }
+    await this.capacity?.started(created.nextForDaemon);
+    return this.finishAgentStepCreation(database, prepared, created, intent);
+  }
+
+  /** Creates the execution, metered, if its daemon has room for it. */
+  private async createStepExecution(
+    database: Database,
+    { run, step, next }: AgentWakeup,
+    { executionId, intent, wanted, startedAt, deadlineAt, idleDeadlineAt }: StepExecutionPlan,
+  ): Promise<CreatedWorkflowExecution> {
     const reservation = await this.reserveExecution(run.organizationId);
-    const created = await database.createWorkflowStepExecution({
+    return database.createWorkflowStepExecution({
       triggerRunId: run.id,
       stepId: step.id,
       ordinal: next.ordinal,
@@ -1046,8 +1109,8 @@ export class DurableWorkflowEngine {
         launchIntent: intent,
       },
       reservation,
+      room: roomClaim(run, next.id, intent, wanted),
     });
-    return this.finishAgentStepCreation(database, prepared, created, intent);
   }
 
   private async finishAgentStepCreation(
@@ -1531,14 +1594,17 @@ export class DurableWorkflowEngine {
 
   private async buildStepIntentOrFail(
     options: StepIntentOptions,
-  ): Promise<LaunchMachineIntent | undefined> {
+  ): Promise<{ intent: LaunchMachineIntent; wanted: readonly string[] } | undefined> {
     const { run, step } = options;
     const database = this.options.database;
     if (database === null) return undefined;
     try {
-      const { daemonPlacement, ...placed } = await this.placeStep(options);
+      const { daemonPlacement, wanted, ...placed } = await this.placeStep(options);
       const intent = buildStepIntent(options, placed);
-      return daemonPlacement === undefined ? intent : { ...intent, daemonPlacement };
+      return {
+        intent: daemonPlacement === undefined ? intent : { ...intent, daemonPlacement },
+        wanted,
+      };
     } catch (error) {
       if (!(error instanceof ExpressionEvaluationError)) throw error;
       this.report(error, "workflow.launch-expression.evaluate", {
@@ -1556,27 +1622,44 @@ export class DurableWorkflowEngine {
    * daemon, so recovery, stop and timeline never see the list.
    */
   private async placeStep(options: StepIntentOptions) {
-    const { configuration, step, context, run } = options;
+    const { configuration, step, context } = options;
     const resolved = resolveStepEnvironment(configuration, step, context);
     const { daemons, ...environment } = resolved.environment;
-    if (daemons === undefined) return { ...resolved, daemonPlacement: undefined };
+    if (daemons === undefined) {
+      return { ...resolved, daemonPlacement: undefined, wanted: [environment.daemonId] };
+    }
     const database = requireWorkflowDatabase(this.options.database);
-    const chosen = chooseDaemon(resolved.environment, {
-      dispatchable: this.options.dispatchableDaemonIds?.(),
-      sessionDaemonId: await this.conversationDaemonId(options),
-      previousDaemonId: await this.previousDaemonId(run.id, options.trigger, daemons),
-    });
+    const { facts, chosen, wanted } = await this.chooseForStep(options, resolved.environment);
     const name =
       chosen.name ?? (await database.findDaemonById(chosen.daemonId))?.slug ?? chosen.daemonId;
     return {
       environmentName: resolved.environmentName,
       environment: { ...environment, daemon: name, daemonId: chosen.daemonId },
-      daemonPlacement: placementOf(
-        daemons,
-        chosen.daemonId,
-        this.options.dispatchableDaemonIds?.(),
-      ),
+      daemonPlacement: placementOf(daemons, chosen.daemonId, facts),
+      wanted,
     };
+  }
+
+  /** The chosen daemon, and every daemon the step could wait for instead. */
+  private async chooseForStep(options: StepIntentOptions, target: DaemonChoiceTarget) {
+    const { run, trigger } = options;
+    const daemons = target.daemons ?? [];
+    const listed = daemons.map(({ daemonId }) => daemonId);
+    const full = await requireWorkflowDatabase(this.options.database).capacity.full(listed, {
+      runId: run.id,
+      stepRunId: options.stepRunId,
+      agentKey: agentKeyOf(run.projectId, stepContinuationKey(options)),
+    });
+    const facts = {
+      dispatchable: this.options.dispatchableDaemonIds?.(),
+      sessionDaemonId: await this.conversationDaemonId(options),
+      previousDaemonId: await this.previousDaemonId(run.id, trigger, daemons),
+      full: full.map(({ daemonId }) => daemonId),
+    };
+    const chosen = chooseDaemon(target, facts);
+    const staysPut =
+      chosen.daemonId === facts.sessionDaemonId || chosen.daemonId === facts.previousDaemonId;
+    return { facts, chosen, wanted: staysPut ? [chosen.daemonId] : listed };
   }
 
   /**
@@ -1660,12 +1743,15 @@ export class DurableWorkflowEngine {
 
   private async buildMaterializedStepIntentOrFail(
     options: MaterializedStepIntentOptions,
-  ): Promise<{ executionId: string; intent: LaunchMachineIntent } | undefined> {
+  ): Promise<
+    { executionId: string; intent: LaunchMachineIntent; wanted: readonly string[] } | undefined
+  > {
     const { configuration, triggerName, trigger, step, run, context, stepRunId, deadlineAt } =
       options;
     const existing = await this.options.database?.findAgentExecutionByWorkflowStepRunId(stepRunId);
     if (existing?.launchIntent !== null && existing?.launchIntent !== undefined) {
-      return { executionId: existing.id, intent: existing.launchIntent };
+      const { launchIntent: intent } = existing;
+      return { executionId: existing.id, intent, wanted: [intent.environment.daemonId] };
     }
     const executionId = durableExecutionId({
       triggerRunId: run.id,
@@ -1675,7 +1761,7 @@ export class DurableWorkflowEngine {
     });
     const materializedContext = await this.materializeStepContextOrFail(run, step, executionId);
     if (materializedContext === undefined) return undefined;
-    const intent = await this.buildStepIntentOrFail({
+    const built = await this.buildStepIntentOrFail({
       configuration,
       triggerName,
       trigger,
@@ -1686,11 +1772,11 @@ export class DurableWorkflowEngine {
       deadlineAt,
       executionId,
     });
-    if (intent === undefined) return undefined;
-    if (durableExecutionId(intent) !== executionId) {
+    if (built === undefined) return undefined;
+    if (durableExecutionId(built.intent) !== executionId) {
       throw new Error("workflow execution identity changed during context materialization");
     }
-    return { executionId, intent };
+    return { executionId, ...built };
   }
 
   private async failInvalidLaunchIntent(
@@ -2352,15 +2438,32 @@ function buildStepContinuation(
 function placementOf(
   daemons: readonly ListedDaemon[],
   chosenId: string,
-  dispatchable: readonly string[] | undefined,
+  { dispatchable, full }: { dispatchable?: readonly string[] | undefined; full: readonly string[] },
 ): NonNullable<LaunchMachineIntent["daemonPlacement"]> {
   const position = daemons.findIndex(({ daemonId }) => daemonId === chosenId);
   const unavailable = daemons
     .slice(0, Math.max(position, 0))
-    .filter(({ daemonId }) => dispatchable?.includes(daemonId) === false);
+    .filter(
+      ({ daemonId }) => dispatchable?.includes(daemonId) === false || full.includes(daemonId),
+    );
   return {
     listed: daemons.map(({ name }) => name),
     unavailable: unavailable.map(({ name }) => name),
+  };
+}
+
+function roomClaim(
+  run: AcceptedWorkflowRun,
+  stepRunId: string,
+  intent: LaunchMachineIntent,
+  wanted: readonly string[],
+): RoomClaim {
+  return {
+    daemonId: intent.environment.daemonId,
+    wanted,
+    runId: run.id,
+    stepRunId,
+    agentKey: agentKeyOf(run.projectId, intent.continuation?.key),
   };
 }
 
@@ -2544,7 +2647,7 @@ function terminalReactionState(run: TriggerRunRecord): JsonValue | null {
 
 async function collectProviderMatches(
   providers: readonly TriggerProvider[],
-  trigger: DurableProviderEvent,
+  trigger: ExternalTrigger,
   receiptMarked: () => Promise<boolean>,
 ): Promise<{
   matches: readonly TriggerProviderMatch[];

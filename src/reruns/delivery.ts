@@ -41,3 +41,8 @@ export function testOf(deliveryId: string): { receiptId: string; held: boolean }
 export function isCopiedDelivery(deliveryId: string): boolean {
   return rerunOf(deliveryId) !== undefined || testOf(deliveryId) !== undefined;
 }
+
+/** SQL for "this receipt's delivery was not a test run". */
+export function notATestDelivery(column: string): string {
+  return `${column} !~ '^test(-live)?:'`;
+}

@@ -53,4 +53,14 @@ describe("chooseDaemon", () => {
     const chosen = chooseDaemon(SEVERAL, { dispatchable: ["1"], sessionDaemonId: "9" });
     assert.deepEqual(chosen, { daemonId: "9", name: undefined });
   });
+
+  it("passes over a full daemon", () => {
+    assert.equal(chooseDaemon(SEVERAL, { dispatchable: ["1", "2"], full: ["1"] }).daemonId, "2");
+  });
+
+  it("stays on the run's full daemon, and waits on an online one when all are full", () => {
+    const facts = { dispatchable: ["2", "3"], full: ["2", "3"] };
+    assert.equal(chooseDaemon(SEVERAL, { ...facts, previousDaemonId: "3" }).daemonId, "3");
+    assert.equal(chooseDaemon(SEVERAL, facts).daemonId, "2");
+  });
 });

@@ -1,4 +1,5 @@
 import type { DatabaseRuntime, QueryRow } from "../db/runtime/index.js";
+import { notATestDelivery } from "../reruns/delivery.js";
 
 /** One trigger's runs: its own project, under the names its events record them with. */
 export interface LimitedTrigger {
@@ -142,8 +143,8 @@ export class LimitsRepository implements LimitsStore {
            and resumed_at is null`,
         [projectId, scope, revisionId, now],
       );
-      // Runs which finished before the last resume are answered for. A canceled or rejected run
-      // neither breaks the streak nor adds to it.
+      // Runs which finished before the last resume are answered for. A canceled, rejected or test
+      // run neither breaks the streak nor adds to it.
       const inserted = await client.query(
         `insert into trigger_pauses
            (project_id, trigger_name, configuration_revision_id, failures, paused_at)
@@ -151,15 +152,17 @@ export class LimitsRepository implements LimitsStore {
          where (
            select count(*) = $5::int and bool_and(newest.status <> 'succeeded')
            from (
-             select status from trigger_runs
-             where project_id = $1 and configured_trigger_name = any($4::text[])
-               and configuration_revision_id = $3
-               and status in ('succeeded', 'failed', 'timed_out')
-               and completed_at > coalesce(
+             select run.status from trigger_runs run
+             join provider_event_receipts receipts on receipts.id = run.provider_event_receipt_id
+             where run.project_id = $1 and run.configured_trigger_name = any($4::text[])
+               and run.configuration_revision_id = $3
+               and run.status in ('succeeded', 'failed', 'timed_out')
+               and ${notATestDelivery("receipts.delivery_id")}
+               and run.completed_at > coalesce(
                  (select max(resumed_at) from trigger_pauses
                   where project_id = $1 and trigger_name = $2),
                  '-infinity')
-             order by completed_at desc
+             order by run.completed_at desc
              limit $5::int
            ) newest
          )

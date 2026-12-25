@@ -242,6 +242,12 @@ interface ProviderEntries {
   loading: boolean;
 }
 
+function agentDescription(form: StepFieldProps["form"]) {
+  return (form.fallbackDaemons?.length ?? 0) === 0
+    ? "Models the selected daemon can run unattended: Claude, Codex, OpenCode, or omp."
+    : "Models of the first daemon. If another daemon may not have one, pick a default model.";
+}
+
 function StepAgentChoice(props: StepFieldProps & ProviderEntries) {
   const { form, onChange, index, entries, loading } = props;
   const agentOptions = unattendedAgentOptions(entries) satisfies ComboboxOption[];
@@ -250,7 +256,7 @@ function StepAgentChoice(props: StepFieldProps & ProviderEntries) {
       <FormField
         id={stepFieldId("trigger-agent", index)}
         label="Agent"
-        description="Models the selected daemon can run unattended: Claude, Codex, OpenCode, or omp."
+        description={agentDescription(form)}
         required
         {...stepFieldState(props, "agent")}
       >

@@ -1,5 +1,5 @@
 {
-  "id": "ef676ca3-c77f-4b61-a1f5-c3fe52f5cdb5",
+  "id": "dd7f8429-0460-4364-b089-ea301103296d",
   "prevId": "e010ac3e-eb41-48e1-b79d-5f7f700132cc",
   "version": "7",
   "dialect": "postgresql",
@@ -1615,6 +1615,12 @@
         "last_close_reason": {
           "name": "last_close_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "max_agents": {
+          "name": "max_agents",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
@@ -9557,27 +9563,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "iteration": {
-          "name": "iteration",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "attempt": {
-          "name": "attempt",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "repeat_decided": {
-          "name": "repeat_decided",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "status": {
           "name": "status",
           "type": "text",
@@ -9660,18 +9645,6 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
-            },
-            {
-              "expression": "iteration",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "attempt",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
             }
           ],
           "isUnique": true,
@@ -9690,18 +9663,6 @@
             },
             {
               "expression": "step_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "iteration",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "attempt",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

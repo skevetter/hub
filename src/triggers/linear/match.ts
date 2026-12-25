@@ -75,7 +75,7 @@ function parserMessageAfterPattern(
  * than another run for every later title, estimate, or description update.
  */
 export function matchLinearTriggers(
-  config: { triggers: readonly MatchedTriggerDefinition[] },
+  config: { triggers: readonly MatchedTriggerDefinition[]; unfiltered?: true | undefined },
   event: NormalizedLinearEvent,
   connectionId?: string | null,
   appUserId?: string,
@@ -83,7 +83,8 @@ export function matchLinearTriggers(
   if (isPaseoAppAuthor(event, { appUserId })) return [];
   return config.triggers.flatMap((trigger) => {
     if (!matchesLinearEvent(trigger.on, event, appUserId)) return [];
-    if (!matchesTriggerFilter(trigger, event, connectionId)) return [];
+    if (config.unfiltered !== true && !matchesTriggerFilter(trigger, event, connectionId))
+      return [];
     return [{ event, trigger }];
   });
 }
@@ -124,13 +125,14 @@ export function linearInvocationUsesAppUser(event: NormalizedLinearEvent): boole
 }
 
 export function matchLinearInvocations(
-  configuration: { triggers: readonly CompiledTrigger[] },
+  configuration: { triggers: readonly CompiledTrigger[]; unfiltered?: true | undefined },
   event: NormalizedLinearEvent,
   connectionId?: string | null,
   appUserId?: string,
 ) {
   const matches: { triggerName: string; invocation: InvocationParseResult }[] = [];
-  for (const { trigger } of matchLinearTriggers(configuration, event, connectionId, appUserId)) {
+  const candidates = matchLinearTriggers(configuration, event, connectionId, appUserId);
+  for (const { trigger } of candidates) {
     const compiled = configuration.triggers.find((candidate) => candidate.name === trigger.name);
     if (compiled === undefined) throw new Error(`compiled trigger not found: ${trigger.name}`);
     if (event.issue === null) continue;
@@ -144,6 +146,7 @@ export function matchLinearInvocations(
         : prompt,
     );
     if (
+      configuration.unfiltered !== true &&
       invocation.status === "accepted" &&
       !matchesInputFilters(invocation.inputs, compiled.filters?.inputs)
     )

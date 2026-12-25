@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { Card } from "../components/app/card.js";
 import { RecordList, RecordRow } from "../components/app/record-list.js";
@@ -9,16 +9,17 @@ import type { TriggerFormValue } from "./configuration/editor.js";
 import {
   applyTriggerTemplate,
   missingTemplateProvider,
-  SERVICE_TEMPLATES,
   serviceTemplateReady,
   serviceTemplateYaml,
-  type ServiceTemplate,
-  TRIGGER_TEMPLATES,
+  TEMPLATE_GALLERY,
+  templateName,
+  type GalleryEntry,
   type TemplateContext,
-  type TriggerTemplate,
 } from "./configuration/templates.js";
+import type { TemplateValues, WorkflowTemplate } from "./configuration/workflow-templates.js";
+import { TemplateDialog } from "./template-dialog.js";
 
-/** Ready-made starting points for a new trigger. Picking one fills the form below. */
+/** Ready-made starting points for a new trigger. Picking one fills the editor. */
 export function TemplateGallery({
   form,
   connections,
@@ -32,7 +33,53 @@ export function TemplateGallery({
   onChange: (form: TriggerFormValue) => void;
   onYaml: (yaml: string) => void;
 }) {
-  const context = useCallback(
+  const [asking, setAsking] = useState<WorkflowTemplate>();
+  const context = useTemplateContext(connections, storedKeys);
+  const use = useCallback(
+    (entry: GalleryEntry) => {
+      if (entry.kind === "workflow") setAsking(entry.template);
+      else if (entry.kind === "service") {
+        onYaml(serviceTemplateYaml(form, entry.template, context()));
+      } else onChange(applyTriggerTemplate(form, entry.template, context()));
+    },
+    [form, context, onChange, onYaml],
+  );
+  const close = useCallback(() => setAsking(undefined), []);
+  const ready = serviceTemplateReady(form);
+  return (
+    <Card
+      title="Start from a template"
+      description="A template is a starting point. Read what it wrote before you save."
+    >
+      <RecordList label="Trigger templates">
+        {TEMPLATE_GALLERY.map((entry) => (
+          <TemplateRow
+            key={entry.template.id}
+            entry={entry}
+            description={describe(entry, { connections, storedKeys, ready })}
+            disabled={entry.kind === "service" && !ready}
+            onUse={use}
+          />
+        ))}
+      </RecordList>
+      {asking === undefined ? null : (
+        <TemplateDialog
+          template={asking}
+          defaults={templateDefaults(form, context())}
+          name={templateName(form.name, asking.id)}
+          onClose={close}
+          onFilled={onYaml}
+        />
+      )}
+    </Card>
+  );
+}
+
+function useTemplateContext(
+  connections: TemplateContext["connections"],
+  storedKeys: TemplateContext["storedKeys"],
+) {
+  return useCallback(
     () => ({
       connections,
       storedKeys,
@@ -40,96 +87,84 @@ export function TemplateGallery({
     }),
     [connections, storedKeys],
   );
-  const use = useCallback(
-    (template: TriggerTemplate) => onChange(applyTriggerTemplate(form, template, context())),
-    [form, context, onChange],
-  );
-  const useService = useCallback(
-    (template: TriggerTemplate) => {
-      const found = SERVICE_TEMPLATES.find(({ id }) => id === template.id);
-      if (found !== undefined) onYaml(serviceTemplateYaml(form, found, context()));
-    },
-    [form, context, onYaml],
-  );
-  const ready = serviceTemplateReady(form);
-  return (
-    <Card
-      title="Start from a template"
-      description="A template fills in the event, name and instructions. You choose where it runs."
-    >
-      <RecordList label="Trigger templates">
-        {TRIGGER_TEMPLATES.map((template) => (
-          <TemplateRow
-            key={template.id}
-            template={template}
-            description={describe(template, connections)}
-            onUse={use}
-          />
-        ))}
-        {SERVICE_TEMPLATES.map((template) => (
-          <TemplateRow
-            key={template.id}
-            template={template}
-            description={describeService(template, storedKeys, ready)}
-            disabled={!ready}
-            onUse={useService}
-          />
-        ))}
-      </RecordList>
-    </Card>
-  );
+}
+
+/** What the editor and the organization already know, offered as each field's starting value. */
+function templateDefaults(form: TriggerFormValue, context: TemplateContext): TemplateValues {
+  const only = (provider: string) => {
+    const found = context.connections.filter((entry) => entry.provider === provider);
+    return found.length === 1 ? (found[0]?.slug ?? "") : "";
+  };
+  return {
+    DAEMON: form.daemon,
+    CWD: form.cwd,
+    BASE_BRANCH: "main",
+    CONNECTION: only("github"),
+    SLACK_CONNECTION: only("slack"),
+    TIMEZONE: context.timezone,
+  };
 }
 
 function TemplateRow({
-  template,
+  entry,
   description,
-  disabled = false,
+  disabled,
   onUse,
 }: {
-  template: TriggerTemplate;
+  entry: GalleryEntry;
   description: string;
-  disabled?: boolean;
-  onUse: (template: TriggerTemplate) => void;
+  disabled: boolean;
+  onUse: (entry: GalleryEntry) => void;
 }) {
-  const use = useCallback(() => onUse(template), [onUse, template]);
+  const { title } = entry.template;
+  const use = useCallback(() => onUse(entry), [onUse, entry]);
   const actions = useMemo(
     () => (
       <Button
         type="button"
         variant="outline"
         size="sm"
-        aria-label={`Use template: ${template.title}`}
+        aria-label={`Use template: ${title}`}
         onClick={use}
         disabled={disabled}
       >
         Use
       </Button>
     ),
-    [template.title, use, disabled],
+    [title, use, disabled],
   );
   return (
     <RecordRow actions={actions}>
-      <TwoLine primary={template.title} secondary={description} prose />
+      <TwoLine primary={title} secondary={description} prose />
     </RecordRow>
   );
 }
 
-function describeService(
-  template: ServiceTemplate,
-  storedKeys: TemplateContext["storedKeys"],
-  ready: boolean,
+/** A workflow lists its needs when chosen; the others have no dialog, so they list them here. */
+function describe(
+  entry: GalleryEntry,
+  {
+    connections,
+    storedKeys,
+    ready,
+  }: {
+    connections: TemplateContext["connections"];
+    storedKeys: TemplateContext["storedKeys"];
+    ready: boolean;
+  },
 ) {
-  const service = findService(template.service);
-  const notes = [template.description];
-  if (service !== undefined && !storedKeys.includes(service.keyName)) {
-    notes.push(`Needs a ${service.name} key.`);
+  const { description, needs } = entry.template;
+  const count = `Needs ${String(needs.length)} ${needs.length === 1 ? "thing" : "things"}`;
+  if (entry.kind === "workflow") return `${description} ${count}.`;
+  const notes = [description, `${count}: ${needs.join("; ")}.`];
+  if (entry.kind === "service") {
+    const service = findService(entry.template.service);
+    if (service !== undefined && !storedKeys.includes(service.keyName)) {
+      notes.push(`No ${service.name} key is stored yet.`);
+    }
+    if (!ready) notes.push("First choose the working directory, agent and mode below.");
+  } else if (missingTemplateProvider(entry.template, connections) === "github") {
+    notes.push("No GitHub connection yet.");
   }
-  if (!ready) notes.push("First choose the working directory, agent and mode below.");
   return notes.join(" ");
-}
-
-function describe(template: TriggerTemplate, connections: TemplateContext["connections"]) {
-  return missingTemplateProvider(template, connections) === "github"
-    ? `${template.description} Needs a GitHub connection.`
-    : template.description;
 }

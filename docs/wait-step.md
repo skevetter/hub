@@ -39,6 +39,9 @@ steps:
     prompt: Apply the plan.
 ```
 
+The **Plan, approve, apply** template in the trigger editor writes a trigger like this for Claude,
+with the task as an input.
+
 | Field                   | Meaning                                                                        |
 | ----------------------- | ------------------------------------------------------------------------------ |
 | `id`, `if`              | As on any step.                                                                |

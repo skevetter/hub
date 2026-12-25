@@ -54,6 +54,8 @@ const CONCURRENCY_MIGRATION = "0081_rare_stranger";
 const SIGNED_WEBHOOKS_MIGRATION = "0082_signed_webhooks";
 const TRIGGER_LIMITS_MIGRATION = "0083_ambitious_pride";
 const HELD_REPLIES_MIGRATION = "0084_held_replies";
+const DAEMON_AGENT_LIMIT_MIGRATION = "0085_daemon_agent_limit";
+const REPEAT_MIGRATION = "0086_dusty_eddie_brock";
 async function journalEntry(index: number, tag: string) {
   const entry = (await readMigrationJournal()).entries[index];
   assert.ok(entry);
@@ -162,6 +164,8 @@ describe("database migration application", () => {
           [82, SIGNED_WEBHOOKS_MIGRATION],
           [83, TRIGGER_LIMITS_MIGRATION],
           [84, HELD_REPLIES_MIGRATION],
+          [85, DAEMON_AGENT_LIMIT_MIGRATION],
+          [86, REPEAT_MIGRATION],
         ],
       );
       const baseline = (await journal()).rows;
@@ -229,6 +233,8 @@ describe("database migration application", () => {
         { hash: await migrationHash(SIGNED_WEBHOOKS_MIGRATION) },
         { hash: await migrationHash(TRIGGER_LIMITS_MIGRATION) },
         { hash: await migrationHash(HELD_REPLIES_MIGRATION) },
+        { hash: await migrationHash(DAEMON_AGENT_LIMIT_MIGRATION) },
+        { hash: await migrationHash(REPEAT_MIGRATION) },
       ]);
       const [definition] = (await index(triggerIndex)).rows;
       assert.ok(definition);
@@ -336,6 +342,8 @@ describe("database migration application", () => {
       const signedWebhooks = await journalEntry(82, SIGNED_WEBHOOKS_MIGRATION);
       const triggerLimits = await journalEntry(83, TRIGGER_LIMITS_MIGRATION);
       const heldReplies = await journalEntry(84, HELD_REPLIES_MIGRATION);
+      const agentLimit = await journalEntry(85, DAEMON_AGENT_LIMIT_MIGRATION);
+      const repeat = await journalEntry(86, REPEAT_MIGRATION);
       const upgraded = [
         ...baseline,
         {
@@ -405,6 +413,14 @@ describe("database migration application", () => {
         {
           hash: await migrationHash(HELD_REPLIES_MIGRATION),
           created_at: String(heldReplies.when),
+        },
+        {
+          hash: await migrationHash(DAEMON_AGENT_LIMIT_MIGRATION),
+          created_at: String(agentLimit.when),
+        },
+        {
+          hash: await migrationHash(REPEAT_MIGRATION),
+          created_at: String(repeat.when),
         },
       ];
       await runtime.migrate();
@@ -663,7 +679,7 @@ describe("database migration application", () => {
         url,
         "select hash from drizzle.__drizzle_migrations order by id",
       );
-      assert.equal(migrated.rowCount, baseline.rows.length + 26);
+      assert.equal(migrated.rowCount, baseline.rows.length + 28);
       assert.deepEqual(migrated.rows, [
         ...baseline.rows,
         { hash: createHash("sha256").update(receiptMigration).digest("hex") },
@@ -692,6 +708,8 @@ describe("database migration application", () => {
         { hash: await migrationHash(SIGNED_WEBHOOKS_MIGRATION) },
         { hash: await migrationHash(TRIGGER_LIMITS_MIGRATION) },
         { hash: await migrationHash(HELD_REPLIES_MIGRATION) },
+        { hash: await migrationHash(DAEMON_AGENT_LIMIT_MIGRATION) },
+        { hash: await migrationHash(REPEAT_MIGRATION) },
       ]);
       assert.deepEqual(
         (await poolQuery(url, "select home_checklist_completed_at from organization")).rows,
@@ -886,6 +904,8 @@ describe("database migration application", () => {
       { hash: await migrationHash(SIGNED_WEBHOOKS_MIGRATION) },
       { hash: await migrationHash(TRIGGER_LIMITS_MIGRATION) },
       { hash: await migrationHash(HELD_REPLIES_MIGRATION) },
+      { hash: await migrationHash(DAEMON_AGENT_LIMIT_MIGRATION) },
+      { hash: await migrationHash(REPEAT_MIGRATION) },
     ]);
     assert.deepEqual(
       (

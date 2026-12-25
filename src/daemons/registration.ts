@@ -26,6 +26,7 @@ const enrollmentBody = z
       context.addIssue({ code: "custom", message: "Use permissions or legacy scopes, not both" });
     }
   });
+const limitBody = z.object({ maxAgents: z.number().int().min(1).max(50).nullable() }).strict();
 const permissionsBody = z.object({ permissions: z.array(z.string().min(1)) }).strict();
 
 interface DaemonRegistrationOptions {
@@ -41,8 +42,15 @@ export class DaemonRegistration {
     const access = await this.browserRouteAccess(request, false);
     if (access instanceof Response) return access;
     const daemons = await this.options.database.listDaemonsForOrganization(access.organization.id);
+    const loads = await this.options.database.capacity.listLoads(access.organization.id);
     return Response.json({
-      daemons: daemons.map(daemonSummary),
+      daemons: daemons.map((daemon) => {
+        const load = loads.find(({ daemonId }) => daemonId === daemon.id);
+        return Object.assign(daemonSummary(daemon), {
+          maxAgents: load?.maxAgents ?? null,
+          agents: load?.agents ?? 0,
+        });
+      }),
       canManage: access.capabilities.manageResources,
     });
   }
@@ -63,6 +71,22 @@ export class DaemonRegistration {
     if (daemon === undefined) return unavailableDaemon();
     if (daemon.status === "slug_conflict") return daemonSlugConflict(daemon.slug);
     return Response.json(daemonSummary(daemon));
+  }
+
+  async limit(request: Request, daemonId: string): Promise<Response> {
+    const access = await this.browserRouteAccess(request, true);
+    if (access instanceof Response) return access;
+    if (!access.capabilities.manageResources) {
+      return Response.json({ error: "forbidden" }, { status: 403 });
+    }
+    const input = await parseRequest(request, limitBody);
+    if (input instanceof Response) return input;
+    const saved = await this.options.database.capacity.setMaxAgents(
+      access.organization.id,
+      daemonId,
+      input.maxAgents,
+    );
+    return saved ? Response.json({ maxAgents: input.maxAgents }) : unavailableDaemon();
   }
 
   async revoke(request: Request, daemonId: string): Promise<Response> {

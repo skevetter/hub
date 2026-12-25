@@ -2,20 +2,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "vitest";
 import type { AgentSessionRecord } from "../agent-sessions/types.js";
-import { compiledConfigurationHash, type CompiledHubConfig } from "../config/compiler.js";
-import { FakeClock, FakeTerminalDaemon } from "../daemons/test-utils/fake-terminal-daemon.js";
-import { createScriptStepRunner } from "../daemons/terminals/script.js";
+import { testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
-import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
-import { UNLIMITED_TEMPLATE } from "../entitlements/catalog.js";
-import { EntitlementsService } from "../entitlements/service.js";
-import { compileTriggerDocument } from "../triggers/configuration/index.js";
-import type { AcceptedTriggerProviderMatch, TriggerProvider } from "../triggers/index.js";
-import { parseInvocation } from "../triggers/invocation.js";
-import { createDurableWorkflowHandler } from "./engine.js";
-
-const FIRST = randomUUID();
-const SECOND = randomUUID();
+import { daemonEngine as fixture, FIRST, SECOND } from "./test-utils/daemon-engine.js";
 
 const AGENT_RUN = `
 run:
@@ -36,130 +25,6 @@ steps:
     prompt: Review the build
     max_runtime: 1h
 `;
-
-/** A trigger listing two daemons, run by the engine against whichever the test connects. */
-async function fixture(body: string, connected: Set<string>) {
-  const document = `name: choose\non:\n  manual.run:\n    filters:\n      from_users: [alice]\n${body}`;
-  const database = await createTestDatabase({ organizationIds: ["org-1"] });
-  const entitlements = new EntitlementsService(database, { seats: async () => 0 });
-  await entitlements.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
-  const project = await database.createProject({
-    organizationId: "org-1",
-    name: "Choose",
-    slug: randomUUID(),
-    createdByUserId: "user-1",
-  });
-  const compiled = compileTriggerDocument(document);
-  if (compiled.environment.kind !== "daemon") throw new Error("expected a daemon target");
-  const configuration: CompiledHubConfig = {
-    environments: [
-      {
-        ...compiled.environment,
-        daemonId: FIRST,
-        daemons: [
-          { name: "one", daemonId: FIRST },
-          { name: "two", daemonId: SECOND },
-        ],
-      },
-    ],
-    triggers: compiled.events,
-  };
-  const revision = await database.insertProjectConfigurationRevision({
-    projectId: project.id,
-    sourceKind: "manual",
-    sourceEvidence: { kind: "test" },
-    normalizedConfiguration: configuration,
-    contentHash: compiledConfigurationHash(configuration),
-    createdByUserId: "user-1",
-  });
-  await database.activateProjectConfigurationRevision(project.id, revision.id, []);
-  const provider = {
-    name: "manual",
-    eventNames: ["manual.run"] as const,
-    async match(): Promise<readonly AcceptedTriggerProviderMatch[]> {
-      const [trigger] = configuration.triggers;
-      assert.ok(trigger);
-      const invocation = parseInvocation("go", trigger.inputs);
-      if (invocation.status !== "accepted") throw new Error("invocation rejected");
-      return [
-        {
-          triggerName: trigger.name,
-          triggerContext: { provider: "manual", deliveryId: "d-1", event: {} },
-          outputContext: { provider: "manual", actor: "alice" },
-          configurationRevisionId: revision.id,
-          hubConfig: configuration,
-          conversation: null,
-          invocation,
-        },
-      ];
-    },
-  } satisfies TriggerProvider;
-
-  const terminal = new FakeTerminalDaemon();
-  const clock = new FakeClock();
-  clock.at(250, () => terminal.exit(0));
-  const scriptDaemons: string[] = [];
-  const intents: LaunchMachineIntent[] = [];
-  let now = new Date();
-  const { handler, engine } = createDurableWorkflowHandler({
-    database,
-    entitlements,
-    providers: [provider],
-    now: () => now,
-    dispatchableDaemonIds: () => [...connected],
-    scriptRunner: createScriptStepRunner(
-      (daemonId) => {
-        scriptDaemons.push(daemonId);
-        return { terminals: terminal.client };
-      },
-      clock,
-      { sleep: async () => undefined, random: () => 0 },
-    ),
-    dispatchLaunchMachineIntent: async (intent) => {
-      intents.push(intent);
-      const execution = await database.findAgentExecutionByWorkflowStepRunId(
-        intent.workflowStepRunId ?? "",
-      );
-      if (execution === undefined) throw new Error("workflow execution was not persisted");
-      return { execution };
-    },
-  });
-
-  const start = async () => {
-    const receipt = await database.persistManualEvent({
-      organizationId: "org-1",
-      projectId: project.id,
-      deliveryId: randomUUID(),
-      source: "manual.run",
-      payload: {},
-      receivedAt: now,
-    });
-    if (receipt.status !== "accepted") throw new Error("receipt was not accepted");
-    await handler({
-      providerEventReceiptId: receipt.event.providerEventReceiptId,
-      organizationId: "org-1",
-      projectId: project.id,
-      configurationRevisionId: revision.id,
-      source: "manual.run",
-      deliveryId: receipt.event.deliveryId,
-      payload: {},
-      receivedAt: now,
-      connectionId: null,
-      resourceId: null,
-    });
-  };
-  return {
-    database,
-    project,
-    engine,
-    intents,
-    scriptDaemons,
-    start,
-    advance: (milliseconds: number) => {
-      now = new Date(now.getTime() + milliseconds);
-    },
-  };
-}
 
 const placements = (intents: readonly LaunchMachineIntent[]) =>
   intents.map(({ environment }) => [environment.authoredSlug, environment.daemonId]);

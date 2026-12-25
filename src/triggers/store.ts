@@ -253,9 +253,16 @@ function verdictIssues(
       ? { path: field, message: issue.message }
       : {
           path: refusing.path,
-          message: `"${refusing.name}" refuses ${field.join(".")}: ${issue.message}`,
+          message: `"${refusing.name}" refuses ${field.join(".")}: ${issue.message}${modelAdvice(field)}`,
         };
   });
+}
+
+/** Daemons rarely offer the same models; leaving the model out suits them all. */
+function modelAdvice(field: readonly (string | number)[]) {
+  return field.at(-1) === "model"
+    ? " (To let each daemon use its own, leave the model out: default model in the form.)"
+    : "";
 }
 
 function daemonCheckError(

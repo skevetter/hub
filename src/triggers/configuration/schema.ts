@@ -20,6 +20,7 @@ import { ConcurrencySchema } from "../../config/concurrency.js";
 import { LimitsSchema } from "../../config/limits.js";
 import { McpServersSchema } from "../../config/mcp-servers.js";
 import { leftoverPlaceholder } from "../../services/placeholders.js";
+import { unfilledTemplatePlaceholder } from "./workflow-templates.js";
 import { DEFAULT_REQUEST_MAX_RUNTIME, HttpRequestSchema } from "../../config/request-step.js";
 
 type JsonPrimitive = string | number | boolean | null;
@@ -443,6 +444,16 @@ function issuePath(path: readonly PropertyKey[]): (string | number)[] {
   );
 }
 
+/** A template is saved only once every `{{NAME}}` in it has a value. */
+function refuseTemplatePlaceholders(document: object, context: z.RefinementCtx): void {
+  for (const [key, value] of Object.entries(document)) {
+    const found = unfilledTemplatePlaceholder(value);
+    if (found !== undefined) {
+      context.addIssue({ code: "custom", path: [key], message: `Replace ${found}` });
+    }
+  }
+}
+
 /** A request inserted from the service catalog is saved only once it has been filled in. */
 function refuseServicePlaceholders(steps: readonly TriggerStep[], context: z.RefinementCtx): void {
   for (const [index, step] of steps.entries()) {
@@ -482,6 +493,7 @@ export const TriggerDocumentSchema = z
   .strict()
   .superRefine((trigger, context) => {
     refuseServicePlaceholders(trigger.steps ?? [], context);
+    refuseTemplatePlaceholders(trigger, context);
     if (
       trigger.progress_message === true &&
       Object.keys(trigger.on).some((event) => !hasProgressDestination(event))

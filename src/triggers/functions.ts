@@ -2,10 +2,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest, setResponseHeader, setResponseStatus } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { respondError, respondOk, type Result } from "../contract/respond.js";
+import { logger } from "../logger.js";
 import { classifyFailure, respondWithFailure } from "../failures/index.js";
 import { respondRefusing } from "./refusal.js";
 import type { BrowserStopResult } from "./run-stop.js";
 import type { RerunCheck, RerunResult } from "../reruns/rerun.js";
+import type { TestEventList, TestResult } from "../test-runs/service.js";
 import { getApplication } from "../server/runtime.js";
 import { PAGE_SIZES } from "../components/app/page-size.js";
 import { activityFiltersSchema, droppedActivityFiltersSchema } from "./activity-query.js";
@@ -162,6 +164,51 @@ export const rerunRun = createServerFn({ method: "POST" })
     }
   });
 
+const testScopeSchema = scopeSchema.extend({ triggerId: z.uuid() });
+
+export const triggerTestEvents = createServerFn({ method: "GET" })
+  .validator(testScopeSchema)
+  .handler(async ({ data }): Promise<Result<TestEventList>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      const request = getRequest();
+      return respondOk(await dashboard.testEvents(request, data.organizationSlug, data.triggerId));
+    } catch (error) {
+      return respondWithFailure(
+        error,
+        triggerContext("trigger.test.events", data.organizationSlug),
+        {
+          fallback: "Hub couldn't list the events for this test.",
+        },
+      );
+    }
+  });
+
+export const startTriggerTest = createServerFn({ method: "POST" })
+  .validator(
+    testScopeSchema.extend({
+      receiptId: z.uuid().optional(),
+      postReplies: z.boolean(),
+      requestKey: z.uuid(),
+    }),
+  )
+  .handler(async ({ data }): Promise<Result<TestResult>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      return respondOk(await dashboard.startTest(getRequest(), data));
+    } catch (error) {
+      return respondWithFailure(
+        error,
+        triggerContext("trigger.test.start", data.organizationSlug),
+        {
+          fallback: "Hub couldn't start the test.",
+        },
+      );
+    }
+  });
+
 export const runManualTrigger = createServerFn({ method: "POST" })
   .validator(
     scopeSchema.extend({
@@ -182,10 +229,13 @@ export const runManualTrigger = createServerFn({ method: "POST" })
           undefined,
           "Verify your email to run this trigger.",
         );
-      return manualRunError(
-        result.status,
-        result.status === "invalid_input" ? result.issues : undefined,
+      logger.info(
+        { operation: "run.manual", triggerId: data.triggerId, refusal: result.status },
+        "Run now refused",
       );
+      if (result.status === "invalid_input")
+        return invalidRunError(result.issues, result.triggerRunId);
+      return manualRunError(result.status);
     } catch (error) {
       if (isTenantRouteNotFoundError(error)) return manualRunError("trigger_not_found");
       const failure = classifyFailure(error);
@@ -208,7 +258,10 @@ const manualRunErrors = {
   key_actor_required: [403, "This trigger requires an API key with a bound actor."],
   invalid_input: [422, "Check the trigger inputs and try again."],
   expected_configuration_not_current: [409, "This trigger changed. Refresh and try again."],
-  dispatch_conflict: [409, "Hub couldn't start this run. Retry the same request."],
+  dispatch_conflict: [
+    409,
+    "Hub didn't start a run for this request. Check Recent runs before you try again.",
+  ],
   daemon_offline: [409, "The selected daemon is offline."],
   infrastructure_unavailable: [503, "Run now is unavailable."],
 } as const;
@@ -225,6 +278,16 @@ function manualRunError(
     ...respondError({ message }),
     error: { code, message, ...(issues === undefined ? {} : { issues }) },
   };
+}
+
+/** Says why in the refusal's own words, and names the run Hub recorded for it, if any. */
+function invalidRunError(
+  issues: readonly { path: readonly (string | number)[]; message: string }[],
+  runId: string | undefined,
+) {
+  const reason = issues.map(({ message }) => message).join("; ");
+  const refusal = manualRunError("invalid_input", issues, reason === "" ? undefined : reason);
+  return { ...refusal, error: { ...refusal.error, ...(runId === undefined ? {} : { runId }) } };
 }
 
 export const runEventsSnapshot = createServerFn({ method: "GET" })
