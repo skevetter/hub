@@ -34,4 +34,12 @@ describe("what a run page says about the concurrency limit", () => {
     assert.match(markup, /Replaced by a newer run/u);
     assert.match(markup, /href="\/o\/acme\/activity\/newer"/u);
   });
+
+  it("says why a run was canceled before it started", () => {
+    const off = notice({ state: "canceled_by_trigger", cause: "turned_off" }, "canceled");
+    const deleted = notice({ state: "canceled_by_trigger", cause: "deleted" }, "canceled");
+
+    assert.match(off, /Canceled because the trigger was turned off/u);
+    assert.match(deleted, /Canceled because the trigger was deleted/u);
+  });
 });

@@ -43,7 +43,7 @@ type StepFieldUpdate = <Key extends TriggerStepField & keyof TriggerStepFormValu
   value: TriggerStepFormValue[Key],
 ) => void;
 
-function stepUpdate({ form, onChange, index }: StepFieldProps): StepFieldUpdate {
+export function stepUpdate({ form, onChange, index }: StepFieldProps): StepFieldUpdate {
   return (key, value) => onChange(patchStepAt(form, index, { [key]: value }));
 }
 
@@ -53,9 +53,12 @@ function stepHasError(props: StepFieldProps, fields: readonly TriggerStepField[]
   return fields.some((field) => props.errors[stepFieldKey(props.index, field)] !== undefined);
 }
 
-function stepFieldState(props: StepFieldProps, field: TriggerStepField) {
+export function stepFieldState(props: StepFieldProps, field: TriggerStepField) {
   const key = stepFieldKey(props.index, field);
-  return { ...sharedYamlField(props.form, key), ...fieldError(props.errors, key) };
+  return {
+    ...sharedYamlField(props.form, key),
+    ...fieldError(props.errors, key),
+  };
 }
 
 const ACTION_OPTIONS: readonly SegmentedOption[] = [
@@ -75,17 +78,8 @@ const ACTION_OPTIONS: readonly SegmentedOption[] = [
     value: "wait",
     label: "Wait",
     icon: Hourglass,
-    hint: "Hold the run for a person's approval or for a set time.",
+    hint: "Hold the run for a person's approval, a set time or CI.",
   },
-];
-
-const WAIT_OPTIONS: readonly SegmentedOption[] = [
-  {
-    value: "approval",
-    label: "Approval",
-    hint: "The run waits until an owner, an admin or its starter approves or rejects it.",
-  },
-  { value: "delay", label: "Delay", hint: "The run waits this long, then carries on." },
 ];
 
 function parseAction(value: string): TriggerAction {
@@ -145,51 +139,6 @@ export function StepScriptFields(props: StepFieldProps) {
   );
 }
 
-/** What a wait step waits for, and what an approval asks. */
-export function StepWaitFields(props: StepFieldProps) {
-  const { form, index } = props;
-  const step = stepAt(form, index);
-  const update = stepUpdate(props);
-  const kind = stepFieldState(props, "waitKind");
-  return (
-    <>
-      <fieldset disabled={kind.disabled}>
-        <SegmentedControl
-          label="Wait for"
-          description="Wait for"
-          value={step.waitKind}
-          onChange={(value) => update("waitKind", value === "delay" ? "delay" : "approval")}
-          options={WAIT_OPTIONS}
-        />
-      </fieldset>
-      {step.waitKind === "delay" ? (
-        <FormField
-          id={stepFieldId("trigger-wait-delay", index)}
-          label="Delay"
-          description="From 1s to 24h, for example 10m."
-          kind="text"
-          name="waitDelay"
-          value={step.waitDelay}
-          onChange={(value) => update("waitDelay", value)}
-          required
-          {...stepFieldState(props, "waitDelay")}
-        />
-      ) : (
-        <FormField
-          id={stepFieldId("trigger-wait-message", index)}
-          label="Message"
-          description="Shown to the approver. It can read ${{ paseo.inputs.name }} and earlier steps' outputs."
-          kind="multiline"
-          name="waitMessage"
-          value={step.waitMessage}
-          onChange={(value) => update("waitMessage", value)}
-          {...stepFieldState(props, "waitMessage")}
-        />
-      )}
-    </>
-  );
-}
-
 const APPROVAL_LIMIT_COPY = "How long the approval may wait to be answered, for example 24h.";
 const AGENT_LIMIT_COPY = "Hard deadline for the agent, for example 2h.";
 const SCRIPT_LIMIT_COPY = "Hub stops the script at this deadline, for example 10m.";
@@ -199,6 +148,7 @@ const LIMIT_COPY: Record<TriggerAction, string> = {
   script: SCRIPT_LIMIT_COPY,
   wait: APPROVAL_LIMIT_COPY,
 };
+const CHECKS_LIMIT_COPY = "How long to wait for CI to finish, for example 45m.";
 
 /** The run limit of this step, and for an agent the idle timeout. */
 export function StepLimitFields(props: StepFieldProps) {
@@ -211,7 +161,11 @@ export function StepLimitFields(props: StepFieldProps) {
       <FormField
         id={stepFieldId("trigger-max-runtime", index)}
         label="Maximum runtime"
-        description={LIMIT_COPY[step.action]}
+        description={
+          step.action === "wait" && step.waitKind === "github_checks"
+            ? CHECKS_LIMIT_COPY
+            : LIMIT_COPY[step.action]
+        }
         kind="text"
         name="maxRuntime"
         value={step.maxRuntime}
@@ -312,7 +266,11 @@ function StepAgentChoice(props: StepFieldProps & ProviderEntries) {
             empty="No models found."
             onChange={(option) =>
               onChange(
-                patchStepAt(form, index, { agent: option.value, mode: "", thinkingOptionId: "" }),
+                patchStepAt(form, index, {
+                  agent: option.value,
+                  mode: "",
+                  thinkingOptionId: "",
+                }),
               )
             }
           />
@@ -625,7 +583,10 @@ function StepGitHubFields(props: StepFieldProps & { connections: TriggerSnapshot
     { value: "", label: "Do not inject a GitHub token" },
     ...connections
       .filter((connection) => connection.provider === "github")
-      .map((connection) => ({ value: connection.slug, label: connection.label })),
+      .map((connection) => ({
+        value: connection.slug,
+        label: connection.label,
+      })),
   ];
   return (
     <Disclosure

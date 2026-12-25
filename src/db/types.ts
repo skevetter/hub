@@ -4,6 +4,7 @@ import type { AlertStore } from "../alerts/store.js";
 import type { TimedOutReportStore } from "../daemons/report-store.js";
 import type { AgentUsageStore } from "../usage/store.js";
 import type { ConcurrencyStore } from "../workflows/concurrency-store.js";
+import type { LimitsStore } from "../limits/store.js";
 import type { StoredKeyStore } from "../stored-keys/store.js";
 import type { RunStatusFilter } from "../triggers/run-status.js";
 import type { QueryHandle } from "./runtime/index.js";
@@ -1515,6 +1516,7 @@ export interface Database
   readonly storedKeys: StoredKeyStore;
   readonly reruns: RerunStore;
   readonly concurrency: ConcurrencyStore;
+  readonly limits: LimitsStore;
   readonly timedOutReports: TimedOutReportStore;
   findAgentSessionByKey(projectId: string, key: string): Promise<AgentSessionRecord | undefined>;
   findAgentSession(id: string): Promise<AgentSessionRecord | undefined>;
@@ -1986,8 +1988,15 @@ export interface Database
   findOrganizationTriggerMigrationRevision(
     triggerId: string,
   ): Promise<OrganizationTriggerRevisionRecord | undefined>;
-  saveOrganizationTrigger(input: SaveOrganizationTriggerInput): Promise<OrganizationTriggerRecord>;
-  deleteOrganizationTrigger(organizationId: string, triggerId: string): Promise<void>;
+  /** `canceledRuns` holds the runs a save which turned the trigger off canceled. */
+  saveOrganizationTrigger(
+    input: SaveOrganizationTriggerInput,
+  ): Promise<OrganizationTriggerRecord & { canceledRuns?: readonly TriggerRunRecord[] }>;
+  /** Returns the runs which had not started, which it canceled. */
+  deleteOrganizationTrigger(
+    organizationId: string,
+    triggerId: string,
+  ): Promise<readonly TriggerRunRecord[]>;
   listDeletedOrganizationTriggers(
     organizationId: string,
   ): Promise<DeletedOrganizationTriggerRecord[]>;

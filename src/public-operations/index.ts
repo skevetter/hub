@@ -45,6 +45,7 @@ export function createPublicOperations(
     listTriggers: listTriggers.bind(undefined, context),
     validateTrigger: validateTrigger.bind(undefined, context),
     installTrigger: installTrigger.bind(undefined, context),
+    resumeTrigger: resumeTrigger.bind(undefined, context),
     listProjects: listProjects.bind(undefined, context),
     listConfigurationResources: listConfigurationResources.bind(undefined, context),
     listSetupResources: listSetupResources.bind(undefined, context),
@@ -145,6 +146,26 @@ async function bulkTriggers(
       credentialKind: authorization.kind,
     });
     return { status: "applied", action, results };
+  } catch (error) {
+    return storageUnavailableOrThrow(error);
+  }
+}
+
+async function resumeTrigger(
+  { capabilities }: OperationContext,
+  authorization: PublicAuthorization,
+  name: string,
+): ReturnType<Operation<"resumeTrigger">> {
+  try {
+    const resumedBy =
+      authorization.kind === "apiKey"
+        ? (authorization.actor ?? "API key")
+        : (authorization.user?.email ?? "CLI");
+    const resumed = await triggerCapability(capabilities, authorization.organizationId).resume(
+      name,
+      resumedBy,
+    );
+    return resumed === undefined ? { status: "trigger_not_found" } : { status: "resumed", resumed };
   } catch (error) {
     return storageUnavailableOrThrow(error);
   }

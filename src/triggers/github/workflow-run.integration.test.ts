@@ -19,6 +19,13 @@ const githubApi: typeof fetch = async (input, init) => {
   if (pathname.endsWith("/actions/workflows/20/runs")) {
     return Response.json({ total_count: 0, workflow_runs: [] });
   }
+  if (pathname.endsWith("/actions/jobs/1/logs")) {
+    const location = "https://logs.example.test/job?sig=signed";
+    return new Response(null, { status: 302, headers: { location } });
+  }
+  if (new URL(request.url).hostname === "logs.example.test") {
+    return new Response("##[error]integration boom");
+  }
   if (pathname.endsWith("/actions/runs/10/attempts/1/jobs")) {
     const job = { id: 1, name: "test", conclusion: "failure", html_url: null, steps: [] };
     return Response.json({ total_count: 1, jobs: [job] });
@@ -120,6 +127,7 @@ function configuration(daemon: string): string {
     "      repo: getpaseo/hub",
     "      conclusions: [failure]",
     "      from_users: [octocat]",
+    "      include_failed_logs: true",
     "    steps:",
     "      - id: fix",
     "        environment: ci",
@@ -159,6 +167,7 @@ describe("a failed workflow run delivered by GitHub", () => {
 
     const launch = await hub.waitForCreatedAgentLaunch();
     assert.match(JSON.stringify(launch), /Fix CI: .*abc123/u);
+    assert.match(JSON.stringify(launch), /integration boom/u);
     assert.match(JSON.stringify(launch), /\\"name\\":\\"test\\"|"name":"test"/u);
   }, 120_000);
 });

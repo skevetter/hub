@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import type { AuthServer } from "../auth/server.js";
 import { OrganizationTriggerNotFoundError } from "../db/errors.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import { ProjectCommandError } from "../projects/command-error.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
@@ -75,6 +75,7 @@ function dashboardFor(database: Awaited<ReturnType<typeof createTestDatabase>>, 
 async function acceptRun(
   database: Awaited<ReturnType<typeof createTestDatabase>>,
   projectId: string,
+  deliveryId = "delivery-1",
 ) {
   const revision = await database.findActiveProjectConfiguration(projectId);
   assert.ok(revision);
@@ -82,7 +83,7 @@ async function acceptRun(
   const receipt = await database.persistManualEvent({
     organizationId: ORGANIZATION,
     projectId,
-    deliveryId: "delivery-1",
+    deliveryId,
     source: "manual.run",
     payload: {},
     receivedAt,
@@ -104,6 +105,74 @@ async function acceptRun(
     stepIds: ["run"],
   });
 }
+
+async function runsOf(database: Awaited<ReturnType<typeof createTestDatabase>>) {
+  const runs = await database.listOrganizationRunsSince(ORGANIZATION, new Date(0), 10);
+  return Promise.all(runs.map(({ id }) => database.findTriggerRunById(id)));
+}
+
+describe("runs which have not started when their trigger goes away", () => {
+  const off = YAML.replace("enabled: true", "enabled: false");
+
+  async function waitingRuns() {
+    const context = await setup();
+    const { database, trigger } = context;
+    for (const delivery of ["first", "second", "third"]) {
+      await acceptRun(database, trigger.runtimeProjectId, delivery);
+    }
+    const [started] = (await runsOf(database)).toReversed();
+    assert.ok(started?.outcome === "accepted");
+    const [step] = await database.listWorkflowStepRunsForTriggerRun(started.id);
+    assert.ok(step);
+    await testDatabaseRuntime(database).query(
+      "update workflow_step_runs set status = 'running' where id = $1",
+      [step.id],
+    );
+    return { ...context, startedId: started.id };
+  }
+
+  async function outcomes(database: Awaited<ReturnType<typeof createTestDatabase>>, id: string) {
+    return (await runsOf(database)).map((run) => {
+      assert.ok(run?.outcome === "accepted");
+      return [run.id === id, run.status, run.failureReason];
+    });
+  }
+
+  it.each([
+    ["deleting", "trigger_deleted"],
+    ["turning off", "trigger_turned_off"],
+  ])("are canceled by %s it, and say why", async (action, reason) => {
+    const { database, store, trigger, startedId } = await waitingRuns();
+    assert.equal(await database.concurrency.countUnstarted(ORGANIZATION, trigger.id), 2);
+
+    if (action === "deleting") await store.delete(trigger.id);
+    else await store.save({ triggerId: trigger.id, yaml: off, userId: "owner-1" });
+
+    assert.deepEqual(await outcomes(database, startedId), [
+      [false, "canceled", reason],
+      [false, "canceled", reason],
+      [true, "running", null],
+    ]);
+  });
+
+  it("are left alone by a save which keeps the trigger on", async () => {
+    const { database, store, trigger } = await waitingRuns();
+
+    await store.save({
+      triggerId: trigger.id,
+      yaml: YAML.replace("Run it", "Run it again"),
+      userId: "owner-1",
+    });
+
+    assert.equal(await database.concurrency.countUnstarted(ORGANIZATION, trigger.id), 2);
+  });
+
+  it("are not counted for another organization", async () => {
+    const { database, trigger } = await waitingRuns();
+
+    assert.equal(await database.concurrency.countUnstarted("org-2", trigger.id), 0);
+  });
+});
 
 describe("deleting a trigger", () => {
   it("removes it and frees its name", async () => {

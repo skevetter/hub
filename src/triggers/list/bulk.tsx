@@ -9,6 +9,7 @@ import { toast } from "../../components/app/toast-store.js";
 import type { TriggerBulkAction, TriggerBulkResult } from "../bulk-contract.js";
 import type { BrowserTrigger } from "../editor/state.js";
 import { bulkTriggers } from "../functions.js";
+import { canceledRunsSentence, useUnstartedRunCount } from "../unstarted-runs.js";
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -114,7 +115,7 @@ export function useTriggerBulk({
     checked: ids.has(trigger.id),
     onChange: (checked) => toggle(trigger.id, checked),
   });
-  return { shown: triggers.length, selected, toggleAll, rowSelection, run };
+  return { organizationSlug, shown: triggers.length, selected, toggleAll, rowSelection, run };
 }
 
 type TriggerBulk = ReturnType<typeof useTriggerBulk>;
@@ -137,12 +138,23 @@ export function TriggerBulkBar({ bulk }: { bulk: TriggerBulk }) {
 
 function BulkAction({
   action,
-  bulk: { selected, run },
+  bulk: { organizationSlug, selected, run },
 }: {
   action: TriggerBulkAction;
   bulk: TriggerBulk;
 }) {
   const { label, effect, destructive } = ACTIONS[action];
+  const [open, setOpen] = useState(false);
+  // Turning off cancels the waiting runs of the ones still on; deleting, of every one.
+  const canceling =
+    action === "enable" ? [] : selected.filter((t) => action === "delete" || t.enabled);
+  const counted = useUnstartedRunCount(
+    organizationSlug,
+    canceling.map(({ id }) => id),
+    open && canceling.length > 0,
+  );
+  const count = canceling.length === 0 ? 0 : counted;
+  const canceled = count === undefined ? "" : canceledRunsSentence(count);
   const subject = selected.length === 1 ? selected[0]?.name : countOf(selected.length);
   return (
     <ConfirmAction
@@ -150,7 +162,10 @@ function BulkAction({
       destructive={destructive}
       busy={run.isPending}
       title={`${label} ${subject ?? ""}?`}
-      description={`${effect} ${namesOf(selected)}.`}
+      description={[effect, canceled, `${namesOf(selected)}.`].filter(Boolean).join(" ")}
+      open={open}
+      onOpenChange={setOpen}
+      confirmDisabled={count === undefined}
       confirmLabel={`${label} ${countOf(selected.length)}`}
       cancelLabel="Cancel"
       onConfirm={() => run.mutate({ action, targets: selected })}

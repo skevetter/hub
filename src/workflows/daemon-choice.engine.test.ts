@@ -6,7 +6,7 @@ import { compiledConfigurationHash, type CompiledHubConfig } from "../config/com
 import { FakeClock, FakeTerminalDaemon } from "../daemons/test-utils/fake-terminal-daemon.js";
 import { createScriptStepRunner } from "../daemons/terminals/script.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import { UNLIMITED_TEMPLATE } from "../entitlements/catalog.js";
 import { EntitlementsService } from "../entitlements/service.js";
 import { compileTriggerDocument } from "../triggers/configuration/index.js";
@@ -222,6 +222,54 @@ describe("a trigger that lists several daemons", () => {
     await context.engine.processAvailable();
 
     assert.deepEqual(placements(context.intents), [["one", FIRST]]);
+    await context.engine.stop();
+  });
+
+  it("does not wait for the daemon of a conversation whose agent is about to be replaced", async () => {
+    const connected = new Set([FIRST, SECOND]);
+    const context = await fixture(AGENT_RUN, connected);
+    await context.start();
+    await context.engine.processAvailable();
+    const [earlier] = context.intents;
+    assert.ok(earlier?.workflowStepRunId);
+    const execution = await context.database.findAgentExecutionByWorkflowStepRunId(
+      earlier.workflowStepRunId,
+    );
+    assert.ok(execution);
+    const session: AgentSessionRecord = {
+      id: randomUUID(),
+      organizationId: "org-1",
+      projectId: context.project.id,
+      continuationKey: "custom:release",
+      daemonId: FIRST,
+      agentId: "agent-1",
+      workspaceId: "workspace-1",
+      compatibility: "earlier",
+      capabilityTokenHash: "hash",
+      tools: [],
+      creationOptions: { provider: "codex", cwd: "/workspace", env: {} },
+    };
+    await context.database.saveAgentSession(session);
+    // The earlier turn finished on a credential that has expired, so dispatch starts a new agent.
+    await testDatabaseRuntime(context.database).query(
+      `update agent_executions
+       set agent_session_id = $2, status = 'succeeded', completed_at = now(),
+           used_temporary_credentials = true
+       where id = $1`,
+      [execution.id, session.id],
+    );
+    await context.database.completeWorkflowStep(execution.id, "succeeded", {});
+    await context.engine.processAvailable();
+
+    connected.delete(FIRST);
+    context.advance(1_000);
+    await context.start();
+    await context.engine.processAvailable();
+
+    assert.deepEqual(placements(context.intents), [
+      ["one", FIRST],
+      ["two", SECOND],
+    ]);
     await context.engine.stop();
   });
 

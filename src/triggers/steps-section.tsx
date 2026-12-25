@@ -26,10 +26,10 @@ import {
   StepAgentFields,
   StepLimitFields,
   StepScriptFields,
-  StepWaitFields,
   agentStepDescription,
   type StepAgentProps,
 } from "./step-fields.js";
+import { StepWaitFields } from "./step-wait-fields.js";
 import {
   useFlaggedOpen,
   fieldError,
@@ -182,7 +182,7 @@ export function StepBody(props: StepAgentProps & { hasDaemon: boolean }) {
     <>
       <StepActionField {...fields} />
       {action === "script" ? <StepScriptFields {...fields} /> : null}
-      {action === "wait" ? <StepWaitFields {...fields} /> : null}
+      {action === "wait" ? <StepWaitFields {...fields} connections={fields.connections} /> : null}
       {action === "prompt" && hasDaemon ? <StepAgentFields {...fields} /> : null}
     </>
   );
@@ -226,7 +226,12 @@ export function StepCard(props: StepAgentProps & { hasDaemon: boolean; rows: Ste
 
 /** What a step that is not being edited shows, on one row: what it runs, and a way back in. */
 function CollapsedStep(
-  props: StepAgentProps & { rows: StepRows; label: string; name: string; menu: ReactNode },
+  props: StepAgentProps & {
+    rows: StepRows;
+    label: string;
+    name: string;
+    menu: ReactNode;
+  },
 ) {
   const { rows, label, name, menu, ...fields } = props;
   const { form, index, providerCatalog } = fields;

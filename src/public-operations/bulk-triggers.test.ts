@@ -22,6 +22,7 @@ async function operations() {
       list: unused,
       validate: unused,
       install: unused,
+      resume: unused,
       bulk: ({ action }) => {
         asked.push(action);
         return Promise.resolve([]);

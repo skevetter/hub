@@ -1,6 +1,8 @@
+import { generateKeyPairSync } from "node:crypto";
 import { Octokit } from "octokit";
 import { describe, expect, it, vi } from "vitest";
 import type { NormalizedGitHubEvent } from "../../auth/github-events.js";
+import { createGitHubAuth } from "../../auth/github.js";
 import { matchTriggers } from "./match.js";
 import { createGitHubWorkflowRunClient, readWorkflowRun } from "./workflow-run.js";
 
@@ -175,5 +177,66 @@ describe("failed job logs", () => {
     const failed = await client.listFailedJobs({ ...workflowTarget(), logs: false });
     expect(failed.every((job) => !("log_tail" in job))).toBe(true);
     expect(request).toHaveBeenCalledOnce();
+  });
+});
+
+const LOG_URL = "https://logs.example.test/job?sig=signed";
+const { privateKey } = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  publicKeyEncoding: { type: "spki", format: "pem" },
+});
+
+/** GitHub answers a job log with a redirect to a signed URL on another host. */
+function redirectingGitHub(storage: () => Response) {
+  const downloads: Request[] = [];
+  const request: typeof fetch = async (input, init) => {
+    const call = new Request(input, init);
+    const url = new URL(call.url);
+    if (url.origin !== "https://api.github.com") {
+      downloads.push(call);
+      return storage();
+    }
+    if (url.pathname.endsWith("/access_tokens")) {
+      const expires_at = new Date(Date.now() + 3_600_000).toISOString();
+      return Response.json({ token: "installation-token", expires_at }, { status: 201 });
+    }
+    if (url.pathname.endsWith("/logs")) {
+      return new Response(null, { status: 302, headers: { location: LOG_URL } });
+    }
+    const job = { id: 1, name: "test", conclusion: "failure", html_url: null };
+    return Response.json({ jobs: [job] });
+  };
+  const auth = createGitHubAuth({ appId: "1", privateKey, fetch: request });
+  return { client: createGitHubWorkflowRunClient(auth, request), downloads };
+}
+
+describe("job log download", () => {
+  const read = (client: ReturnType<typeof createGitHubWorkflowRunClient>) =>
+    client.listFailedJobs({ ...workflowTarget(), logs: true });
+
+  it("follows the redirect to another host without the token", async () => {
+    const { client, downloads } = redirectingGitHub(() => new Response("##[error]boom"));
+
+    await expect(read(client)).resolves.toMatchObject([{ log_tail: "##[error]boom" }]);
+
+    expect(downloads.map(({ url }) => url)).toEqual([LOG_URL]);
+    expect(downloads[0]?.headers.get("authorization")).toBeNull();
+  });
+
+  it.each([
+    ["storage refuses", () => new Response("denied", { status: 403 })],
+    ["storage fails", () => new Response("oops", { status: 500 })],
+    [
+      "storage redirects again",
+      () => new Response(null, { status: 302, headers: { location: "https://else.test/" } }),
+    ],
+  ])("keeps the job and says the log is missing when %s", async (_name, storage) => {
+    const { client } = redirectingGitHub(storage);
+
+    const [job] = await read(client);
+
+    expect(job?.log_tail).toBeUndefined();
+    expect(job?.log_missing).toBe("Hub could not read this job's log.");
   });
 });

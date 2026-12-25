@@ -1,7 +1,7 @@
 import type { StopInterruptCoverage } from "../db/stop-interrupt.js";
 import { createHash } from "node:crypto";
 import { DaemonAgentMissingError, DaemonFrameNotSentError } from "../daemons/agents/index.js";
-import { temporaryCredentialFact } from "./credentials.js";
+import { finishedSessionRotates } from "./credentials.js";
 import type { Database, AgentExecutionRecord } from "../db/types.js";
 import {
   DEFAULT_STARTUP_TIMEOUT_MS,
@@ -95,14 +95,7 @@ export class AgentSessions {
   }
 
   private async shouldRotateFinishedSession(session: AgentSessionRecord) {
-    const executions = await this.database.listAgentSessionExecutions(session.id);
-    if (executions.some(isActive)) return false;
-    let rotate = false;
-    for (const { usedTemporaryCredentials, launchIntent } of executions) {
-      const fact = usedTemporaryCredentials ?? temporaryCredentialFact(launchIntent);
-      if (fact !== false) rotate = true;
-    }
-    return rotate;
+    return finishedSessionRotates(await this.database.listAgentSessionExecutions(session.id));
   }
 
   private async selectDispatchSession(
@@ -517,16 +510,47 @@ export async function watchAgent(
   onUsage: ((reading: UsageReading) => void) | undefined,
 ): Promise<() => void> {
   // Listening first catches what the daemon held before the prompt, which `watch` reads.
-  const stopUsage = onUsage && connection.watchUsage?.(agentId, onUsage);
+  const usage = onUsage && watchTurnUsage(connection, agentId, onUsage);
   try {
     const unsubscribe = await connection.watch(agentId, onEvent);
-    if (stopUsage === undefined) return unsubscribe;
+    if (usage === undefined) return unsubscribe;
     return () => {
-      stopUsage();
+      usage.release();
       unsubscribe();
     };
   } catch (error) {
-    stopUsage?.();
+    usage?.release();
     throw error;
   }
+}
+
+/**
+ * A turn's cost is reported when the turn ends, which can be after Hub is done with the execution:
+ * an agent's finish call completes it mid-turn. Releasing during a turn therefore listens on until
+ * that turn ends.
+ */
+function watchTurnUsage(
+  connection: AgentConnection,
+  agentId: string,
+  onUsage: (reading: UsageReading) => void,
+): { release: () => void } | undefined {
+  let inTurn = false;
+  let released = false;
+  const stop = connection.watchUsage?.(agentId, (reading) => {
+    // The next turn belongs to someone else.
+    if (released && reading.kind === "turn_started") return stop?.();
+    onUsage(reading);
+    if (reading.kind === "turn_started") inTurn = true;
+    if (reading.kind !== "turn_ended") return undefined;
+    inTurn = false;
+    if (released) stop?.();
+    return undefined;
+  });
+  if (stop === undefined) return undefined;
+  return {
+    release: () => {
+      released = true;
+      if (!inTurn) stop();
+    },
+  };
 }

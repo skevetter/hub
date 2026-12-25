@@ -32,6 +32,7 @@ import {
 } from "./editor-yaml.js";
 import {
   DEFAULT_APPROVAL_MAX_RUNTIME,
+  DEFAULT_CHECKS_MAX_RUNTIME,
   DEFAULT_SCRIPT_MAX_RUNTIME,
   IDENTIFIER,
   isRequestStep,
@@ -46,7 +47,7 @@ import {
 import { SHORTHAND_STEP_ID, stepContinuation } from "./steps.js";
 
 export type TriggerAction = "prompt" | "script" | "wait";
-export type TriggerWaitKind = "approval" | "delay";
+export type TriggerWaitKind = "approval" | "delay" | "github_checks";
 
 const DEFAULT_DELAY = "10m";
 
@@ -77,6 +78,11 @@ export type TriggerStepField =
   | "waitKind"
   | "waitMessage"
   | "waitDelay"
+  | "waitConnection"
+  | "waitRepo"
+  | "waitRef"
+  | "waitWorkflows"
+  | "waitPoll"
   | "runIf"
   | "outputSchema";
 
@@ -113,6 +119,14 @@ export interface TriggerStepFormValue {
   /** What an approval asks. Empty asks with no message. */
   waitMessage: string;
   waitDelay: string;
+  /** What a CI wait reads. */
+  waitConnection: string;
+  waitRepo: string;
+  waitRef: string;
+  /** Comma-separated. Empty waits for every workflow. */
+  waitWorkflows: string;
+  /** How often CI is read. Empty uses the default. */
+  waitPoll: string;
   /** The `if` expression: the step is skipped when it is false. Empty runs the step always. */
   runIf: string;
   /** The JSON schema of the output the agent must write, as text. Empty means none. */
@@ -147,6 +161,11 @@ export function newStepFormValue(
     waitKind: "approval",
     waitMessage: "",
     waitDelay: DEFAULT_DELAY,
+    waitConnection: "",
+    waitRepo: "",
+    waitRef: "",
+    waitWorkflows: "",
+    waitPoll: "",
     runIf: "",
     outputSchema: "",
     ...overrides,
@@ -171,7 +190,11 @@ function projectStep(
   origin: number,
 ): TriggerStepFormValue | undefined {
   const common = { origin, id: step.id, runIf: step.if ?? "" };
-  if (isWaitStep(step)) return projectWaitStep(step, common);
+  if (isWaitStep(step)) {
+    // The form separates workflow names with commas, so a name holding one is edited as YAML.
+    const workflows = step.wait.github_checks?.workflows ?? [];
+    return workflows.some((name) => name.includes(",")) ? undefined : projectWaitStep(step, common);
+  }
   if (isScriptStep(step)) {
     return newStepFormValue({
       ...common,
@@ -191,15 +214,35 @@ function projectWaitStep(
   step: TriggerWaitStep,
   common: Partial<TriggerStepFormValue>,
 ): TriggerStepFormValue {
-  const { approval, delay } = step.wait;
+  const { approval, delay, github_checks: checks } = step.wait;
+  const waitKind = authoredWaitKind(step);
   return newStepFormValue({
     ...common,
     action: "wait",
-    waitKind: delay === undefined ? "approval" : "delay",
+    waitKind,
     waitMessage: approval?.message ?? "",
     ...(delay === undefined ? {} : { waitDelay: delay }),
-    maxRuntime: step.max_runtime ?? DEFAULT_APPROVAL_MAX_RUNTIME,
+    ...projectChecks(checks),
+    maxRuntime: step.max_runtime ?? WAIT_MAX_RUNTIMES[waitKind],
   });
+}
+
+function projectChecks(
+  checks: TriggerWaitStep["wait"]["github_checks"],
+): Partial<TriggerStepFormValue> {
+  if (checks === undefined) return {};
+  return {
+    waitConnection: checks.connection,
+    waitRepo: checks.repo,
+    waitRef: checks.ref,
+    waitWorkflows: checks.workflows?.join(", ") ?? "",
+    waitPoll: checks.poll ?? "",
+  };
+}
+
+function authoredWaitKind(step: TriggerWaitStep): TriggerWaitKind {
+  if (step.wait.delay !== undefined) return "delay";
+  return step.wait.github_checks === undefined ? "approval" : "github_checks";
 }
 
 function projectGithub(
@@ -259,7 +302,10 @@ export function patchFirstStep<T extends { steps: TriggerStepFormValue[] }>(
   value: T,
   patch: Partial<TriggerStepFormValue>,
 ): T {
-  return { ...value, steps: [{ ...firstStep(value), ...patch }, ...value.steps.slice(1)] };
+  return {
+    ...value,
+    steps: [{ ...firstStep(value), ...patch }, ...value.steps.slice(1)],
+  };
 }
 
 export function hasScriptStep(value: { steps: readonly TriggerStepFormValue[] }): boolean {
@@ -293,7 +339,12 @@ export function addStep<T extends { steps: TriggerStepFormValue[] }>(
   const step = newStepFormValue({
     id: nextStepId(value.steps),
     continuationMode: "new",
-    ...(action === "prompt" ? {} : { action, maxRuntime: DEFAULT_MAX_RUNTIMES[action] }),
+    ...(action === "prompt"
+      ? {}
+      : {
+          action,
+          maxRuntime: defaultMaxRuntime({ action, waitKind: "approval" }),
+        }),
   });
   return { ...value, steps: [...value.steps, step] };
 }
@@ -357,11 +408,39 @@ function proposedStepOrder(
   return steps;
 }
 
-const DEFAULT_MAX_RUNTIMES: Record<TriggerAction, string> = {
-  prompt: DEFAULT_AGENT_MAX_RUNTIME,
-  script: DEFAULT_SCRIPT_MAX_RUNTIME,
-  wait: DEFAULT_APPROVAL_MAX_RUNTIME,
+const WAIT_MAX_RUNTIMES: Record<TriggerWaitKind, string> = {
+  approval: DEFAULT_APPROVAL_MAX_RUNTIME,
+  // A delay has no limit of its own; this is what an approval would start with.
+  delay: DEFAULT_APPROVAL_MAX_RUNTIME,
+  github_checks: DEFAULT_CHECKS_MAX_RUNTIME,
 };
+
+function defaultMaxRuntime({
+  action,
+  waitKind,
+}: Pick<TriggerStepFormValue, "action" | "waitKind">): string {
+  if (action === "wait") return WAIT_MAX_RUNTIMES[waitKind];
+  return action === "script" ? DEFAULT_SCRIPT_MAX_RUNTIME : DEFAULT_AGENT_MAX_RUNTIME;
+}
+
+/** Changing what a wait waits for moves an untouched run limit to the new kind's default. */
+export function changeWaitKind<T extends { steps: TriggerStepFormValue[] }>(
+  value: T,
+  index: number,
+  waitKind: TriggerWaitKind,
+): T {
+  const step = value.steps[index];
+  if (step === undefined || step.waitKind === waitKind) return value;
+  const maxRuntime =
+    step.maxRuntime === WAIT_MAX_RUNTIMES[step.waitKind]
+      ? WAIT_MAX_RUNTIMES[waitKind]
+      : step.maxRuntime;
+  const changed = { ...step, waitKind, maxRuntime };
+  return {
+    ...value,
+    steps: value.steps.map((candidate, position) => (position === index ? changed : candidate)),
+  };
+}
 
 /**
  * Changing what a step does keeps what the actions share and resets what the other action's
@@ -380,8 +459,8 @@ export function changeStepAction<T extends { steps: TriggerStepFormValue[]; allo
     ...step,
     action,
     maxRuntime:
-      step.maxRuntime === DEFAULT_MAX_RUNTIMES[step.action]
-        ? DEFAULT_MAX_RUNTIMES[action]
+      step.maxRuntime === defaultMaxRuntime(step)
+        ? defaultMaxRuntime({ action, waitKind: step.waitKind })
         : step.maxRuntime,
   };
   return {
@@ -502,8 +581,17 @@ function oneStepErrors(
 function actionErrors(step: TriggerStepFormValue): Partial<Record<TriggerStepField, string>> {
   if (step.action === "script") return scriptErrors(step);
   if (step.action === "prompt") return agentErrors(step);
+  if (step.waitKind === "github_checks") return checksErrors(step);
   if (step.waitKind !== "delay" || step.waitDelay.trim().length > 0) return {};
   return { waitDelay: "Delay is required." };
+}
+
+function checksErrors(step: TriggerStepFormValue): Partial<Record<TriggerStepField, string>> {
+  return {
+    ...(step.waitConnection === "" ? { waitConnection: "GitHub connection is required." } : {}),
+    ...(step.waitRepo.trim() === "" ? { waitRepo: "Repository is required." } : {}),
+    ...(step.waitRef.trim() === "" ? { waitRef: "Commit or branch is required." } : {}),
+  };
 }
 
 function idErrors(
@@ -515,7 +603,9 @@ function idErrors(
   if (id.length === 0) return { id: "Step ID is required." };
   if (id !== raw) return { id: "Step ID cannot start or end with a space." };
   if (!IDENTIFIER.test(id)) {
-    return { id: "Use lowercase letters, digits, and hyphens, starting with a letter." };
+    return {
+      id: "Use lowercase letters, digits, and hyphens, starting with a letter.",
+    };
   }
   const earlier = steps.slice(0, index).some((step) => step.id.trim() === id);
   return earlier ? { id: "Another step already uses this ID." } : {};
@@ -632,7 +722,11 @@ export function stepDocument(
   const runIf = conditionText(step.runIf);
   const head = shorthand ? {} : { id: step.id, ...(runIf === undefined ? {} : { if: runIf }) };
   if (step.action === "script") {
-    return { ...head, script: step.script, max_runtime: step.maxRuntime.trim() };
+    return {
+      ...head,
+      script: step.script,
+      max_runtime: step.maxRuntime.trim(),
+    };
   }
   if (step.action === "wait") return waitStepDocument(head, step);
   return agentStepDocument(head, step, shorthand);
@@ -671,9 +765,27 @@ function waitStepDocument(
   return { ...head, wait: waitDocument(step), ...limit };
 }
 
+function checksDocument(step: TriggerStepFormValue): Record<string, unknown> {
+  const workflows = step.waitWorkflows
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
+  const poll = blankToUndefined(step.waitPoll);
+  return {
+    connection: step.waitConnection,
+    repo: step.waitRepo.trim(),
+    ref: step.waitRef.trim(),
+    ...(workflows.length === 0 ? {} : { workflows }),
+    ...(poll === undefined ? {} : { poll }),
+  };
+}
+
 function waitDocument(step: TriggerStepFormValue): Record<string, unknown> {
   if (step.waitKind === "delay") return { delay: step.waitDelay.trim() };
-  return { approval: step.waitMessage.trim() === "" ? {} : { message: step.waitMessage } };
+  if (step.waitKind === "github_checks") return { github_checks: checksDocument(step) };
+  return {
+    approval: step.waitMessage.trim() === "" ? {} : { message: step.waitMessage },
+  };
 }
 
 /** Only a setting that differs from its default is written. */
@@ -972,7 +1084,12 @@ function sameWait(before: TriggerStepFormValue, next: TriggerStepFormValue): boo
   return (
     before.waitKind === next.waitKind &&
     before.waitMessage === next.waitMessage &&
-    before.waitDelay === next.waitDelay
+    before.waitDelay === next.waitDelay &&
+    before.waitConnection === next.waitConnection &&
+    before.waitRepo === next.waitRepo &&
+    before.waitRef === next.waitRef &&
+    before.waitWorkflows === next.waitWorkflows &&
+    before.waitPoll === next.waitPoll
   );
 }
 
@@ -1102,6 +1219,11 @@ const STEP_FIELD_PATHS: [TriggerStepField, ...string[]][] = [
   ["waitKind", "wait"],
   ["waitMessage", "wait", "approval", "message"],
   ["waitDelay", "wait", "delay"],
+  ["waitConnection", "wait", "github_checks", "connection"],
+  ["waitRepo", "wait", "github_checks", "repo"],
+  ["waitRef", "wait", "github_checks", "ref"],
+  ["waitWorkflows", "wait", "github_checks", "workflows"],
+  ["waitPoll", "wait", "github_checks", "poll"],
 ];
 
 /** The fields of one step that another node of the document shares through a YAML anchor. */

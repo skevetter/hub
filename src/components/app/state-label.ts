@@ -46,7 +46,10 @@ const RUN: ReadonlyMap<string, StateView> = new Map([
   ["dropped", { label: "Dropped", tone: "attention" }],
 ]);
 
-const NEEDS_AUTHORIZATION: StateView = { label: "Needs authorization", tone: "attention" };
+const NEEDS_AUTHORIZATION: StateView = {
+  label: "Needs authorization",
+  tone: "attention",
+};
 const NOT_SET_UP: StateView = { label: "Not set up", tone: "off" };
 const CONNECTION: Record<ConnectionState, StateView> = {
   connected: { label: "Connected", tone: "done" },
@@ -83,13 +86,18 @@ export function runState(status: string): StateView {
 }
 
 /** A run step that is holding for a person, or for time. */
-export function waitStepState(wait: "approval" | "delay"): StateView {
-  return wait === "approval"
-    ? { label: "Waiting for approval", tone: "attention" }
-    : { label: "Waiting", tone: "live" };
+export function waitStepState(wait: "approval" | "delay" | "github_checks"): StateView {
+  if (wait === "approval") return { label: "Waiting for approval", tone: "attention" };
+  return {
+    label: wait === "delay" ? "Waiting" : "Waiting for CI",
+    tone: "live",
+  };
 }
 
-const DID_NOT_FINISH: StateView = { label: "Did not finish", tone: "attention" };
+const DID_NOT_FINISH: StateView = {
+  label: "Did not finish",
+  tone: "attention",
+};
 
 /** Accepted, and waiting for its trigger's concurrency limit to make room. */
 const QUEUED: StateView = { label: "Queued", tone: "off" };

@@ -1,4 +1,5 @@
 import { TriggerAlerts } from "../alerts/trigger-alerts.js";
+import { TriggerLimits, TriggerPauseAlert } from "../limits/trigger-limits.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef } from "react";
@@ -112,6 +113,7 @@ function TriggerReadView({
       <div className="grid min-w-0 gap-6 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2">
           <TriggerReadRuns {...scope} />
+          <TriggerLimits {...scope} />
           <TriggerReadSteps {...scope} canManage={canManage} />
           <TriggerInvocation
             organizationSlug={scope.organizationSlug}
@@ -192,8 +194,9 @@ function TriggerReadHeader({
             </Link>
           </Button>
         ) : null}
-        {canManage ? <DeleteTriggerButton name={title} runner={remover} /> : null}
+        {canManage ? <DeleteTriggerButton name={title} scope={scope} runner={remover} /> : null}
       </PageHeader>
+      <TriggerPauseAlert {...scope} canManage={canManage} />
       {remover.failure ? (
         <FailureAlert
           page

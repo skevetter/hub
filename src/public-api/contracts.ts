@@ -526,6 +526,8 @@ export const RunDetailSchema = z
   .openapi("RunDetail");
 
 export const RunStopPathSchema = z.object({ id: z.uuid() });
+export const TriggerNamePathSchema = z.object({ name: z.string().min(1) });
+export const ResumedTriggerSchema = z.object({ resumed: z.boolean() }).strict();
 export const RunStepPathSchema = z.object({
   runId: z.uuid(),
   stepId: z.string().min(1),

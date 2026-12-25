@@ -54,12 +54,14 @@ import { postgresStopInterrupts } from "./stop-interrupt.js";
 import { temporaryCredentialFact } from "../agent-sessions/credentials.js";
 import { ScheduleRepository } from "../triggers/schedule/index.js";
 import { deleteTrigger, listDeletedTriggers } from "./trigger-deletion.js";
+import { lockEnabledTriggerProject, lockUnstartedRunIds } from "./unstarted-runs.js";
 import { GitHubNotificationRepository } from "../triggers/github-notifications/index.js";
 import { AlertRepository } from "../alerts/store.js";
 import { TimedOutReportRepository } from "../daemons/report-store.js";
 import { AgentUsageRepository } from "../usage/store.js";
-import { queuedFlag } from "../triggers/run-queue.js";
+import { queuedFlag, TRIGGER_CANCEL_REASONS } from "../triggers/run-queue.js";
 import { ConcurrencyRepository } from "../workflows/concurrency-store.js";
+import { LimitsRepository } from "../limits/store.js";
 import { StoredKeyRepository } from "../stored-keys/store.js";
 import {
   acceptWorkflowRun,
@@ -668,6 +670,7 @@ class PgDatabase implements Database {
   readonly storedKeys;
   readonly reruns;
   readonly concurrency;
+  readonly limits;
   readonly timedOutReports;
   readonly executionAuthority;
   private readonly connections;
@@ -783,6 +786,7 @@ class PgDatabase implements Database {
     this.storedKeys = new StoredKeyRepository(this.pool);
     this.reruns = new RerunRepository(this.pool);
     this.concurrency = new ConcurrencyRepository(this.pool);
+    this.limits = new LimitsRepository(this.pool);
     this.timedOutReports = new TimedOutReportRepository(this.pool);
     this.executionAuthority = new ExecutionAuthorityRepository(this.pool);
     this.connections = new ConnectionRepository(this.pool, locks);
@@ -3804,27 +3808,33 @@ class PgDatabase implements Database {
       : toOrganizationTriggerRevisionRecord(rows.rows[0]);
   }
 
-  async deleteOrganizationTrigger(organizationId: string, triggerId: string): Promise<void> {
-    await this.pool.transaction(async (client) => {
+  async deleteOrganizationTrigger(organizationId: string, triggerId: string) {
+    const canceled = await this.pool.transaction(async (client) => {
       await this.locks.withTxLock(client, linearTriggerRoutesLock(organizationId));
-      await deleteTrigger(client, organizationId, triggerId);
+      const { runtimeProjectId } = await deleteTrigger(client, organizationId, triggerId);
+      if (runtimeProjectId === null) return [];
+      return cancelUnstartedRuns(client, {
+        organizationId,
+        projectId: runtimeProjectId,
+        reason: TRIGGER_CANCEL_REASONS.deleted,
+      });
     });
     ScheduleRepository.noteChange();
+    return canceled;
   }
 
   listDeletedOrganizationTriggers(organizationId: string) {
     return listDeletedTriggers(this.pool, organizationId);
   }
 
-  async saveOrganizationTrigger(
-    input: SaveOrganizationTriggerInput,
-  ): Promise<OrganizationTriggerRecord> {
+  async saveOrganizationTrigger(input: SaveOrganizationTriggerInput) {
     try {
       const saved = await this.pool.transaction(async (client) => {
         // Validation resolves routes before this transaction, while connections can change concurrently.
         await this.locks.withTxLock(client, linearTriggerRoutesLock(input.organizationId));
         const configuration = parseCompiledHubConfig(input.normalizedConfiguration);
         const routes = await resolveSavedTriggerRoutes(client, input, configuration);
+        const canceledRuns = await cancelRunsOfTriggerTurnedOff(client, input);
         const trigger = await upsertSavedTrigger(client, input);
         const revision = await insertSavedRevision(client, input, trigger.id);
         const rows = { input, trigger, revision, routes };
@@ -3834,7 +3844,8 @@ class PgDatabase implements Database {
           configuration,
           runtimeRevisionId: runtimeRevision.id,
         });
-        return activateSavedTrigger(client, rows, runtimeRevision.id);
+        const activated = await activateSavedTrigger(client, rows, runtimeRevision.id);
+        return canceledRuns.length === 0 ? activated : { ...activated, canceledRuns };
       });
       ScheduleRepository.noteChange();
       return saved;
@@ -5783,6 +5794,37 @@ async function insertSavedTrigger(
     [input.organizationId, input.name, input.enabled, input.format, runtimeProject.id],
   );
   return requireReturnedRow(inserted.rows[0], "saved organization trigger");
+}
+
+async function cancelRunsOfTriggerTurnedOff(
+  client: QueryHandle,
+  { organizationId, triggerId, enabled }: SaveOrganizationTriggerInput,
+) {
+  if (enabled || triggerId === undefined) return [];
+  const projectId = await lockEnabledTriggerProject(client, organizationId, triggerId);
+  if (projectId === undefined) return [];
+  return cancelUnstartedRuns(client, {
+    organizationId,
+    projectId,
+    reason: TRIGGER_CANCEL_REASONS.turnedOff,
+  });
+}
+
+/** Runs which have started carry on; only those still waiting to are canceled. */
+async function cancelUnstartedRuns(
+  client: QueryHandle,
+  { organizationId, projectId, reason }: Record<"organizationId" | "projectId" | "reason", string>,
+) {
+  const canceled: TriggerRunRecord[] = [];
+  for (const triggerRunId of await lockUnstartedRunIds(client, projectId)) {
+    const cancellation = await cancelTriggerRunOnClient(client, { organizationId, triggerRunId });
+    if (cancellation !== undefined) canceled.push(cancellation.run);
+    await client.query("update trigger_runs set failure_reason = $2 where id = $1", [
+      triggerRunId,
+      reason,
+    ]);
+  }
+  return canceled;
 }
 
 async function upsertSavedTrigger(

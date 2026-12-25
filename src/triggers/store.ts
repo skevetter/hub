@@ -57,8 +57,8 @@ export class OrganizationTriggerStore {
     return this.database.listDeletedOrganizationTriggers(this.organizationId);
   }
 
-  delete(triggerId: string): Promise<void> {
-    return this.database.deleteOrganizationTrigger(this.organizationId, triggerId);
+  async delete(triggerId: string): Promise<void> {
+    await this.database.deleteOrganizationTrigger(this.organizationId, triggerId);
   }
 
   find(triggerId: string): Promise<OrganizationTriggerRecord | undefined> {

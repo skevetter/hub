@@ -1,5 +1,9 @@
 import { readScriptStepResult } from "../workflows/script-output.js";
-import { readApprovalAnswer, readWaitingStep } from "../workflows/wait-output.js";
+import {
+  readApprovalAnswer,
+  readGitHubChecksResult,
+  readWaitingStep,
+} from "../workflows/wait-output.js";
 import { failurePhrase } from "./failures.js";
 import type { TimelineData, TimelineKind } from "./store.js";
 
@@ -26,14 +30,24 @@ export function memberFailureText(reason: string | null, status?: unknown): stri
  * started the run is asked to approve it. Otherwise a script keeps its exit code only.
  */
 export function memberStepOutput(output: unknown) {
-  return readWaitingStep(output) ?? readApprovalAnswer(output) ?? memberScriptOutput(output);
+  return (
+    readWaitingStep(output) ??
+    readApprovalAnswer(output) ??
+    readGitHubChecksResult(output) ??
+    memberScriptOutput(output)
+  );
 }
 
 /** The exit code of a finished script and nothing it printed. Null for anything else. */
 export function memberScriptOutput(output: unknown) {
   const result = readScriptStepResult(output);
   if (result === undefined) return null;
-  return { exit_code: result.exit_code, output_tail: "", truncated: false, output_hidden: true };
+  return {
+    exit_code: result.exit_code,
+    output_tail: "",
+    truncated: false,
+    output_hidden: true,
+  };
 }
 
 const AGENT_FAILED = failurePhrase("agent_execution_failed").phrase;
@@ -45,7 +59,10 @@ export function memberTimelineData(kind: TimelineKind, data: TimelineData): Time
     (kind === "step_finished" || kind === "run_finished") &&
     typeof data["failure"] === "string"
   ) {
-    return { ...data, failure: memberFailureText(data["failure"], data["status"]) };
+    return {
+      ...data,
+      failure: memberFailureText(data["failure"], data["status"]),
+    };
   }
   if (kind === "turn_failed" && typeof data["error"] === "string") {
     return { ...data, error: AGENT_FAILED };

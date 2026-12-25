@@ -58,7 +58,7 @@ import {
   handleManualTriggerRequest,
 } from "./triggers/manual/source.js";
 import { createManualRunProvider } from "./triggers/manual/provider.js";
-import { createOrganizationTriggerOperations } from "./triggers/organization-operations.js";
+import { createOrganizationTriggerOperations } from "./triggers/operations.js";
 import { OrganizationTriggerStore } from "./triggers/store.js";
 import { DaemonRegistration } from "./daemons/registration.js";
 import { createScriptStepRunner } from "./daemons/terminals/script.js";
@@ -644,6 +644,7 @@ function createAppPublicOperations(
       runReads: createRunReads(database),
       triggerForOrganization: (organizationId) =>
         createOrganizationTriggerOperations(
+          database,
           new OrganizationTriggerStore(database, organizationId, daemonAgentValidator),
         ),
       configurationForProject,

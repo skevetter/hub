@@ -132,7 +132,8 @@ export function ConfirmAction({
   );
 }
 
-function ConfirmDialog({
+/** The dialog on its own, for a confirmation something other than a button asks for. */
+export function ConfirmDialog({
   confirmation,
   open,
   onOpenChange,

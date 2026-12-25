@@ -29,6 +29,12 @@ Queued (the public API reports `status: running` with `queued: true`), and waiti
 whole-run `max_runtime` starts when the run is created, so time spent waiting counts: a run which
 reaches it while waiting times out. Set `max_runtime` long enough for the queue you expect.
 
+## Turning a trigger off or deleting it
+
+Both cancel every run of the trigger which has not started a step, whether or not it has a limit, and
+the run's page says why. Runs which have started carry on, including one waiting at a
+[wait step](wait-step.md). The confirmation says how many runs will be canceled.
+
 ## Canceling the running run
 
 With `when_full: cancel_running`, the newest run cancels what stands in its way, so that the newest
@@ -37,3 +43,5 @@ left to finish, and the newer one waits for it.
 
 A limit applies to runs accepted after it was saved. Editing it does not change runs already
 accepted.
+
+To stop a trigger which overspends or keeps failing, see [limits](limits.md).

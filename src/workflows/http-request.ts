@@ -13,6 +13,8 @@ export interface OutboundRequest {
   headers: Readonly<Record<string, string>>;
   body?: string | undefined;
   signal: AbortSignal;
+  /** Replaces MAX_RESPONSE_BYTES for a request whose answer is read whole. */
+  maxResponseBytes?: number | undefined;
 }
 
 export interface OutboundResponse {
@@ -132,18 +134,19 @@ export function createRequestSender(options: SenderOptions = {}): SendRequest {
       const clientRequest = send(url, requestOptions, (response) => {
         const chunks: Buffer[] = [];
         let size = 0;
+        const limit = outbound.maxResponseBytes ?? MAX_RESPONSE_BYTES;
         const finish = (truncated: boolean) => {
           resolve({
             status: response.statusCode ?? 0,
             contentType: response.headers["content-type"] ?? "",
-            body: Buffer.concat(chunks).subarray(0, MAX_RESPONSE_BYTES).toString("utf8"),
+            body: Buffer.concat(chunks).subarray(0, limit).toString("utf8"),
             truncated,
           });
         };
         response.on("data", (chunk: Buffer) => {
           chunks.push(chunk);
           size += chunk.length;
-          if (size <= MAX_RESPONSE_BYTES) return;
+          if (size <= limit) return;
           finish(true);
           clientRequest.destroy();
         });
@@ -156,7 +159,10 @@ export function createRequestSender(options: SenderOptions = {}): SendRequest {
 }
 
 function requestHeaders(outbound: OutboundRequest): Record<string, string> {
-  const headers: Record<string, string> = { "user-agent": "paseo-hub", ...outbound.headers };
+  const headers: Record<string, string> = {
+    "user-agent": "paseo-hub",
+    ...outbound.headers,
+  };
   if (outbound.body !== undefined) {
     headers["content-length"] = String(Buffer.byteLength(outbound.body));
   }
