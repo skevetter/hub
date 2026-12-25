@@ -2,6 +2,7 @@ import { PERMISSION_REQUIRED_PREFIX } from "../daemons/permission-wait.js";
 import { decodeEntitlementDenialFailureReason } from "../entitlements/denial.js";
 import { RUN_COST_LIMIT_REASON } from "../limits/gate.js";
 import { APPROVAL_REJECTED_REASON, CHECKS_UNAVAILABLE_REASON } from "../workflows/wait-output.js";
+import { REPEAT_EXHAUSTED_REASON } from "../workflows/repeat.js";
 import { REQUEST_INTERRUPTED_REASON } from "../workflows/request-step-reasons.js";
 
 const PHRASES = {
@@ -24,6 +25,7 @@ const PHRASES = {
   request_failed: "the HTTP request could not be sent",
   approval_rejected: "the approval was rejected",
   checks_unavailable: "the CI checks could not be read",
+  repeat_exhausted: "the repeated steps used every pass",
   failed: "the run failed",
 } as const;
 
@@ -59,6 +61,7 @@ const REASONS: Readonly<Record<string, FixedFailureCode>> = {
   "This Hub cannot run scripts: it has no daemon terminal channel.": "script_unavailable",
   [REQUEST_INTERRUPTED_REASON]: "request_interrupted",
   [APPROVAL_REJECTED_REASON]: "approval_rejected",
+  [REPEAT_EXHAUSTED_REASON]: "repeat_exhausted",
 };
 
 /** Reasons whose tail carries detail that is never shown. */
