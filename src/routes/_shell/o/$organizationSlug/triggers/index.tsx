@@ -1,7 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { triggerListPage } from "../../../../../triggers/functions.js";
 import { readForLoader } from "../../../../../triggers/loader-read.js";
-import { TriggersPanel } from "../../../../../triggers/panel.js";
+import { TriggersPanel } from "../../../../../triggers/list/panel.js";
 import { triggerPageKey, triggerSearchSchema } from "../../../../../triggers/trigger-query.js";
 
 export const Route = createFileRoute("/_shell/o/$organizationSlug/triggers/")({

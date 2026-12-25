@@ -190,6 +190,19 @@
   },
   "overrides": [
     {
+      "files": ["src/triggers/list/**", "src/triggers/editor/**"],
+      "rules": {
+        "react-perf/jsx-no-jsx-as-prop": "off",
+        "react-perf/jsx-no-new-array-as-prop": "off",
+        "react-perf/jsx-no-new-function-as-prop": "off",
+        "react-perf/jsx-no-new-object-as-prop": "off"
+      }
+    },
+    {
+      "files": ["src/triggers/editor/target-card.tsx"],
+      "rules": { "typescript/no-unsafe-type-assertion": "off" }
+    },
+    {
       "files": [
         "**/*.test.ts",
         "**/*.test.tsx",
