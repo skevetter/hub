@@ -14,7 +14,7 @@ import {
   replyMessageError,
 } from "./events.js";
 import { AuthoredGitHubAuthoritySchema } from "../../config/github-authority.js";
-import { MAX_APPROVAL_MESSAGE_LENGTH } from "../../config/compiler.js";
+import { MAX_APPROVAL_MESSAGE_LENGTH, MAX_WAIT_WORKFLOWS } from "../../config/compiler.js";
 import { ConcurrencySchema } from "../../config/concurrency.js";
 import { LimitsSchema } from "../../config/limits.js";
 import { McpServersSchema } from "../../config/mcp-servers.js";
@@ -31,7 +31,10 @@ const WorktreeTargetSchema = z.discriminatedUnion("mode", [
     base: z.string().min(1).optional(),
   }),
   z.object({ mode: z.literal("checkout-branch"), branch: z.string().min(1) }),
-  z.object({ mode: z.literal("checkout-pr"), prNumber: z.number().int().positive() }),
+  z.object({
+    mode: z.literal("checkout-pr"),
+    prNumber: z.number().int().positive(),
+  }),
 ]);
 
 /** A trigger or choice name: the document's own alphabet, shared with the form that writes one. */
@@ -194,14 +197,16 @@ const StepIdentitySchema = {
 };
 
 /** Continuation is opt-in per step: a step without one starts a new agent. */
-export const TriggerAgentStepSchema = TriggerAgentRunSchema.omit({ target: true }).extend({
+export const TriggerAgentStepSchema = TriggerAgentRunSchema.omit({
+  target: true,
+}).extend({
   ...StepIdentitySchema,
   continuation: ContinuationSchema.optional(),
 });
 
-export const TriggerScriptStepSchema = TriggerScriptRunSchema.omit({ target: true }).extend(
-  StepIdentitySchema,
-);
+export const TriggerScriptStepSchema = TriggerScriptRunSchema.omit({
+  target: true,
+}).extend(StepIdentitySchema);
 
 export const TriggerRequestStepSchema = z
   .object({
@@ -212,21 +217,35 @@ export const TriggerRequestStepSchema = z
   .strict();
 
 export const DEFAULT_APPROVAL_MAX_RUNTIME = "24h";
+export const DEFAULT_CHECKS_MAX_RUNTIME = "1h";
+
+export const TriggerGitHubChecksSchema = z
+  .object({
+    connection: z.string().min(1),
+    repo: z.string().min(1),
+    ref: z.string().min(1),
+    workflows: z.array(z.string().min(1)).min(1).max(MAX_WAIT_WORKFLOWS).optional(),
+    poll: z.string().min(1).optional(),
+  })
+  .strict();
 
 const TriggerWaitSchema = z
   .object({
     approval: z
-      .object({ message: z.string().min(1).max(MAX_APPROVAL_MESSAGE_LENGTH).optional() })
+      .object({
+        message: z.string().min(1).max(MAX_APPROVAL_MESSAGE_LENGTH).optional(),
+      })
       .strict()
       .optional(),
     delay: z.string().min(1).optional(),
+    github_checks: TriggerGitHubChecksSchema.optional(),
   })
   .strict()
-  .refine((wait) => (wait.approval === undefined) !== (wait.delay === undefined), {
-    message: "wait needs exactly one of approval or delay.",
+  .refine((wait) => Object.values(wait).filter((kind) => kind !== undefined).length === 1, {
+    message: "wait needs exactly one of approval, delay or github_checks.",
   });
 
-/** A step that holds the run until a person approves it, or for a fixed time. It runs nothing. */
+/** A step that holds the run for a person, for a time, or for CI. It runs nothing. */
 export const TriggerWaitStepSchema = z
   .object({
     ...StepIdentitySchema,
@@ -280,7 +299,11 @@ export function isAgentStep(step: TriggerStep): step is TriggerAgentStep {
 /** How long a step may take: its `max_runtime`, or for a wait the time it waits. */
 export function stepMaxRuntime(step: TriggerStep): string {
   if (!isWaitStep(step)) return step.max_runtime;
-  return step.wait.delay ?? step.max_runtime ?? DEFAULT_APPROVAL_MAX_RUNTIME;
+  const byDefault =
+    step.wait.github_checks === undefined
+      ? DEFAULT_APPROVAL_MAX_RUNTIME
+      : DEFAULT_CHECKS_MAX_RUNTIME;
+  return step.wait.delay ?? step.max_runtime ?? byDefault;
 }
 
 export function isScriptRun(run: TriggerRun): run is TriggerScriptRun {
@@ -470,7 +493,11 @@ export const TriggerDocumentSchema = z
       for (const [event, definition] of Object.entries(trigger.on)) {
         const error = replyMessageError(event, definition.filters?.from_users);
         if (error !== undefined)
-          context.addIssue({ code: "custom", path: ["reply_message"], message: error });
+          context.addIssue({
+            code: "custom",
+            path: ["reply_message"],
+            message: error,
+          });
       }
     }
   })

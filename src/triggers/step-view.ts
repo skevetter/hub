@@ -6,6 +6,7 @@ import {
   isScriptStep,
   type TriggerAgentStep,
   type TriggerStep,
+  type TriggerWaitStep,
 } from "./configuration/schema.js";
 import { normalizeSteps, targetDaemonLabel } from "./configuration/steps.js";
 
@@ -17,7 +18,7 @@ export interface TriggerStepView {
   /** The agent that runs the step. Null for a script. */
   agent: string | null;
   /** For a wait, what it waits for. Null for every other kind. */
-  wait?: "approval" | "delay";
+  wait?: "approval" | "delay" | "github_checks";
   /** The prompt, the script, the request's method and URL, or what a wait says. Null when detail is off. */
   text: string | null;
 }
@@ -60,7 +61,11 @@ export function triggerStepsView(yaml: string, { detail }: { detail: boolean }):
         : SHARED_DAEMON_LABEL,
       cwd: literal([...run, "target", "cwd"]) ? target.cwd : SHARED_DIRECTORY_LABEL,
       steps: steps.map((step, index) =>
-        stepView(step, { detail, literal, path: shorthand ? ["run"] : ["steps", index] }),
+        stepView(step, {
+          detail,
+          literal,
+          path: shorthand ? ["run"] : ["steps", index],
+        }),
       ),
     };
   } catch {
@@ -95,9 +100,23 @@ function agentlessView(
   if (isScriptStep(step)) return { kind: "script", text: detail ? step.script : null };
   if (isRequestStep(step)) {
     // Headers and body are left out: they may hold a pasted credential.
-    return { kind: "request", text: detail ? `${step.request.method} ${step.request.url}` : null };
+    return {
+      kind: "request",
+      text: detail ? `${step.request.method} ${step.request.url}` : null,
+    };
   }
-  const { delay, approval } = step.wait;
+  return waitView(step.wait, detail);
+}
+
+function waitView(
+  wait: TriggerWaitStep["wait"],
+  detail: boolean,
+): Pick<TriggerStepView, "kind" | "wait" | "text"> {
+  const { delay, approval, github_checks: checks } = wait;
+  if (checks !== undefined) {
+    const text = detail ? `${checks.repo} at ${checks.ref}` : null;
+    return { kind: "wait", wait: "github_checks", text };
+  }
   return {
     kind: "wait",
     wait: delay === undefined ? "approval" : "delay",

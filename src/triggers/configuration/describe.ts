@@ -185,7 +185,10 @@ function describeAction(
 ): string {
   if (isScriptStep(step)) return "a script";
   if (isRequestStep(step)) return "an HTTP request";
-  if (isWaitStep(step)) return step.wait.delay === undefined ? "an approval" : "a delay";
+  if (isWaitStep(step)) {
+    if (step.wait.delay !== undefined) return "a delay";
+    return step.wait.approval === undefined ? "a wait for CI" : "an approval";
+  }
   if ("choices" in step.agent || !literal([...path, "agent", "provider"])) {
     return "the selected agent";
   }
