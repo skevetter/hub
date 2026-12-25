@@ -3,6 +3,7 @@ import { describe, it } from "vitest";
 import { EDITOR_EVENTS } from "./configuration/events.js";
 import {
   RECEIPT_REASON_CODES,
+  dropReasonGroup,
   providerEventDropReasonHint,
   providerEventDropReasonSummary,
 } from "./drop-reason.js";
@@ -35,6 +36,13 @@ describe("provider event drop reasons", () => {
       }
     },
   );
+  it.each(["no_project_route", "no_trigger_for_source"] as const)(
+    "groups %s under routing",
+    (reason) => {
+      assert.equal(dropReasonGroup(reason), "routing");
+    },
+  );
+
   it("maps stable codes to fixed provider-neutral summaries", () => {
     assert.equal(
       providerEventDropReasonSummary("trigger_filters_rejected"),
