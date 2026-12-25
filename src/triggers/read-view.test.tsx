@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({
   result: undefined as
     | undefined
     | { status: "ok"; data: { runId: string } }
-    | { status: "error"; error: { message: string } },
+    | { status: "error"; error: { message: string; runId?: string } },
   trigger: {
     id: "t1",
     name: "Test",
@@ -229,6 +229,17 @@ describe("trigger read run action", () => {
     const html = renderTrigger();
     expect(html.split("Run now is unavailable because this trigger is off.")).toHaveLength(3);
     expect(html.split("Run failed.")).toHaveLength(3);
+  });
+
+  it("raises a refusal as an alert that links the run Hub refused", () => {
+    state.result = {
+      status: "error",
+      error: { message: "Not started: deploy is paused", runId: "run1" },
+    };
+    const html = renderTrigger();
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Run not started");
+    expect(html).toContain('<a href="/runs/run1">View the refused run</a>');
   });
 
   it("shows the daemon and working directory from the summary, not from a draft", () => {

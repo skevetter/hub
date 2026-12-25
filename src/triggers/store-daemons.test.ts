@@ -148,7 +148,8 @@ describe("a trigger target that lists daemons", () => {
     assert.deepEqual(error.issues, [
       {
         path: ["run", "target", "daemon", 1],
-        message: '"laptop" refuses run.agent.model: Model is not available',
+        message:
+          '"laptop" refuses run.agent.model: Model is not available (To let each daemon use its own, leave the model out: default model in the form.)',
       },
     ]);
   });

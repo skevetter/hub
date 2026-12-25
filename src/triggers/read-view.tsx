@@ -2,7 +2,7 @@ import { TriggerAlerts } from "../alerts/trigger-alerts.js";
 import { TriggerLimits, TriggerPauseAlert } from "../limits/trigger-limits.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine, Spinner } from "../components/app/loading.js";
@@ -131,16 +131,31 @@ function TriggerReadView({
         </div>
         <TriggerFacts trigger={trigger} />
       </div>
-      <StickyActions>
-        <RunStatus scope={scope} run={runner.run} reason={reason} id="run-reason-phone" />
-        <RunNowButton
-          reason={reason}
-          reasonId="run-reason-phone"
-          runner={runner}
-          className="max-md:h-11"
-        />
-      </StickyActions>
+      <PhoneRunBar scope={scope} reason={reason} runner={runner} />
     </>
+  );
+}
+
+function PhoneRunBar({
+  scope,
+  reason,
+  runner,
+}: {
+  scope: TriggerReadScope;
+  reason: string | null;
+  runner: ManualRun;
+}) {
+  return (
+    <StickyActions>
+      <RunFailure scope={scope} run={runner.run} />
+      <RunStatus scope={scope} run={runner.run} reason={reason} id="run-reason-phone" />
+      <RunNowButton
+        reason={reason}
+        reasonId="run-reason-phone"
+        runner={runner}
+        className="max-md:h-11"
+      />
+    </StickyActions>
   );
 }
 
@@ -206,6 +221,7 @@ function TriggerReadHeader({
         />
       ) : null}
       <div className="max-md:hidden">
+        <RunFailure scope={scope} run={runner.run} page />
         <RunStatus scope={scope} run={runner.run} reason={reason} id="run-reason-desktop" />
       </div>
     </div>
@@ -259,11 +275,51 @@ function RunStatus({
             View run
           </RunLink>
         </>
-      ) : (
-        (result?.error.message ?? (run.isError ? "Hub couldn't start this run." : null))
-      )}
+      ) : null}
     </StatusLine>
   );
+}
+
+/** A click that started no run says so as an alert, not in the quiet line a started run uses. */
+function RunFailure({
+  scope,
+  run,
+  page = false,
+}: {
+  scope: TriggerReadScope;
+  run: ManualRun["run"];
+  page?: boolean;
+}) {
+  const answer = run.data?.status === "error" ? run.data : undefined;
+  const runId = refusedRunId(answer?.error);
+  const details = useMemo(
+    () =>
+      runId === undefined ? null : (
+        <p>
+          <RunLink organizationSlug={scope.organizationSlug} runId={runId}>
+            View the refused run
+          </RunLink>
+        </p>
+      ),
+    [scope.organizationSlug, runId],
+  );
+  if (answer === undefined && !run.isError) return null;
+  return (
+    <FailureAlert
+      page={page}
+      title="Run not started"
+      error={answer}
+      fallback="Hub couldn't confirm that a run started. Check Recent runs before you try again."
+      details={details}
+    />
+  );
+}
+
+/** The run Hub recorded for an input or limit refusal, when it made one. */
+function refusedRunId(refusal: object | undefined) {
+  return refusal !== undefined && "runId" in refusal && typeof refusal.runId === "string"
+    ? refusal.runId
+    : undefined;
 }
 
 function useManualRun(scope: TriggerReadScope) {
@@ -274,8 +330,8 @@ function useManualRun(scope: TriggerReadScope) {
   const run = useMutation({
     mutationFn: (key: string) => start({ data: { ...scope, deliveryKey: key } }),
     onSuccess: async (result) => {
-      if (result.status !== "ok") return;
-      deliveryKey.current = undefined;
+      // Hub answers a repeated key with the first answer, so only an unsettled request keeps it.
+      if (result.status === "ok" || isSettledRefusal(result.error)) deliveryKey.current = undefined;
       await queryClient.invalidateQueries({ queryKey: triggerReadRunsKey(scope) });
     },
   });
@@ -285,6 +341,10 @@ function useManualRun(scope: TriggerReadScope) {
     mutate(deliveryKey.current);
   }, [mutate]);
   return { run, startRun };
+}
+
+function isSettledRefusal(error: object) {
+  return "code" in error && error.code !== "infrastructure_unavailable";
 }
 
 function triggerState(trigger: Trigger): TriggerState {
