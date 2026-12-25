@@ -19,6 +19,8 @@ const VALUES: TemplateValues = {
   SLACK_CONNECTION: "acme-slack",
   CHANNEL: "C0123456789",
   FROM_USERS: "alice, bob",
+  ACTORS: "alice@example.com",
+  SENTRY_ORG: "acme",
   TIMEZONE: "America/Chicago",
 };
 
@@ -93,6 +95,6 @@ describe("workflow templates", () => {
       "comment-request",
       "plan-approve-apply",
     ]);
-    assert.equal(TEMPLATE_GALLERY.length, 11);
+    assert.equal(TEMPLATE_GALLERY.length, 14);
   });
 });

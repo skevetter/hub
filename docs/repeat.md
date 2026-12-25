@@ -50,6 +50,8 @@ steps:
 | `max`          | How many passes there may be in all, from 2 to 10.                                                        |
 | `on_exhausted` | What happens when the last pass still wants another: `fail` (the default) or `continue` to the next step. |
 
+The **Push and fix until CI passes** template in the trigger editor writes a trigger like this.
+
 `repeat` is not a retry. A step that fails or times out ends the run, inside a range too.
 
 ## Reading the pass before

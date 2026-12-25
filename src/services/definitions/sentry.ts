@@ -34,6 +34,15 @@ export const SENTRY: ServiceDefinition = {
       },
     },
     {
+      id: "comment-issue",
+      title: "Comment on an issue",
+      request: {
+        method: "POST",
+        url: `${API}/organizations/SENTRY_ORG/issues/SENTRY_ISSUE_ID/comments/`,
+        body: { text: "Looked into by Paseo Hub." },
+      },
+    },
+    {
       id: "create-release",
       title: "Create a release",
       request: {

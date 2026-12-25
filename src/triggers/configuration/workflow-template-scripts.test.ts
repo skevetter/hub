@@ -10,7 +10,7 @@ import { WORKFLOW_TEMPLATES } from "./workflow-template-list.js";
 import { fillWorkflowTemplate } from "./workflow-templates.js";
 
 /** The templates' push steps, run as written against throwaway repositories. */
-function pushScript(id: string): string {
+function pushScript(id: string, step = "push"): string {
   const template = WORKFLOW_TEMPLATES.find((candidate) => candidate.id === id);
   assert.ok(template !== undefined);
   const filled = fillWorkflowTemplate(template, {
@@ -20,6 +20,7 @@ function pushScript(id: string): string {
     BASE_BRANCH: "main",
     CONNECTION: "github",
     FROM_USERS: "alice",
+    ACTORS: "alice@example.com",
     TIMEZONE: "UTC",
   });
   assert.equal(filled.status, "ok");
@@ -28,7 +29,7 @@ function pushScript(id: string): string {
       steps: z.array(z.looseObject({ id: z.string(), script: z.string().optional() })),
     })
     .parse(parse(filled.yaml));
-  return z.string().parse(steps.find((step) => step.id === "push")?.script);
+  return z.string().parse(steps.find((candidate) => candidate.id === step)?.script);
 }
 
 const directories: string[] = [];
@@ -52,7 +53,7 @@ function commit(cwd: string, file: string): string {
   return git(cwd, "rev-parse", "HEAD");
 }
 
-function scene(id: string) {
+function scene(id: string, step = "push") {
   const root = mkdtempSync(path.join(tmpdir(), "workflow-template-"));
   directories.push(root);
   const remote = path.join(root, "remote.git");
@@ -61,9 +62,10 @@ function scene(id: string) {
   git(root, "init", "-q", "-b", "main", checkout);
   const start = commit(checkout, "app.txt");
   git(checkout, "push", "-q", remote, "main");
-  const script = pushScript(id).replace("https://github.com/acme/webapp.git", remote);
+  const script = pushScript(id, step).replace("https://github.com/acme/webapp.git", remote);
   const push = () => {
     const event = {
+      manual: { delivery_id: "delivery-1" },
       github: {
         item: { number: 7 },
         workflow_run: { id: 10, branch: "main", head_sha: start, fork: false },
@@ -144,5 +146,56 @@ describe("a pushed branch after the base has moved", () => {
 
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(git(remote, "log", "--format=%s", "main..hub/issue-7"), "fix.txt");
+  });
+});
+
+describe("push, wait for CI, fix once", () => {
+  it("adds the fix to the branch the first push made, and refuses to rewrite it", () => {
+    const first = scene("push-wait-fix");
+    git(first.checkout, "checkout", "-q", "--detach");
+    commit(first.checkout, "work.txt");
+    const pushed = first.push();
+    assert.equal(pushed.status, 0, pushed.stdout + pushed.stderr);
+    assert.match(pushed.stdout, /^hub\/task-[0-9a-f]{12}$/u);
+
+    commit(first.checkout, "fix.txt");
+    const fix = () =>
+      spawnSync(
+        "/bin/sh",
+        [
+          "-c",
+          pushScript("push-wait-fix", "push-fix").replace(
+            "https://github.com/acme/webapp.git",
+            first.remote,
+          ),
+        ],
+        {
+          cwd: first.checkout,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            HUB_EVENT_JSON: JSON.stringify({ manual: { delivery_id: "delivery-1" } }),
+          },
+        },
+      );
+    const fixed = fix();
+
+    assert.equal(fixed.status, 0, fixed.stdout + fixed.stderr);
+    assert.equal(fixed.stdout, pushed.stdout);
+    assert.equal(
+      git(first.remote, "log", "--format=%s", `main..${pushed.stdout}`),
+      "fix.txt\nwork.txt",
+    );
+
+    git(first.checkout, "reset", "-q", "--hard", "HEAD~2");
+    commit(first.checkout, "rewrite.txt");
+    assert.match(fix().stdout, /does not build on/u);
+  });
+
+  it("stops the run when the agent committed nothing", () => {
+    const result = scene("push-wait-fix").push();
+
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /no new commit/u);
   });
 });

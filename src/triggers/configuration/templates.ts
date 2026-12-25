@@ -241,10 +241,13 @@ const GALLERY_ORDER = [
   "implement-issue",
   "comment-request",
   "plan-approve-apply",
+  "push-wait-fix",
+  "fix-until-green",
   "triage-issue",
   "daily-digest",
   "weekly-dependency-update",
   "weekly-summary",
+  "sentry-issue",
   "page-on-call",
   "daily-summary-to-notion",
 ];

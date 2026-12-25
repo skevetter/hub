@@ -58,6 +58,16 @@ export const TEMPLATE_FIELDS = {
     description: "GitHub logins, separated by commas. Nobody else's events start a run.",
     pattern: "[A-Za-z0-9\\-]+(\\[bot\\])?([ ,]+[A-Za-z0-9\\-]+(\\[bot\\])?)*",
   },
+  ACTORS: {
+    label: "Who may run it",
+    description: "Your account emails in lowercase, separated by commas.",
+    pattern: "[a-z0-9._%+@\\-]+([ ,]+[a-z0-9._%+@\\-]+)*",
+  },
+  SENTRY_ORG: {
+    label: "Sentry organization",
+    description: "The slug in your Sentry URL.",
+    pattern: "[a-z0-9][a-z0-9_\\-]*",
+  },
 } satisfies Record<string, TemplateField>;
 
 export type TemplateFieldName = keyof typeof TEMPLATE_FIELDS;
@@ -67,6 +77,9 @@ export type TemplateValues = Partial<Record<TemplateFieldName | "TIMEZONE", stri
 function isFieldName(name: string): name is TemplateFieldName {
   return Object.hasOwn(TEMPLATE_FIELDS, name);
 }
+
+/** The placeholders that stand for a list. */
+const LISTS = ["FROM_USERS", "ACTORS"] as const;
 
 const PLACEHOLDER = /\{\{([A-Z_]+)\}\}/gu;
 
@@ -112,11 +125,11 @@ export function fillWorkflowTemplate(
     });
   visit(document, {
     Pair(_key, pair) {
-      // The one placeholder that stands for a list.
       if (!isSeq(pair.value)) return;
       const [only] = pair.value.items;
-      if (!isScalar(only) || only.value !== "{{FROM_USERS}}") return;
-      const logins = (values.FROM_USERS ?? "").split(/[ ,]+/u).filter((login) => login !== "");
+      const list = isScalar(only) ? LISTS.find((key) => only.value === `{{${key}}}`) : undefined;
+      if (list === undefined) return;
+      const logins = (values[list] ?? "").split(/[ ,]+/u).filter((login) => login !== "");
       pair.value.items = logins.map((login) => document.createNode(login));
     },
   });
