@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { expect, test } from "vitest";
 import { UsageRecorder } from "../daemons/usage-recorder.js";
-import { createTestDatabase } from "./test-utils/embedded.js";
-import { seedRun } from "./test-utils/seed-run.js";
+import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { seedRun } from "../db/test-utils/seed-run.js";
 
 test("keeps what an agent reports on its execution and totals it by trigger", async () => {
   const database = await createTestDatabase();
@@ -21,7 +21,7 @@ test("keeps what an agent reports on its execution and totals it by trigger", as
   await database.linkWorkflowStepRunExecution(step.id, execution.id);
   const since = new Date(Date.now() - 60_000);
 
-  expect(await database.usageByTrigger("org-usage", since)).toEqual([
+  expect(await database.agentUsage.byTrigger("org-usage", since)).toEqual([
     {
       triggerName: "seeded",
       runs: 1,
@@ -44,7 +44,7 @@ test("keeps what an agent reports on its execution and totals it by trigger", as
     inputTokens: 1200,
     costUsd: 0.07,
   });
-  expect(await database.usageByTrigger("org-usage", since)).toEqual([
+  expect(await database.agentUsage.byTrigger("org-usage", since)).toEqual([
     {
       triggerName: "seeded",
       runs: 1,
@@ -55,5 +55,5 @@ test("keeps what an agent reports on its execution and totals it by trigger", as
       costUsd: 0.07,
     },
   ]);
-  expect(await database.usageByTrigger("org-other", since)).toEqual([]);
+  expect(await database.agentUsage.byTrigger("org-other", since)).toEqual([]);
 });

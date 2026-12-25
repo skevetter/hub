@@ -56,6 +56,7 @@ import { ScheduleRepository } from "../triggers/schedule/index.js";
 import { deleteTrigger, listDeletedTriggers } from "./trigger-deletion.js";
 import { GitHubNotificationRepository } from "../triggers/github-notifications/index.js";
 import { AlertRepository } from "../alerts/store.js";
+import { AgentUsageRepository } from "../usage/store.js";
 import { StoredKeyRepository } from "../stored-keys/store.js";
 import {
   acceptWorkflowRun,
@@ -110,7 +111,6 @@ import { triggerProviderEvent } from "./trigger-list.js";
 import type {
   AgentExecutionOutputAttempt,
   AgentExecutionRecord,
-  TriggerUsageRecord,
   AttachmentProvider,
   AttachmentRecord,
   CancelTriggerRunInput,
@@ -230,51 +230,6 @@ const STEP_PAYLOAD_PROJECTION = `step.id, step.trigger_run_id, step.step_id, ste
 const OPEN_STEP_RUN = `select run.id, run.status from trigger_runs run join workflow_step_runs step
   on step.trigger_run_id = run.id where step.id = $1 and run.payload_expiry_state is null
   for share of run`;
-
-/** A run counts once, and is missing a cost when any of its agents reported none. */
-const USAGE_BY_TRIGGER = `with per_run as (
-    select run.id, run.configured_trigger_name as trigger_name,
-      bool_or((execution.usage->>'costUsd') is null) as without_cost,
-      sum((execution.usage->>'inputTokens')::numeric) as input_tokens,
-      sum((execution.usage->>'cachedInputTokens')::numeric) as cached_input_tokens,
-      sum((execution.usage->>'outputTokens')::numeric) as output_tokens,
-      sum((execution.usage->>'costUsd')::numeric) as cost_usd
-    from trigger_runs run
-    join workflow_step_runs step on step.trigger_run_id = run.id
-    join agent_executions execution on execution.id = step.agent_execution_id
-    where run.organization_id = $1 and run.created_at >= $2
-    group by run.id
-  )
-  select trigger_name, count(*) as runs,
-    count(*) filter (where without_cost) as runs_without_cost,
-    sum(input_tokens) as input_tokens, sum(cached_input_tokens) as cached_input_tokens,
-    sum(output_tokens) as output_tokens, sum(cost_usd) as cost_usd
-  from per_run
-  group by trigger_name
-  order by sum(cost_usd) desc nulls last, count(*) desc, trigger_name`;
-
-interface TriggerUsageRow extends QueryRow {
-  trigger_name: string;
-  runs: string;
-  runs_without_cost: string;
-  input_tokens: string | null;
-  cached_input_tokens: string | null;
-  output_tokens: string | null;
-  cost_usd: string | null;
-}
-
-function toTriggerUsageRecord(row: TriggerUsageRow): TriggerUsageRecord {
-  const number = (value: string | null) => (value === null ? null : Number(value));
-  return {
-    triggerName: row.trigger_name,
-    runs: Number(row.runs),
-    runsWithoutCost: Number(row.runs_without_cost),
-    inputTokens: number(row.input_tokens),
-    cachedInputTokens: number(row.cached_input_tokens),
-    outputTokens: number(row.output_tokens),
-    costUsd: number(row.cost_usd),
-  };
-}
 
 const RUN_STOP_OWNED = runExecutions(
   "run",
@@ -704,6 +659,7 @@ class PgDatabase implements Database {
   readonly schedules;
   readonly githubNotifications;
   readonly alerts;
+  readonly agentUsage;
   readonly storedKeys;
   readonly executionAuthority;
   private readonly connections;
@@ -815,6 +771,7 @@ class PgDatabase implements Database {
     );
     this.githubNotifications = new GitHubNotificationRepository(this.pool, locks);
     this.alerts = new AlertRepository(this.pool);
+    this.agentUsage = new AgentUsageRepository(this.pool);
     this.storedKeys = new StoredKeyRepository(this.pool);
     this.executionAuthority = new ExecutionAuthorityRepository(this.pool);
     this.connections = new ConnectionRepository(this.pool, locks);
@@ -3181,18 +3138,6 @@ class PgDatabase implements Database {
     } catch (error) {
       throw toDatabaseError(error);
     }
-  }
-
-  async recordAgentExecutionUsage(executionId: string, usage: ExecutionUsage): Promise<void> {
-    await query(this.pool, "update agent_executions set usage = $2 where id = $1", [
-      executionId,
-      JSON.stringify(usage),
-    ]);
-  }
-
-  async usageByTrigger(organizationId: string, since: Date): Promise<TriggerUsageRecord[]> {
-    const rows = await query<TriggerUsageRow>(this.pool, USAGE_BY_TRIGGER, [organizationId, since]);
-    return rows.rows.map(toTriggerUsageRecord);
   }
 
   async recordAgentExecutionHubAcknowledgement(

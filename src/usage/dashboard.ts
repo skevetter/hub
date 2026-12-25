@@ -1,5 +1,6 @@
 import type { AuthServer } from "../auth/server.js";
-import type { Database, EntitlementChangeSource, TriggerUsageRecord } from "../db/types.js";
+import type { Database, EntitlementChangeSource } from "../db/types.js";
+import type { TriggerUsageRecord } from "./store.js";
 import type { EntitlementsService } from "../entitlements/service.js";
 import { resolveRouteTenant } from "../projects/access.js";
 
@@ -67,7 +68,7 @@ export class UsageDashboard {
       this.entitlements.capUsage(organizationId, "seats"),
       this.entitlements.usage(organizationId, "executions.monthly"),
       this.entitlements.history(organizationId, HISTORY_LIMIT),
-      this.database.usageByTrigger(organizationId, since),
+      this.database.agentUsage.byTrigger(organizationId, since),
     ]);
     return {
       organization: { name: tenant.organization.name, slug: tenant.organization.slug },

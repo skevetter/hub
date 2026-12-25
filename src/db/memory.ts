@@ -1,4 +1,5 @@
 import type { AlertStore } from "../alerts/store.js";
+import type { AgentUsageStore } from "../usage/store.js";
 import type { StoredKeyStore } from "../stored-keys/store.js";
 import { wakeupDaemonUuid } from "./workflow-wakeups.js";
 import { chartDayKey } from "../home/runs-per-day.js";
@@ -1994,6 +1995,11 @@ class MemoryDatabase implements Database {
     return { list: unsupported, find: unsupported, save: unsupported, remove: unsupported };
   }
   // Alerts need real SQL. The notifier's tick is all that reaches this double.
+  get agentUsage(): AgentUsageStore {
+    const unsupported = () => Promise.reject(new Error("agent usage needs an SQL database"));
+    return { record: unsupported, byTrigger: unsupported };
+  }
+
   get alerts(): AlertStore {
     const unsupported = () => Promise.reject(new Error("alerts need an SQL database"));
     return {
@@ -5716,14 +5722,6 @@ class MemoryDatabase implements Database {
     const updated = { ...execution, hubActionReadyAt: observedAt };
     this.agentExecutions.set(executionId, updated);
     return updated;
-  }
-
-  async recordAgentExecutionUsage(): Promise<void> {
-    throw new Error("usage is not kept by the in-memory database");
-  }
-
-  async usageByTrigger(): Promise<never> {
-    throw new Error("usage is not kept by the in-memory database");
   }
 
   async recordAgentExecutionHubAcknowledgement(

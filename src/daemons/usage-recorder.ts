@@ -1,7 +1,7 @@
 import type { Database } from "../db/types.js";
 import { hasCountableUsage, meterUsage, type UsageReading } from "./usage-meter.js";
 
-type UsageStore = Pick<Database, "findAgentExecutionById" | "recordAgentExecutionUsage">;
+type UsageStore = Pick<Database, "findAgentExecutionById" | "agentUsage">;
 
 /** Writes what an execution's agent reports, one reading at a time per execution. */
 export class UsageRecorder {
@@ -37,6 +37,6 @@ export class UsageRecorder {
     const finished = execution.status !== "spawning" && execution.status !== "running";
     const usage = meterUsage(previous, reading, finished);
     if (usage === null || usage === previous) return;
-    await this.database.recordAgentExecutionUsage(executionId, usage);
+    await this.database.agentUsage.record(executionId, usage);
   }
 }
