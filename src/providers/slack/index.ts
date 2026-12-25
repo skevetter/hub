@@ -1,3 +1,4 @@
+import { createSlackIntegrationTools } from "../../integration-tools/index.js";
 import { escapeSlack } from "../../alerts/send.js";
 import type { AuthServer } from "../../auth/server.js";
 import {
@@ -206,6 +207,9 @@ function configuredSlackRegistration(input: {
         }),
     ],
     sources: [events],
+    integrationTools: {
+      slack: createSlackIntegrationTools(database, configuration.appId, options.fetch),
+    },
     outputs: [
       {
         type: "slack.reply",

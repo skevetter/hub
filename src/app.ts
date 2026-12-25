@@ -1,4 +1,5 @@
 import { logger } from "./logger.js";
+import type { IntegrationToolHandlers } from "./integration-tools/index.js";
 import type { RunTimeline } from "./run-timeline/index.js";
 import type { RunTimelineReconciler } from "./run-timeline/reconcile.js";
 import type { RunStream } from "./run-stream/index.js";
@@ -76,6 +77,7 @@ import type { WebhookOptions } from "./webhook-config.js";
 import type { InteractiveSessionCoordinator } from "./interactive-sessions/coordinator.js";
 
 export interface HubRuntimeOptions {
+  integrationTools?: IntegrationToolHandlers;
   database: Database | null;
   /** Required end to end so the executions meter can never be silently skipped. */
   entitlements: EntitlementsService | null;
@@ -706,6 +708,9 @@ function createAppExecutionCapabilityServer(
     ...(options.publicBaseUrl === undefined ? {} : { publicBaseUrl: options.publicBaseUrl }),
     outputs: outputRegistry,
     finishCalls: daemonModule.lifecycle.finishCalls,
+    ...(options.integrationTools === undefined
+      ? {}
+      : { integrationTools: options.integrationTools }),
     completeExecution: (input) =>
       daemonModule.lifecycle.completeAgentExecutionFromCallback(input, { deferHubAction: true }),
   });

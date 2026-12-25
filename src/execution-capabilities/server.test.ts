@@ -280,6 +280,34 @@ describe("execution capability MCP boundary", () => {
     assert.equal(finishCalls.ownsOutcome(fixture.executionId), false);
   });
 
+  it("advertises only granted integration actions beside existing Hub tools", async () => {
+    const fixture = await capabilityFixture({
+      intentOverrides: {
+        tools: {
+          slack: { connection: "workspace-slack", actions: ["post"], channels: ["CALLOWED"] },
+          discord: { connection: "community-discord", actions: ["read"], channels: ["123"] },
+        },
+      },
+    });
+    const response = await fixture.call("tools/list");
+    assert.deepEqual(
+      ToolsListSchema.parse(response.result).tools.map(({ name }) => name),
+      [
+        "finish_execution",
+        "reply",
+        "slack_post",
+        "discord_list_channels",
+        "discord_read",
+        "discord_latest",
+      ],
+    );
+    const denied = await fixture.call("tools/call", {
+      name: "discord_post",
+      arguments: { target: "123", content: "hello" },
+    });
+    assert.equal(ToolResultSchema.parse(denied.result).isError, true);
+  });
+
   it("allows an event-native reply to be sent repeatedly without a synthetic cap", async () => {
     const fixture = await capabilityFixture({ maxReplies: null });
 
