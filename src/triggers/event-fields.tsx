@@ -1,7 +1,7 @@
 /* oxlint-disable eslint-plugin-react-perf/jsx-no-new-function-as-prop -- event controls bind their own configuration */
 import { CheckboxField } from "../components/app/checkbox-field.js";
 import { FormField } from "../components/app/form-field.js";
-import { formQualifiers, type QualifierKey } from "./configuration/events.js";
+import { eventDefinition, type QualifierKey } from "./configuration/events.js";
 import {
   sharedYamlField,
   type TriggerFieldErrors,
@@ -72,7 +72,7 @@ function QualifierFields({
   errors: TriggerFieldErrors;
   onChange: (value: TriggerFormValue) => void;
 }) {
-  const qualifiers = formQualifiers(value.event, value.repositoryRequired);
+  const qualifiers = eventDefinition(value.event).qualifiers;
   const updateQualifier = (key: QualifierKey, next: string) =>
     onChange({ ...value, qualifiers: { ...value.qualifiers, [key]: next } });
   if (qualifiers.length === 0) return null;

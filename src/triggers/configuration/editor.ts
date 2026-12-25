@@ -67,13 +67,13 @@ import {
   TriggerDocumentSchema,
   TriggerFilterSchema,
   type TriggerDocument,
+  isRequestStep,
 } from "./schema.js";
 import { normalizeSteps } from "./steps.js";
 import { fallbackDaemonErrors, formDaemons, targetDaemonValue } from "./editor-daemons.js";
 
 import {
   eventDefinition,
-  formQualifiers,
   hasReplyDestination,
   isEditorEvent,
   replyMessageError,
@@ -112,8 +112,6 @@ export interface TriggerFormValue extends StepOrderMetadata {
   allowedUsers: string;
   manualNoCallers?: boolean;
   qualifiers: QualifierValues;
-  /** Set by a template whose agent works in one checkout, so "any repository" would be wrong. */
-  repositoryRequired?: boolean;
   advancedFilters?: string[];
   sharedFields?: TriggerFormField[];
   recurrence?: Recurrence;
@@ -192,7 +190,8 @@ function projectEditorEvent(
   const { target, steps, shorthand } = normalizeSteps(trigger);
   const projected = projectSteps(steps);
   if (projected === undefined) {
-    return { status: "yaml_only", reason: "Agent choices can only be edited in YAML." };
+    const what = steps.some(isRequestStep) ? "Request steps" : "Agent choices";
+    return { status: "yaml_only", reason: `${what} can only be edited in YAML.` };
   }
   const value: TriggerFormValue = {
     ...toBaseFormValue(trigger, event, definition),
@@ -607,7 +606,7 @@ function triggerEventErrors(value: TriggerFormValue): TriggerFieldErrors {
 
 function qualifierErrors(value: TriggerFormValue): TriggerFieldErrors {
   const errors: TriggerFieldErrors = {};
-  for (const qualifier of formQualifiers(value.event, value.repositoryRequired)) {
+  for (const qualifier of eventDefinition(value.event).qualifiers) {
     const selection = value.qualifiers[qualifier.key];
     const error =
       qualifier.required && (selection === undefined || selection.trim().length === 0)
@@ -749,7 +748,6 @@ export function changeTriggerEvent(value: TriggerFormValue, event: EditorEvent):
   };
   if (value.advancedFilters !== undefined) result.advancedFilters = [];
   delete result.manualNoCallers;
-  delete result.repositoryRequired;
   return result;
 }
 

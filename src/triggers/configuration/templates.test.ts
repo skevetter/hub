@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import {
-  changeTriggerEvent,
   mergeTriggerForm,
   newStepFormValue,
   triggerFormErrors,
@@ -67,7 +66,7 @@ describe("trigger templates", () => {
   });
 
   it("keeps where it runs, the agent, and a name the reader typed", () => {
-    const review = templateNamed("review-pull-request");
+    const review = templateNamed("triage-issue");
     const digest = templateNamed("daily-digest");
     const form = applyTriggerTemplate({ ...BLANK, name: "mine" }, review, CONTEXT);
 
@@ -85,7 +84,7 @@ describe("trigger templates", () => {
 
   it("leaves the connection to the reader when there is more than one", () => {
     const connections = [...CONTEXT.connections, { provider: "github", slug: "other-github" }];
-    const form = applyTriggerTemplate(BLANK, templateNamed("fix-failing-ci"), {
+    const form = applyTriggerTemplate(BLANK, templateNamed("triage-issue"), {
       ...CONTEXT,
       connections,
     });
@@ -94,16 +93,8 @@ describe("trigger templates", () => {
     assert.ok(triggerFormErrors(form).connection);
   });
 
-  it("will not save the CI fixer without a repository, until the event changes", () => {
-    const form = applyTriggerTemplate(BLANK, templateNamed("fix-failing-ci"), CONTEXT);
-    assert.ok(triggerFormErrors(form)["qualifiers.repo"]);
-
-    const other = changeTriggerEvent(form, "github.issue_created");
-    assert.equal(triggerFormErrors(other)["qualifiers.repo"], undefined);
-  });
-
   it("says which connection a template still needs", () => {
-    const review = templateNamed("review-pull-request");
+    const review = templateNamed("triage-issue");
     const digest = templateNamed("daily-digest");
     assert.equal(missingTemplateProvider(review, []), "github");
     assert.equal(missingTemplateProvider(review, CONTEXT.connections), undefined);

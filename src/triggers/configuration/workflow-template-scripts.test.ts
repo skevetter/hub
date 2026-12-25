@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, it } from "vitest";
+import { parse } from "yaml";
+import { z } from "zod";
+import { WORKFLOW_TEMPLATES } from "./workflow-template-list.js";
+import { fillWorkflowTemplate } from "./workflow-templates.js";
+
+/** The templates' push steps, run as written against throwaway repositories. */
+function pushScript(id: string): string {
+  const template = WORKFLOW_TEMPLATES.find((candidate) => candidate.id === id);
+  assert.ok(template !== undefined);
+  const filled = fillWorkflowTemplate(template, {
+    DAEMON: "devbox",
+    CWD: "/srv/webapp",
+    REPOSITORY: "acme/webapp",
+    BASE_BRANCH: "main",
+    CONNECTION: "github",
+    FROM_USERS: "alice",
+    TIMEZONE: "UTC",
+  });
+  assert.equal(filled.status, "ok");
+  const { steps } = z
+    .object({
+      steps: z.array(z.looseObject({ id: z.string(), script: z.string().optional() })),
+    })
+    .parse(parse(filled.yaml));
+  return z.string().parse(steps.find((step) => step.id === "push")?.script);
+}
+
+const directories: string[] = [];
+afterEach(() => {
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true });
+});
+
+function git(cwd: string, ...args: string[]): string {
+  const identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+  return execFileSync("git", [...identity, ...args], {
+    cwd,
+    encoding: "utf8",
+  }).trim();
+}
+
+function commit(cwd: string, file: string): string {
+  mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+  writeFileSync(path.join(cwd, file), file);
+  git(cwd, "add", file);
+  git(cwd, "commit", "-q", "-m", file);
+  return git(cwd, "rev-parse", "HEAD");
+}
+
+function scene(id: string) {
+  const root = mkdtempSync(path.join(tmpdir(), "workflow-template-"));
+  directories.push(root);
+  const remote = path.join(root, "remote.git");
+  const checkout = path.join(root, "checkout");
+  git(root, "init", "-q", "--bare", "-b", "main", remote);
+  git(root, "init", "-q", "-b", "main", checkout);
+  const start = commit(checkout, "app.txt");
+  git(checkout, "push", "-q", remote, "main");
+  const script = pushScript(id).replace("https://github.com/acme/webapp.git", remote);
+  const push = () => {
+    const event = {
+      github: {
+        item: { number: 7 },
+        workflow_run: { id: 10, branch: "main", head_sha: start, fork: false },
+      },
+    };
+    return spawnSync("/bin/sh", ["-c", script], {
+      cwd: checkout,
+      encoding: "utf8",
+      env: { ...process.env, HUB_EVENT_JSON: JSON.stringify(event) },
+    });
+  };
+  const branches = () => git(remote, "for-each-ref", "--format=%(refname:short)", "refs/heads");
+  return { checkout, remote, push, branches };
+}
+
+const PUSHING = [
+  ["fix-failing-ci", /^hub\/ci-fix-10$/u],
+  ["implement-issue", /^hub\/issue-7$/u],
+  ["weekly-dependency-update", /^hub\/deps-\d{8}$/u],
+] as const;
+
+describe.each(PUSHING)("the %s push step", (id, branch) => {
+  it("pushes the commit to a new branch and runs no checkout hook", () => {
+    const { checkout, push, branches } = scene(id);
+    git(checkout, "checkout", "-q", "--detach");
+    commit(checkout, "fix.txt");
+    const marker = path.join(checkout, "hook-ran");
+    writeFileSync(path.join(checkout, ".git/hooks/pre-push"), `#!/bin/sh\ntouch ${marker}\n`, {
+      mode: 0o755,
+    });
+
+    const result = push();
+
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, branch);
+    assert.match(branches(), new RegExp(`^${result.stdout}$`, "mu"));
+    assert.equal(existsSync(marker), false);
+  });
+
+  it("pushes nothing when the agent committed nothing", () => {
+    const { push, branches } = scene(id);
+
+    const result = push();
+
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(result.stdout, "nothing to push");
+    assert.equal(branches(), "main");
+  });
+
+  it("refuses a change to .github and unrelated history", () => {
+    const workflow = scene(id);
+    commit(workflow.checkout, ".github/workflows/x.yml");
+    const changed = workflow.push();
+    assert.equal(changed.status, 1);
+    assert.match(changed.stdout, /change \.github/u);
+
+    const orphan = scene(id);
+    git(orphan.checkout, "checkout", "-q", "--orphan", "elsewhere");
+    commit(orphan.checkout, "other.txt");
+    const unrelated = orphan.push();
+    assert.equal(unrelated.status, 1);
+    assert.match(unrelated.stdout, /refused/u);
+    assert.equal(orphan.branches(), "main");
+  });
+});
+
+describe("a pushed branch after the base has moved", () => {
+  it("still goes out, holding only the agent's commit", () => {
+    const { checkout, remote, push } = scene("implement-issue");
+    git(checkout, "checkout", "-q", "--detach");
+    commit(checkout, "fix.txt");
+    const other = `${checkout}-other`;
+    git(path.dirname(checkout), "clone", "-q", remote, other);
+    commit(other, "moved.txt");
+    git(other, "push", "-q", "origin", "main");
+
+    const result = push();
+
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(git(remote, "log", "--format=%s", "main..hub/issue-7"), "fix.txt");
+  });
+});
