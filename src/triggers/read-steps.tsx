@@ -22,7 +22,11 @@ export function TriggerReadSteps({
     withholdAfterRefusal: true,
     queryFn: ({ signal }) =>
       load({
-        data: { organizationSlug, triggerId, ...(canManage ? {} : { redacted: true }) },
+        data: {
+          organizationSlug,
+          triggerId,
+          ...(canManage ? {} : { redacted: true }),
+        },
         signal,
       }),
   });
@@ -87,10 +91,12 @@ const TEXT_LABELS: Record<TriggerStepView["kind"], string> = {
 function kindLabel({ kind, wait }: TriggerStepView): string {
   if (kind === "request") return "HTTP request";
   if (kind !== "wait") return "Script";
+  if (wait === "github_checks") return "Waits for CI checks";
   return wait === "delay" ? "Waits for a set time" : "Waits for approval";
 }
 
 function textLabel({ kind, wait }: TriggerStepView): string {
+  if (wait === "github_checks") return "Commit";
   return wait === "delay" ? "Delay" : TEXT_LABELS[kind];
 }
 

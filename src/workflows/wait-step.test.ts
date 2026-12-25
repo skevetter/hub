@@ -2,141 +2,17 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "vitest";
 import type { OperationAuthenticator } from "../auth/operation-auth.js";
-import { compiledConfigurationHash, type CompiledHubConfig } from "../config/compiler.js";
-import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
-import type { Database, DurableProviderEvent, TriggerRunRecord } from "../db/types.js";
-import { UNLIMITED_TEMPLATE } from "../entitlements/catalog.js";
-import { EntitlementsService } from "../entitlements/service.js";
+import { testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import { createPublicApi } from "../public-api/index.js";
 import { createDatabasePublicOperationRepository } from "../public-operations/database-adapter.js";
 import { createPublicOperations } from "../public-operations/index.js";
-import { compileTriggerDocument } from "../triggers/configuration/index.js";
-import type { AcceptedTriggerProviderMatch, TriggerProvider } from "../triggers/index.js";
-import { parseInvocation } from "../triggers/invocation.js";
 import { memberStepOutput } from "../run-timeline/member-redaction.js";
 import { readScriptStepHandle, readScriptStepResult } from "./script-output.js";
 import { createDurableWorkflowHandler, type DurableWorkflowEngine } from "./engine.js";
 import type { OutboundRequest, SendRequest } from "./http-request.js";
 import { listRunsAwaitingApproval } from "./wait-queries.js";
+import { fixture, run, stepsDocument, stepsOf } from "./test-utils/wait-fixture.js";
 import type { ApprovalDecision } from "./wait-output.js";
-
-const MANUAL_EVENT = {
-  manual: { actor: "alice", input: "ship it", trigger: "notify", delivery_id: "d-1" },
-};
-
-function stepsDocument(steps: string): string {
-  return `
-name: notify
-on:
-  manual.run:
-    filters:
-      from_users: [alice]
-target:
-  daemon: devbox
-  cwd: /workspace/webapp
-steps:
-${steps}`;
-}
-
-interface Fixture {
-  database: Database;
-  entitlements: EntitlementsService;
-  configuration: CompiledHubConfig;
-  provider: TriggerProvider;
-  trigger: DurableProviderEvent;
-  receiptId: string;
-}
-
-async function fixture(
-  document: string,
-  startedByUserId?: string,
-  daemonId = "daemon-1",
-): Promise<Fixture> {
-  const database = await createTestDatabase({ organizationIds: ["org-1"] });
-  const entitlements = new EntitlementsService(database, { seats: async () => 0 });
-  await entitlements.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
-  const project = await database.createProject({
-    organizationId: "org-1",
-    name: "Scripts",
-    slug: randomUUID(),
-    createdByUserId: "user-1",
-  });
-  const compiled = compileTriggerDocument(document);
-  if (compiled.environment.kind !== "daemon") throw new Error("expected a daemon target");
-  const configuration: CompiledHubConfig = {
-    environments: [{ ...compiled.environment, daemonId }],
-    triggers: compiled.events,
-  };
-  const revision = await database.insertProjectConfigurationRevision({
-    projectId: project.id,
-    sourceKind: "manual",
-    sourceEvidence: { kind: "test" },
-    normalizedConfiguration: configuration,
-    contentHash: compiledConfigurationHash(configuration),
-    createdByUserId: "user-1",
-  });
-  await database.activateProjectConfigurationRevision(project.id, revision.id, []);
-  const receipt = await database.persistManualEvent({
-    organizationId: "org-1",
-    projectId: project.id,
-    deliveryId: randomUUID(),
-    source: "manual.run",
-    ...(startedByUserId === undefined ? {} : { startedByUserId }),
-    payload: {},
-    receivedAt: new Date(),
-  });
-  if (receipt.status !== "accepted") throw new Error("receipt was not accepted");
-  const provider = {
-    name: "manual",
-    eventNames: ["manual.run"] as const,
-    async match(): Promise<readonly AcceptedTriggerProviderMatch[]> {
-      const [trigger] = configuration.triggers;
-      assert.ok(trigger);
-      const invocation = parseInvocation("ship it", trigger.inputs);
-      if (invocation.status !== "accepted") throw new Error("invocation rejected");
-      return [
-        {
-          triggerName: trigger.name,
-          triggerContext: { provider: "manual", deliveryId: "d-1", event: MANUAL_EVENT },
-          outputContext: { provider: "manual", actor: "alice" },
-          configurationRevisionId: revision.id,
-          hubConfig: configuration,
-          conversation: null,
-          invocation,
-        },
-      ];
-    },
-  } satisfies TriggerProvider;
-  return {
-    database,
-    entitlements,
-    configuration,
-    provider,
-    receiptId: receipt.event.providerEventReceiptId,
-    trigger: {
-      providerEventReceiptId: receipt.event.providerEventReceiptId,
-      organizationId: "org-1",
-      projectId: project.id,
-      configurationRevisionId: revision.id,
-      source: "manual.run",
-      deliveryId: receipt.event.deliveryId,
-      payload: {},
-      receivedAt: new Date(),
-      connectionId: null,
-      resourceId: null,
-    },
-  };
-}
-
-async function run(context: Fixture): Promise<TriggerRunRecord> {
-  const [found] = await context.database.findTriggerRunsByProviderEventReceiptId(context.receiptId);
-  assert.ok(found);
-  return found;
-}
-
-async function stepsOf(context: Fixture) {
-  return context.database.listWorkflowStepRunsForTriggerRun((await run(context)).id);
-}
 
 const SECOND = 1_000;
 const HOUR = 3_600 * SECOND;
@@ -172,7 +48,12 @@ async function harness(document: string) {
   const sent: OutboundRequest[] = [];
   const send: SendRequest = async (request) => {
     sent.push(request);
-    return { status: 200, contentType: "application/json", body: "{}", truncated: false };
+    return {
+      status: 200,
+      contentType: "application/json",
+      body: "{}",
+      truncated: false,
+    };
   };
   const start = () =>
     createDurableWorkflowHandler({
@@ -239,7 +120,10 @@ describe("approval steps in the durable workflow engine", () => {
     assert.deepEqual(await statuses(held), ["running", "pending"]);
     assert.equal(held.sent.length, 0);
     const [waiting] = await stepsOf(held.context);
-    assert.deepEqual(waiting?.output, { wait: "approval", message: "Ship ship it?" });
+    assert.deepEqual(waiting?.output, {
+      wait: "approval",
+      message: "Ship ship it?",
+    });
     assert.deepEqual(
       await listRunsAwaitingApproval(testDatabaseRuntime(held.context.database), "org-1"),
       [{ runId: (await run(held.context)).id, triggerName: "notify" }],
@@ -253,7 +137,10 @@ describe("approval steps in the durable workflow engine", () => {
     await drain(held.engine);
 
     assert.equal((await run(held.context)).status, "succeeded");
-    assert.deepEqual(JSON.parse(held.sent[0]?.body ?? ""), { decision: "approved", by: "alice" });
+    assert.deepEqual(JSON.parse(held.sent[0]?.body ?? ""), {
+      decision: "approved",
+      by: "alice",
+    });
     assert.deepEqual(
       await listRunsAwaitingApproval(testDatabaseRuntime(held.context.database), "org-1"),
       [],
@@ -286,7 +173,9 @@ ${AFTER_APPROVAL}`),
     const [waiting] = await stepsOf(held.context);
     assert.equal(waiting?.failureReason, "step_hard_timeout");
     assert.notEqual((await run(held.context)).status, "running");
-    assert.deepEqual(await answer(held, "approved"), { status: "step_not_waiting" });
+    assert.deepEqual(await answer(held, "approved"), {
+      status: "step_not_waiting",
+    });
     assert.equal(held.sent.length, 0);
   });
 
@@ -301,7 +190,9 @@ ${AFTER_APPROVAL}`),
 
     assert.equal(stopped.status, "stopped");
     assert.equal((await run(held.context)).status, "canceled");
-    assert.deepEqual(await answer(held, "approved"), { status: "step_not_waiting" });
+    assert.deepEqual(await answer(held, "approved"), {
+      status: "step_not_waiting",
+    });
     assert.equal(held.sent.length, 0);
   });
 

@@ -11,7 +11,14 @@ import { runState, waitStepState } from "../components/app/state-label.js";
 import type { ActivityRunDetail as RunDetail } from "../projects/activity-run-view.js";
 import { formatCost, formatTokens } from "../usage/format.js";
 import { isScriptStepOutput, ScriptStepOutput } from "../projects/script-step-output.js";
-import { readApprovalAnswer, readWaitingStep } from "../workflows/wait-output.js";
+import {
+  readApprovalAnswer,
+  readGitHubChecksResult,
+  readWaitingStep,
+  type CheckRun,
+  type GitHubChecksResult,
+  type WaitingChecks,
+} from "../workflows/wait-output.js";
 import type { RunEvent } from "./run-events.js";
 
 const OPEN_LINK = cn("block w-fit text-xs text-link underline underline-offset-4", PHONE_LINK);
@@ -105,10 +112,51 @@ function waitOutput(step: RunDetail["steps"][number], status: string) {
     if (status === "timed_out") return <span>Nobody answered in time</span>;
     return <span>{status === "running" ? "Not answered yet" : "Not answered"}</span>;
   }
-  return answeredOutput(step);
+  if (waiting === undefined) return answeredOutput(step);
+  return <CheckingOutput waiting={waiting} status={status} />;
+}
+
+function CheckingOutput({ waiting, status }: { waiting: WaitingChecks; status: string }) {
+  const commit = waiting.sha?.slice(0, 7) ?? waiting.ref;
+  let line = `CI on ${commit} was not read to the end`;
+  if (status === "running") line = `Waiting for CI on ${commit}`;
+  if (status === "timed_out") line = `CI did not finish in time on ${commit}`;
+  return (
+    <>
+      <span className="block">{line}</span>
+      <CheckRuns runs={waiting.runs} />
+    </>
+  );
+}
+
+const CHECKS_LINES: Record<GitHubChecksResult["conclusion"], string> = {
+  success: "CI passed",
+  failure: "CI failed",
+  none: "No workflow ran",
+};
+
+function CheckRuns({ runs }: { runs?: readonly CheckRun[] | undefined }) {
+  return runs?.map((run) => (
+    <span key={run.url} className="block">
+      <a className={OPEN_LINK} href={run.url} rel="noreferrer" target="_blank">
+        {run.name}: {run.conclusion?.replaceAll("_", " ") ?? "running"}
+      </a>
+    </span>
+  ));
 }
 
 function answeredOutput(step: RunDetail["steps"][number]) {
+  const checks = readGitHubChecksResult(step.output);
+  if (checks !== undefined) {
+    return (
+      <>
+        <span className="block">
+          {CHECKS_LINES[checks.conclusion]} on {checks.sha.slice(0, 7)}
+        </span>
+        <CheckRuns runs={checks.runs} />
+      </>
+    );
+  }
   const answer = readApprovalAnswer(step.output);
   if (answer === undefined) return undefined;
   return (

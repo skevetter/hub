@@ -56,6 +56,13 @@ import {
   type ConcurrencyFormValue,
 } from "./editor-concurrency.js";
 import {
+  limitsErrors,
+  patchLimits,
+  readLimits,
+  writtenLimits,
+  type LimitsFormValue,
+} from "./editor-limits.js";
+import {
   IDENTIFIER,
   TriggerDocumentSchema,
   TriggerFilterSchema,
@@ -118,6 +125,8 @@ export interface TriggerFormValue extends StepOrderMetadata {
   runMaxRuntime: string;
   /** How many runs may go at once. Absent, or with a blank limit, means any number. */
   concurrency?: ConcurrencyFormValue;
+  /** When Hub stops starting runs. Absent means never. */
+  limits?: LimitsFormValue;
   /** What the trigger runs, in order. One plain step is written as `run`, several as `steps`. */
   steps: TriggerStepFormValue[];
 }
@@ -191,6 +200,7 @@ function projectEditorEvent(
     cwd: target.cwd,
     runMaxRuntime: trigger.max_runtime ?? "",
     ...readConcurrency(trigger.concurrency),
+    ...readLimits(trigger.limits),
     steps: projected.map((step, index) =>
       withSharedFields(
         step,
@@ -229,6 +239,7 @@ function sharedTriggerFields(source: Document, event: EditorEvent): TriggerFormF
     ["cwd", ...targetBase, "cwd"],
     ["runMaxRuntime", "max_runtime"],
     ["concurrency", "concurrency"],
+    ["limits", "limits"],
     ["steps", "steps"],
   ];
   const definition = eventDefinition(event);
@@ -305,6 +316,7 @@ function patchExistingDocument(
   if (previous.enabled !== value.enabled) setIfChanged(document, ["enabled"], value.enabled);
   patchEvent(document, previous, value);
   patchConcurrency(document, previous.concurrency, value.concurrency);
+  patchLimits(document, previous.limits, value.limits);
   patchRun(document, previous, value);
 }
 
@@ -463,6 +475,7 @@ export function createTriggerYaml(value: TriggerFormValue, { unfinished = false 
     ...(value.progressMessage === true ? { progress_message: true } : {}),
     ...(value.replyMessage === true ? { reply_message: true } : {}),
     ...writtenConcurrency(value.concurrency),
+    ...writtenLimits(value.limits),
   };
   const runMaxRuntime = blankToUndefined(value.runMaxRuntime);
   const target = { daemon: targetDaemonValue(value), cwd: value.cwd };
@@ -565,6 +578,7 @@ export function triggerFormErrors(value: TriggerFormValue): TriggerFieldErrors {
   Object.assign(errors, fallbackDaemonErrors(value));
   Object.assign(errors, workingDirectoryErrors(value));
   Object.assign(errors, concurrencyErrors(value.concurrency));
+  Object.assign(errors, limitsErrors(value.limits));
   Object.assign(errors, stepFormErrors(value.steps));
   return errors;
 }

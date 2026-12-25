@@ -61,7 +61,10 @@ export function startsAsList(steps: TriggerFormValue["steps"], plain: boolean): 
 /** Whether the document writes `steps` as a list, which the form keeps editing as one. */
 export function yamlListsSteps(yaml: string): boolean {
   try {
-    const document = parseDocument(yaml, { compat: ["timestamp"], merge: true });
+    const document = parseDocument(yaml, {
+      compat: ["timestamp"],
+      merge: true,
+    });
     const value: unknown = document.toJS();
     return (
       typeof value === "object" && value !== null && "steps" in value && Array.isArray(value.steps)
@@ -121,7 +124,8 @@ export function stepSummary(step: TriggerStepFormValue, modelLabel: string | und
     return `Script: ${first ?? "empty"}`;
   }
   if (step.action === "wait") {
-    return step.waitKind === "delay" ? `Wait: ${step.waitDelay.trim()}` : "Wait: for approval";
+    if (step.waitKind === "delay") return `Wait: ${step.waitDelay.trim()}`;
+    return step.waitKind === "approval" ? "Wait: for approval" : "Wait: for CI checks";
   }
   return `Agent: ${modelLabel ?? (step.agent === "" ? "not chosen" : step.agent)}`;
 }

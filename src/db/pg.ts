@@ -60,6 +60,7 @@ import { TimedOutReportRepository } from "../daemons/report-store.js";
 import { AgentUsageRepository } from "../usage/store.js";
 import { queuedFlag } from "../triggers/run-queue.js";
 import { ConcurrencyRepository } from "../workflows/concurrency-store.js";
+import { LimitsRepository } from "../limits/store.js";
 import { StoredKeyRepository } from "../stored-keys/store.js";
 import {
   acceptWorkflowRun,
@@ -671,6 +672,7 @@ class PgDatabase implements Database {
   readonly heldReplies;
   readonly reruns;
   readonly concurrency;
+  readonly limits;
   readonly timedOutReports;
   readonly executionAuthority;
   private readonly connections;
@@ -787,6 +789,7 @@ class PgDatabase implements Database {
     this.heldReplies = new HeldReplyRepository(this.pool);
     this.reruns = new RerunRepository(this.pool);
     this.concurrency = new ConcurrencyRepository(this.pool);
+    this.limits = new LimitsRepository(this.pool);
     this.timedOutReports = new TimedOutReportRepository(this.pool);
     this.executionAuthority = new ExecutionAuthorityRepository(this.pool);
     this.connections = new ConnectionRepository(this.pool, locks);
