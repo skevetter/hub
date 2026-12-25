@@ -1,5 +1,6 @@
 import type { RerunStore } from "../reruns/store.js";
 import type { AlertStore } from "../alerts/store.js";
+import type { TimedOutReportStore } from "../daemons/report-store.js";
 import type { AgentUsageStore } from "../usage/store.js";
 import type { ConcurrencyStore } from "../workflows/concurrency-store.js";
 import type { StoredKeyStore } from "../stored-keys/store.js";
@@ -1994,7 +1995,12 @@ class MemoryDatabase implements Database {
   }
   get concurrency(): ConcurrencyStore {
     const unsupported = () => Promise.reject(new Error("concurrency needs an SQL database"));
-    return { admit: unsupported, markSuperseded: unsupported, oldestWaiting: unsupported };
+    return {
+      admit: unsupported,
+      markSuperseded: unsupported,
+      oldestWaiting: unsupported,
+      countAhead: unsupported,
+    };
   }
 
   get storedKeys(): StoredKeyStore {
@@ -2011,6 +2017,9 @@ class MemoryDatabase implements Database {
     };
   }
   // Alerts need real SQL. The notifier's tick is all that reaches this double.
+  get timedOutReports(): TimedOutReportStore {
+    return { record: () => Promise.reject(new Error("reports need an SQL database")) };
+  }
   get agentUsage(): AgentUsageStore {
     const unsupported = () => Promise.reject(new Error("agent usage needs an SQL database"));
     return { record: unsupported, byTrigger: unsupported };

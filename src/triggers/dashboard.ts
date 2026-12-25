@@ -15,6 +15,7 @@ import type {
   TriggerRunRecord,
 } from "../db/types.js";
 import { readRunDaemonWait } from "./run-daemon-wait.js";
+import { queuedFlag, readRunConcurrencyNote } from "./run-queue.js";
 import { canControlRun, type RunStopActor, type StopRun } from "./run-stop.js";
 import { resolveRouteTenant } from "../projects/access.js";
 import { ProjectCommandError } from "../projects/command-error.js";
@@ -581,8 +582,14 @@ export class TriggerDashboard {
       ...(reply === undefined ? {} : { reply: { state: reply.state, failure: reply.failure } }),
       progress: runProgressView(progress, activity.run),
       ...(await this.daemonWaitField(timeline.status, executions)),
+      ...(await this.concurrencyField(activity.run)),
       ...daemonChoiceField(executions),
     };
+  }
+
+  private async concurrencyField(run: TriggerRunRecord) {
+    const concurrency = await readRunConcurrencyNote(this.database.concurrency, run);
+    return concurrency === undefined ? {} : { concurrency };
   }
 
   async runEvents(
@@ -987,6 +994,7 @@ function activityRow(
       repo: run.payloadExpiredAt == null ? receipt.repo : (run.payloadSummary?.repository ?? null),
       payloadExpiredAt: run.payloadExpiredAt?.toISOString() ?? null,
       status: run.status,
+      ...queuedFlag(run),
       receivedAt: receipt.receivedAt.toISOString(),
       startedAt: run.createdAt.toISOString(),
       completedAt: completionTime(run),
@@ -1012,7 +1020,7 @@ interface TriggerViewInput {
   store: OrganizationTriggerStore;
   trigger: OrganizationTriggerRecord;
   lastTriggered:
-    | { provider: string; source: string; status: string; receivedAt: string }
+    | { provider: string; source: string; status: string; queued?: true; receivedAt: string }
     | undefined;
   recentRuns: RecentRuns;
   canManage: boolean;
@@ -1136,7 +1144,9 @@ function editableDraft(yaml: string): TriggerFormValue | null {
 }
 
 function lastTriggeredView(last: TriggerViewInput["lastTriggered"]) {
-  return last === undefined ? null : { status: last.status, receivedAt: last.receivedAt };
+  if (last === undefined) return null;
+  const { status, receivedAt, queued } = last;
+  return { status, receivedAt, ...(queued === undefined ? {} : { queued }) };
 }
 
 function managerFields({

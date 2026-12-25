@@ -117,7 +117,13 @@ agents on a host, or as a user, that holds nothing they should not see.
 `.mcp.json`. A branch could otherwise add hooks there, and hooks run outside the sandbox.
 
 A run stopped on a permission request keeps what the agent had said, and the run page shows it
-under **Result**. A run that reaches a time limit does not. Hub does not post it to GitHub.
+under **Result**. A run that reaches a time limit keeps it too.
+
+Hub posts nothing by default. With `report_on_failure: true` (**Post findings from an unfinished
+run** in the form), a run that fails or runs out of time gets one comment with what the agent had
+said, on the pull request, or on the commit when there is none. A run from a fork gets none. The
+text is posted in a code block, so it mentions nobody. It is kept in Hub's memory while the agent
+runs, so a run that outlives a Hub restart may have nothing to post.
 
 ## Install dependencies first
 

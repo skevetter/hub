@@ -65,6 +65,7 @@ export const TriggerFilterSchema = z
     /** Stops a branch that keeps failing from starting run after run. */
     max_consecutive_failures: z.number().int().positive().max(50).optional(),
     include_failed_logs: z.boolean().optional(),
+    report_on_failure: z.boolean().optional(),
     number: z.number().int().positive().optional(),
     /** GitHub pull request review states which may start a run. */
     review_states: z.array(z.enum(REVIEW_STATES)).min(1).optional(),

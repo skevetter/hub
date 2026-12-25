@@ -1,3 +1,4 @@
+import type { RunConcurrencyNote } from "./run-queue.js";
 import { z } from "zod";
 import { TIMELINE_KINDS } from "../run-timeline/store.js";
 import type { ActivityRunDetail } from "../projects/activity-run-view.js";
@@ -22,6 +23,8 @@ export interface RunDetailSnapshot extends Omit<ActivityRunDetail, "steps"> {
   reruns?: { runId: string; createdAt: string }[];
   stopDetails?: RunStopDetails;
   daemonWait?: RunDaemonWait;
+  /** What the trigger's concurrency limit has to do with where this run is. */
+  concurrency?: RunConcurrencyNote;
   /** Present when the trigger lists several daemons: where its latest agent step ran. */
   daemonChoice?: RunDaemonChoice;
   progressMessagesEnabled: boolean;

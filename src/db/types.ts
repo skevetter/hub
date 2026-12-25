@@ -1,6 +1,7 @@
 import type { ExecutionUsage } from "../daemons/usage-meter.js";
 import type { RerunStore } from "../reruns/store.js";
 import type { AlertStore } from "../alerts/store.js";
+import type { TimedOutReportStore } from "../daemons/report-store.js";
 import type { AgentUsageStore } from "../usage/store.js";
 import type { ConcurrencyStore } from "../workflows/concurrency-store.js";
 import type { StoredKeyStore } from "../stored-keys/store.js";
@@ -127,6 +128,8 @@ export interface OrganizationRunRecord {
   provider: ProviderEventReceiptRecord["provider"];
   source: string;
   status: TriggerRunRecord["status"];
+  /** Waiting for its trigger's concurrency limit. */
+  queued?: true;
   receivedAt: Date;
   payloadExpiredAt?: string | null;
   /** The agent the dispatched launch intent named; null before dispatch or when nothing launched. */
@@ -1512,6 +1515,7 @@ export interface Database
   readonly storedKeys: StoredKeyStore;
   readonly reruns: RerunStore;
   readonly concurrency: ConcurrencyStore;
+  readonly timedOutReports: TimedOutReportStore;
   findAgentSessionByKey(projectId: string, key: string): Promise<AgentSessionRecord | undefined>;
   findAgentSession(id: string): Promise<AgentSessionRecord | undefined>;
   saveAgentSession(session: AgentSessionRecord): Promise<void>;

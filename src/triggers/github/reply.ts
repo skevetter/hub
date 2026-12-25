@@ -19,7 +19,7 @@ export const GitHubReplyOutputContextSchema = z.object({
   }),
 });
 
-type GitHubReplyTarget = { issueNumber: number } | { commitSha: string };
+export type GitHubReplyTarget = { issueNumber: number } | { commitSha: string };
 
 /**
  * The pull request or issue the event names. A workflow run without one, such as a push to the
@@ -33,9 +33,14 @@ function replyTarget({
   return run === undefined || run.fork ? null : { commitSha: run.head_sha };
 }
 
+/** Where a comment about this event goes, or `null` when there is nowhere to put one. */
+export function githubReplyTarget(context: unknown): GitHubReplyTarget | null {
+  const parsed = GitHubReplyOutputContextSchema.safeParse(context);
+  return parsed.success ? replyTarget(parsed.data.event.github) : null;
+}
+
 export function githubReplyAvailable(outputContext: unknown): boolean {
-  const parsed = GitHubReplyOutputContextSchema.safeParse(outputContext);
-  return parsed.success && replyTarget(parsed.data.event.github) !== null;
+  return githubReplyTarget(outputContext) !== null;
 }
 
 export interface GitHubReplyClient {

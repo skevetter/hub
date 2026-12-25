@@ -72,6 +72,7 @@ import type { Logger } from "pino";
 import { isHubFinishExecutionToolName } from "../hub/protocol.js";
 import { inferredTurnEndResult, TURN_END_SETTLE_MS, TurnEndTracker } from "./turn-end.js";
 import { AgentReports } from "./agent-report.js";
+import { deliverFailedRunReport } from "./failed-run-report.js";
 import { PermissionWaits } from "./permission-wait.js";
 import { RunReplyCapture, type OnRunReplyAnswer } from "./reply-capture.js";
 import { idleRefreshInterval, StreamEventBudget } from "./stream-event-budget.js";
@@ -492,15 +493,18 @@ export class DaemonDispatchLifecycle {
         reactionState: run.reactionState,
       });
     }
-    return notifyAgentExecutionFailed({
+    const reason =
+      run.failureReason ?? (run.status === "timed_out" ? "workflow_timed_out" : "workflow_failed");
+    const reaction = await notifyAgentExecutionFailed({
       provider,
       triggerContext: run.triggerContext,
       outputContext: run.outputContext,
-      reason:
-        run.failureReason ??
-        (run.status === "timed_out" ? "workflow_timed_out" : "workflow_failed"),
+      reason,
       reactionState: run.reactionState,
     });
+    // Last, so a retry of an earlier step does not post it twice.
+    await deliverFailedRunReport(this.options.database, provider, run, reason);
+    return reaction;
   }
 
   private async claimFailedDurableDispatch(
@@ -1185,7 +1189,19 @@ export class DaemonDispatchLifecycle {
     );
   }
 
+  /** A timed-out run is settled by the database, which never saw what the agent had said. */
+  private async keepTimedOutReport(executionId: string): Promise<void> {
+    const report = this.agentReports.read(executionId);
+    if (report === undefined) return;
+    await this.options.database.timedOutReports
+      .record(executionId, report)
+      .catch((error: unknown) => {
+        this.report(error, "daemon.execution.timeout.report", { executionId });
+      });
+  }
+
   private async releaseWorkflowExecution(executionId: string) {
+    await this.keepTimedOutReport(executionId);
     this.clearExecutionDeadline(executionId);
     this.releaseExecutionResources(executionId);
     this.startedExecutions.delete(executionId);
@@ -1321,6 +1337,7 @@ export class DaemonDispatchLifecycle {
       fields,
       workflow,
     );
+    if (details.deadlineCondition !== undefined) await this.keepTimedOutReport(executionId);
     if (!transition.transitioned) {
       this.releaseIfExecutionTerminal(executionId, transition.execution);
       return undefined;

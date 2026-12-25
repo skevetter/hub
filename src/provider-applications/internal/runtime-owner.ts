@@ -684,6 +684,7 @@ function dynamicTriggerHooks(
   | "onAgentExecutionCompleted"
   | "onAgentExecutionFailed"
   | "onAgentExecutionTerminal"
+  | "onFailedRunReport"
   | "onMachineTerminated"
 > {
   return {
@@ -715,6 +716,8 @@ function dynamicTriggerHooks(
           trigger.onAgentExecutionFailed?.(triggerContext, outputContext, reason, reactionState) ??
           Promise.resolve(),
       ),
+    onFailedRunReport: (triggerContext, failed) =>
+      invoke((trigger) => trigger.onFailedRunReport?.(triggerContext, failed) ?? Promise.resolve()),
     onAgentExecutionTerminal: (executionId, triggerContext) =>
       invoke(
         (trigger) =>

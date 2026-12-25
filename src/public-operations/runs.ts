@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { Database, ProviderEventReceiptSummary, TriggerRunRecord } from "../db/types.js";
+import { isQueuedRun } from "../triggers/run-queue.js";
 import { activityRunDetailView, readActivityExecutions } from "../projects/activity-run-view.js";
 import type {
   ListRunsQuerySchema,
@@ -106,6 +107,7 @@ function runSummary(run: TriggerRunRecord, receipt: ProviderEventReceiptSummary)
     source: receipt.source,
     repo: run.payloadExpiredAt == null ? receipt.repo : (run.payloadSummary?.repository ?? null),
     status: run.status,
+    queued: isQueuedRun(run),
     createdAt: run.createdAt.toISOString(),
     completedAt: run.completedAt?.toISOString() ?? null,
     payloadExpiredAt: run.payloadExpiredAt?.toISOString() ?? null,

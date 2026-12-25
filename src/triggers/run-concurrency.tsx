@@ -1,0 +1,55 @@
+import type { ReactNode } from "react";
+import { PageAlert } from "../components/app/page-alert.js";
+import type { RunConcurrencyNote } from "./run-queue.js";
+
+/** The note is as of the last read; the status is live and can have moved past it. */
+export function isWaiting(note: RunConcurrencyNote | undefined, status: string): boolean {
+  return note?.state === "waiting" && status === "running";
+}
+
+/** What the trigger's concurrency limit did to this run, or `children` when it did nothing. */
+export function ConcurrencyNotice({
+  note,
+  status,
+  linkClassName,
+  activityHref,
+  children,
+}: {
+  note: RunConcurrencyNote | undefined;
+  status: string;
+  linkClassName: string;
+  /** The organization's activity page, which a run's own page sits under. */
+  activityHref: string;
+  children: ReactNode;
+}) {
+  if (note?.state === "waiting" && status === "running") {
+    return (
+      <PageAlert role="status" tone="neutral" title={waitingTitle(note.ahead)}>
+        This trigger limits how many of its runs go at once. Time spent waiting counts toward the
+        run&apos;s time limit.
+      </PageAlert>
+    );
+  }
+  if (note?.state === "timed_out_waiting") {
+    return (
+      <PageAlert role="status" tone="neutral" title="Timed out waiting for earlier runs">
+        No step started before the run&apos;s time limit.
+      </PageAlert>
+    );
+  }
+  if (note?.state === "replaced" && status === "canceled") {
+    return (
+      <PageAlert role="status" tone="neutral" title="Replaced by a newer run">
+        <a className={linkClassName} href={`${activityHref}/${encodeURIComponent(note.byRunId)}`}>
+          Open the run that replaced it
+        </a>
+      </PageAlert>
+    );
+  }
+  return children;
+}
+
+function waitingTitle(ahead: number): string {
+  if (ahead === 0) return "Waiting to start";
+  return `Waiting for ${String(ahead)} earlier ${ahead === 1 ? "run" : "runs"}`;
+}

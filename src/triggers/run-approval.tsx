@@ -115,7 +115,7 @@ export interface Answering {
   decisionError?: Failure | undefined;
 }
 
-export function hasWaitingStep(steps: RunDetailSnapshot["steps"]) {
+function hasWaitingStep(steps: RunDetailSnapshot["steps"]) {
   return steps.some(
     (step) => step.status === "running" && readWaitingStep(step.output) !== undefined,
   );
@@ -158,6 +158,7 @@ export function useRunAnswer(
     [sendDecision, stepId],
   );
   return {
+    waiting: state.status === "running" && hasWaitingStep(detail.steps),
     onDecide,
     decisionBusy: decision.isPending,
     decisionError: decision.data?.status === "error" ? decision.data : decision.error,
