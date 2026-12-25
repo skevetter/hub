@@ -784,4 +784,45 @@ describe("RunTimeline capture", () => {
       release.resolve();
     }
   });
+
+  it("gives a start to a call that finishes after Hub stopped listening", async () => {
+    const { database, run, executions } = await fixture();
+    const executionId = itemAt(executions, 0).id;
+    const before = capture(database).timeline;
+    before.begin(executionId);
+    observe(before, executionId, tool("running", "recorded"));
+    await before.stop();
+
+    const { timeline } = capture(database);
+    timeline.resume(executionId);
+    observe(timeline, executionId, tool("completed", "recorded"));
+    observe(timeline, executionId, tool("completed", "missed"));
+    await timeline.flush();
+
+    const rows = await database.listRunTimelineEvents(ORGANIZATION, run.id, PAGE);
+    assert.deepEqual(
+      rows.map((row) => [row.kind, row.data["callId"], row.data["status"]]),
+      [
+        ["tool_started", "recorded", undefined],
+        ["tool_finished", "recorded", "completed"],
+        ["tool_started", "missed", undefined],
+        ["tool_finished", "missed", "completed"],
+      ],
+    );
+  });
+
+  it("adds no start when Hub was listening all along", async () => {
+    const { database, run, executions } = await fixture();
+    const executionId = itemAt(executions, 0).id;
+    const { timeline } = capture(database);
+    timeline.begin(executionId);
+    observe(timeline, executionId, tool("completed", "unannounced"));
+    await timeline.flush();
+
+    const rows = await database.listRunTimelineEvents(ORGANIZATION, run.id, PAGE);
+    assert.deepEqual(
+      rows.map((row) => row.kind),
+      ["tool_finished"],
+    );
+  });
 });

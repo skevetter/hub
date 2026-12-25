@@ -78,20 +78,7 @@ export class ExecutionRecovery {
   ): Promise<void> {
     const execution = await this.host.database.findAgentExecutionById(executionId);
     if (!execution?.daemonAgentId) return;
-    try {
-      const intent = execution.launchIntent;
-      this.host.timeline?.begin(
-        executionId,
-        intent === null
-          ? undefined
-          : {
-              organizationId: execution.organizationId,
-              triggerRunId: intent.triggerRunId,
-            },
-      );
-    } catch (error) {
-      this.host.report(error, "run.timeline.capture", { executionId });
-    }
+    this.resumeTimeline(execution);
     const unsubscribe = await watchAgent(
       connection.agents,
       execution.daemonAgentId,
@@ -104,6 +91,20 @@ export class ExecutionRecovery {
     this.host.subscriptions.get(executionId)?.();
     this.host.subscriptions.set(executionId, unsubscribe);
     await this.releaseIfArchiveFinished(executionId, unsubscribe);
+  }
+
+  private resumeTimeline(execution: AgentExecutionRecord): void {
+    try {
+      const intent = execution.launchIntent;
+      this.host.timeline?.resume(
+        execution.id,
+        intent === null
+          ? undefined
+          : { organizationId: execution.organizationId, triggerRunId: intent.triggerRunId },
+      );
+    } catch (error) {
+      this.host.report(error, "run.timeline.capture", { executionId: execution.id });
+    }
   }
 
   // The archive can finish while watch() is still pending, so there was nothing to release then.
@@ -198,6 +199,8 @@ export class ExecutionRecovery {
       );
       return;
     }
+    // Before the agent is watched again, so that nothing it sends from then on is missed.
+    this.resumeTimeline(current);
     let agentId: string;
     try {
       agentId = await this.host.redispatch(daemon.id, current, intent);
