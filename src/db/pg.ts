@@ -2215,6 +2215,7 @@ class PgDatabase implements Database {
       if (state.requestedSlug !== undefined && isDaemonSlugConflict(error)) {
         return { status: "slug_conflict" as const, slug: state.requestedSlug };
       }
+      if (isDaemonIdConflict(error)) return { status: "daemon_id_conflict" as const };
       throw toDatabaseError(error);
     }
   }
@@ -5072,6 +5073,10 @@ async function insertProject(pool: QueryHandle, input: CreateProjectInput) {
     }
     throw error;
   }
+}
+
+function isDaemonIdConflict(error: unknown): boolean {
+  return isUniqueViolation(error, "daemons_pkey");
 }
 
 function isDaemonSlugConflict(error: unknown): boolean {
