@@ -526,6 +526,23 @@ export class DurableWorkflowEngine {
     return { providerEventReceiptId: trigger.providerEventReceiptId };
   }
 
+  /**
+   * Starts a run for a match the caller has already decided on, without asking any provider or
+   * filter. Running a past run again is the one such caller.
+   */
+  async acceptDecidedRun(
+    trigger: DurableProviderEvent,
+    match: AcceptedTriggerProviderMatch,
+    configurationRevisionId: string,
+  ): Promise<void> {
+    const database = this.options.database;
+    if (database === null) throw new DatabaseUnavailableError();
+    await this.createAcceptedMatchRun(database, trigger, match, {
+      configurationRevisionId,
+      createdAt: this.now(),
+    });
+  }
+
   private async dropProviderEvent(
     database: Database,
     trigger: DurableProviderEvent,

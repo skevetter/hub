@@ -68,6 +68,10 @@ sum of its steps' deadlines, up to the 24 hour limit every deadline has. Each st
 `max_runtime`, `idle_timeout` and `startup_timeout`. Any of them ending the run records
 `timed_out`.
 
+While an agent keeps working, Hub writes its idle deadline at most once every 15 seconds, or every
+quarter of `idle_timeout` if that is shorter, and stores it that much later. An agent that goes
+quiet can therefore be timed out up to one such interval after `idle_timeout`.
+
 To stop several runs of one trigger from going at once, set a
 [concurrency limit](concurrency.md).
 

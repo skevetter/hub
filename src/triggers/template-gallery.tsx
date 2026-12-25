@@ -4,10 +4,15 @@ import { Card } from "../components/app/card.js";
 import { RecordList, RecordRow } from "../components/app/record-list.js";
 import { TwoLine } from "../components/app/two-line.js";
 import { Button } from "../components/ui/button.js";
+import { findService } from "../services/catalog.js";
 import type { TriggerFormValue } from "./configuration/editor.js";
 import {
   applyTriggerTemplate,
   missingTemplateProvider,
+  SERVICE_TEMPLATES,
+  serviceTemplateReady,
+  serviceTemplateYaml,
+  type ServiceTemplate,
   TRIGGER_TEMPLATES,
   type TemplateContext,
   type TriggerTemplate,
@@ -17,22 +22,36 @@ import {
 export function TemplateGallery({
   form,
   connections,
+  storedKeys,
   onChange,
+  onYaml,
 }: {
   form: TriggerFormValue;
   connections: TemplateContext["connections"];
+  storedKeys: TemplateContext["storedKeys"];
   onChange: (form: TriggerFormValue) => void;
+  onYaml: (yaml: string) => void;
 }) {
-  const use = useCallback(
-    (template: TriggerTemplate) =>
-      onChange(
-        applyTriggerTemplate(form, template, {
-          connections,
-          timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
-        }),
-      ),
-    [form, connections, onChange],
+  const context = useCallback(
+    () => ({
+      connections,
+      storedKeys,
+      timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }),
+    [connections, storedKeys],
   );
+  const use = useCallback(
+    (template: TriggerTemplate) => onChange(applyTriggerTemplate(form, template, context())),
+    [form, context, onChange],
+  );
+  const useService = useCallback(
+    (template: TriggerTemplate) => {
+      const found = SERVICE_TEMPLATES.find(({ id }) => id === template.id);
+      if (found !== undefined) onYaml(serviceTemplateYaml(form, found, context()));
+    },
+    [form, context, onYaml],
+  );
+  const ready = serviceTemplateReady(form);
   return (
     <Card
       title="Start from a template"
@@ -47,6 +66,15 @@ export function TemplateGallery({
             onUse={use}
           />
         ))}
+        {SERVICE_TEMPLATES.map((template) => (
+          <TemplateRow
+            key={template.id}
+            template={template}
+            description={describeService(template, storedKeys, ready)}
+            disabled={!ready}
+            onUse={useService}
+          />
+        ))}
       </RecordList>
     </Card>
   );
@@ -55,10 +83,12 @@ export function TemplateGallery({
 function TemplateRow({
   template,
   description,
+  disabled = false,
   onUse,
 }: {
   template: TriggerTemplate;
   description: string;
+  disabled?: boolean;
   onUse: (template: TriggerTemplate) => void;
 }) {
   const use = useCallback(() => onUse(template), [onUse, template]);
@@ -70,17 +100,32 @@ function TemplateRow({
         size="sm"
         aria-label={`Use template: ${template.title}`}
         onClick={use}
+        disabled={disabled}
       >
         Use
       </Button>
     ),
-    [template.title, use],
+    [template.title, use, disabled],
   );
   return (
     <RecordRow actions={actions}>
       <TwoLine primary={template.title} secondary={description} prose />
     </RecordRow>
   );
+}
+
+function describeService(
+  template: ServiceTemplate,
+  storedKeys: TemplateContext["storedKeys"],
+  ready: boolean,
+) {
+  const service = findService(template.service);
+  const notes = [template.description];
+  if (service !== undefined && !storedKeys.includes(service.keyName)) {
+    notes.push(`Needs a ${service.name} key.`);
+  }
+  if (!ready) notes.push("First choose the working directory, agent and mode below.");
+  return notes.join(" ");
 }
 
 function describe(template: TriggerTemplate, connections: TemplateContext["connections"]) {

@@ -1,3 +1,4 @@
+import type { RerunActor, RerunCheck, RerunResult, RunReruns } from "../reruns/rerun.js";
 import { SlackPickerService } from "./slack/picker-service.js";
 import type { AuthServer } from "../auth/server.js";
 import type { QueryResult } from "../db/runtime/index.js";
@@ -76,6 +77,7 @@ interface ActorEmailQuery {
 
 export interface TriggerDashboardOptions {
   stopRun?: StopRun;
+  runReruns?: RunReruns;
   dispatchManualRun?: DispatchResolvedManualRun;
   verifiedActorEmailRequired?: boolean;
   databaseQuery?: ActorEmailQuery | undefined;
@@ -255,7 +257,9 @@ export class TriggerDashboard {
     const now = this.options.now?.() ?? new Date();
     const canManage = capabilitiesFor(tenant.membership.role).manageResources;
     const viewer = this.runNowViewer(tenant.organization.id, account);
-    const [daemons, connections, triggerViews] = await Promise.all([
+    const [storedKeys, daemons, connections, triggerViews] = await Promise.all([
+      // Names and hosts only, and only to those who may change triggers.
+      canManage ? this.database.storedKeys.list(tenant.organization.id) : [],
       this.database.listDaemonsForOrganization(tenant.organization.id),
       this.database.organizationConnectionUsage(tenant.organization.id),
       Promise.all(
@@ -295,6 +299,7 @@ export class TriggerDashboard {
         )
         .map(({ id, slug, presence }) => ({ id, slug, presence })),
       connections: connectionViews(connections),
+      storedKeys: storedKeys.map(({ name, hosts }) => ({ name, hosts })),
     };
   }
   async runDetail(
@@ -323,13 +328,65 @@ export class TriggerDashboard {
         },
         run,
       );
+    const reruns = await this.database.reruns.list(tenant.organization.id, runId);
     const stopDetails = shouldReadStopDetails(detail, canAuthorizeStop)
       ? await this.database.readRunStopDetails(tenant.organization.id, runId)
       : undefined;
     const canStop =
       canAuthorizeStop &&
       (detail.timeline.status === "running" || stopDetails?.retryAttemptId != null);
-    return { ...detail, canStop, ...(stopDetails === undefined ? {} : { stopDetails }) };
+    return {
+      ...detail,
+      canStop,
+      ...(stopDetails === undefined ? {} : { stopDetails }),
+      ...(reruns.length === 0
+        ? {}
+        : {
+            reruns: reruns.map((rerun) => ({
+              runId: rerun.runId,
+              createdAt: rerun.createdAt.toISOString(),
+            })),
+          }),
+    };
+  }
+
+  async checkRerun(request: Request, organizationSlug: string, runId: string): Promise<RerunCheck> {
+    const actor = await this.rerunActor(request, organizationSlug);
+    return this.requireRunReruns().check(actor, runId);
+  }
+
+  async rerun(
+    request: Request,
+    {
+      organizationSlug,
+      runId,
+      requestKey,
+    }: { organizationSlug: string; runId: string; requestKey: string },
+  ): Promise<RerunResult> {
+    if (this.auth.rejectCookieMutation(request, { requireOrigin: true }) !== undefined) {
+      return { status: "refused", reason: "not_allowed" };
+    }
+    const actor = await this.rerunActor(request, organizationSlug);
+    return this.requireRunReruns().rerun(actor, runId, requestKey);
+  }
+
+  private requireRunReruns(): RunReruns {
+    if (this.options.runReruns === undefined) throw new Error("running again is unavailable");
+    return this.options.runReruns;
+  }
+
+  private async rerunActor(request: Request, organizationSlug: string): Promise<RerunActor> {
+    const { account, tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+      organizationSlug,
+    });
+    const viewer = this.runNowViewer(tenant.organization.id, account);
+    return {
+      organizationId: tenant.organization.id,
+      userId: account.account.id,
+      manager: capabilitiesFor(tenant.membership.role).manageResources,
+      canRead: () => true,
+      manualIdentity: async () => ((await viewer.emailAllowed()) ? viewer.identity : undefined),
+    };
   }
 
   private async daemonWaitField(
