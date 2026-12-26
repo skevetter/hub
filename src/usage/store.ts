@@ -1,10 +1,15 @@
 import type { ExecutionUsage } from "../daemons/usage-meter.js";
 import type { DatabaseRuntime, QueryRow } from "../db/runtime/index.js";
+import { DID_NOT_FINISH_STATUSES, notSkipped } from "../triggers/run-status.js";
 
-export interface TriggerUsageRecord {
+/** The runs of one configured name in one project, and what their agents reported. */
+export interface RunUsageRecord {
+  projectId: string;
   triggerName: string;
-  /** Runs that started an agent. */
+  /** Runs, with or without an agent step. Skipped runs are left out. */
   runs: number;
+  /** How many of those runs failed or timed out. */
+  didNotFinish: number;
   /** How many of those runs have an agent with no reported cost. */
   runsWithoutCost: number;
   inputTokens: number | null;
@@ -16,35 +21,37 @@ export interface TriggerUsageRecord {
 export interface AgentUsageStore {
   /** Replaces what is kept for the execution. */
   record(executionId: string, usage: ExecutionUsage): Promise<void>;
-  /** Agent usage of the organization's runs created since `since`, one row per trigger name. */
-  byTrigger(organizationId: string, since: Date): Promise<TriggerUsageRecord[]>;
+  /** The organization's runs created since `since`, one row per project and trigger name. */
+  runsSince(organizationId: string, since: Date): Promise<RunUsageRecord[]>;
 }
 
 /** A run counts once, and is missing a cost when any of its agents reported none. */
-const USAGE_BY_TRIGGER = `with per_run as (
-    select run.id, run.configured_trigger_name as trigger_name,
-      bool_or((execution.usage->>'costUsd') is null) as without_cost,
+const RUN_USAGE = `with per_run as (
+    select run.id, run.project_id, run.configured_trigger_name as trigger_name, run.status,
+      bool_or(execution.id is not null and (execution.usage->>'costUsd') is null) as without_cost,
       sum((execution.usage->>'inputTokens')::numeric) as input_tokens,
       sum((execution.usage->>'cachedInputTokens')::numeric) as cached_input_tokens,
       sum((execution.usage->>'outputTokens')::numeric) as output_tokens,
       sum((execution.usage->>'costUsd')::numeric) as cost_usd
     from trigger_runs run
-    join workflow_step_runs step on step.trigger_run_id = run.id
-    join agent_executions execution on execution.id = step.agent_execution_id
-    where run.organization_id = $1 and run.created_at >= $2
+    left join workflow_step_runs step on step.trigger_run_id = run.id
+    left join agent_executions execution on execution.id = step.agent_execution_id
+    where run.organization_id = $1 and run.created_at >= $2 and ${notSkipped("run.rejection")}
     group by run.id
   )
-  select trigger_name, count(*) as runs,
+  select project_id, trigger_name, count(*) as runs,
+    count(*) filter (where status = any($3::text[])) as did_not_finish,
     count(*) filter (where without_cost) as runs_without_cost,
     sum(input_tokens) as input_tokens, sum(cached_input_tokens) as cached_input_tokens,
     sum(output_tokens) as output_tokens, sum(cost_usd) as cost_usd
   from per_run
-  group by trigger_name
-  order by sum(cost_usd) desc nulls last, count(*) desc, trigger_name`;
+  group by project_id, trigger_name`;
 
-interface TriggerUsageRow extends QueryRow {
+interface RunUsageRow extends QueryRow {
+  project_id: string;
   trigger_name: string;
   runs: string;
+  did_not_finish: string;
   runs_without_cost: string;
   input_tokens: string | null;
   cached_input_tokens: string | null;
@@ -52,11 +59,13 @@ interface TriggerUsageRow extends QueryRow {
   cost_usd: string | null;
 }
 
-function toTriggerUsageRecord(row: TriggerUsageRow): TriggerUsageRecord {
+function toRunUsageRecord(row: RunUsageRow): RunUsageRecord {
   const number = (value: string | null) => (value === null ? null : Number(value));
   return {
+    projectId: row.project_id,
     triggerName: row.trigger_name,
     runs: Number(row.runs),
+    didNotFinish: Number(row.did_not_finish),
     runsWithoutCost: Number(row.runs_without_cost),
     inputTokens: number(row.input_tokens),
     cachedInputTokens: number(row.cached_input_tokens),
@@ -75,11 +84,12 @@ export class AgentUsageRepository implements AgentUsageStore {
     ]);
   }
 
-  async byTrigger(organizationId: string, since: Date): Promise<TriggerUsageRecord[]> {
-    const rows = await this.runtime.query<TriggerUsageRow>(USAGE_BY_TRIGGER, [
+  async runsSince(organizationId: string, since: Date): Promise<RunUsageRecord[]> {
+    const rows = await this.runtime.query<RunUsageRow>(RUN_USAGE, [
       organizationId,
       since,
+      [...DID_NOT_FINISH_STATUSES],
     ]);
-    return rows.rows.map(toTriggerUsageRecord);
+    return rows.rows.map(toRunUsageRecord);
   }
 }

@@ -48,6 +48,7 @@ const failing: HomeSnapshot = {
   triggers: [{ id: "deploy", name: "Deploy", event: "manual.run", enabled: true }],
   runs: [],
   runDays: [],
+  runCost: null,
   stoppedTriggers: [],
   approvals: [],
   triggerRuns: [

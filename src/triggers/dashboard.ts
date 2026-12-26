@@ -29,7 +29,6 @@ import { listFlags, readRunConcurrencyNote } from "./run-queue.js";
 import { canControlRun, type RunStopActor, type StopRun } from "./run-stop.js";
 import { resolveRouteTenant } from "../projects/access.js";
 import { ProjectCommandError } from "../projects/command-error.js";
-import { parseCompiledHubConfig } from "../config/compiler.js";
 import type { DaemonAgentConfigurationValidator } from "../configuration/store.js";
 import {
   describeTriggerEvent,
@@ -73,10 +72,11 @@ import type { DispatchManualRunResult } from "../public-operations/types.js";
 import type { ManualDispatchIdentity } from "../public-operations/manual-replay.js";
 import { readRunNowTarget, runNowEligibility, type RunNowEligibility } from "./run-now-target.js";
 import { logger } from "../logger.js";
+import { legacyRunScope } from "./legacy-scope.js";
 import { z } from "zod";
 
 const DAY_MS = 24 * 60 * 60_000;
-const ACTIVITY_RANGE_DAYS = { "24h": 1, "7d": 7, "30d": 30 } as const;
+const ACTIVITY_RANGE_DAYS = { "24h": 1, "7d": 7, "30d": 30, "90d": 90 } as const;
 const NOTIFICATION_EVENT = "github.notification";
 const triggerIdSchema = z.uuid();
 
@@ -741,21 +741,8 @@ export class TriggerDashboard {
     });
   }
 
-  private async triggerScopes(trigger: ActivityOwner) {
-    const migrationRevision = await this.database.findOrganizationTriggerMigrationRevision(
-      trigger.id,
-    );
-    const evidence = record(migrationRevision?.sourceEvidence);
-    const legacyProjectId = string(evidence?.["legacyProjectId"]);
-    const legacyTriggerName =
-      migrationRevision === undefined
-        ? undefined
-        : parseCompiledHubConfig(migrationRevision.normalizedConfiguration).triggers[0]?.name;
-    return { legacyProjectId, legacyTriggerName };
-  }
-
   private async activityForTrigger(trigger: OrganizationTriggerRecord) {
-    const { legacyProjectId, legacyTriggerName } = await this.triggerScopes(trigger);
+    const { legacyProjectId, legacyTriggerName } = await legacyRunScope(this.database, trigger.id);
     const [current, historical] = await Promise.all([
       this.database.listProjectActivityRuns(trigger.runtimeProjectId, 100),
       legacyProjectId === undefined
@@ -873,7 +860,10 @@ export class TriggerDashboard {
       triggers
         .filter(({ id }) => triggerId === undefined || id === triggerId)
         .map(async (trigger) => {
-          const { legacyProjectId, legacyTriggerName } = await this.triggerScopes(trigger);
+          const { legacyProjectId, legacyTriggerName } = await legacyRunScope(
+            this.database,
+            trigger.id,
+          );
           return { trigger, legacyProjectId, legacyTriggerName };
         }),
     );
@@ -1422,10 +1412,6 @@ function stringArray(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === "string")
     : [];
-}
-
-function string(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
 }
 
 function timelineSummary(state: RunTimelineState | undefined) {

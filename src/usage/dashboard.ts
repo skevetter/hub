@@ -1,14 +1,16 @@
 import type { AuthServer } from "../auth/server.js";
 import type { Database, EntitlementChangeSource } from "../db/types.js";
-import type { TriggerUsageRecord } from "./store.js";
+import { usageByTrigger, type TriggerUsage } from "./by-trigger.js";
+import { totalRuns, type RunTotals } from "./format.js";
+import { USAGE_RANGE_DAYS, type UsageRange } from "./range.js";
 import type { EntitlementsService } from "../entitlements/service.js";
 import { resolveRouteTenant } from "../projects/access.js";
 
 const HISTORY_LIMIT = 20;
-const AGENT_USAGE_DAYS = 30;
 
 export interface UsageRouteScope {
   organizationSlug: string;
+  range: UsageRange;
 }
 
 /** A capped or metered resource's effective limit and current use. `null` limit is unlimited. */
@@ -41,8 +43,10 @@ export interface UsageSnapshot {
   organization: { name: string; slug: string };
   limits: UsageLimitsView;
   history: UsageHistoryEntry[];
-  /** Agent usage per trigger over the last `AGENT_USAGE_DAYS`, most expensive first. */
-  triggers: TriggerUsageRecord[];
+  /** Runs and agent usage per trigger over the range, most expensive first. */
+  triggers: TriggerUsage[];
+  /** The range's runs added up. */
+  totals: RunTotals;
 }
 
 /**
@@ -62,13 +66,13 @@ export class UsageDashboard {
       organizationSlug: scope.organizationSlug,
     });
     const organizationId = tenant.organization.id;
-    const since = new Date(Date.now() - AGENT_USAGE_DAYS * 24 * 60 * 60 * 1000);
-    const [record, seats, executions, history, triggers] = await Promise.all([
+    const since = new Date(Date.now() - USAGE_RANGE_DAYS[scope.range] * 24 * 60 * 60 * 1000);
+    const [record, seats, executions, history, runs] = await Promise.all([
       this.entitlements.read(organizationId),
       this.entitlements.capUsage(organizationId, "seats"),
       this.entitlements.usage(organizationId, "executions.monthly"),
       this.entitlements.history(organizationId, HISTORY_LIMIT),
-      this.database.agentUsage.byTrigger(organizationId, since),
+      this.database.agentUsage.runsSince(organizationId, since),
     ]);
     return {
       organization: { name: tenant.organization.name, slug: tenant.organization.slug },
@@ -84,7 +88,8 @@ export class UsageDashboard {
         actorName: change.actorName,
         createdAt: change.createdAt.toISOString(),
       })),
-      triggers,
+      triggers: await usageByTrigger(this.database, organizationId, runs),
+      totals: totalRuns(runs),
     };
   }
 }
