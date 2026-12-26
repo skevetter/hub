@@ -85,10 +85,35 @@ class PhaseFiveAgent {
       },
     });
     if (service === "credential-restart") await waitForCompletionFile();
+    if (service === "tool-restart") await this.runGatedTool(params.sessionId);
     if (service === "daemon-restart" || prompt.includes("daemon-restart"))
       await runUntilInterrupted();
     if (this.hubMcp) await finishPrompt(this.hubMcp, sessionExecutionId, executionArgs);
     return { stopReason: "end_turn" };
+  }
+
+  // One tool call that stays open until the test opens the gate.
+  async runGatedTool(sessionId) {
+    const call = { toolCallId: "gated-tool", title: "Wait for the gate", kind: "execute" };
+    await this.connection.sessionUpdate({
+      sessionId,
+      update: { sessionUpdate: "tool_call", ...call, status: "in_progress" },
+    });
+    await waitForFile(requiredEnvironment("HUB_E2E_TOOL_GATE"));
+    await this.connection.sessionUpdate({
+      sessionId,
+      update: { sessionUpdate: "tool_call_update", ...call, status: "completed" },
+    });
+    await appendFile(
+      requiredEnvironment("HUB_E2E_ACP_RECORD_FILE"),
+      `${JSON.stringify({ toolFinished: true })}\n`,
+    );
+    // The turn stays open until Hub is back, as a turn with more work to do would.
+    await waitForCompletionFile();
+    await this.connection.sessionUpdate({
+      sessionId,
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "-done" } },
+    });
   }
 }
 
@@ -119,8 +144,11 @@ async function checkReplies(server, executionArgs, output) {
   };
 }
 
-async function waitForCompletionFile() {
-  const gate = requiredEnvironment("HUB_E2E_COMPLETE_GATE");
+function waitForCompletionFile() {
+  return waitForFile(requiredEnvironment("HUB_E2E_COMPLETE_GATE"));
+}
+
+async function waitForFile(gate) {
   while (
     !(await access(gate).then(
       () => true,

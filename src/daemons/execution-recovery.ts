@@ -8,7 +8,12 @@ import type { Logger } from "pino";
 import type { DaemonConnection } from "./protocol.js";
 import type { RunReplyCapture } from "./reply-capture.js";
 import type { TurnEndTracker } from "./turn-end.js";
-import { MISSED_TURN_TIMELINE_LIMIT, readMissedTurn, type MissedTurn } from "./missed-turn.js";
+import {
+  MISSED_TURN_TIMELINE_LIMIT,
+  readMissedTurn,
+  toolCallsSincePrompt,
+  type MissedTurn,
+} from "./missed-turn.js";
 import type { UsageReading } from "./usage-meter.js";
 
 const DAEMON_WAIT_WARN_MS = 10 * 60_000;
@@ -211,7 +216,36 @@ export class ExecutionRecovery {
       }
       throw error;
     }
+    await this.restoreMissedToolCalls(current.id, agentId, connection);
     await this.catchUpMissedTurn(current.id, intent, agentId, connection);
+  }
+
+  /**
+   * A tool call can begin or end while nobody is listening, which would leave the run timeline
+   * showing it as still running. The daemon's own timeline has both, and the run timeline keeps
+   * one start and one finish per call, so what it already stored is left alone.
+   */
+  private async restoreMissedToolCalls(
+    executionId: string,
+    agentId: string,
+    { history }: DaemonConnection,
+  ): Promise<void> {
+    const { timeline } = this.host;
+    if (timeline === undefined || history === undefined) return;
+    try {
+      const page = await history.timeline(agentId, {
+        direction: "tail",
+        limit: MISSED_TURN_TIMELINE_LIMIT,
+      });
+      for (const { item, timestamp } of toolCallsSincePrompt(page, executionId)) {
+        if (item.type !== "tool_call") continue;
+        // The capture reads only the item; a history entry names no provider.
+        const event = { type: "timeline" as const, provider: "", item: { ...item } };
+        timeline.observeAgentEvent(executionId, event, new Date(timestamp));
+      }
+    } catch (error) {
+      this.host.report(error, "daemon.execution.missed-tool-calls", { executionId });
+    }
   }
 
   /**

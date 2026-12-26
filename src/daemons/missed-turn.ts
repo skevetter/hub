@@ -40,6 +40,16 @@ export function readMissedTurn(
   };
 }
 
+/**
+ * The tool calls of the turn that answered this prompt, as the daemon now holds them. Empty when
+ * the page does not reach back to the prompt, since an earlier turn's calls could then be counted.
+ */
+export function toolCallsSincePrompt(page: AgentTimelinePage, executionId: string): Entry[] {
+  const prompt = page.entries.findLastIndex(({ item }) => isPrompt(item, executionId));
+  if (prompt === -1) return [];
+  return page.entries.slice(prompt + 1).filter(({ item }) => item.type === "tool_call");
+}
+
 function isPrompt(item: Entry["item"], executionId: string): boolean {
   return (
     item.type === "user_message" &&
