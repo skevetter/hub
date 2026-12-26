@@ -504,7 +504,7 @@ async function triggerKeyToRotate(client: TransactionHandle, organizationId: str
   return { triggerName, actor: row.actor, name: row.name };
 }
 
-async function revokeWithClient(
+export async function revokeWithClient(
   locks: Locks,
   client: TransactionHandle,
   input: {

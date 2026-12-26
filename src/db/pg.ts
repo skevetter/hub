@@ -3851,7 +3851,12 @@ class PgDatabase implements Database {
   async deleteOrganizationTrigger(organizationId: string, triggerId: string) {
     const canceled = await this.pool.transaction(async (client) => {
       await this.locks.withTxLock(client, linearTriggerRoutesLock(organizationId));
-      const { runtimeProjectId } = await deleteTrigger(client, organizationId, triggerId);
+      const { runtimeProjectId } = await deleteTrigger(
+        this.locks,
+        client,
+        organizationId,
+        triggerId,
+      );
       if (runtimeProjectId === null) return [];
       return cancelUnstartedRuns(client, {
         organizationId,

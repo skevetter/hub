@@ -7,6 +7,7 @@ import * as schema from "../db/schema.js";
 import type { DatabaseRuntime } from "../db/runtime/index.js";
 import type { Locks } from "../db/runtime/locks/index.js";
 import { createKeyCipher } from "../stored-keys/cipher.js";
+import { revokeKeysOfDeletedTriggers } from "./deleted-trigger-keys.js";
 import { OrganizationApiKeys } from "./api-keys.js";
 import { OrganizationCliCredentials } from "./cli-credentials.js";
 import { PublicCredentialAuthenticator } from "./public-credentials.js";
@@ -142,10 +143,13 @@ const RAW_PRODUCT_PATHS = new Set([
 
 async function initializeAuth(
   database: DatabaseRuntime,
+  locks: Locks,
   apiKeys: OrganizationApiKeys,
   instanceSetup: InstanceSetup,
 ): Promise<void> {
   await apiKeys.signing.checkReadiness();
+  // Triggers deleted by an older build, or before deleting revoked keys, left theirs behind.
+  await database.transaction((client) => revokeKeysOfDeletedTriggers(locks, client));
   await removeRevokedProvidedSecrets(database);
   await instanceSetup.initializeFromPolicy();
 }
@@ -201,7 +205,7 @@ export function createAuthServer(options: AuthServerOptions): AuthServer {
     ...createAuthLifecycleActions({ ...requestContext, instanceSetup, appOnboarding }),
     ...createProfileActions(requestContext),
     ...createAuthAccessActions(access, browserOrigin),
-    initialize: () => initializeAuth(options.database, apiKeys, instanceSetup),
+    initialize: () => initializeAuth(options.database, options.locks, apiKeys, instanceSetup),
     apiKeys,
     cliCredentials,
     publicCredentials,
