@@ -284,14 +284,16 @@ export function RunDetailView({
   readStopImpact?: () => Promise<StopConfirmation | undefined>;
   stopError?: Failure;
 }) {
-  const { run } = detail;
   const { events, rows, terminal, timing, result, summary, reason } = useRunView(
     detail,
     timeline,
     organizationSlug,
   );
   const approval = approvalProps(detail, terminal, answering);
-  const again = runAgainPlacement(timeline.status, rerun, organizationSlug);
+  const again = runAgainPlacement(timeline.status, rerun, {
+    organizationSlug,
+    blocked: detail.rerunBlocked,
+  });
   return (
     <>
       <RunHeader
@@ -302,7 +304,7 @@ export function RunDetailView({
         {...{ detail, organizationSlug, timeline, stopError, timing, connection, reason }}
       />
       {approval === undefined ? null : <RunApprovalSection {...approval} />}
-      <RunOverview run={run} result={result} summary={summary} />
+      <RunOverview detail={detail} result={result} summary={summary} />
       <WouldHaveSent detail={detail} />
       {renderRunTimeline(timeline, events, rows)}
       <RunSteps detail={detail} events={events} terminal={terminal} />
@@ -378,10 +380,10 @@ function useRunFacts(detail: RunDetailSnapshot, timeline: RunEventPage, organiza
 function runAgainPlacement(
   status: string,
   actions: RunRerunActions | undefined,
-  organizationSlug: string,
+  where: { organizationSlug: string; blocked: RunDetailSnapshot["rerunBlocked"] },
 ) {
   if (actions === undefined || !FINISHED_STATUSES.has(status)) return { header: null, bar: null };
-  const button = <RunAgain actions={actions} organizationSlug={organizationSlug} />;
+  const button = <RunAgain actions={actions} {...where} />;
   if (status !== "failed" && status !== "timed_out") return { header: button, bar: null };
   return {
     header: <div className="hidden md:contents">{button}</div>,
@@ -391,18 +393,21 @@ function runAgainPlacement(
 
 /** The facts sit beside what was asked and answered, and follow it on a narrow screen. */
 function RunOverview({
-  run,
+  detail,
   result,
   summary,
 }: {
-  run: RunDetailSnapshot["run"];
+  detail: RunDetailSnapshot;
   result: ReturnType<typeof runResult>;
   summary: ReturnType<typeof runSummaryRows>;
 }) {
   return (
     <div className="mb-8 grid gap-x-6 gap-y-8 lg:grid-cols-12">
       <div className="min-w-0 lg:col-span-8">
-        <RunPromptSection run={run} />
+        <RunPromptSection
+          run={detail.run}
+          {...(detail.runsNoAgent === undefined ? {} : { runsNoAgent: detail.runsNoAgent })}
+        />
         <RunResultSection view={result} />
       </div>
       <div className="min-w-0 lg:col-span-4">

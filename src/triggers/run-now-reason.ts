@@ -84,3 +84,16 @@ export function manualAccess(options: {
   if (options.reason === null) return "run-now";
   return options.enabled && !options.noCallers ? "webhook" : "none";
 }
+
+/** Why Run again is off for a run of a script trigger, in the words Run now uses. */
+export function scriptRerunBlockedReason({
+  unverified,
+  canManage,
+}: {
+  unverified: boolean;
+  canManage: boolean;
+}): string {
+  if (unverified) return "Run again is unavailable because your email isn't verified.";
+  if (canManage) return ADD_EMAIL_HINT;
+  return "Run again is unavailable for a trigger that runs a script. Only an owner or admin it names by email can run it here.";
+}

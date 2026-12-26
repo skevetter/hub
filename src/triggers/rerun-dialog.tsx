@@ -1,10 +1,12 @@
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { ConfirmAction } from "../components/app/confirm-action.js";
+import { Button } from "../components/ui/button.js";
 import type { Result } from "../contract/respond.js";
 import { PHONE_LINK } from "../components/app/phone-link.js";
 import { cn } from "../lib/utils.js";
 import { rerunRefusalMessages, type RerunRefusal } from "../reruns/refusal.js";
 import type { RerunCheck, RerunResult } from "../reruns/rerun.js";
+import { ADD_EMAIL_HINT } from "./run-now-reason.js";
 
 export interface RunRerunActions {
   check(): Promise<Result<RerunCheck>>;
@@ -21,9 +23,12 @@ type Answer =
 export function RunAgain({
   actions,
   organizationSlug,
+  blocked,
 }: {
   actions: RunRerunActions;
   organizationSlug: string;
+  /** Known before asking: the button is off, with the reason beside it. */
+  blocked?: { triggerId: string; reason: string } | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -52,6 +57,10 @@ export function RunAgain({
     });
   }, [actions, requestKey]);
 
+  if (blocked !== undefined) {
+    return <BlockedRunAgain organizationSlug={organizationSlug} {...blocked} />;
+  }
+
   return (
     <ConfirmAction
       label="Run again"
@@ -67,6 +76,39 @@ export function RunAgain({
       onOpenChange={changeOpen}
       onConfirm={confirm}
     />
+  );
+}
+
+function BlockedRunAgain({
+  organizationSlug,
+  triggerId,
+  reason,
+}: {
+  organizationSlug: string;
+  triggerId: string;
+  reason: string;
+}) {
+  const id = useId();
+  return (
+    <div className="grid min-w-0 justify-items-start gap-2 md:justify-items-end">
+      <Button type="button" variant="outline" size="sm" disabled aria-describedby={id}>
+        Run again
+      </Button>
+      <p className="text-sm text-muted-foreground">
+        <span id={id}>{reason}</span>
+        {reason === ADD_EMAIL_HINT ? (
+          <>
+            {" "}
+            <a
+              className={cn("text-link underline underline-offset-4", PHONE_LINK)}
+              href={`/o/${encodeURIComponent(organizationSlug)}/triggers/${encodeURIComponent(triggerId)}/edit`}
+            >
+              Edit
+            </a>
+          </>
+        ) : null}
+      </p>
+    </div>
   );
 }
 

@@ -19,6 +19,7 @@
 
 ### Fixed
 
+- **Run again** on a script run is off, with the reason and the way to fix it, when the trigger does not let you start it, and a run with no agent step no longer speaks of its agents.
 - **Run again** on a manual run of a script trigger now asks the same of whoever repeats it as starting it does.
 - A trigger's history shows each version's date and time, names the keys each change sits under, and says when a version brings an earlier one back.
 - A skipped step reads as skipped in a run's technical details and to members, not as a failed run.
