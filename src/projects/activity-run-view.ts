@@ -13,7 +13,7 @@ import type {
   WorkflowStepRunRecord,
 } from "../db/types.js";
 import { rerunOf, testOf } from "../reruns/delivery.js";
-import { queuedFlag } from "../triggers/run-queue.js";
+import { listFlags } from "../triggers/run-queue.js";
 import { formatInvocationRejection } from "../triggers/invocation.js";
 import {
   decodeEntitlementDenialFailureReason,
@@ -50,6 +50,7 @@ export interface ActivityRunDetail {
     status: TriggerRunRecord["status"];
     /** Waiting for the trigger's concurrency limit to make room. */
     queued?: true;
+    skipped?: true;
     failureReason: string | null;
     webhookSummary?: TriggerSummary;
     /** The run whose event this one ran again. */
@@ -146,7 +147,7 @@ export function activityRunDetailView(
       completedAt: run.completedAt?.toISOString() ?? null,
       outcome: run.outcome,
       status: run.status,
-      ...queuedFlag(run),
+      ...listFlags(run),
       failureReason:
         run.outcome === "rejected"
           ? formatInvocationRejection(run.rejection)

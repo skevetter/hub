@@ -31,6 +31,8 @@ export interface ConcurrencyStore {
   oldestWaiting(slot: ConcurrencySlot): Promise<string | undefined>;
   /** Unfinished runs of the same slot which a waiting run starts after. */
   countAhead(runId: string): Promise<number>;
+  /** The unfinished runs of a slot, oldest first. */
+  occupants(slot: ConcurrencySlot): Promise<string[]>;
   /** Runs of one trigger which turning it off or deleting it would cancel. */
   countUnstarted(organizationId: string, triggerId: string): Promise<number>;
 }
@@ -90,6 +92,16 @@ export class ConcurrencyRepository implements ConcurrencyStore {
       [projectId, group],
     );
     return rows[0]?.id;
+  }
+
+  async occupants({ projectId, group }: ConcurrencySlot): Promise<string[]> {
+    const { rows } = await this.runtime.query<{ id: string }>(
+      `select id from trigger_runs
+       where project_id = $1 and concurrency_group = $2 and status = 'running'
+       order by created_at, id`,
+      [projectId, group],
+    );
+    return rows.map(({ id }) => id);
   }
 
   countUnstarted(organizationId: string, triggerId: string): Promise<number> {
