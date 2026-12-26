@@ -286,7 +286,7 @@ function AddFromService({
     <ServicePicker
       yaml={editor.insertSource}
       storedKeys={snapshot.storedKeys}
-      onInsert={editor.openYaml}
+      onInsert={editor.insertYaml}
     />
   );
 }
@@ -320,7 +320,7 @@ function NewTriggerTemplates({
       storedKeys={storedKeys}
       host={host}
       onChange={editor.setForm}
-      onYaml={editor.openYaml}
+      onFilled={editor.openTemplate}
     />
   );
 }

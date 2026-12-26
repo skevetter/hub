@@ -31,14 +31,14 @@ export function TemplateGallery({
   storedKeys,
   host,
   onChange,
-  onYaml,
+  onFilled,
 }: {
   form: TriggerFormValue;
   connections: TemplateContext["connections"];
   storedKeys: TemplateContext["storedKeys"];
   host: TemplateHost;
   onChange: (form: TriggerFormValue) => void;
-  onYaml: (yaml: string) => void;
+  onFilled: (yaml: string) => void;
 }) {
   const [asking, setAsking] = useState<WorkflowTemplate>();
   const context = useTemplateContext(connections, storedKeys);
@@ -48,12 +48,20 @@ export function TemplateGallery({
     (entry: GalleryEntry) => {
       if (entry.kind === "workflow") setAsking(entry.template);
       else if (entry.kind === "service") {
-        onYaml(serviceTemplateYaml(form, entry.template, context()));
+        onFilled(serviceTemplateYaml(form, entry.template, context()));
       } else onChange(applyTriggerTemplate(form, entry.template, context()));
     },
-    [form, context, onChange, onYaml],
+    [form, context, onChange, onFilled],
   );
   const close = useCallback(() => setAsking(undefined), []);
+  // The editor may stay in the form, which keeps this gallery mounted, so close the dialog here.
+  const fill = useCallback(
+    (yaml: string) => {
+      close();
+      onFilled(yaml);
+    },
+    [close, onFilled],
+  );
   const ready = serviceTemplateReady(form);
   return (
     <Folded>
@@ -72,7 +80,7 @@ export function TemplateGallery({
           context={context()}
           host={host}
           onClose={close}
-          onFilled={onYaml}
+          onFilled={fill}
         />
       )}
     </Folded>

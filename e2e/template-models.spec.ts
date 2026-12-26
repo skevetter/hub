@@ -41,6 +41,7 @@ test("a template offers the daemon's models and writes only the one picked", asy
   );
   await dialog.getByRole("button", { name: "Open in editor" }).click();
 
+  await triggers.switchToYaml();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByRole("textbox", { name: "Trigger YAML" }).click();
   await page.keyboard.press("Control+A");

@@ -171,11 +171,15 @@ const SCRIPT_NOTE =
 const AGENT_NOTE =
   "Hub launches the agent on your daemon. Keys, provider configuration, and sandboxing stay on your compute.";
 
+const HUB_NOTE =
+  "Hub performs these steps itself. Stored keys and connection tokens stay on the Hub.";
+
 const MIXED_NOTE =
   "Hub runs scripts in a terminal on your daemon and launches agents there. Keys, provider configuration, and sandboxing stay on your compute.";
 
 function executionNote(steps: TriggerFormValue["steps"]): string {
   const scripts = steps.filter((step) => step.action === "script").length;
+  if (steps.every((step) => step.action === "request" || step.action === "notify")) return HUB_NOTE;
   if (scripts === 0) return AGENT_NOTE;
   return steps.some((step) => step.action === "prompt") ? MIXED_NOTE : SCRIPT_NOTE;
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- The trigger form edits request and notify steps, so more triggers and templates no longer need YAML. A template opens in the form whenever the form can show it, and a step added from a service stays there.
+
 ### Changed
 
 - The trigger editor is shorter and follows the rest of Hub: ruled, numbered sections in place of boxed cards, optional event filters under **Narrow which events**, one step's time limits under **Time limits**, and templates under **Start from a template**.
