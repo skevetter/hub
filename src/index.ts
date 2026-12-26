@@ -20,6 +20,7 @@ import type { Locks } from "./db/runtime/locks/index.js";
 import { logger } from "./logger.js";
 import { reportFailure } from "./failures/index.js";
 import { installProcessFailureHandlers } from "./failures/process.js";
+import { watchEventLoopStalls } from "./failures/event-loop-stall.js";
 import { createFetchServer } from "./http/node-server.js";
 import { loadBuiltStartServer } from "./server/build.js";
 import { createAuthServer } from "./auth/server.js";
@@ -504,6 +505,8 @@ function nonEmptyEnvironment(value: string | undefined): string | undefined {
 async function main(): Promise<void> {
   const shutdownBudgets = readShutdownBudgets(process.env);
   const removeProcessFailureHandlers = installProcessFailureHandlers();
+  // For the life of the process. Its timer does not keep the process running.
+  watchEventLoopStalls();
   const build = await loadBuiltStartServer();
   await build.startProductionRuntime();
   const config = loadRuntimeConfig();

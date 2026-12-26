@@ -10,8 +10,28 @@ describe("masking", () => {
     ["cut off at the start of a capture", [`${TOKEN.slice(-10)} b`], ["[token] b"]],
     ["still being printed", [`a ${TOKEN.slice(0, 10)}`, ""], ["a [token]", ""]],
     ["only mentioned by its prefix", ["ghs_ tokens"], ["ghs_ tokens"]],
+    [
+      "twice, wrapped over three lines",
+      [`${TOKEN} ${TOKEN.slice(0, 3)}`, TOKEN.slice(3, 9), `${TOKEN.slice(9)}!`],
+      ["[token] [token]", "", "!"],
+    ],
+    [
+      "cut off at both edges",
+      [TOKEN.slice(-9), "between", TOKEN.slice(0, 9)],
+      ["[token]", "between", "[token]"],
+    ],
   ])("a token %s", (_name, lines, masked) => {
     expect(maskToken(lines, TOKEN)).toEqual(masked);
+  });
+
+  // A stateless GitHub token is about 520 characters. Matching it with patterns took seconds for
+  // each screen read and stopped the whole Hub.
+  test("a long token does not hold up the process", () => {
+    const token = `ghs_${Array.from({ length: 300 }, (_, index) => index.toString(36)).join("")}`;
+    const lines = Array.from({ length: 400 }, () => "npm http fetch GET 200 ".repeat(10));
+    const started = performance.now();
+    for (let read = 0; read < 20; read += 1) maskToken(lines, `${token}${String(read)}`);
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 });
 
