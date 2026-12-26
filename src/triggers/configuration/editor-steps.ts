@@ -39,6 +39,7 @@ import {
   DEFAULT_SCRIPT_MAX_RUNTIME,
   IDENTIFIER,
   isRequestStep,
+  isNotifyStep,
   isScriptStep,
   isWaitStep,
   MAX_TRIGGER_STEPS,
@@ -204,12 +205,18 @@ export function newStepFormValue(
   };
 }
 
+/** Why a document whose steps the form cannot show is edited as YAML. */
+export function yamlOnlySteps(steps: readonly TriggerStep[]): string {
+  if (steps.some(isRequestStep)) return "Request steps";
+  return steps.some(isNotifyStep) ? "Notify steps" : "Agent choices";
+}
+
 /** The form edits an agent, never a choice between agents. */
 export function projectSteps(steps: readonly TriggerStep[]): TriggerStepFormValue[] | undefined {
   const projected: TriggerStepFormValue[] = [];
   for (const [origin, step] of steps.entries()) {
-    // The form has no fields for a request yet, so such a document is edited as YAML.
-    if (isRequestStep(step)) return undefined;
+    // The form has no fields for a request or a notify yet, so such a document is edited as YAML.
+    if (isRequestStep(step) || isNotifyStep(step)) return undefined;
     const value = projectStep(step, origin);
     if (value === undefined) return undefined;
     projected.push(value);

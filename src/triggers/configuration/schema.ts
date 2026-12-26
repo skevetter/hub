@@ -23,6 +23,7 @@ import { McpServersSchema } from "../../config/mcp-servers.js";
 import { leftoverPlaceholder } from "../../services/placeholders.js";
 import { unfilledTemplatePlaceholder } from "./workflow-templates.js";
 import { DEFAULT_REQUEST_MAX_RUNTIME, HttpRequestSchema } from "../../config/request-step.js";
+import { NOTIFY_MAX_RUNTIME, NotifySchema } from "../../config/notify-step.js";
 
 type JsonPrimitive = string | number | boolean | null;
 type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
@@ -231,6 +232,11 @@ export const TriggerRequestStepSchema = z
   })
   .strict();
 
+/** Sends a message to the trigger's alert destination. Nothing about it is retried or timed. */
+export const TriggerNotifyStepSchema = z
+  .object({ ...StepIdentitySchema, notify: NotifySchema })
+  .strict();
+
 export const DEFAULT_APPROVAL_MAX_RUNTIME = "24h";
 export const DEFAULT_CHECKS_MAX_RUNTIME = "1h";
 
@@ -288,10 +294,12 @@ export type TriggerAgentStep = z.infer<typeof TriggerAgentStepSchema>;
 export type TriggerScriptStep = z.infer<typeof TriggerScriptStepSchema>;
 export type TriggerRequestStep = z.infer<typeof TriggerRequestStepSchema>;
 export type TriggerWaitStep = z.infer<typeof TriggerWaitStepSchema>;
+export type TriggerNotifyStep = z.infer<typeof TriggerNotifyStepSchema>;
 export type TriggerStep =
   | TriggerAgentStep
   | TriggerScriptStep
   | TriggerRequestStep
+  | TriggerNotifyStep
   | TriggerWaitStep;
 export type TriggerTarget = z.infer<typeof TriggerTargetSchema>;
 
@@ -303,16 +311,21 @@ export function isRequestStep(step: TriggerStep): step is TriggerRequestStep {
   return "request" in step;
 }
 
+export function isNotifyStep(step: TriggerStep): step is TriggerNotifyStep {
+  return "notify" in step;
+}
+
 export function isWaitStep(step: TriggerStep): step is TriggerWaitStep {
   return "wait" in step;
 }
 
 export function isAgentStep(step: TriggerStep): step is TriggerAgentStep {
-  return !isScriptStep(step) && !isRequestStep(step) && !isWaitStep(step);
+  return !isScriptStep(step) && !isRequestStep(step) && !isNotifyStep(step) && !isWaitStep(step);
 }
 
 /** How long a step may take: its `max_runtime`, or for a wait the time it waits. */
 export function stepMaxRuntime(step: TriggerStep): string {
+  if (isNotifyStep(step)) return NOTIFY_MAX_RUNTIME;
   if (!isWaitStep(step)) return step.max_runtime;
   const byDefault =
     step.wait.github_checks === undefined
@@ -365,6 +378,10 @@ export const TriggerRunSchema = z.unknown().transform((value, context): TriggerR
   }
   if ("wait" in value) {
     issue(["wait"], "A wait is a step. Write it under steps, with a top-level target.");
+    return z.NEVER;
+  }
+  if ("notify" in value) {
+    issue(["notify"], "A notify is a step. Write it under steps, with a top-level target.");
     return z.NEVER;
   }
   if ("request" in value) {
@@ -437,6 +454,7 @@ export const TriggerStepSchema = z.unknown().transform((value, context): Trigger
 /** The kinds of step Hub runs itself, chosen by their key. */
 function parseAgentlessStep(value: object, issue: RunIssue): TriggerStep | undefined {
   if ("wait" in value) return readRunResult(TriggerWaitStepSchema.safeParse(value), issue);
+  if ("notify" in value) return readRunResult(TriggerNotifyStepSchema.safeParse(value), issue);
   if (!("request" in value)) return undefined;
   return readRunResult(TriggerRequestStepSchema.safeParse(value), issue);
 }

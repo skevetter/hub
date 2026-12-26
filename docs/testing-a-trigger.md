@@ -10,7 +10,7 @@ trigger's filters pass it. The filters do not block a test.
 **The agent runs for real, with the access this trigger gives it. Only Hub's own replies are held
 back.** A held test records the final reply, progress messages, reactions, failure comments and
 status updates, and the run page shows them under **Would have sent**. Anything the agent does
-itself still happens, such as pushing a branch or opening a pull request. So do HTTP request steps,
+itself still happens, such as pushing a branch or opening a pull request. So do HTTP request steps, notify steps,
 script steps, and the Slack and Discord tools the trigger grants. Select **Post replies and reactions
 to the original conversation** to send them as a normal run would.
 

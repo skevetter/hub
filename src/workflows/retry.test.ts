@@ -6,6 +6,7 @@ import { createDurableWorkflowHandler, type DurableWorkflowEngine } from "./engi
 import type { OutboundRequest, SendRequest } from "./http-request.js";
 import { isRetryable, isTransientFailure, REQUEST_UNREACHABLE_PREFIX } from "./retry-reasons.js";
 import { REQUEST_INTERRUPTED_REASON } from "./request-step-reasons.js";
+import { NOTIFY_INTERRUPTED_REASON } from "./notify-step-reasons.js";
 import { fixture, run, stepsDocument, stepsOf } from "./test-utils/wait-fixture.js";
 
 /** A status to answer with, or the errno code of a socket error. */
@@ -318,6 +319,8 @@ describe("which failures are retried", () => {
         "execution_credentials_unavailable",
         "launch_failed",
         "mcp_connection_host_refused",
+        // A notify step takes no retry: the message may have arrived.
+        NOTIFY_INTERRUPTED_REASON,
         "repeat_exhausted",
         "run_cost_limit",
         "script interrupted: Hub restarted while it was running",

@@ -3,6 +3,7 @@ import { parseTriggerDocument } from "./configuration/document.js";
 import {
   isAgentStep,
   isRequestStep,
+  isNotifyStep,
   isScriptStep,
   type TriggerAgentStep,
   type TriggerStep,
@@ -12,7 +13,7 @@ import { normalizeSteps, targetDaemonLabel } from "./configuration/steps.js";
 
 export interface TriggerStepView {
   id: string;
-  kind: "agent" | "script" | "request" | "wait";
+  kind: "agent" | "script" | "request" | "notify" | "wait";
   /** The step's `if` expression as written. Null when it always runs, or when detail is off. */
   condition: string | null;
   /** The agent that runs the step. Null for a script. */
@@ -105,6 +106,7 @@ function agentlessView(
       text: detail ? `${step.request.method} ${step.request.url}` : null,
     };
   }
+  if (isNotifyStep(step)) return { kind: "notify", text: detail ? step.notify.message : null };
   return waitView(step.wait, detail);
 }
 

@@ -42,12 +42,14 @@ import type { AgentExecutionStatus } from "../db/schema.js";
 import {
   isAgentStep,
   isRequestStep,
+  isNotifyStep,
   isScriptStep,
   isWaitStep,
   type CompiledWaitStep,
   parseCompiledHubConfig,
   type CompiledAgentStep,
   type CompiledRequestStep,
+  type CompiledNotifyStep,
   type CompiledStep,
   type CompiledScriptStep,
   type JsonPrimitive,
@@ -104,6 +106,7 @@ import { createRequestSender, type SendRequest } from "./http-request.js";
 import type { RequestCredentials } from "./request-credentials.js";
 import { WaitStepRuntime, type WaitDecisionRequest, type WaitDecisionResult } from "./wait-step.js";
 import { RequestStepRuntime } from "./request-step.js";
+import type { NotifyRun } from "../alerts/notify.js";
 import { CONCURRENCY_GROUP_INVALID_REASON, ConcurrencyGate } from "./concurrency.js";
 import { testOf } from "../reruns/delivery.js";
 import { LimitsGate, RUN_COST_LIMIT_REASON } from "../limits/gate.js";
@@ -223,6 +226,8 @@ export interface DurableWorkflowEngineOptions {
   requestCredentials?: RequestCredentials | undefined;
   /** Replaces the HTTPS sender in tests. */
   sendRequest?: SendRequest | undefined;
+  /** Sends a notify step's message to the trigger's alert destination. */
+  notifyRun?: NotifyRun | undefined;
   configurationRevisionId?: string;
   leaseMs?: number;
   terminalNotificationHoldMs?: number;
@@ -395,6 +400,7 @@ export class DurableWorkflowEngine {
       database,
       send: this.options.sendRequest ?? createRequestSender(),
       credentials: this.options.requestCredentials,
+      notify: this.options.notifyRun,
       now: () => this.now(),
       report: (error, operation, diagnostic) => this.report(error, operation, diagnostic),
       failRun: async (triggerRunId, reason, stepId) => {
@@ -1057,7 +1063,9 @@ export class DurableWorkflowEngine {
     wakeup: WorkflowWakeupRecord,
   ): Promise<"deferred" | undefined> {
     if (isScriptStep(step)) return this.startScriptStep(prepared, step, wakeup);
-    if (isRequestStep(step)) return this.startRequestStep(prepared, step, wakeup);
+    if (isRequestStep(step) || isNotifyStep(step)) {
+      return this.startRequestStep(prepared, step, wakeup);
+    }
     return this.startWaitStep(prepared, step, wakeup);
   }
 
@@ -1334,7 +1342,7 @@ export class DurableWorkflowEngine {
 
   private async startRequestStep(
     prepared: PreparedWorkflowWakeup,
-    step: CompiledRequestStep,
+    step: CompiledRequestStep | CompiledNotifyStep,
     wakeup: WorkflowWakeupRecord,
   ): Promise<"deferred" | undefined> {
     if (this.requests === undefined) {
@@ -1429,7 +1437,7 @@ export class DurableWorkflowEngine {
     for (const stepRun of prepared.steps) {
       const step = trigger.steps[stepRun.ordinal];
       if (stepRun.status !== "running" || step === undefined) continue;
-      if (isRequestStep(step) || isWaitStep(step)) {
+      if (isRequestStep(step) || isNotifyStep(step) || isWaitStep(step)) {
         return this.recoverDaemonlessStep(prepared.run, step, stepRun, wakeup);
       }
       if (!isScriptStep(step)) continue;
@@ -1442,12 +1450,12 @@ export class DurableWorkflowEngine {
 
   private async recoverDaemonlessStep(
     run: AcceptedWorkflowRun,
-    step: CompiledRequestStep | CompiledWaitStep,
+    step: CompiledRequestStep | CompiledNotifyStep | CompiledWaitStep,
     stepRun: WorkflowStepRun,
     wakeup: WorkflowWakeupRecord,
   ): Promise<"deferred" | "handled"> {
     if (isWaitStep(step)) return this.requireWaitRuntime().resume(step, run, stepRun, wakeup);
-    return (await this.requests?.recoverOrphan(stepRun, wakeup)) ?? "handled";
+    return (await this.requests?.recoverOrphan(step, stepRun, wakeup)) ?? "handled";
   }
 
   /** A running script is watched by this process. The wakeup may hold a completion wake, so it is held back, not deleted. */
@@ -2553,7 +2561,7 @@ function ranOnDaemonId(
   step: CompiledProjectConfiguration["triggers"][number]["steps"][number] | undefined,
   stepRun: WorkflowStepRun,
 ): string | undefined {
-  if (step === undefined || isRequestStep(step)) return undefined;
+  if (step === undefined || isRequestStep(step) || isNotifyStep(step)) return undefined;
   if (!isScriptStep(step)) return stepRun.dispatchIntent?.environment.daemonId;
   // Only a script's own output is read: it is Hub's record, unlike what an agent or a server said.
   return (

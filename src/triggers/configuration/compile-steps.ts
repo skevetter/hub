@@ -17,12 +17,14 @@ import {
 import {
   isAgentStep as isAuthoredAgentStep,
   isRequestStep as isAuthoredRequestStep,
+  isNotifyStep as isAuthoredNotifyStep,
   isScriptStep as isAuthoredScriptStep,
   isWaitStep as isAuthoredWaitStep,
   stepMaxRuntime,
   type TriggerWaitStep,
   type TriggerAgentStep,
   type TriggerRequestStep,
+  type TriggerNotifyStep,
   type TriggerScriptStep,
   type TriggerStep,
 } from "./schema.js";
@@ -37,6 +39,7 @@ export function authoredSteps(steps: readonly TriggerStep[]): AuthoredStep[] {
   return steps.map((step) => {
     if (isAuthoredWaitStep(step)) return waitStep(step);
     if (isAuthoredRequestStep(step)) return requestStep(step);
+    if (isAuthoredNotifyStep(step)) return notifyStep(step);
     return isAuthoredScriptStep(step) ? scriptStep(step) : agentStep(step);
   });
 }
@@ -62,6 +65,15 @@ function requestStep(step: TriggerRequestStep): AuthoredStep {
     ...(step.if === undefined ? {} : { if: step.if }),
     ...repeatOf(step),
     ...retryOf(step),
+  };
+}
+
+function notifyStep(step: TriggerNotifyStep): AuthoredStep {
+  return {
+    id: step.id,
+    notify: step.notify,
+    ...(step.if === undefined ? {} : { if: step.if }),
+    ...repeatOf(step),
   };
 }
 
