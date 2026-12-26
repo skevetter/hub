@@ -8,7 +8,7 @@ import { CodeBlock } from "../components/app/copy-field.js";
 import { Disclosure } from "../components/app/disclosure.js";
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { LoadingLine } from "../components/app/loading.js";
-import { RelativeTime } from "../components/app/relative-time.js";
+import { formatAbsolute } from "../components/app/relative-time.js";
 import { Section } from "../components/app/section.js";
 import { toast } from "../components/app/toast-store.js";
 import { Button } from "../components/ui/button.js";
@@ -154,14 +154,16 @@ function Version({
 }) {
   const [open, setOpen] = useState(linked);
   const number = version.version;
+  // The exact time, since a phone has no hover to show it behind "yesterday".
   const saved = useMemo(
     () => (
-      <span className="text-xs text-muted-foreground">
-        <RelativeTime value={version.createdAt} />
-      </span>
+      <time dateTime={version.createdAt} className="text-xs text-muted-foreground">
+        {formatAbsolute(version.createdAt)}
+      </time>
     ),
     [version.createdAt],
   );
+  const by = `${version.current ? "Current. " : ""}Saved by ${version.savedBy}`;
   return (
     <div ref={linked ? scrollToVersion : undefined}>
       <Disclosure
@@ -169,7 +171,7 @@ function Version({
         open={open}
         onOpenChange={setOpen}
         title={`Version ${number}`}
-        description={`${version.current ? "Current. " : ""}Saved by ${version.savedBy}`}
+        description={version.sameAs === null ? by : `${by}. ${version.sameAs}`}
         status={saved}
       >
         <VersionBody

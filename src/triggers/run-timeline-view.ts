@@ -1,3 +1,4 @@
+import { CONDITION_FALSE_MESSAGE, CONDITION_FALSE_REASON } from "../run-timeline/failures.js";
 import { runState } from "../components/app/state-label.js";
 import type { RunEvent } from "./run-events.js";
 
@@ -148,11 +149,16 @@ function truncatedDetail({ data, droppedCount }: DetailInput): string {
 }
 
 function stepFinishedDetail({ data, stepId }: DetailInput): string {
+  const failure = text(data["failure"]);
+  // A member's timeline already carries the sentence; a manager's carries the engine's code.
+  if (failure === CONDITION_FALSE_REASON || failure === CONDITION_FALSE_MESSAGE) {
+    return joinDetail([stepId, CONDITION_FALSE_MESSAGE]);
+  }
   return joinDetail([
     stepId,
     text(data["status"]),
     typeof data["exitCode"] === "number" ? `Exit code ${String(data["exitCode"])}` : "",
-    text(data["failure"]),
+    failure,
   ]);
 }
 

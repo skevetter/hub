@@ -85,6 +85,23 @@ describe("a trigger's earlier versions", () => {
     assert.equal(revision.yaml, yaml("First", false));
   });
 
+  it("says which version a restore brought back, and nothing for turning off", async () => {
+    const { database, store, trigger } = await setup();
+    const restored = await restoreTriggerRevision(database, store, trigger, {
+      version: 1,
+      activeRevisionId: trigger.activeRevisionId ?? "",
+      userId: "owner-1",
+    });
+
+    const { versions } = await readTriggerHistory(database, store, restored);
+
+    assert.deepEqual(
+      versions.map(({ sameAs }) => sameAs),
+      ["Same as version 1 apart from on or off.", null, null, null],
+    );
+    assert.equal(versions[2]?.savedBy, "a former member");
+  });
+
   it("saves nothing when the trigger was saved since the history was read", async () => {
     const { database, store, trigger } = await setup();
     const { activeRevisionId } = await readTriggerHistory(database, store, trigger);
@@ -123,6 +140,16 @@ describe("a trigger's earlier versions", () => {
 });
 
 describe("a line diff", () => {
+  it("shows the keys a change sits under, however far up they are", () => {
+    const tools = (last: string) =>
+      `run:\n  agent:\n    disallowedTools:\n    - a\n    - b\n    - c\n    - d\n${last}`;
+
+    assert.equal(
+      lineDiff(tools(""), tools("    - e\n")),
+      "  run:\n    agent:\n      disallowedTools:\n  …\n      - c\n      - d\n+     - e",
+    );
+  });
+
   it("is empty for the same document and elides what is far from a change", () => {
     assert.equal(lineDiff("a\nb\n", "a\nb\n"), "");
     assert.equal(
