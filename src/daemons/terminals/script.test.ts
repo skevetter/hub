@@ -623,3 +623,32 @@ test("types nothing and keeps the same command for a script without a token", as
   expect(daemon.created[0]?.args?.[1]).toBe(scriptWrapper(daemon.markerId()));
   expect(daemon.created[0]?.args?.[1]?.startsWith("HUB_EVENT_JSON=")).toBe(true);
 });
+
+test("tells of a slow screen read and a late pause, and of nothing in a normal run", async () => {
+  const slow: unknown[] = [];
+  const { daemon, clock, run } = setup({ onSlowWait: (wait) => slow.push(wait) });
+  clock.at(500, () => {
+    daemon.print("done");
+    daemon.exit(0);
+  });
+  await run();
+  expect(slow).toEqual([]);
+
+  const late = setup({ onSlowWait: (wait) => slow.push(wait) });
+  late.clock.at(250, () => late.daemon.exit(0));
+  const capture = late.daemon.client.capture.bind(late.daemon.client);
+  late.daemon.client.capture = async (terminalId, start) => {
+    await late.clock.sleep(8_000);
+    return capture(terminalId, start);
+  };
+  const sleep = late.clock.sleep.bind(late.clock);
+  // The first pause, of 250 ms, comes back a minute late.
+  late.clock.sleep = async (milliseconds) => {
+    await sleep(milliseconds === 250 ? 60_000 : milliseconds);
+  };
+  await late.run();
+  expect(slow).toEqual([
+    { waitingFor: "pause", durationMs: 60_000 },
+    { waitingFor: "screen read", durationMs: 8_000 },
+  ]);
+});

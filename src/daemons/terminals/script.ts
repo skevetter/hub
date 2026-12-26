@@ -11,6 +11,7 @@ import {
   type TerminalConnection,
   type TerminalInfo,
 } from "./index.js";
+import { timedWaits, type SlowWait } from "./slow-wait.js";
 import { TOKEN_NOT_RECEIVED_REASON, TokenHandover, tokenPreamble } from "./script-token.js";
 
 export const SCRIPT_PERMISSION_MESSAGE =
@@ -51,6 +52,8 @@ export interface ScriptRunInput {
   /** Called once the terminal exists, before any polling, so the id can be made durable. */
   onTerminal?: (terminal: { id: string; workspaceId?: string | undefined }) => Promise<void>;
   signal?: AbortSignal;
+  /** Told about a read or a pause which took far longer than it should have. */
+  onSlowWait?: (wait: SlowWait) => void;
   /** The script's `GH_TOKEN`, typed into the terminal and masked in everything read back. */
   token?: string | undefined;
 }
@@ -455,11 +458,12 @@ async function poll({
   const view = terminalView(terminals, terminalId, markerId, input.token);
   const last: PollTail = { lines: [], total: 0 };
   let lastLivenessCheck = Number.NEGATIVE_INFINITY;
+  const timed = timedWaits(() => clock.now(), input.onSlowWait);
   /** At most every few seconds, asks the daemon whether the terminal still exists. */
   const hasEnded = async (): Promise<boolean> => {
     if (clock.now() - lastLivenessCheck < LIVENESS_INTERVAL_MS) return false;
     lastLivenessCheck = clock.now();
-    return !(await stillListed(terminals, terminalId, scope));
+    return !(await timed("terminal list", () => stillListed(terminals, terminalId, scope)));
   };
   const history = new CaptureHistory(clock);
   const ended = (): ScriptRunResult => ({
@@ -481,12 +485,15 @@ async function poll({
       };
     }
     const elapsed = clock.now() - startedAt;
-    await clock.sleep(elapsed < FAST_POLL_WINDOW_MS ? FAST_POLL_MS : SLOW_POLL_MS, input.signal);
+    const pause = elapsed < FAST_POLL_WINDOW_MS ? FAST_POLL_MS : SLOW_POLL_MS;
+    await timed("pause", () => clock.sleep(pause, input.signal));
     if (isAborted(input.signal)) throw new ScriptRunAborted();
-    const capture = await terminals
-      .capture(terminalId, -CAPTURE_LINES)
-      .then(view)
-      .catch((error: unknown) => error);
+    const capture = await timed("screen read", () =>
+      terminals
+        .capture(terminalId, -CAPTURE_LINES)
+        .then(view)
+        .catch((error: unknown) => error),
+    );
     history.record(capture);
     const decision = inspectCapture(capture, exit, last, input);
     if (decision === "has-output") continue;
