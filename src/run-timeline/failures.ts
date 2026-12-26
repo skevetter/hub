@@ -16,6 +16,10 @@ import { NO_WORKTREE_PREFIX } from "../worktrees/reasons.js";
 import { WORKTREE_MISSING_REASON } from "../daemons/terminals/script.js";
 import { TOKEN_NOT_RECEIVED_REASON } from "../daemons/terminals/script-token.js";
 
+/** What the engine records for a step its `if` passed over, and what every reader is told. */
+export const CONDITION_FALSE_REASON = "condition_false";
+export const CONDITION_FALSE_MESSAGE = "Skipped: its if condition was false.";
+
 const PHRASES = {
   idle_timeout: "the agent was idle too long",
   run_timeout: "the run reached its time limit",

@@ -74,12 +74,15 @@ test("restores a trigger's first version and keeps it off, and shows a member no
 
   await expect(page.getByText("Version 1 restored")).toBeVisible();
   const fourth = history.getByRole("button", { name: /^Version 4/u });
-  await expect(fourth).toContainText(`Current. Saved by ${owner.name}`);
+  await expect(fourth).toContainText(`Current. Saved by ${owner.name}. Same as version 1`);
+  // The exact time is on the page, not only in a tooltip a phone cannot open.
+  await expect(fourth.locator("time")).toHaveText(/\d{4}, \d{1,2}:\d{2}/u);
   await expect(page.getByText("Off", { exact: true })).toBeVisible();
   await fourth.click();
   const changed = page.getByRole("textbox", { name: "Changes in version 4" });
   await expect(changed).toContainText(FIRST);
   await expect(changed).not.toContainText("enabled: true");
+  await expect(changed).toContainText("run:");
   await captureThemes(page, "history");
 
   await hub.addNewMember("owner", "member", {

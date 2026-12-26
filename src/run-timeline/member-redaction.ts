@@ -4,7 +4,7 @@ import {
   readGitHubChecksResult,
   readWaitingStep,
 } from "../workflows/wait-output.js";
-import { failurePhrase } from "./failures.js";
+import { CONDITION_FALSE_MESSAGE, CONDITION_FALSE_REASON, failurePhrase } from "./failures.js";
 import type { TimelineData, TimelineKind } from "./store.js";
 
 /*
@@ -22,7 +22,10 @@ function stepStatus(value: unknown): StepStatus | undefined {
 
 /** One of a fixed set of sentences for the failure, never the stored text. */
 export function memberFailureText(reason: string | null, status?: unknown): string | null {
-  return reason === null ? null : failurePhrase(reason, stepStatus(status)).phrase;
+  if (reason === null) return null;
+  // A skipped step did not fail, and the sentence carries nothing authored.
+  if (reason === CONDITION_FALSE_REASON) return CONDITION_FALSE_MESSAGE;
+  return failurePhrase(reason, stepStatus(status)).phrase;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { CONDITION_FALSE_MESSAGE, CONDITION_FALSE_REASON } from "./failures.js";
 import { formatDuration } from "../components/app/duration-format.js";
 import type { CompiledAgentSelection } from "../config/compiler.js";
 import type { CompiledRetry } from "../config/retry.js";
@@ -237,7 +238,10 @@ function unrecorded(): FailureExplanation {
 }
 
 function noEventContext(): FailureExplanation {
-  return { message: "Hub could not build the event's details for this kind of trigger." };
+  return {
+    message: "Hub could not build the event's details for this kind of trigger.",
+    next: "Nothing in the trigger causes this. Run it again; if it fails the same way, Hub itself needs a fix.",
+  };
 }
 
 function terminalEnded(_: string, context: FailureContext): FailureExplanation {
@@ -248,7 +252,7 @@ function terminalEnded(_: string, context: FailureContext): FailureExplanation {
 }
 
 function skipped(): FailureExplanation {
-  return { message: "Skipped: its if condition was false." };
+  return { message: CONDITION_FALSE_MESSAGE };
 }
 
 const WHOLE: Readonly<Record<string, Explain>> = {
@@ -263,7 +267,7 @@ const WHOLE: Readonly<Record<string, Explain>> = {
   [TERMINAL_ENDED_MESSAGE]: terminalEnded,
   internal: unrecorded,
   trigger_context_materializer_unavailable: noEventContext,
-  condition_false: skipped,
+  [CONDITION_FALSE_REASON]: skipped,
 };
 
 const PREFIXED: readonly (readonly [string, Explain])[] = [

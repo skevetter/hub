@@ -11,6 +11,8 @@
 
 ### Fixed
 
+- A trigger's history shows each version's date and time, names the keys each change sits under, and says when a version brings an earlier one back.
+- A skipped step reads as skipped in a run's technical details and to members, not as a failed run.
 - More failed runs read plainly: a script which stopped to wait says why and lists what it waits on, a refused push, an HTTP error status, a closed terminal and unreadable CI checks say what is known and what to check, and limits read "45m" rather than "45m 0s".
 - A failed run says what happened and what to do: which time or cost limit it reached and its value, how to allow a tool the agent was not permitted to use, who rejected an approval, and what an interrupted agent means. The stored reason stays underneath in small type, and the API is unchanged.
 - A failed script's reason is the line that says why, such as git's `error:`, rather than the hint printed after it.

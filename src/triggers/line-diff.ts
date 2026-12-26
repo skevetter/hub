@@ -9,21 +9,45 @@ interface Line {
 
 /**
  * The changed lines of two documents, marked `+` and `-`, with a little unchanged text around
- * each change. Empty when the two are the same.
+ * each change and the keys each change sits under. Empty when the two are the same.
  */
 export function lineDiff(before: string, after: string): string {
   const lines = compare(splitLines(before), splitLines(after));
   const changed = lines.flatMap((line, index) => (line.mark === " " ? [] : [index]));
+  const parents = new Set(changed.flatMap((at) => parentsOf(lines, at)));
   const shown: string[] = [];
   let last = -1;
   for (let index = 0; index < lines.length; index++) {
-    if (!changed.some((at) => Math.abs(at - index) <= CONTEXT)) continue;
+    if (!parents.has(index) && !changed.some((at) => Math.abs(at - index) <= CONTEXT)) continue;
     if (shown.length > 0 && index > last + 1) shown.push("  …");
     const line = lines[index];
     if (line !== undefined) shown.push(`${line.mark} ${line.text}`);
     last = index;
   }
   return shown.join("\n");
+}
+
+/** The lines above a changed one that open the YAML blocks it is in, in its own document. */
+function parentsOf(lines: readonly Line[], at: number): number[] {
+  const side = lines[at]?.mark;
+  let depth = depthOf(lines[at]?.text ?? "");
+  const parents: number[] = [];
+  for (let index = at - 1; index >= 0 && depth > 0; index--) {
+    const line = lines[index];
+    if (line === undefined || (line.mark !== " " && line.mark !== side)) continue;
+    const above = depthOf(line.text);
+    if (above >= depth) continue;
+    parents.push(index);
+    depth = above;
+  }
+  return parents;
+}
+
+/** A list item may stand level with its key, so it counts as half a step inside it. */
+function depthOf(text: string): number {
+  const content = text.trimStart();
+  if (content === "" || content.startsWith("#")) return Number.POSITIVE_INFINITY;
+  return text.length - content.length + (content.startsWith("- ") ? 0.5 : 0);
 }
 
 function splitLines(text: string): string[] {

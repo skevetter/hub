@@ -56,6 +56,8 @@ const TABLE = [
 const DELIBERATELY_GENERIC: Readonly<Record<string, true>> = {
   completion_auth_not_configured: true,
   completion_url_not_configured: true,
+  // Not a failure: member redaction gives a skipped step its own sentence.
+  condition_false: true,
   timeout: true,
   idle_timeout: true,
   whole_run_timeout: true,
