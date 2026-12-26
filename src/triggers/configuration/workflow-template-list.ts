@@ -355,17 +355,28 @@ ${githubToken("contents: read\nissues: read\npull_requests: read\nactions: read"
 `,
 };
 
+/** The same name in every push step, from the run's own event and nothing the agent can write. */
+const TASK_BRANCH = `id=$(node -p "JSON.parse(process.env.HUB_EVENT_JSON).manual.delivery_id")
+fix="hub/task-$(printf '%s' "$id" | git hash-object --stdin | cut -c1-12)"`;
+
 const planApproveApply: WorkflowTemplate = {
   id: "plan-approve-apply",
   title: "Plan, approve, apply",
   description:
-    "Run it by hand with a task. An agent writes a plan, waits for your approval on the run page, then carries it out.",
-  needs: [NEEDS.claude, "A checkout on the daemon host for the agent to change"],
+    "Run it by hand with a task. An agent writes a plan and waits for your approval on the run page, then carries it out and Hub opens a draft pull request.",
+  needs: [
+    "A GitHub connection with Contents and Pull requests write. Only the push step and the pull request get them",
+    NEEDS.claude,
+    NEEDS.marked,
+    NEEDS.install,
+    NEEDS.scripts,
+    NEEDS.workflows,
+  ],
   yaml: `name: plan-approve-apply
 on:
   manual.run:
     filters:
-      from_users: ["*"]
+      from_users: ["{{ACTORS}}"]
 inputs:
   task:
     type: string
@@ -374,6 +385,7 @@ ${ONE_AT_A_TIME}
 ${runCap(3)}
 ${TARGET}
 steps:
+  ${install('"{{BASE_BRANCH}}"')}
   - id: plan
 ${step(
   claudeAgent({ edits: false }),
@@ -399,9 +411,11 @@ ${step(
   claudeAgent(),
   "max_runtime: 45m",
   prompt(
-    "Carry out the approved plan for the task. Do not push or merge.",
+    "Carry out the approved plan for the task. Do not merge.",
     UNATTENDED,
     "Run the checks that cover your change, and say what you did and what you could not check.",
+    "Leave HEAD where it is and add your work on top of it.",
+    COMMIT,
     FINISH,
     "",
     "Task:",
@@ -411,12 +425,17 @@ ${step(
     "${{ steps.plan.outputs.summary }}",
   ),
 )}
+  - id: push
+${pushStep(pushScript(`${TASK_BRANCH}\n${FROM_BASE_BRANCH}`))}
+${indent(
+  draftPullRequest(
+    "Apply an approved plan",
+    "Opened by Paseo Hub after its plan was approved on the run page. Review it before merging.",
+  ),
+  2,
+)}
 `,
 };
-
-/** The same name in both push steps, from the run's own event and nothing the agent can write. */
-const TASK_BRANCH = `id=$(node -p "JSON.parse(process.env.HUB_EVENT_JSON).manual.delivery_id")
-fix="hub/task-$(printf '%s' "$id" | git hash-object --stdin | cut -c1-12)"`;
 
 const CI_FAILED = `  if: "\${{ steps.ci.outputs.conclusion == 'failure' }}"`;
 

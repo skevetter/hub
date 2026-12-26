@@ -124,6 +124,19 @@ describe("workflow templates", () => {
     assert.match(reviewed.status === "ok" ? reviewed.yaml : "", /model: claude-haiku-4-5/u);
   });
 
+  it("opens a draft pull request only for work committed after the approval", () => {
+    const plan = WORKFLOW_TEMPLATES.find(({ id }) => id === "plan-approve-apply");
+    assert.ok(plan !== undefined);
+    const yaml = filled(plan);
+
+    const steps = [...yaml.matchAll(/^ {2}- id: (\S+)/gmu)].map((match) => match[1]);
+    assert.deepEqual(steps, ["install", "plan", "approve", "apply", "push", "pull-request"]);
+    assert.match(yaml, /if: .*steps\.push\.outputs\.output_tail != 'nothing to push'/u);
+    // No agent holds a GitHub token.
+    assert.equal(yaml.match(/contents: write/gu)?.length, 1);
+    compileTriggerDocument(yaml);
+  });
+
   it("lists the gallery by what a person does first", () => {
     assert.deepEqual(TEMPLATE_GALLERY.map(({ template }) => template.id).slice(0, 5), [
       "fix-failing-ci",
