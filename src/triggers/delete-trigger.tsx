@@ -52,7 +52,7 @@ export function DeleteTriggerButton({
       destructive
       busy={deletion.isPending}
       title={`Delete ${name}?`}
-      description={`It stops running and leaves the trigger list. ${canceled} Its past runs stay in Activity. You can't undo this.`.replace(
+      description={`It stops running, its webhook keys are revoked and it leaves the trigger list. ${canceled} Its past runs stay in Activity. You can't undo this.`.replace(
         "  ",
         " ",
       )}

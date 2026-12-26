@@ -172,6 +172,9 @@ Choose one existing enabled manual trigger and an actor allowed by its `from_use
 keeps that trigger's identity and name for its lifetime. To use a different trigger or replace a
 deleted trigger, create a new key.
 
+Deleting a trigger revokes its webhook keys: its signed keys, and the keys that carry only the
+Send events scope and allow only that trigger. A later trigger with the same name needs new keys.
+
 Choose the **Service** you are connecting. It only fills in the fields below it, which you can
 change. Give the sender the **Webhook URL** shown after creation and have it send
 `application/json`. The trigger receives the JSON as context. A body without a `message` field has

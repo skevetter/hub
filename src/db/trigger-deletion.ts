@@ -1,15 +1,18 @@
+import { revokeKeysOfDeletedTriggers } from "../auth/deleted-trigger-keys.js";
 import { ScheduleRepository } from "../triggers/schedule/index.js";
 import { OrganizationTriggerNotFoundError } from "./errors.js";
-import type { QueryHandle } from "./runtime/index.js";
+import type { QueryHandle, TransactionHandle } from "./runtime/index.js";
+import type { Locks } from "./runtime/locks/index.js";
 import type { DeletedOrganizationTriggerRecord } from "./types.js";
 
 /**
  * Stops a trigger for good without removing what its runs point at. Every route and the schedule
- * go, so no event can start it. The row stays with no active revision, which hides it from every
+ * go, so no event can start it, and its webhook keys are revoked. The row stays with no active revision, which hides it from every
  * trigger read, including one by an older release.
  */
 export async function deleteTrigger(
-  client: QueryHandle,
+  locks: Locks,
+  client: TransactionHandle,
   organizationId: string,
   triggerId: string,
 ): Promise<{ runtimeProjectId: string | null }> {
@@ -28,6 +31,7 @@ export async function deleteTrigger(
     trigger.runtime_project_id,
   ]);
   await ScheduleRepository.synchronize(client, triggerId, undefined, new Date());
+  await revokeKeysOfDeletedTriggers(locks, client, triggerId);
   return { runtimeProjectId: trigger.runtime_project_id };
 }
 

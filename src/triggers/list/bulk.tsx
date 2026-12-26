@@ -33,7 +33,7 @@ const ACTIONS: Record<
     label: "Delete",
     past: "Deleted",
     effect:
-      "They stop running and leave the trigger list. Past runs stay in Activity. You can't undo this.",
+      "They stop running, their webhook keys are revoked and they leave the trigger list. Past runs stay in Activity. You can't undo this.",
     destructive: true,
   },
 };
