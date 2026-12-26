@@ -16,6 +16,8 @@ Approval alerts read the run timeline, so they need `PASEO_HUB_RUN_TIMELINE=true
 still waits after two minutes fails, which sends the failure alert too. Daemon alerts go
 to the organization's destination only. Nothing that happened before alerts were turned on is sent.
 
+A trigger can also send its own message there with a [notify step](notify-step.md).
+
 ## Daily summary
 
 **Daily summary**, under the same settings, sends one message a day to the organization's

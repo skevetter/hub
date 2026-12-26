@@ -24,6 +24,7 @@ export interface DispatcherOptions {
   scriptCredentials?: DurableWorkflowEngineOptions["scriptCredentials"];
   scriptLimits?: DurableWorkflowEngineOptions["scriptLimits"] | undefined;
   requestCredentials?: DurableWorkflowEngineOptions["requestCredentials"];
+  notifyRun?: DurableWorkflowEngineOptions["notifyRun"];
   configurationRevisionId?: string;
   leaseMs?: number;
   workerIntervalMs?: number;
@@ -64,6 +65,7 @@ export function createDispatcherWithEngine(options: DispatcherOptions): {
     ...scriptStepOptions(options),
     scriptLimits: options.scriptLimits,
     requestCredentials: options.requestCredentials,
+    notifyRun: options.notifyRun,
     ...(options.onProgressRequested === undefined
       ? {}
       : { onProgressRequested: options.onProgressRequested }),

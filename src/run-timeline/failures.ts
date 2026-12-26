@@ -5,6 +5,10 @@ import { APPROVAL_REJECTED_REASON, CHECKS_UNAVAILABLE_REASON } from "../workflow
 import { REPEAT_EXHAUSTED_REASON } from "../workflows/repeat.js";
 import { REQUEST_INTERRUPTED_REASON } from "../workflows/request-step-reasons.js";
 import {
+  NOTIFY_FAILED_PREFIX,
+  NOTIFY_INTERRUPTED_REASON,
+} from "../workflows/notify-step-reasons.js";
+import {
   SCRIPT_DAEMON_OFFLINE_REASON,
   SCRIPT_NO_TOKEN_PREFIX,
 } from "../workflows/script-step-reasons.js";
@@ -31,6 +35,8 @@ const PHRASES = {
   request_timeout: "the HTTP request reached its time limit",
   request_interrupted: "the HTTP request was interrupted by a restart",
   request_failed: "the HTTP request could not be sent",
+  notify_interrupted: "the notification was interrupted by a restart",
+  notify_failed: "the notification could not be sent",
   approval_rejected: "the approval was rejected",
   checks_unavailable: "the CI checks could not be read",
   repeat_exhausted: "the repeated steps used every pass",
@@ -72,6 +78,7 @@ const REASONS: Readonly<Record<string, FixedFailureCode>> = {
   "script interrupted: Hub restarted while it was running": "script_interrupted",
   "This Hub cannot run scripts: it has no daemon terminal channel.": "script_unavailable",
   [REQUEST_INTERRUPTED_REASON]: "request_interrupted",
+  [NOTIFY_INTERRUPTED_REASON]: "notify_interrupted",
   [APPROVAL_REJECTED_REASON]: "approval_rejected",
   [REPEAT_EXHAUSTED_REASON]: "repeat_exhausted",
 };
@@ -86,6 +93,7 @@ const PREFIXES: readonly (readonly [string, FixedFailureCode])[] = [
   ["script timed out", "script_timeout"],
   ["request timed out", "request_timeout"],
   ["request failed", "request_failed"],
+  [NOTIFY_FAILED_PREFIX, "notify_failed"],
   [PERMISSION_REQUIRED_PREFIX, "permission_required"],
   [CHECKS_UNAVAILABLE_REASON, "checks_unavailable"],
 ];

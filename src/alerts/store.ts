@@ -45,7 +45,18 @@ export interface DueSummary {
   dueAt: Date;
 }
 
+export interface ProjectDestination {
+  destination: AlertDestination;
+  organizationSlug: string;
+  organizationName: string;
+}
+
 export interface AlertStore {
+  /** Where the alerts of the trigger which owns the project go. Undefined when nowhere. */
+  readProjectDestination(
+    organizationId: string,
+    projectId: string,
+  ): Promise<ProjectDestination | undefined>;
   readSummarySettings(organizationId: string): Promise<SummarySettings | undefined>;
   /**
    * Does nothing without a destination. `nextAt` applies when the summary is turned on or its
@@ -156,6 +167,34 @@ export class AlertRepository implements AlertStore {
       [organizationId],
     );
     return rows[0] === undefined ? undefined : alertDestinationSchema.parse(rows[0].destination);
+  }
+
+  async readProjectDestination(
+    organizationId: string,
+    projectId: string,
+  ): Promise<ProjectDestination | undefined> {
+    const { rows } = await this.runtime.query<
+      DestinationRow & { organization_slug: string; organization_name: string }
+    >(
+      `select org.slug as organization_slug, org.name as organization_name,
+              ${EFFECTIVE_DESTINATION} as destination
+         from organization org
+         left join organization_triggers t
+           on t.organization_id = org.id and t.runtime_project_id = $2
+         left join alert_settings s on s.organization_id = org.id
+         left join trigger_alert_settings o on o.trigger_id = t.id
+        where org.id = $1`,
+      [organizationId, projectId],
+    );
+    const row = rows[0];
+    const destination = alertDestinationSchema.safeParse(row?.destination);
+    return row === undefined || !destination.success
+      ? undefined
+      : {
+          destination: destination.data,
+          organizationSlug: row.organization_slug,
+          organizationName: row.organization_name,
+        };
   }
 
   async saveDestination(

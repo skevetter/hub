@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isAgentStep, isRequestStep, isScriptStep } from "../config/compiler.js";
+import { isAgentStep, isNotifyStep, isRequestStep, isScriptStep } from "../config/compiler.js";
 import {
   parseProjectConfiguration,
   resolveTriggerConfigurationForOrganization,
@@ -141,6 +141,7 @@ function actsAnyway({ configuration }: Target): string[] {
   const steps = configuration.triggers.flatMap((trigger) => trigger.steps);
   return [
     ...(steps.some(isRequestStep) ? ["HTTP request steps"] : []),
+    ...(steps.some(isNotifyStep) ? ["notify steps"] : []),
     ...(steps.some(isScriptStep) ? ["script steps"] : []),
     ...(steps.some((step) => isAgentStep(step) && step.tools !== undefined)
       ? ["the Slack and Discord tools this trigger grants"]

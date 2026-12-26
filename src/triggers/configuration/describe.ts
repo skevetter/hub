@@ -15,6 +15,10 @@ import { recurrenceSummary } from "../schedule/recurrence.js";
 import { eventDefinition, isEditorEvent, type QualifierDefinition } from "./events.js";
 import {
   isRequestStep,
+  isNotifyStep,
+  type TriggerRequestStep,
+  type TriggerNotifyStep,
+  type TriggerWaitStep,
   isScriptStep,
   isWaitStep,
   TriggerDocumentSchema,
@@ -200,17 +204,21 @@ function times(max: number): string {
   return max === 1 ? "once" : `up to ${String(max)} times`;
 }
 
+/** A step where Hub itself sends something, or holds the run. */
+function describeHubStep(step: TriggerRequestStep | TriggerNotifyStep | TriggerWaitStep): string {
+  if (isNotifyStep(step)) return "a notification";
+  if (isRequestStep(step)) return "an HTTP request";
+  if (step.wait.delay !== undefined) return "a delay";
+  return step.wait.approval === undefined ? "a wait for CI" : "an approval";
+}
+
 function describeAction(
   step: TriggerStep,
   literal: Literal,
   path: readonly (string | number)[],
 ): string {
   if (isScriptStep(step)) return "a script";
-  if (isRequestStep(step)) return "an HTTP request";
-  if (isWaitStep(step)) {
-    if (step.wait.delay !== undefined) return "a delay";
-    return step.wait.approval === undefined ? "a wait for CI" : "an approval";
-  }
+  if (isRequestStep(step) || isNotifyStep(step) || isWaitStep(step)) return describeHubStep(step);
   if ("choices" in step.agent || !literal([...path, "agent", "provider"])) {
     return "the selected agent";
   }

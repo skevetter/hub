@@ -85,11 +85,13 @@ const TEXT_LABELS: Record<TriggerStepView["kind"], string> = {
   agent: "Prompt",
   script: "Script",
   request: "Request",
+  notify: "Message",
   wait: "Message",
 };
 
 function kindLabel({ kind, wait }: TriggerStepView): string {
   if (kind === "request") return "HTTP request";
+  if (kind === "notify") return "Notification";
   if (kind !== "wait") return "Script";
   if (wait === "github_checks") return "Waits for CI checks";
   return wait === "delay" ? "Waits for a set time" : "Waits for approval";

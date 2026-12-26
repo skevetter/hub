@@ -71,6 +71,7 @@ import { createPublicOperations } from "./public-operations/index.js";
 import { createRunReads } from "./public-operations/runs.js";
 import type { DispatchResolvedManualRun } from "./public-operations/manual-dispatch.js";
 import { createDatabasePublicOperationRepository } from "./public-operations/database-adapter.js";
+import type { NotifyRun } from "./alerts/notify.js";
 import type { EntitlementsService } from "./entitlements/service.js";
 import type { ExecutionAuthority } from "./execution-authority/index.js";
 import type { WebhookOptions } from "./webhook-config.js";
@@ -88,6 +89,8 @@ export interface HubRuntimeOptions {
   connectionsForProject?: TriggerProviderResources["connectionsForProject"];
   /** The connection tokens request steps may carry. */
   requestCredentials?: RequestCredentials | undefined;
+  /** Sends a notify step's message. */
+  notifyRun?: NotifyRun | undefined;
   configurationRevisionId?: string;
   outputRegistry?: OutputExecutorRegistry;
   publicApi: PublicApiComposition;
@@ -335,6 +338,7 @@ function createAppDispatcher(
       : { scriptCredentials: options.executionAuthority }),
     scriptLimits: options.scriptLimits,
     requestCredentials: options.requestCredentials,
+    notifyRun: options.notifyRun,
     dispatchableDaemonIds: () => daemonConnections.dispatchableDaemonIds(),
     database: options.database,
     onProgressRequested: options.onProgressRequested,

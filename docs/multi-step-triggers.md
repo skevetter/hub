@@ -94,7 +94,7 @@ before rolling Hub back past this release.
 | Reply            | `reply_message` adds the reply output to the last agent step only.                                   |
 
 A step accepts the fields `run` accepts for its kind, except `target`. A script step refuses the
-same agent options as a script `run`. See [script actions](script-actions.md). A step can also send an [HTTP request](http-request-step.md), or [wait](wait-step.md) for an approval or a fixed time. An agent step can be given [MCP servers](agent-mcp-servers.md). A `worktree` under
+same agent options as a script `run`. See [script actions](script-actions.md). A step can also send an [HTTP request](http-request-step.md) or a [notification](notify-step.md), or [wait](wait-step.md) for an approval or a fixed time. An agent step can be given [MCP servers](agent-mcp-servers.md). A `worktree` under
 `target` works with script steps too, and then the whole run shares it. See
 [A worktree for each run](#a-worktree-for-each-run).
 

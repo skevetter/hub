@@ -6,10 +6,20 @@ import type { AlertMessage, AlertSubject } from "./message.js";
 
 const SEND_TIMEOUT_MS = 15_000;
 
+/** A notify step's message, which the trigger's author wrote. */
+export interface NotifySubject {
+  kind: "notify";
+  /** The run. */
+  subjectId: string;
+  name: string;
+  organizationSlug: string;
+  organizationName: string;
+}
+
 export interface Alert {
   organizationId: string;
   destination: AlertDestination;
-  subject: AlertSubject | { kind: "test"; organizationName: string };
+  subject: AlertSubject | NotifySubject | { kind: "test"; organizationName: string };
   message: AlertMessage;
 }
 

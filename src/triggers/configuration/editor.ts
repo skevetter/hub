@@ -21,6 +21,7 @@ import {
   patchStep,
   patchStepLayout,
   projectSteps,
+  yamlOnlySteps,
   remapStepErrors,
   removeStep,
   sharedStepFields,
@@ -67,7 +68,6 @@ import {
   TriggerDocumentSchema,
   TriggerFilterSchema,
   type TriggerDocument,
-  isRequestStep,
 } from "./schema.js";
 import { normalizeSteps } from "./steps.js";
 import { fallbackDaemonErrors, formDaemons, targetDaemonValue } from "./editor-daemons.js";
@@ -190,8 +190,7 @@ function projectEditorEvent(
   const { target, steps, shorthand } = normalizeSteps(trigger);
   const projected = projectSteps(steps);
   if (projected === undefined) {
-    const what = steps.some(isRequestStep) ? "Request steps" : "Agent choices";
-    return { status: "yaml_only", reason: `${what} can only be edited in YAML.` };
+    return { status: "yaml_only", reason: `${yamlOnlySteps(steps)} can only be edited in YAML.` };
   }
   const value: TriggerFormValue = {
     ...toBaseFormValue(trigger, event, definition),
