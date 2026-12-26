@@ -1,3 +1,4 @@
+import { storedConfiguration } from "../stored-configuration.js";
 import type {
   ProjectConfigurationStore,
   StoredProjectConfiguration,
@@ -134,9 +135,7 @@ async function matchDiscordTrigger(
   externalTrigger: ExternalTrigger,
 ): ReturnType<DiscordProvider["match"]> {
   const event = NormalizedDiscordMessageEventSchema.parse(externalTrigger.payload);
-  const stored = await options
-    .configurationStoreForProject(externalTrigger.projectId)
-    .getRevision(externalTrigger.configurationRevisionId);
+  const stored = await storedConfiguration(externalTrigger, options.configurationStoreForProject);
   if (stored === undefined) return "configuration_unavailable";
   if (!stored.configuration.triggers.some((candidate) => candidate.on === externalTrigger.source))
     return "no_trigger_for_source";

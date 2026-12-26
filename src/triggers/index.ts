@@ -4,6 +4,7 @@ import type { WorktreeTarget } from "../config/index.js";
 import type { InvocationParseResult } from "./invocation.js";
 import type { ProviderEventDropReasonCode } from "./drop-reason.js";
 import type { ManualRunIdentity } from "./manual/provider.js";
+import type { StoredProjectConfiguration } from "../configuration/store.js";
 import type { Conversation } from "./continuation.js";
 
 export interface ExternalTrigger {
@@ -24,6 +25,8 @@ export interface ExternalTrigger {
   preview?: true;
   /** Told why a trigger which listens for this event turned it away. */
   onFiltered?: (reason: string) => void;
+  /** The revision already read, for a caller which matches many events against one. */
+  stored?: StoredProjectConfiguration;
 }
 
 export interface TriggerDispatchOutcome {

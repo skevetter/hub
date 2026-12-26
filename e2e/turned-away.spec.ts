@@ -37,6 +37,9 @@ run:
   await page.getByRole("link", { name: "comments", exact: true }).click();
   const section = page.getByRole("region", { name: "Events that did not start it" });
   await expect(section).toContainText("Sender octocat is not an allowed user");
+  await expect(section).toContainText("Issue comment, ");
+  await page.screenshot({ path: "/tmp/shots/turned-kind-desktop.png", fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(section.getByText("Sender octocat is not an allowed user")).toBeVisible();
+  await page.screenshot({ path: "/tmp/shots/turned-kind-phone.png", fullPage: true });
 });

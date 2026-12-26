@@ -8,6 +8,8 @@ export interface TestEventScope {
   organizationId: string;
   projectId: string;
   routes: readonly { provider: string; connectionId: string; resourceId: string | null }[];
+  /** Receipt sources the trigger's events arrive as; absent to read every source. */
+  sources?: readonly string[] | undefined;
 }
 
 export interface PersistTestReceiptInput {
@@ -82,11 +84,12 @@ export class TestRunRepository implements TestRunStore {
   ): Promise<DurableProviderEvent[]> {
     const { rows } = await this.runtime.query<EventRow>(
       `select ${COLUMNS} from provider_event_receipts receipts
-        where ${BELONGS} and ($5::uuid is null or (receipts.received_at, receipts.id) <
+        where ${BELONGS} and ($6::text[] is null or receipts.source = any($6))
+          and ($5::uuid is null or (receipts.received_at, receipts.id) <
           (select received_at, id from provider_event_receipts where id = $5::uuid))
         order by receipts.received_at desc, receipts.id desc
         limit $4`,
-      [...scopeValues(scope), limit, before ?? null],
+      [...scopeValues(scope), limit, before ?? null, scope.sources ?? null],
     );
     return rows.map((row) => toEvent(scope, row));
   }

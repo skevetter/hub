@@ -13,6 +13,9 @@ filters turn away among its newest 100 events of those types. They are judged ag
 version, so an event older than your last edit may read differently from what happened then. GitHub
 notifications are filtered as Hub collects them, so none are listed.
 
+Each event is named by what happened (for example `Pull request opened` or `CI workflow on main`),
+followed by where it happened and how its text starts.
+
 **The agent runs for real, with the access this trigger gives it. Only Hub's own replies are held
 back.** A held test records the final reply, progress messages, reactions, failure comments and
 status updates, and the run page shows them under **Would have sent**. Anything the agent does

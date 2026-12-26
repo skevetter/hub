@@ -1,3 +1,4 @@
+import { storedConfiguration } from "../stored-configuration.js";
 import { RequestError } from "octokit";
 import type { ProjectConfigurationStore } from "../../configuration/store.js";
 import {
@@ -327,9 +328,7 @@ async function matchTrigger(
   externalTrigger: Parameters<TriggerProvider["match"]>[0],
 ) {
   const event = NormalizedGitHubEventSchema.parse(externalTrigger.payload);
-  const stored = await options
-    .configurationStoreForProject(externalTrigger.projectId)
-    .getRevision(externalTrigger.configurationRevisionId);
+  const stored = await storedConfiguration(externalTrigger, options.configurationStoreForProject);
   if (stored === undefined) return "configuration_unavailable";
   const matches = matchGitHubInvocations(
     stored.configuration,
