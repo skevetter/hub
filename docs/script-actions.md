@@ -181,8 +181,8 @@ until you open the directory as a project on that host.
 ## How a run works
 
 Hub starts `/bin/sh` in a terminal 240 columns wide and 50 rows tall. The shell runs your script as
-`/bin/sh -c`, prints a marker line with the exit code, then waits 30 seconds so the output can still
-be read. Hub polls the terminal about every 250 ms, and about every second after the first 10
+`/bin/sh -c`, prints a marker line with the exit code, then waits up to ten minutes so the output can
+still be read, however slowly the daemon answers. Hub polls the terminal about every 250 ms, and about every second after the first 10
 seconds. When it sees the marker it takes the exit code, keeps the output before it, and asks the
 daemon to stop the terminal. Hub asks the same when the script times out, the terminal vanishes, or
 the run fails.
@@ -199,8 +199,7 @@ What Hub guarantees about that stop, and what is best effort:
   daemon confirms, the record is removed.
 - **Best effort.** The sweep looks only where a record points: the workspace the daemon chose for the terminal when Hub saw it, else the directory. A terminal Hub never
   heard of, in another directory, is not found. A daemon that stays offline keeps its terminals
-  until it reconnects. The script itself ends on its own when the shell does, within 30 seconds of
-  finishing.
+  until it reconnects. The terminal ends on its own within ten minutes of the script finishing.
 - **Capture.** A failed or lost capture is asked again until the deadline. It does not fail the run.
 
 - **Agent workspaces.** Archiving a workspace ends the terminals in it, and a terminal lands in

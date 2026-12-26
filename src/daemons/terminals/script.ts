@@ -20,8 +20,12 @@ export const TERMINAL_ENDED_MESSAGE = "terminal ended before reporting an exit c
 export const MAX_OUTPUT_TAIL_BYTES = 64 * 1024;
 const CAPTURE_LINES = 400;
 const TERMINAL_SIZE = { rows: 50, cols: 240 };
-/** How long the wrapper keeps the terminal alive after the script ends, so capture still works. */
-const LINGER_SECONDS = 30;
+/**
+ * How long the wrapper keeps the terminal alive after the script ends, so capture still works. Hub
+ * stops the terminal as soon as it reads the exit code, so this only runs out when the daemon is
+ * slow to answer, and a slow daemon must not lose the result of a script that finished.
+ */
+const LINGER_SECONDS = 600;
 const FAST_POLL_MS = 250;
 const SLOW_POLL_MS = 1_000;
 const FAST_POLL_WINDOW_MS = 10_000;
