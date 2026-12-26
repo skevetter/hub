@@ -257,4 +257,40 @@ describe("the run timeline after a restart", () => {
     await fixture.lifecycle.stop();
     await timeline.stop();
   });
+
+  it.each([
+    ["ended while Hub was down", "completed" as const, ["tool_started", "tool_finished"]],
+    ["is still running", "running" as const, ["tool_started"]],
+  ])("records a tool call that %s", async (_name, status, expected) => {
+    const organizationId = "org-restore-tools";
+    const database = await createTestDatabase({ organizationIds: [organizationId] });
+    const timeline = new RunTimeline(database, {
+      bus: new RunTimelineBus(),
+      scrub: createTimelineScrubber(),
+      maxEvents: 500,
+      retentionDays: 30,
+    });
+    const fixture = await turnEndFixture({ database, organizationId, timeline, workflow: true });
+    const { execution } = await fixture.dispatch();
+    fixture.state.timeline = page(execution.id, [{ ...tool, status }]);
+
+    await fixture.restart();
+    // A second reconnect reads the same page again.
+    await fixture.restart();
+    await timeline.flush();
+
+    const runId = (await fixture.execution(execution.id)).launchIntent?.triggerRunId;
+    assert.ok(runId);
+    const rows = await database.listRunTimelineEvents(organizationId, runId, {
+      afterSeq: 0,
+      limit: 50,
+    });
+    assert.deepEqual(
+      rows.map((row) => row.kind).filter((kind) => kind.startsWith("tool_")),
+      expected,
+    );
+    await fixture.lifecycle.stop();
+    await timeline.stop();
+    await database.close();
+  });
 });

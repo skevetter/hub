@@ -1302,6 +1302,14 @@ export class HubE2E {
     return run;
   }
 
+  async beginToolRun(): Promise<PublicManualRun> {
+    await rm(this.completionGate, { force: true });
+    await this.installProductionConfiguration("Deploy tool-restart for phase-five-operator");
+    const run = await this.runManual("tool-restart", "recovery");
+    await this.toolCallIsRecorded(run.executionId);
+    return run;
+  }
+
   async restartHubWithRunningAgent(executionId: string, crash: boolean) {
     await this.restartHub(crash);
     await this.daemonIsConnected();
@@ -1310,6 +1318,58 @@ export class HubE2E {
       "replacement Hub connection",
     );
     return this.sessionEvidence(executionId);
+  }
+
+  /**
+   * Restarts Hub while the agent holds a tool call open. The call ends before the new Hub is up
+   * with `finishWhileDown`, and after it has reconnected otherwise. The turn ends after that.
+   */
+  async restartHubDuringTool(crash: boolean, finishWhileDown: boolean): Promise<void> {
+    const releaseTool = async () => {
+      await writeFile(`${this.completionGate}.tool`, "released\n");
+      await this.observe(
+        async () => (await readJsonLines(this.acpRecordFile)).some((r) => r["toolFinished"]),
+        "tool call to finish",
+      );
+    };
+    await this.restartHub(crash, finishWhileDown ? releaseTool : undefined);
+    await this.daemonIsConnected();
+    await this.observe(
+      async () => this.requireProxy().hasReplacementConnection(),
+      "replacement Hub connection",
+    );
+    // The socket is back before recovery has watched the agent again, so give it time to.
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    if (!finishWhileDown) await releaseTool();
+    await this.allowRecoveredCompletion();
+  }
+
+  async turnIsRecorded(executionId: string): Promise<void> {
+    await this.observe(
+      async () => (await this.timelineEvents(executionId)).some((e) => e.kind === "turn_ended"),
+      "turn end to be recorded",
+    );
+  }
+
+  async agentPrompts(): Promise<number> {
+    return (await readJsonLines(this.acpRecordFile)).filter((record) => record["prompt"]).length;
+  }
+
+  private async toolCallIsRecorded(executionId: string): Promise<void> {
+    await this.observe(
+      async () => (await this.timelineEvents(executionId)).some((e) => e.kind === "tool_started"),
+      "tool call to be recorded",
+    );
+  }
+
+  async timelineEvents(executionId: string) {
+    const result = await this.requirePool().query<{ kind: string; data: unknown }>(
+      `select e.kind, e.data from run_timeline_events e
+       join workflow_step_runs s on s.trigger_run_id = e.trigger_run_id
+       where s.agent_execution_id = $1 order by e.seq`,
+      [executionId],
+    );
+    return result.rows;
   }
 
   async credentialEvents() {
@@ -1687,8 +1747,9 @@ export class HubE2E {
     });
   }
 
-  private async restartHub(crash = false): Promise<void> {
+  private async restartHub(crash = false, whileDown?: () => Promise<void>): Promise<void> {
     await stopChild(this.hub, undefined, crash ? "SIGKILL" : "SIGTERM");
+    await whileDown?.();
     this.hub = await this.startHub();
     await this.observe(() => this.hubIsHealthy(), "restarted Hub child to become healthy");
     MACHINE_KEY = (await readFile(this.machineKeyFile, "utf8")).trim();
@@ -1720,6 +1781,7 @@ export class HubE2E {
                     ),
                     HUB_E2E_ACP_RECORD_FILE: this.acpRecordFile,
                     HUB_E2E_COMPLETE_GATE: this.completionGate,
+                    HUB_E2E_TOOL_GATE: `${this.completionGate}.tool`,
                     HUB_E2E_COMPLETION_JOBS: this.completionJobs,
                   },
                 },

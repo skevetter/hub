@@ -5,6 +5,9 @@ import { appendFile, writeFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { createHubApplication } from "../../app.js";
+import { RunTimelineBus } from "../../run-timeline/bus.js";
+import { RunTimeline } from "../../run-timeline/index.js";
+import { createTimelineScrubber } from "../../run-timeline/scrub.js";
 import { createPostgresTestRuntime } from "../../db/test-utils/runtime.js";
 import { dump } from "js-yaml";
 import {
@@ -196,8 +199,20 @@ async function main(): Promise<void> {
       },
     },
   });
+  // Production's capture, so a test can read back what a run's timeline kept.
+  const timeline = new RunTimeline(database, {
+    maxEvents: 5000,
+    retentionDays: 30,
+    scrub: createTimelineScrubber({ scrubValues: [] }),
+    bus: new RunTimelineBus({
+      maxSubscriptions: 1,
+      reportFailure: reportTimelineFailure,
+    }),
+    reportFailure: reportTimelineFailure,
+  });
   const application = createHubApplication({
     database,
+    runTimeline: timeline,
     executionAuthority,
     entitlements: entitlements.service,
     publicApi:
@@ -300,6 +315,7 @@ async function main(): Promise<void> {
     providerRequest: () => Promise.resolve(new Response("Not Found", { status: 404 })),
     async stop() {
       await hub?.stop();
+      await timeline.stop();
       await auth.close();
       await entitlements.close();
     },
@@ -317,6 +333,7 @@ async function main(): Promise<void> {
       server.close((error) => (error ? reject(error) : resolve())),
     );
     await attempt(() => hub?.stop(), failures);
+    await attempt(() => timeline.stop(), failures);
     await attempt(() => auth.close(), failures);
     await attempt(() => entitlements.close(), failures);
     if ("closeIdleConnections" in server) server.closeIdleConnections();
@@ -360,3 +377,7 @@ main().catch((error: unknown) => {
   );
   process.exit(1);
 });
+
+function reportTimelineFailure(error: unknown): void {
+  process.stderr.write(`run timeline: ${String(error)}\n`);
+}

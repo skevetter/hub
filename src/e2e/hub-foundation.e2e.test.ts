@@ -258,6 +258,32 @@ describeHubE2E("Paseo Hub cross-repository contract", () => {
     120_000,
   );
 
+  it.each([
+    { crash: false, finishWhileDown: false },
+    { crash: true, finishWhileDown: false },
+    { crash: false, finishWhileDown: true },
+    { crash: true, finishWhileDown: true },
+  ])(
+    "finishes a run whose Hub restarts during a tool call (crash=$crash, finishes while down=$finishWhileDown)",
+    async ({ crash, finishWhileDown }) => {
+      await hub.connect();
+      await hub.daemonIsConnected();
+      const run = await hub.beginToolRun();
+
+      await hub.restartHubDuringTool(crash, finishWhileDown);
+
+      const completed = await hub.completedRun(run.executionId);
+      assert.equal(completed.status, "succeeded");
+      assert.equal(await hub.agentPrompts(), 1);
+      await hub.turnIsRecorded(run.executionId);
+      const events = await hub.timelineEvents(run.executionId);
+      for (const kind of ["tool_started", "tool_finished"]) {
+        assert.equal(events.filter((event) => event.kind === kind).length, 1, kind);
+      }
+    },
+    120_000,
+  );
+
   it("fails the same running agent as daemon_restarted after a real daemon restart", async () => {
     const enrollment = await hub.connect();
     await hub.daemonIsConnected();
