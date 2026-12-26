@@ -1,17 +1,18 @@
 import { CodeBlock, CopyButton } from "../components/app/copy-field.js";
 import { Section } from "../components/app/section.js";
 import type { RunDetailSnapshot } from "./run-events.js";
-import { runFailureReason } from "./run-failure.js";
+import { RunFailure } from "./run-failure.js";
 import { unwrappedOutput } from "./run-steps.js";
 
 const RESULT_LIMIT = 64 * 1024;
 
 type Step = RunDetailSnapshot["steps"][number];
+type RunFailureWords = Parameters<typeof RunFailure>[0];
 
 export type RunResultView =
   | { kind: "hidden" }
   | { kind: "running" }
-  | { kind: "failed"; reason: string; report?: string }
+  | ({ kind: "failed"; report?: string } & RunFailureWords)
   | { kind: "expired" }
   | { kind: "stopped" }
   | { kind: "empty" }
@@ -38,14 +39,14 @@ function cutAtLimit(text: string): string {
 }
 
 /** A stopped run keeps what its agent had said, which is often what it found. */
-function failedResult(reason: string, output: Step["output"]): RunResultView {
+function failedResult(words: RunFailureWords, output: Step["output"]): RunResultView {
   const report =
     typeof output === "object" && output !== null && !Array.isArray(output)
       ? output["report"]
       : undefined;
   return typeof report === "string"
-    ? { kind: "failed", reason, report }
-    : { kind: "failed", reason };
+    ? { kind: "failed", ...words, report }
+    : { kind: "failed", ...words };
 }
 
 /**
@@ -59,7 +60,8 @@ export function runResult(detail: RunDetailSnapshot): RunResultView {
   const { run } = detail;
   if (run.status === "running") return { kind: "running" };
   if (run.failureReason !== null) {
-    return failedResult(runFailureReason(run.failureReason, detail.steps), step.output);
+    const words = run.failure === undefined ? {} : { failure: run.failure };
+    return failedResult({ reason: run.failureReason, ...words }, step.output);
   }
   if (step.outputExpired === true) return { kind: "expired" };
   if (step.status === "canceled") return { kind: "stopped" };
@@ -89,14 +91,14 @@ function ResultBody({ view }: { view: Exclude<RunResultView, { kind: "hidden" }>
   if (view.kind === "failed" && view.report !== undefined) {
     return (
       <div className="grid min-w-0 gap-2 text-sm text-muted-foreground">
-        <p>{view.reason}</p>
+        <RunFailure reason={view.reason} failure={view.failure} />
         <p>What the agent had said before the run failed:</p>
         <ResultText text={view.report} truncated={false} />
       </div>
     );
   }
-  const note = view.kind === "failed" ? view.reason : NOTES[view.kind];
-  return <p className="text-sm text-muted-foreground">{note}</p>;
+  if (view.kind === "failed") return <RunFailure reason={view.reason} failure={view.failure} />;
+  return <p className="text-sm text-muted-foreground">{NOTES[view.kind]}</p>;
 }
 
 function ResultText({ text, truncated }: { text: string; truncated: boolean }) {

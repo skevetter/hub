@@ -1,4 +1,4 @@
-import { runFailureReason } from "./run-failure.js";
+import { RunFailure } from "./run-failure.js";
 import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -541,7 +541,7 @@ function RunStanding({
 }: Parameters<typeof RunNotices>[0] & {
   timing: ReturnType<typeof runTiming>;
   connection: RunConnection;
-  reason: string | null;
+  reason: ReturnType<typeof headlineReason>;
 }) {
   const { status } = notices.timeline;
   return (
@@ -554,7 +554,11 @@ function RunStanding({
         timing={timing}
         connection={connection}
       />
-      {reason === null ? null : <p className="mb-8 max-w-prose break-words">{reason}</p>}
+      {reason === null ? null : (
+        <div className="mb-8">
+          <RunFailure {...reason} />
+        </div>
+      )}
     </>
   );
 }
@@ -675,7 +679,7 @@ function headlineReason(detail: RunDetailSnapshot, result: ReturnType<typeof run
   if (failureReason === null || result.kind === "failed") return null;
   // The notice above already says another run took this one's place.
   if (detail.concurrency?.state === "canceled_by_trigger") return null;
-  return runFailureReason(failureReason, detail.steps);
+  return { reason: failureReason, failure: detail.run.failure };
 }
 
 const STOPPED_STEP = new Set(["failed", "timed_out", "canceled"]);

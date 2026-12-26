@@ -110,11 +110,9 @@ export class AgentSessions {
       this.outputs.materialize(input.intent.allowOutputs, input.intent.outputContext),
       input.intent.tools,
     );
-    const compatibility = fingerprint({
-      settings: policy?.compatibility,
-      tools,
-      grants: input.intent.tools,
-    });
+    const settings = { settings: policy?.compatibility, tools, grants: input.intent.tools };
+    const compatibility = fingerprint(settings);
+    const compatibilityParts = settingFingerprints(settings);
     let session = await findSession();
     if (session && (await this.shouldRotateFinishedSession(session))) {
       // Completion may have raced credential preparation. Retry outside the lock.
@@ -126,7 +124,7 @@ export class AgentSessions {
     if (session) {
       if (session.compatibility !== compatibility) {
         throw new AgentSessionError(
-          "Continuation settings differ from the existing agent; use a different key or choose a new agent",
+          differingSettings(session.compatibilityParts, compatibilityParts),
         );
       }
       return { id, session };
@@ -142,6 +140,7 @@ export class AgentSessions {
       agentId: null,
       workspaceId: null,
       compatibility,
+      compatibilityParts,
       tools,
       capabilityTokenHash: hashAgentExecutionCompletionToken(token),
       creationOptions: this.sessionCreationOptions(options, policy, { id, token }),
@@ -469,6 +468,51 @@ function deriveSessionId(projectId: string, key: string): string {
     .digest("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
+const SETTING_NAMES: Readonly<Record<string, string>> = {
+  provider: "provider",
+  model: "model",
+  mode: "mode",
+  options: "provider options",
+  thinkingOptionId: "thinking",
+  target: "daemon or working directory",
+  env: "environment variables",
+  github: "GitHub access",
+  mcpServers: "MCP servers",
+  background: "background",
+  tools: "outputs and tools",
+  grants: "integration tools",
+};
+
+function settingFingerprints(input: {
+  settings: unknown;
+  tools: unknown;
+  grants: unknown;
+}): Record<string, string> {
+  const { agent, ...rest } = record(input.settings);
+  const parts = { ...rest, ...record(agent), tools: input.tools, grants: input.grants };
+  return Object.fromEntries(
+    Object.entries(parts)
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => [key, fingerprint(value)]),
+  );
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? { ...value } : {};
+}
+
+function differingSettings(
+  before: Readonly<Record<string, string>> | undefined,
+  now: Readonly<Record<string, string>>,
+): string {
+  const keys = before === undefined ? [] : Object.keys({ ...before, ...now });
+  const names = keys
+    .filter((key) => before?.[key] !== now[key])
+    .map((key) => SETTING_NAMES[key] ?? key);
+  const which = names.length === 0 ? "" : ` (${names.join(", ")})`;
+  return `Continuation settings differ from the existing agent${which}; use a different key or choose a new agent`;
+}
+
 function fingerprint(value: unknown): string {
   return createHash("sha256")
     .update(

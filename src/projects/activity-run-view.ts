@@ -19,6 +19,7 @@ import {
   decodeEntitlementDenialFailureReason,
   entitlementDenialSummary,
 } from "../entitlements/denial.js";
+import type { FailureExplanation } from "../run-timeline/explain.js";
 import { memberFailureText, memberStepOutput } from "../run-timeline/member-redaction.js";
 import { isScriptStepRun } from "../workflows/script-output.js";
 import { executionLinkPath } from "../agent-executions/link.js";
@@ -46,6 +47,8 @@ export interface ActivityRunDetail {
     queued?: true;
     skipped?: true;
     failureReason: string | null;
+    /** The reason in plain words, on the run page only. */
+    failure?: FailureExplanation;
     webhookSummary?: TriggerSummary;
     /** The run whose event this one ran again. */
     rerunOf?: string;
@@ -66,6 +69,7 @@ export interface ActivityRunDetail {
     payloadSummary?: StepPayloadSummary | null;
     outputExpired?: boolean;
     failureReason: string | null;
+    failure?: FailureExplanation;
     completedAt: string | null;
     isAgent: boolean;
     completion: "explicit_finish" | "inferred_from_turn_end" | null;
