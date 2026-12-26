@@ -191,6 +191,10 @@ export function requestErrors(
   }
 }
 
+/** The validators' messages are fragments. A form error is a sentence. */
 function message(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
+  const text = cause instanceof Error ? cause.message : String(cause);
+  const opened = text.replace(/^request url\b/u, "request URL");
+  const sentence = `${opened.charAt(0).toUpperCase()}${opened.slice(1)}`;
+  return sentence.endsWith(".") ? sentence : `${sentence}.`;
 }

@@ -97,6 +97,9 @@ describe("request and notify steps in the form", () => {
     );
     const merged = mergeTriggerForm(YAML, { ...value, steps });
     assert.equal(merged.status, "incomplete");
-    assert.match(merged.status === "incomplete" ? merged.reason : "", /https/u);
+    assert.equal(
+      merged.status === "incomplete" ? merged.reason : "",
+      "Request URL must use https.",
+    );
   });
 });
