@@ -15,6 +15,7 @@ import {
   TARGET,
   UNATTENDED,
 } from "./workflow-template-parts.js";
+import { judgeDependencyUpdate } from "./workflow-template-dependency.js";
 import { downService } from "./workflow-template-monitoring.js";
 import type { WorkflowTemplate } from "./workflow-templates.js";
 
@@ -791,4 +792,5 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   weeklySummary,
   sentryIssue,
   downService,
+  judgeDependencyUpdate,
 ];

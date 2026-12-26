@@ -19,6 +19,8 @@ export interface TemplateField {
   description: string;
   /** A shape the browser and `fillWorkflowTemplate` both refuse anything outside of. */
   pattern?: string;
+  /** What the field starts with. The reader can change it. */
+  default?: string;
 }
 
 export const TEMPLATE_FIELDS = {
@@ -62,6 +64,12 @@ export const TEMPLATE_FIELDS = {
     label: "Who may start it",
     description: "GitHub logins, separated by commas. Nobody else's events start a run.",
     pattern: "[A-Za-z0-9\\-]+(\\[bot\\])?([ ,]+[A-Za-z0-9\\-]+(\\[bot\\])?)*",
+  },
+  UPDATE_BOT: {
+    label: "Update bot",
+    description: "The login that opens the updates, such as renovate[bot] or dependabot[bot].",
+    pattern: "[A-Za-z0-9\\-]+(\\[bot\\])?",
+    default: "renovate[bot]",
   },
   ACTORS: {
     label: "Who may run it",

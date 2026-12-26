@@ -266,6 +266,13 @@ The trigger editor offers **Fix failing CI**, **Implement a labelled issue** and
 dependency update**, which write the steps on this page into a new trigger. **Review a pull
 request** and **Do what a comment asks** write an agent with a read-only token.
 
+**Judge a dependency update** is for the pull requests an update bot such as Renovate opens. It also
+starts when someone you name adds the label `judge`, for one already open. A read-only agent reads
+the release notes, clones the base branch into a temporary directory to find what the repository
+uses, waits up to ten minutes for GitHub Actions, and comments **Merge**, **Needs a change** or
+**Hold**. It does not see checks which are not GitHub Actions runs, and it never merges. The update
+bot's login is a field of the template, and you need the label `judge` in the repository.
+
 A **Weekly dependency update** whose checks fail does not finish, so it is not mistaken for a week
 with nothing to update. While one of its pull requests is still open, from this week or an earlier one,
 the next run stops before the install step, does not finish and names the pull request.
