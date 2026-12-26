@@ -4,7 +4,6 @@ import { manualAccess, runNowBlockedReason } from "./run-now-reason.js";
 const ready = {
   enabled: true,
   manual: true,
-  script: false,
   noCallers: false,
   legacy: false,
   eligibility: { eligible: true } as const,
@@ -24,7 +23,6 @@ describe("run now blocked reason", () => {
         ...ready,
         enabled: false,
         manual: false,
-        script: true,
         noCallers: true,
         canManage,
       }),
@@ -32,22 +30,20 @@ describe("run now blocked reason", () => {
   });
 
   it("explains a non-manual trigger before other blockers", () => {
-    expect(runNowBlockedReason({ ...ready, manual: false, script: true, noCallers: true })).toBe(
+    expect(runNowBlockedReason({ ...ready, manual: false, noCallers: true })).toBe(
       "Run now is only for triggers with a manual event. This one starts when its configured event arrives.",
     );
   });
 
-  it("explains a script before audience and the server's answer", () => {
-    expect(
-      runNowBlockedReason({
-        ...ready,
-        script: true,
-        noCallers: true,
-        eligibility: { eligible: false, reason: "invalid_input" },
-      }),
-    ).toBe(
-      "Run now is unavailable for a trigger that runs a script. Scripts run only for an API key bound to an allowed actor.",
-    );
+  it.each([
+    [true, "Add your email to the allowed users to run it here."],
+    [
+      false,
+      "Run now is unavailable for a trigger that runs a script. Only an owner or admin it names by email can run it here.",
+    ],
+  ])("tells a reader who is manager %s how a script can be run", (canManage, expected) => {
+    const eligibility = { eligible: false, reason: "key_actor_required" } as const;
+    expect(runNowBlockedReason({ ...ready, eligibility, canManage })).toBe(expected);
   });
 
   it.each([
@@ -83,15 +79,11 @@ describe("run now blocked reason", () => {
     ],
     ["actor_forbidden", "Run now is unavailable because this trigger doesn't allow your account."],
     [
-      "key_actor_required",
-      "Run now is unavailable for a trigger that runs a script. Scripts run only for an API key bound to an allowed actor.",
-    ],
-    [
       "invalid_input",
       "Run now sends no input, and this trigger has a required input with no default.",
     ],
     ["trigger_filters_rejected", "This trigger's input filters reject a run that sends no input."],
-    ["unverified_email", "Run now is unavailable until you verify your email."],
+    ["unverified_email", "Run now is unavailable because your email isn't verified."],
   ] as const)("explains the server's %s answer", (reason, expected) => {
     expect(runNowBlockedReason({ ...ready, eligibility: { eligible: false, reason } })).toBe(
       expected,
