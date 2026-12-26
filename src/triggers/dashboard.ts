@@ -710,7 +710,7 @@ export class TriggerDashboard {
       const current = await this.database.findTriggerRunForOrganization(organizationId, run.id);
       expired = current?.payloadExpiredAt != null;
     }
-    return timelinePageView(run.status, settings, state, {
+    return timelinePageView(run, settings, state, {
       events: visibleEvents(events, forMember),
       expired,
       retentionDays,
@@ -1035,7 +1035,7 @@ function visibleEvents(
 }
 
 function timelinePageView(
-  status: TriggerRunRecord["status"],
+  run: TriggerRunRecord,
   settings: NonNullable<TriggerDashboardOptions["runProgress"]>,
   state: RunTimelineState | undefined,
   {
@@ -1056,8 +1056,10 @@ function timelinePageView(
       stepId,
       data,
     })),
-    status,
+    status: run.status,
     ...timelineSummary(state),
+    // A rejected run, such as a skipped one, never gets a timeline: there is nothing to wait for.
+    ...(run.outcome === "rejected" && state === undefined ? { sealedSeq: 0 } : {}),
     expired,
     timelineEnabled: settings.runTimelineEnabled,
     timelineUnavailable: !settings.runTimelineEnabled && state === undefined && events.length === 0,

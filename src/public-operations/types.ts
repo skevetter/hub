@@ -103,6 +103,16 @@ export interface DispatchManualRunInput {
   input: unknown;
 }
 
+/** The event arrived while the trigger was busy, so `when_full: skip` recorded it and started nothing. */
+export interface SkippedDispatch {
+  status: "skipped";
+  deliveryKey: string;
+  providerEventReceiptId: string;
+  triggerRunId: string;
+  configuredTriggerName: string;
+  reason: string;
+}
+
 export type DispatchManualRunResult =
   | {
       status: "dispatched";
@@ -112,6 +122,7 @@ export type DispatchManualRunResult =
       configuredTriggerName: string;
       workflowStatus: AcceptedTriggerRunRecord["status"];
     }
+  | SkippedDispatch
   | { status: "project_not_found" }
   | { status: "actor_forbidden"; reason?: "unverified_email" }
   | { status: "key_actor_required" }
@@ -140,6 +151,7 @@ export interface ReceiveWebhookInput {
 
 export type ReceiveWebhookResult =
   | (Extract<DispatchManualRunResult, { status: "dispatched" }> & { duplicate: boolean })
+  | (SkippedDispatch & { duplicate: boolean })
   | { status: "filtered"; duplicate: boolean }
   | Extract<DispatchManualRunResult, { status: "invalid_input" }>
   | {

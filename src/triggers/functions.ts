@@ -233,9 +233,7 @@ export const runManualTrigger = createServerFn({ method: "POST" })
         { operation: "run.manual", triggerId: data.triggerId, refusal: result.status },
         "Run now refused",
       );
-      if (result.status === "invalid_input")
-        return invalidRunError(result.issues, result.triggerRunId);
-      return manualRunError(result.status);
+      return refusedRunError(result);
     } catch (error) {
       if (isTenantRouteNotFoundError(error)) return manualRunError("trigger_not_found");
       const failure = classifyFailure(error);
@@ -248,6 +246,8 @@ export const runManualTrigger = createServerFn({ method: "POST" })
     }
   });
 
+type ManualRunAnswer = Awaited<ReturnType<TriggerDashboard["runManualTrigger"]>>;
+
 const manualRunErrors = {
   project_not_found: [404, "This trigger is unavailable."],
   configuration_not_found: [404, "This trigger is unavailable."],
@@ -258,6 +258,7 @@ const manualRunErrors = {
   key_actor_required: [403, "This trigger requires an API key with a bound actor."],
   invalid_input: [422, "Check the trigger inputs and try again."],
   expected_configuration_not_current: [409, "This trigger changed. Refresh and try again."],
+  skipped: [409, "This trigger is busy, so Hub recorded the run as skipped."],
   dispatch_conflict: [
     409,
     "Hub didn't start a run for this request. Check Recent runs before you try again.",
@@ -278,6 +279,18 @@ function manualRunError(
     ...respondError({ message }),
     error: { code, message, ...(issues === undefined ? {} : { issues }) },
   };
+}
+
+function refusedRunError(result: Exclude<ManualRunAnswer, { status: "dispatched" }>) {
+  if (result.status === "skipped") return skippedRunError(result.reason, result.triggerRunId);
+  if (result.status === "invalid_input") return invalidRunError(result.issues, result.triggerRunId);
+  return manualRunError(result.status);
+}
+
+/** Nothing was wrong with the request: say the run was skipped, and link its record. */
+function skippedRunError(reason: string, runId: string) {
+  const refusal = manualRunError("skipped", undefined, reason);
+  return { ...refusal, error: { ...refusal.error, runId } };
 }
 
 /** Says why in the refusal's own words, and names the run Hub recorded for it, if any. */

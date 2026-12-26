@@ -402,6 +402,7 @@ payload retention limit.
 | `200`       | Existing delivery: the original run identity fields and `duplicate: true`. No new run.                                                                                          |
 | `202`       | Filtered delivery: `{ "status": "filtered", "duplicate": false }`, without run ids.                                                                                             |
 | `200`       | Duplicate filtered delivery: `{ "status": "filtered", "duplicate": true }`.                                                                                                     |
+| `202`/`200` | The trigger was busy and skips: `"status": "skipped"`, `reason`, `triggerRunId` of the record. See [skipping](concurrency.md#skipping-what-arrives-while-full).                 |
 
 Success uses `application/json`. Failures use RFC 9457 `application/problem+json` with `code`,
 `detail` and `requestId`. Responses also include `X-Request-ID`. Check run progress in Hub.

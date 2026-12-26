@@ -2,6 +2,7 @@ import { bearerWebhookDeliveryId, signedWebhookDeliveryId } from "../webhooks/de
 import type { CompiledTrigger } from "../config/compiler.js";
 import type { ManualReceiptReplayTarget, ProviderEventReplayMetadata } from "../db/types.js";
 import { formatInvocationRejection, inputPath } from "../triggers/invocation.js";
+import { isSkippedRun } from "../triggers/run-queue.js";
 import { parseManualInvocation, type ManualRunPayload } from "../triggers/manual/provider.js";
 import {
   authorizeMarkedManualReplay,
@@ -98,6 +99,16 @@ async function receiptResult(
       ? { status: "filtered", duplicate }
       : { status: "dispatch_conflict" };
   }
+  if (run.outcome === "rejected" && isSkippedRun(run))
+    return {
+      status: "skipped",
+      deliveryKey: input.deliveryKey,
+      providerEventReceiptId: receipt.id,
+      triggerRunId: run.id,
+      configuredTriggerName: run.configuredTriggerName,
+      reason: formatInvocationRejection(run.rejection),
+      duplicate,
+    };
   if (run.outcome === "rejected")
     return {
       status: "invalid_input",

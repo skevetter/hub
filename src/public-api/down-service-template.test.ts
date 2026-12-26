@@ -48,7 +48,7 @@ describe("the down service template behind the webhook route", () => {
         "webhook-a",
         acceptingAgentValidator(),
       );
-      await store.save({
+      const saved = await store.save({
         yaml: filled.status === "ok" ? filled.yaml : "",
         userId: "webhook-owner",
       });
@@ -62,9 +62,11 @@ describe("the down service template behind the webhook route", () => {
       };
 
       assert.equal((await send(KUMA_UP)).status, "filtered");
+      const runs: string[] = [];
       for (const body of [KUMA_DOWN, KUMA_TEST, BESZEL_DOWN, BESZEL_TEST]) {
         const { triggerRunId } = await send(body);
         assert.ok(triggerRunId !== undefined, body.message);
+        runs.push(triggerRunId);
         const run = await hub.database.findTriggerRunById(triggerRunId);
         assert.equal(run?.prompt, body.message);
         assert.deepEqual(run.inputs, {
@@ -73,9 +75,55 @@ describe("the down service template behind the webhook route", () => {
           title: "title" in body ? body.title : "alert",
         });
       }
-      const repeat = await hub.send("down-service", KUMA_DOWN, { secret: monitor.secret });
-      assert.equal(repeat.status, 422);
-      assert.match(await repeat.text(), /Skipped: down-service is busy/u);
+      // A repeat is not bad input: every way of sending it says it was skipped.
+      const answer = z.object({ status: z.literal("skipped"), reason: z.string() });
+      const skipped = { status: "skipped", reason: "Skipped: down-service is busy" };
+      const repeat = () =>
+        hub.send("down-service", KUMA_DOWN, { secret: monitor.secret, deliveryKey: "again" });
+      const first = await repeat();
+      assert.equal(first.status, 202);
+      assert.deepEqual(answer.parse(await first.json()), skipped);
+      const redelivered = await repeat();
+      assert.equal(redelivered.status, 200);
+      assert.deepEqual(answer.parse(await redelivered.json()), skipped);
+
+      const dispatcher = await hub.createKey(["runs:dispatch"], { actor: "monitor" });
+      const project = await hub.runtime.query<{ slug: string }>(
+        "select slug from projects where id = $1",
+        [saved.runtimeProjectId],
+      );
+      const manual = await hub.application.publicApi.handle(
+        new Request("http://hub.test/api/v1/manual-runs", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${dispatcher.secret}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            projectSlug: project.rows[0]?.slug,
+            trigger: "down-service",
+            deliveryKey: "by-hand",
+            input: "monitor=shop title=alert check it",
+          }),
+        }),
+      );
+      assert.equal(manual.status, 200, await manual.clone().text());
+      assert.deepEqual(answer.parse(await manual.json()), skipped);
+
+      // Run the first alert's run again, once it has ended and a later one holds its place.
+      await hub.runtime.query(
+        "update trigger_runs set status = 'failed', completed_at = now() where id = $1",
+        [runs[0]],
+      );
+      await send(KUMA_DOWN);
+      const rerun = await hub.application.publicApi.handle(
+        new Request(`http://hub.test/api/v1/runs/${runs[0]}/rerun`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${dispatcher.secret}` },
+        }),
+      );
+      assert.equal(rerun.status, 202, await rerun.clone().text());
+      assert.deepEqual(answer.parse(await rerun.json()), skipped);
     } finally {
       await hub.close();
     }

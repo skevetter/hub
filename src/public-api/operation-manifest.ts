@@ -20,7 +20,7 @@ import type {
 } from "../public-operations/types.js";
 import {
   DispatchManualRunRequestSchema,
-  DispatchedManualRunSchema,
+  ManualRunSchema,
   ReceivedWebhookSchema,
   ReceiveWebhookInputSchema,
   ReceiveSignedWebhookInputSchema,
@@ -113,7 +113,7 @@ export interface PublicOperationDefinition {
     | typeof TriggerListSchema
     | typeof ConfigurationResourcesSchema
     | typeof SetupResourcesSchema
-    | typeof DispatchedManualRunSchema
+    | typeof ManualRunSchema
     | typeof EnrollmentTokenSchema
     | typeof ReceivedWebhookSchema
     | typeof StoppedRunSchema
@@ -426,7 +426,7 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
     path: "/api/v1/manual-runs",
     scope: "runs:dispatch",
     requestSchema: DispatchManualRunRequestSchema,
-    successSchema: DispatchedManualRunSchema,
+    successSchema: ManualRunSchema,
     successStatus: 200,
     resultMapping: "manual-run",
     summary: "Dispatch a manual run",
@@ -434,7 +434,7 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
       "Uses deliveryKey as caller-supplied request identity in the existing durable manual-event path.",
     tag: "Runs",
     responses: {
-      200: "The durable manual event resolved to a run.",
+      200: "The durable manual event resolved to a run, or to `skipped` when the trigger was busy.",
       400: "The JSON request or trigger input is invalid.",
       401: "The bearer credential is missing, malformed, or revoked.",
       403: "The bearer credential lacks runs:dispatch, its actor is forbidden, or a script trigger requires a bound actor.",
@@ -461,8 +461,8 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
       "Accepts a UTF-8 JSON object or text prompt for one enabled manual.run trigger. Requires an active API key whose bound actor and trigger restriction allow delivery. Idempotency keys deduplicate without expiry. Raw bodies are capped by server configuration (256 KiB by default).",
     tag: "Webhooks",
     responses: {
-      200: "A duplicate delivery, including a previously filtered delivery.",
-      202: "A new delivery was dispatched or filtered.",
+      200: "A duplicate delivery, including a previously filtered or skipped one.",
+      202: "A new delivery was dispatched, filtered, or skipped because the trigger was busy.",
       400: "invalid_json or invalid_request: malformed JSON, invalid UTF-8, empty text, or invalid idempotency key.",
       401: "unauthorized: the bearer API key is missing, invalid, revoked, or expired.",
       403: "insufficient_scope or key_actor_required: the credential lacks events:send or a bound actor.",
@@ -493,8 +493,8 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
       "Requires an enabled signing key bound to one manual.run trigger. The key's profile decides how the identity-encoded UTF-8 JSON body is authenticated: GitHub SHA-256, a hex HMAC-SHA256 in a chosen header, a shared token in a chosen header, Stripe or Standard Webhooks. Stripe and Standard Webhooks timestamps must be within 5 minutes of Hub's clock. The key id is public. A Standard Webhooks delivery deduplicates permanently on its webhook-id; every other delivery deduplicates on its exact body.",
     tag: "Webhooks",
     responses: {
-      200: "A duplicate delivery with the original run identity or original filtered result.",
-      202: "A new delivery was dispatched or filtered.",
+      200: "A duplicate delivery with the original run identity or original filtered or skipped result.",
+      202: "A new delivery was dispatched, filtered, or skipped because the trigger was busy.",
       400: "invalid_json or invalid_request: malformed JSON, invalid UTF-8, or on a GitHub SHA-256 key an idempotency key that differs from the body digest.",
       401: "unauthorized: the signature is missing, invalid or out of date, the signing key is unavailable, or the feature is disabled.",
       404: "trigger_not_found: no allowed, enabled manual trigger matches the immutable binding.",

@@ -1,3 +1,4 @@
+import { isSkippedRun } from "../triggers/run-queue.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { JsonPrimitive } from "../config/schema.js";
@@ -17,7 +18,11 @@ import type {
   TriggerRunRecord,
 } from "../db/types.js";
 import type { AcceptedTriggerProviderMatch } from "../triggers/index.js";
-import { parseInvocationInputs, type InvocationInputs } from "../triggers/invocation.js";
+import {
+  parseInvocationInputs,
+  type InvocationInputs,
+  formatInvocationRejection,
+} from "../triggers/invocation.js";
 import {
   authorizeManualIdentity,
   ManualRunRejected,
@@ -42,8 +47,8 @@ export type RerunCheck =
   | { status: "run_not_found" };
 
 export type RerunResult =
-  | { status: "rerun"; runId: string }
-  | Exclude<RerunCheck, { status: "ready" }>;
+  /** `skipped` says why, when the new run was recorded and never started. */
+  { status: "rerun"; runId: string; skipped?: string } | Exclude<RerunCheck, { status: "ready" }>;
 
 export interface RunReruns {
   check(actor: RerunActor, runId: string): Promise<RerunCheck>;
@@ -110,13 +115,23 @@ export function createRunReruns(options: RunRerunOptions): RunReruns {
       const plan = await planRerun(database, actor, run);
       // A retried request gets its first answer, whatever has happened to the trigger since.
       const earlier = await findRerun(database, actor.organizationId, run.id, deliveryId);
-      if (earlier !== undefined) return { status: "rerun", runId: earlier };
+      if (earlier !== undefined) return rerunAs(earlier);
       if ("status" in plan) return plan;
       const started = await startRerun(options, actor, plan, deliveryId);
       return started === undefined
         ? { status: "refused", reason: "payload_expired" }
-        : { status: "rerun", runId: started.id };
+        : rerunAs(started);
     },
+  };
+}
+
+function rerunAs(run: TriggerRunRecord): RerunResult {
+  return {
+    status: "rerun",
+    runId: run.id,
+    ...(run.outcome === "rejected" && isSkippedRun(run)
+      ? { skipped: formatInvocationRejection(run.rejection) }
+      : {}),
   };
 }
 
@@ -161,13 +176,13 @@ async function findRerun(
   organizationId: string,
   runId: string,
   deliveryId: string,
-): Promise<string | undefined> {
+): Promise<TriggerRunRecord | undefined> {
   const receipt = await database.findProviderEventReplayMetadata(organizationId, { deliveryId });
   if (receipt === undefined) return undefined;
   const reruns = await database.reruns.list(organizationId, runId);
   for (const { runId: candidate } of reruns) {
     const run = await database.findTriggerRunForOrganization(organizationId, candidate);
-    if (run?.providerEventReceiptId === receipt.id) return run.id;
+    if (run?.providerEventReceiptId === receipt.id) return run;
   }
   return undefined;
 }

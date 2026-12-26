@@ -372,6 +372,31 @@ export const DispatchedManualRunSchema = z
     },
   });
 
+export const SkippedDispatchSchema = z
+  .object({
+    status: z.literal("skipped"),
+    reason: z.string().openapi({ description: "Why nothing was started." }),
+    deliveryKey: z.string(),
+    providerEventReceiptId: z.uuid(),
+    triggerRunId: z.uuid().openapi({ description: "The record of the skip. No agent ran." }),
+    configuredTriggerName: z.string(),
+  })
+  .strict()
+  .openapi("SkippedDispatch", {
+    example: {
+      status: "skipped",
+      reason: "Skipped: deploy is busy",
+      deliveryKey: "deploy-2026-08-06",
+      providerEventReceiptId: "845e9d26-7977-45e1-bc69-d80a7b55a9cc",
+      triggerRunId: "f83dc934-02a0-4849-8de7-699110be24ed",
+      configuredTriggerName: "deploy",
+    },
+  });
+
+export const ManualRunSchema = z
+  .union([DispatchedManualRunSchema, SkippedDispatchSchema])
+  .openapi("ManualRun");
+
 export const WebhookPathSchema = z
   .object({ trigger: z.string().regex(/^[a-z][a-z0-9_-]*$/u) })
   .strict()
@@ -454,6 +479,7 @@ export const ReceivedWebhookSchema = z
   .union([
     DispatchedManualRunSchema.extend({ duplicate: z.boolean() }).strict(),
     z.object({ status: z.literal("filtered"), duplicate: z.boolean() }).strict(),
+    SkippedDispatchSchema.extend({ duplicate: z.boolean() }).strict(),
   ])
   .openapi("ReceivedWebhook", {
     example: {
@@ -600,7 +626,17 @@ export const DecidedStepSchema = z.object({ status: z.enum(["succeeded", "failed
 export const RerunRunInputSchema = z
   .object({ id: z.uuid(), idempotencyKey: z.string().optional() })
   .strict();
-export const RerunRunSchema = z.object({ runId: z.uuid() }).strict().openapi("RerunRun");
+export const RerunRunSchema = z
+  .object({
+    runId: z.uuid(),
+    status: z.literal("skipped").optional().openapi({
+      description:
+        "Present when the trigger was busy, so the new run is a record and no agent ran.",
+    }),
+    reason: z.string().optional(),
+  })
+  .strict()
+  .openapi("RerunRun");
 export const StartTriggerTestRequestSchema = z
   .object({
     receipt_id: z.uuid().optional().openapi({ description: "Omit for a scheduled trigger." }),
