@@ -192,15 +192,15 @@ describe("manual dispatch validation", () => {
     }
   });
 
-  it("preserves legacy text headers, required delivery keys, and filtered conflicts", async () => {
+  it("preserves legacy text headers, required delivery keys, and filtered refusals", async () => {
     const hub = await harness();
     try {
       assert.equal((await hub.send({ input: "status=failed count=2 Investigate" })).status, 200);
       const missing = await hub.send({ deliveryKey: undefined });
       assert.equal(missing.status, 400);
       const filtered = await hub.send({ deliveryKey: randomUUID(), input: { status: "passed" } });
-      assert.equal(filtered.status, 409);
-      assert.equal(ProblemSchema.parse(await filtered.json()).code, "dispatch_conflict");
+      assert.equal(filtered.status, 400);
+      assert.equal(ProblemSchema.parse(await filtered.json()).code, "invalid_input");
     } finally {
       await hub.stop();
     }

@@ -16,6 +16,7 @@ describe("runSourceLabel", () => {
     assert.equal(runSourceLabel("discord.mention", "discord"), "Discord");
     assert.equal(runSourceLabel("schedule.tick", "schedule"), "Schedule");
     assert.equal(runSourceLabel("manual.run", "manual"), "Run now");
+    assert.equal(runSourceLabel("manual.run", "manual", { viaApi: true }), "API");
     assert.equal(runSourceLabel("webhook.received", "manual"), "Webhook");
   });
 

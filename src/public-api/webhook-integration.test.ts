@@ -463,6 +463,35 @@ describe("embedded authenticated webhook intake", () => {
     }
   }, 120_000);
 
+  it("answers a manual run its filters turn away as invalid input, on every try", async () => {
+    const hub = await webhookFixture();
+    try {
+      const trigger = await hub.save("filtered", { filtered: true });
+      const key = await hub.createKey(["runs:dispatch"], { actor: "sender" });
+      const request = () =>
+        hub.application.publicApi.handle(
+          new Request("http://hub.test/api/v1/manual-runs", {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${key.secret}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              projectSlug: "default",
+              trigger: trigger.name,
+              deliveryKey: "turned-away",
+              input: { status: "passed" },
+            }),
+          }),
+        );
+
+      await error(await request(), 400, "invalid_input");
+      await error(await request(), 400, "invalid_input");
+    } finally {
+      await hub.close();
+    }
+  }, 120_000);
+
   it("caps active runs but permits safe duplicate retries at the cap", async () => {
     const hub = await webhookFixture({ maxActiveRuns: 1 });
     try {

@@ -21,7 +21,9 @@ export class TriggerDocumentError extends Error {
     options: TriggerDocumentErrorOptions = {},
   ) {
     super(
-      issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("\n"),
+      issues
+        .map(({ path, message }) => (path.length === 0 ? message : `${path.join(".")}: ${message}`))
+        .join("\n"),
       options.cause === undefined ? undefined : { cause: options.cause },
     );
     this.name = "TriggerDocumentError";
