@@ -30,7 +30,7 @@ const BESZEL_TEST = {
 };
 
 describe("the down service template behind the webhook route", () => {
-  it("starts a run for each monitor's alert and none for an Uptime Kuma recovery", async () => {
+  it("starts a run for each new alert, and none for a recovery or a repeat", async () => {
     const hub = await webhookFixture();
     try {
       const template = WORKFLOW_TEMPLATES.find(({ id }) => id === "down-service");
@@ -73,6 +73,9 @@ describe("the down service template behind the webhook route", () => {
           title: "title" in body ? body.title : "alert",
         });
       }
+      const repeat = await hub.send("down-service", KUMA_DOWN, { secret: monitor.secret });
+      assert.equal(repeat.status, 422);
+      assert.match(await repeat.text(), /Skipped: down-service is busy/u);
     } finally {
       await hub.close();
     }

@@ -40,7 +40,7 @@ inputs:
 concurrency:
   limit: 1
   group: "\${{ paseo.inputs.monitor }} \${{ paseo.inputs.title }}"
-  when_full: queue
+  when_full: skip
 # A service that flaps stops here instead of running up a bill.
 limits:
   daily_runs: 20
