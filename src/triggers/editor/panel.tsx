@@ -3,12 +3,12 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeft } from "lucide-react";
 import { useMemo } from "react";
-import { Card } from "../../components/app/card.js";
 import { FailureAlert } from "../../components/app/failure-alert.js";
 import { FormActions } from "../../components/app/form-actions.js";
 import { FieldSkeleton } from "../../components/app/form-field.js";
 import { Spinner } from "../../components/app/loading.js";
 import { PageHeaderSkeleton } from "../../components/app/page.js";
+import { Section } from "../../components/app/section.js";
 import { Steps } from "../../components/app/steps.js";
 import { Button } from "../../components/ui/button.js";
 import { useRouteTenant } from "../../projects/context.js";
@@ -24,6 +24,7 @@ import {
   type TriggerEditorState,
   useTriggerEditorState,
 } from "./state.js";
+import { EditorPart } from "../editor-part.js";
 import { EDITOR_STEPS } from "./event-card.js";
 import {
   TriggerEditorAlerts,
@@ -147,7 +148,12 @@ function TriggerEditor({
     onSave: turnOff.save,
   });
   const webhook = useMemo(
-    () => editorWebhook({ mode: editor.mode, form: editor.form, yaml: editor.yaml }),
+    () =>
+      editorWebhook({
+        mode: editor.mode,
+        form: editor.form,
+        yaml: editor.yaml,
+      }),
     [editor.mode, editor.form, editor.yaml],
   );
   const title = trigger === null ? "New trigger" : trigger.name;
@@ -164,29 +170,58 @@ function TriggerEditor({
         submitLabel={submitLabel}
       />
       <TriggerEditorHeading title={title} editor={editor} onCancel={onCancel} />
-      <div className="grid gap-6">
-        <TriggerEditorAlerts legacy={legacy} editor={editor} saveError={saveFailure?.message} />
-        <div className="sm:hidden">{modeSwitch}</div>
+      <div className="grid">
+        <div className="mb-6 grid gap-6 sm:empty:hidden">
+          <TriggerEditorAlerts legacy={legacy} editor={editor} saveError={saveFailure?.message} />
+          <div className="sm:hidden">{modeSwitch}</div>
+        </div>
         <EditorStarters trigger={trigger} editor={editor} snapshot={snapshot} />
-        <form id="trigger-editor-form" noValidate className="grid gap-6" onSubmit={editor.submit}>
-          <TriggerEditorFields
-            editor={editor}
-            snapshot={snapshot}
-            triggerId={trigger?.id}
-            legacy={legacy}
-          />
-          {webhook === null ? null : (
-            <TriggerWebhookCard
-              organizationSlug={snapshot.organization.slug}
-              triggerName={webhook.triggerName}
-              enabled={webhook.enabled}
-            />
-          )}
-          <EditorFormActions {...{ onCancel, saveDisabled, saving, submitLabel }} />
-        </form>
+        <EditorBody
+          {...{ editor, snapshot, trigger, legacy, onCancel, saveDisabled, saving, submitLabel }}
+          webhook={webhook}
+        />
         {turnOff.dialog}
       </div>
     </>
+  );
+}
+
+function EditorBody({
+  editor,
+  snapshot,
+  trigger,
+  legacy,
+  webhook,
+  ...actions
+}: {
+  editor: TriggerEditorState;
+  snapshot: TriggerSnapshot;
+  trigger: BrowserTrigger | null;
+  legacy: boolean;
+  webhook: ReturnType<typeof editorWebhook>;
+  onCancel: () => void;
+  saveDisabled: boolean;
+  saving: boolean;
+  submitLabel: string;
+}) {
+  return (
+    <form id="trigger-editor-form" noValidate className="grid" onSubmit={editor.submit}>
+      <TriggerEditorFields
+        editor={editor}
+        snapshot={snapshot}
+        triggerId={trigger?.id}
+        legacy={legacy}
+        addFromService={<AddFromService trigger={trigger} editor={editor} snapshot={snapshot} />}
+      />
+      {webhook === null ? null : (
+        <TriggerWebhookCard
+          organizationSlug={snapshot.organization.slug}
+          triggerName={webhook.triggerName}
+          enabled={webhook.enabled}
+        />
+      )}
+      <EditorFormActions {...actions} />
+    </form>
   );
 }
 
@@ -224,19 +259,35 @@ function EditorStarters({
   editor: TriggerEditorState;
   snapshot: TriggerSnapshot;
 }) {
-  // A legacy document cannot be edited, so nothing can be added to it.
-  const editable = snapshot.canManage && trigger?.format !== "legacy_multistep";
   return (
     <>
       <NewTriggerTemplates trigger={trigger} editor={editor} snapshot={snapshot} />
-      {editable ? (
-        <ServicePicker
-          yaml={editor.insertSource}
-          storedKeys={snapshot.storedKeys}
-          onInsert={editor.openYaml}
-        />
+      {editor.mode === "yaml" ? (
+        <Section>
+          <AddFromService trigger={trigger} editor={editor} snapshot={snapshot} />
+        </Section>
       ) : null}
     </>
+  );
+}
+
+function AddFromService({
+  trigger,
+  editor,
+  snapshot,
+}: {
+  trigger: BrowserTrigger | null;
+  editor: TriggerEditorState;
+  snapshot: TriggerSnapshot;
+}) {
+  // A legacy document cannot be edited, so nothing can be added to it.
+  if (!snapshot.canManage || trigger?.format === "legacy_multistep") return null;
+  return (
+    <ServicePicker
+      yaml={editor.insertSource}
+      storedKeys={snapshot.storedKeys}
+      onInsert={editor.openYaml}
+    />
   );
 }
 
@@ -255,7 +306,10 @@ function NewTriggerTemplates({
     [snapshot.storedKeys],
   );
   const host = useMemo(
-    () => ({ organizationSlug: snapshot.organization.slug, daemons: snapshot.daemons }),
+    () => ({
+      organizationSlug: snapshot.organization.slug,
+      daemons: snapshot.daemons,
+    }),
     [snapshot.organization.slug, snapshot.daemons],
   );
   if (trigger !== null || editor.mode !== "form") return null;
@@ -283,24 +337,22 @@ function TriggerEditorSkeleton() {
         <ArrowLeft aria-hidden="true" /> Triggers
       </Button>
       <PageHeaderSkeleton />
-      <div className="grid gap-6">
-        <Card>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <FieldSkeleton />
-            <FieldSkeleton />
-          </div>
-        </Card>
-        <Steps>
-          {Object.values(EDITOR_STEPS).map((step) => (
-            <Card key={step.title} title={step.title}>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <FieldSkeleton />
-                <FieldSkeleton />
-              </div>
-            </Card>
-          ))}
-        </Steps>
-      </div>
+      <Section>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FieldSkeleton />
+          <FieldSkeleton />
+        </div>
+      </Section>
+      <Steps>
+        {Object.values(EDITOR_STEPS).map((step) => (
+          <EditorPart key={step.title} title={step.title}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FieldSkeleton />
+              <FieldSkeleton />
+            </div>
+          </EditorPart>
+        ))}
+      </Steps>
     </div>
   );
 }

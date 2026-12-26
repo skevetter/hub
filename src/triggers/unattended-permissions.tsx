@@ -28,8 +28,7 @@ export function UnattendedPermissions({
   return (
     <div className="grid justify-items-start gap-2 text-sm text-muted-foreground">
       <p className="max-w-prose text-pretty">
-        Nobody can answer a permission prompt during a run. One left open for 2 minutes fails the
-        run and names what it asked for.
+        Nobody can answer a permission prompt. One open for 2 minutes fails the run.
       </p>
       {limit === undefined ? null : (
         <>

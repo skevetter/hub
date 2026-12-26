@@ -42,7 +42,6 @@ const code = new Set([".ts", ".tsx"]);
 const legacyCorners = new Map([
   ["auth/account-entry.tsx", "step 10, first run and auth"],
   ["triggers/list/table.tsx", "step 5, triggers"],
-  ["triggers/editor/header.tsx", "step 5, triggers"],
 ]);
 const cornerRule = "corner rounder than the scale";
 const cornerPattern = /\brounded-(?:md|lg|xl|2xl|3xl)\b/g;

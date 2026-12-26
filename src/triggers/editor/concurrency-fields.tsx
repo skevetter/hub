@@ -32,7 +32,7 @@ export function ConcurrencyFields({ form, errors, onChange }: TriggerFieldProps)
     <Disclosure
       id="trigger-concurrency"
       title="Concurrency"
-      description="Limit how many runs of this trigger go at once."
+      description="How many runs go at once."
       open={open || errors.concurrency !== undefined}
       onOpenChange={setOpen}
     >

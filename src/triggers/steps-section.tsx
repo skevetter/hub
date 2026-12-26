@@ -2,7 +2,6 @@
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { Card } from "../components/app/card.js";
 import { ConfirmMenuItem } from "../components/app/confirm-action.js";
 import { Disclosure } from "../components/app/disclosure.js";
 import { WarningAlert } from "../components/app/failure-alert.js";
@@ -21,6 +20,7 @@ import {
 } from "./configuration/editor.js";
 import type { StepListChange } from "./configuration/editor-steps.js";
 import { MAX_TRIGGER_STEPS } from "./configuration/schema.js";
+import { EditorPart } from "./editor-part.js";
 import {
   StepActionField,
   StepAgentFields,
@@ -212,7 +212,7 @@ export function StepCard(props: StepAgentProps & { hasDaemon: boolean; rows: Ste
   };
   const description = agentStepDescription(step.action, hasDaemon);
   return (
-    <Card
+    <EditorPart
       label={label}
       title={name}
       action={menu}
@@ -226,7 +226,7 @@ export function StepCard(props: StepAgentProps & { hasDaemon: boolean; rows: Ste
       <StepConditionFields {...body} />
       <StepRepeatFields {...body} />
       {step.action === "wait" ? null : <StepRetryFields {...body} />}
-    </Card>
+    </EditorPart>
   );
 }
 
@@ -247,7 +247,7 @@ function CollapsedStep(
   return (
     <section
       aria-label={label}
-      className="flex min-w-0 items-center gap-3 rounded-sm border bg-card px-6 py-3 max-md:gap-2 max-md:px-3"
+      className="flex min-w-0 items-center gap-3 border-t-2 border-foreground pt-3 max-md:gap-2"
     >
       <h2 className="max-w-[40%] min-w-0 truncate text-sm text-foreground">{name}</h2>
       <p className="min-w-0 flex-1 truncate font-mono text-sm text-muted-foreground">{summary}</p>
@@ -391,7 +391,16 @@ function StepConditionFields(props: StepAgentProps) {
 }
 
 /** Add a step, and say why a move or a removal did not happen. */
-export function StepListFooter({ rows, count }: { rows: StepRows; count: number }) {
+export function StepListFooter({
+  rows,
+  count,
+  beside,
+}: {
+  rows: StepRows;
+  count: number;
+  /** Another way to add to the list, shown on the same line. */
+  beside?: ReactNode;
+}) {
   return (
     <div className="grid justify-items-start gap-3">
       <p role="status" className="sr-only">
@@ -402,15 +411,18 @@ export function StepListFooter({ rows, count }: { rows: StepRows; count: number 
           <p>{rows.error}</p>
         </WarningAlert>
       )}
-      {count >= MAX_TRIGGER_STEPS ? (
-        <p className="text-sm text-muted-foreground">
-          A trigger can have at most {MAX_TRIGGER_STEPS} steps.
-        </p>
-      ) : (
-        <Button type="button" variant="outline" size="sm" onClick={rows.add}>
-          <Plus aria-hidden="true" /> Add step
-        </Button>
-      )}
+      <div className="flex flex-wrap items-center gap-3">
+        {count >= MAX_TRIGGER_STEPS ? (
+          <p className="text-sm text-muted-foreground">
+            A trigger can have at most {MAX_TRIGGER_STEPS} steps.
+          </p>
+        ) : (
+          <Button type="button" variant="outline" size="sm" onClick={rows.add}>
+            <Plus aria-hidden="true" /> Add step
+          </Button>
+        )}
+        {beside}
+      </div>
     </div>
   );
 }

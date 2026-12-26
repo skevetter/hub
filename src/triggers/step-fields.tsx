@@ -358,7 +358,7 @@ const CONTINUITY_OPTIONS: readonly SegmentedOption[] = [
   {
     value: "conversation",
     label: "Same conversation",
-    hint: "Continue the same agent for this conversation. Events without a conversation start a new agent. Archived workspaces are restored.",
+    hint: "Continue this conversation's agent. Other events start a new one. Archived workspaces are restored.",
   },
   {
     value: "key",
@@ -420,7 +420,7 @@ function StepLifecycleFields(props: StepFieldProps) {
       open={expanded}
       onOpenChange={setExpanded}
       title="When the agent finishes"
-      description="What counts as done, and whether the agent stays in Paseo."
+      description="What counts as done."
     >
       <div className="grid gap-4">
         <CheckboxField
@@ -474,7 +474,7 @@ function StepPromptFields(props: StepFieldProps) {
         open={optionsExpanded}
         onOpenChange={setOptionsExpanded}
         title="Advanced provider options"
-        description="Fields the form does not model, passed through to the provider."
+        description="Extra fields for the provider."
       >
         <FormField
           id={stepFieldId("trigger-provider-options-json", index)}
@@ -613,7 +613,7 @@ export function StepGitHubFields(
       open={expanded}
       onOpenChange={setExpanded}
       title="GitHub access"
-      description="Give the run a short-lived token scoped to the repositories you name."
+      description="A short-lived token for named repositories."
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <FormField

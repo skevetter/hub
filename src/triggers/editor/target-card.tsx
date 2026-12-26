@@ -1,13 +1,19 @@
+import { EditorPart } from "../editor-part.js";
 import { Link } from "@tanstack/react-router";
-import { Card } from "../../components/app/card.js";
 import { Combobox, type ComboboxOption } from "../../components/app/combobox.js";
+import { Disclosure } from "../../components/app/disclosure.js";
 import { FormField } from "../../components/app/form-field.js";
 import { Button } from "../../components/ui/button.js";
 import { sharedYamlField, type TriggerFormValue } from "../configuration/editor.js";
 import { MAX_TARGET_DAEMONS } from "../configuration/schema.js";
 import { RunLimitField } from "../steps-section.js";
 import { StepLimitFields } from "../step-fields.js";
-import { fieldError, type TriggerFieldProps } from "../step-form-model.js";
+import {
+  fieldError,
+  stepFieldKey,
+  useFlaggedOpen,
+  type TriggerFieldProps,
+} from "../step-form-model.js";
 import { EDITOR_STEPS } from "./event-card.js";
 import type { TriggerFormProps } from "./form.js";
 
@@ -39,7 +45,10 @@ export function TriggerTargetCard({
   onChange,
   selected,
   listed,
-}: Omit<TriggerFormProps, "triggerId" | "yaml"> & { selected: boolean; listed: boolean }) {
+}: Omit<TriggerFormProps, "triggerId" | "yaml"> & {
+  selected: boolean;
+  listed: boolean;
+}) {
   const daemonOptions = snapshot.daemons.map((daemon) => ({
     value: daemon.slug,
     label: daemon.slug,
@@ -47,7 +56,7 @@ export function TriggerTargetCard({
   }));
   const noDaemons = snapshot.daemons.length === 0;
   return (
-    <Card
+    <EditorPart
       title={EDITOR_STEPS.target.title}
       {...(noDaemons
         ? {
@@ -77,12 +86,15 @@ export function TriggerTargetCard({
             />
           ) : null}
           {selected ? (
-            <TargetRuntimeFields form={form} errors={errors} onChange={onChange} listed={listed} />
+            <TargetRuntimeFields form={form} errors={errors} onChange={onChange} />
+          ) : null}
+          {selected && !listed ? (
+            <TimeLimits form={form} errors={errors} onChange={onChange} />
           ) : null}
           {selected ? <RunLimitField form={form} errors={errors} onChange={onChange} /> : null}
         </>
       )}
-    </Card>
+    </EditorPart>
   );
 }
 
@@ -153,7 +165,10 @@ function FallbackDaemonFields({
     daemonOptions.some(({ value }) => !chosen.includes(value));
   const set = (next: string[]) => onChange(withFallbacks(form, next));
   // A row is its place in the order, so it keeps its identity when its daemon changes.
-  const rows = fallbacks.map((fallback, place) => ({ fallback, position: place + 1 }));
+  const rows = fallbacks.map((fallback, place) => ({
+    fallback,
+    position: place + 1,
+  }));
   return (
     <>
       {rows.map(({ fallback, position }) => (
@@ -235,18 +250,12 @@ function FallbackDaemonRow({
 }
 
 const AGENT_CWD_COPY =
-  "Absolute path of the checkout on the daemon, for example /home/you/repo. The agents you can run are read from there.";
+  "Checkout path on the daemon, for example /home/you/repo. Agents are read from it.";
 
 const SCRIPT_CWD_COPY =
   "Absolute path on the daemon's host, for example /home/you/repo. It must be an open project in Paseo.";
 
-/** A single step keeps its limits here, with the directory. A list keeps them on each step. */
-function TargetRuntimeFields({
-  form,
-  errors,
-  onChange,
-  listed,
-}: TriggerFieldProps & { listed: boolean }) {
+function TargetRuntimeFields({ form, errors, onChange }: TriggerFieldProps) {
   const text = triggerTextField({ form, onChange });
   const scriptOnly = form.steps.every((step) => step.action === "script");
   return (
@@ -263,10 +272,31 @@ function TargetRuntimeFields({
         {...sharedYamlField(form, "cwd")}
         {...fieldError(errors, "cwd")}
       />
-      {listed ? null : (
-        <StepLimitFields form={form} errors={errors} onChange={onChange} index={0} />
-      )}
     </div>
+  );
+}
+
+/** A single step's deadlines. The defaults suit most runs, so they are stated and folded. */
+function TimeLimits({ form, errors, onChange }: TriggerFieldProps) {
+  const [step] = form.steps;
+  const flagged =
+    errors[stepFieldKey(0, "maxRuntime")] !== undefined ||
+    errors[stepFieldKey(0, "idleTimeout")] !== undefined;
+  const [open, setOpen] = useFlaggedOpen(flagged, false);
+  if (step === undefined || (step.action === "wait" && step.waitKind === "delay")) return null;
+  const idle = step.action === "prompt" ? `, or ${step.idleTimeout} idle` : "";
+  return (
+    <Disclosure
+      id="trigger-time-limits"
+      title="Time limits"
+      description={`Stops after ${step.maxRuntime}${idle}.`}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <StepLimitFields form={form} errors={errors} onChange={onChange} index={0} />
+      </div>
+    </Disclosure>
   );
 }
 

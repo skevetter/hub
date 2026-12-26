@@ -3,23 +3,24 @@ import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeft, Braces, FileText } from "lucide-react";
 import type { ReactNode } from "react";
 import { parseDocument } from "yaml";
-import { Card } from "../../components/app/card.js";
 import { CopyButton } from "../../components/app/copy-field.js";
 import { FailureAlert } from "../../components/app/failure-alert.js";
 import { LoadingLine, Spinner } from "../../components/app/loading.js";
 import { PageHeader } from "../../components/app/page.js";
+import { Section } from "../../components/app/section.js";
 import { SegmentedControl, type SegmentedOption } from "../../components/app/segmented-control.js";
 import { Button } from "../../components/ui/button.js";
 import { SiteHeaderActions } from "../../shell/site-header-actions.js";
 import { CodeEditor } from "../../projects/configuration/code-editor.js";
 import type { EditorMode } from "../editor-mode.js";
 import type { TriggerSnapshot } from "../functions.js";
-import { WebhookCard } from "../webhook-card.js";
+import { WebhookInvocation } from "../webhook-card.js";
 import { IDENTIFIER, TriggerDocumentSchema } from "../configuration/schema.js";
 import { webhookSettings } from "../../webhooks/functions.js";
 import { TriggerCompatibilityAlert, TriggerRefusalSummary } from "./alerts.js";
 import type { TriggerEditorState } from "./state.js";
 import { TriggerForm } from "./form.js";
+import { EditorPart } from "../editor-part.js";
 import { descriptionProp } from "./access-card.js";
 
 export function TriggerEditorHeading({
@@ -79,7 +80,12 @@ export function TriggerEditorModeSwitch({
   // saved one that cannot serialise has its fields marked. Only the legacy document has a mode
   // that is genuinely unreachable, and its own alert says why.
   const modeOptions: readonly SegmentedOption[] = [
-    { value: "form", label: "Form", icon: FileText, disabled: legacy || !editor.canEditAsForm },
+    {
+      value: "form",
+      label: "Form",
+      icon: FileText,
+      disabled: legacy || !editor.canEditAsForm,
+    },
     { value: "yaml", label: "YAML", icon: Braces },
   ];
   return (
@@ -160,26 +166,30 @@ export function TriggerEditorFields({
   snapshot,
   triggerId,
   legacy,
+  addFromService,
 }: {
   editor: TriggerEditorState;
   snapshot: TriggerSnapshot;
   triggerId: string | undefined;
   legacy: boolean;
+  addFromService: ReactNode;
 }) {
   return editor.mode === "yaml" ? (
-    <div className="grid h-160 grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-xl border bg-card">
-      <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
-        <span className="truncate font-mono text-xs">trigger.yaml</span>
-        <CopyButton label="Trigger YAML" value={editor.yaml} />
+    <Section>
+      <div className="grid h-160 grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-sm border bg-card">
+        <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
+          <span className="truncate font-mono text-xs">trigger.yaml</span>
+          <CopyButton label="Trigger YAML" value={editor.yaml} />
+        </div>
+        <CodeEditor
+          value={editor.yaml}
+          language="yaml"
+          readOnly={!snapshot.canManage || legacy}
+          label="Trigger YAML"
+          onChange={editor.setYaml}
+        />
       </div>
-      <CodeEditor
-        value={editor.yaml}
-        language="yaml"
-        readOnly={!snapshot.canManage || legacy}
-        label="Trigger YAML"
-        onChange={editor.setYaml}
-      />
-    </div>
+    </Section>
   ) : (
     <TriggerForm
       form={editor.form}
@@ -187,6 +197,7 @@ export function TriggerEditorFields({
       triggerId={triggerId}
       snapshot={snapshot}
       yaml={editor.yaml}
+      addFromService={addFromService}
       onChange={editor.setForm}
     />
   );
@@ -208,9 +219,9 @@ export function TriggerWebhookCard({
   });
   if (settings.status === "pending") {
     return (
-      <Card title="Webhook">
+      <EditorPart title="Webhook">
         <LoadingLine>Loading webhook address</LoadingLine>
-      </Card>
+      </EditorPart>
     );
   }
   if (settings.status === "error") {
@@ -223,7 +234,13 @@ export function TriggerWebhookCard({
     );
   }
   return (
-    <WebhookCard baseUrl={settings.data.baseUrl} triggerName={triggerName} enabled={enabled} />
+    <EditorPart title="Webhook">
+      <WebhookInvocation
+        baseUrl={settings.data.baseUrl}
+        triggerName={triggerName}
+        enabled={enabled}
+      />
+    </EditorPart>
   );
 }
 
