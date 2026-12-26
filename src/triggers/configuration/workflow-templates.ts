@@ -68,6 +68,11 @@ export const TEMPLATE_FIELDS = {
     description: "Your account emails in lowercase, separated by commas.",
     pattern: "[a-z0-9._%+@\\-]+([ ,]+[a-z0-9._%+@\\-]+)*",
   },
+  SERVICE_HOST: {
+    label: "Service host",
+    description: "The host name the agent may check, such as status.example.com.",
+    pattern: "[A-Za-z0-9](?:[A-Za-z0-9.\\-]*[A-Za-z0-9])?",
+  },
   SENTRY_ORG: {
     label: "Sentry organization",
     description: "The slug in your Sentry URL.",

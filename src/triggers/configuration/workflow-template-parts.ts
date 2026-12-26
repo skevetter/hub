@@ -8,7 +8,7 @@ export function indent(text: string, spaces: number): string {
     .join("\n");
 }
 
-const GITHUB_HOSTS = [
+export const GITHUB_HOSTS = [
   "github.com",
   "api.github.com",
   '"*.actions.githubusercontent.com"',
@@ -202,3 +202,11 @@ export const NEEDS = {
   workflows:
     "A check of which workflows run on any new branch: they run with their secrets on the agent's code",
 } as const;
+
+export const prompt = (...parts: string[]) => `prompt: |-\n${indent(parts.join("\n"), 2)}`;
+
+export const TARGET = `target:
+  daemon: "{{DAEMON}}"
+  cwd: "{{CWD}}"`;
+
+export const step = (...parts: string[]) => indent(parts.join("\n"), 4);

@@ -23,6 +23,7 @@ const VALUES: TemplateValues = {
   FROM_USERS: "alice, bob",
   ACTORS: "alice@example.com",
   SENTRY_ORG: "acme",
+  SERVICE_HOST: "status.example.com",
   TIMEZONE: "America/Chicago",
 };
 
@@ -155,6 +156,6 @@ describe("workflow templates", () => {
       "comment-request",
       "plan-approve-apply",
     ]);
-    assert.equal(TEMPLATE_GALLERY.length, 14);
+    assert.equal(TEMPLATE_GALLERY.length, 15);
   });
 });
