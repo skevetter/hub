@@ -4,7 +4,8 @@
 what it would do before you turn it on. Owners and admins can test a trigger whether it is on or
 off, and testing does not turn it on.
 
-Pick one of the latest 20 stored events of the trigger's event types. Each one says whether the
+Pick one of the latest 20 stored events of the trigger's event types, found among the newest 1000
+stored events. Each one says whether the
 trigger's filters pass it. The filters do not block a test.
 
 **The agent runs for real, with the access this trigger gives it. Only Hub's own replies are held

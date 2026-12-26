@@ -22,8 +22,12 @@ export interface PersistTestReceiptInput {
 }
 
 export interface TestRunStore {
-  /** Stored events this trigger could have received, newest first. */
-  listEvents(scope: TestEventScope, limit: number): Promise<DurableProviderEvent[]>;
+  /** Stored events this trigger could have received, newest first, older than `before`. */
+  listEvents(
+    scope: TestEventScope,
+    limit: number,
+    before?: string,
+  ): Promise<DurableProviderEvent[]>;
   findEvent(scope: TestEventScope, receiptId: string): Promise<DurableProviderEvent | undefined>;
   /**
    * Stores the event under the test's delivery id, or returns the one already stored under it.
@@ -71,13 +75,18 @@ const BELONGS = `receipts.organization_id = $1 and receipts.payload_expiry_state
 export class TestRunRepository implements TestRunStore {
   constructor(private readonly runtime: DatabaseRuntime) {}
 
-  async listEvents(scope: TestEventScope, limit: number): Promise<DurableProviderEvent[]> {
+  async listEvents(
+    scope: TestEventScope,
+    limit: number,
+    before?: string,
+  ): Promise<DurableProviderEvent[]> {
     const { rows } = await this.runtime.query<EventRow>(
       `select ${COLUMNS} from provider_event_receipts receipts
-        where ${BELONGS}
+        where ${BELONGS} and ($5::uuid is null or (receipts.received_at, receipts.id) <
+          (select received_at, id from provider_event_receipts where id = $5::uuid))
         order by receipts.received_at desc, receipts.id desc
         limit $4`,
-      [...scopeValues(scope), limit],
+      [...scopeValues(scope), limit, before ?? null],
     );
     return rows.map((row) => toEvent(scope, row));
   }

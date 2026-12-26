@@ -24,7 +24,9 @@ import type { TestEventScope } from "./store.js";
 const LISTED = 20;
 const ABOUT_LENGTH = 80;
 /** How far back to look for events of this trigger's types among those on its connections. */
-const SEARCHED = 100;
+const SEARCH_PAGE = 100;
+/** Every event on a connection is stored, so a trigger's own can be far down the list. */
+const SEARCH_PAGES = 10;
 const SCHEDULE_TICK = "schedule.tick";
 /** Events these sources produce are decided where they are polled; no provider filters them. */
 const UNFILTERED_SOURCES: Readonly<Record<string, string>> = {
@@ -199,27 +201,46 @@ async function triggerRoutes(
 }
 
 async function listEvents(options: TestRunOptions, target: Target): Promise<TestEvent[]> {
-  const candidates = await options.database.testRuns.listEvents(target.scope, SEARCHED);
   const events: TestEvent[] = [];
-  for (const candidate of candidates) {
-    if (events.length === LISTED) break;
-    const event = {
-      ...candidate,
-      configurationRevisionId: target.revisionId,
-      preview: true as const,
-    };
-    const match = await decidedMatch(options, target, { ...event, unfiltered: true });
-    if (match === undefined) continue;
-    const filteredBecause = await filterVerdict(options, event);
-    events.push({
-      receiptId: event.providerEventReceiptId,
-      source: event.source,
-      receivedAt: event.receivedAt.toISOString(),
-      about: describeEvent(match),
-      ...(filteredBecause === undefined ? {} : { filteredBecause }),
-    });
+  let before: string | undefined;
+  for (let page = 0; page < SEARCH_PAGES; page += 1) {
+    const candidates = await options.database.testRuns.listEvents(
+      target.scope,
+      SEARCH_PAGE,
+      before,
+    );
+    for (const candidate of candidates) {
+      const event = await testEvent(options, target, candidate);
+      if (event !== undefined) events.push(event);
+      if (events.length === LISTED) return events;
+    }
+    if (candidates.length < SEARCH_PAGE) break;
+    before = candidates.at(-1)?.providerEventReceiptId;
   }
   return events;
+}
+
+/** How the list shows a stored event, or undefined when the trigger has no use for its type. */
+async function testEvent(
+  options: TestRunOptions,
+  target: Target,
+  candidate: DurableProviderEvent,
+): Promise<TestEvent | undefined> {
+  const event = {
+    ...candidate,
+    configurationRevisionId: target.revisionId,
+    preview: true as const,
+  };
+  const match = await decidedMatch(options, target, { ...event, unfiltered: true });
+  if (match === undefined) return undefined;
+  const filteredBecause = await filterVerdict(options, event);
+  return {
+    receiptId: event.providerEventReceiptId,
+    source: event.source,
+    receivedAt: event.receivedAt.toISOString(),
+    about: describeEvent(match),
+    ...(filteredBecause === undefined ? {} : { filteredBecause }),
+  };
 }
 
 function describeEvent({ outputContext, invocation }: TriggerProviderMatch): string {

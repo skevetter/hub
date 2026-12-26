@@ -218,6 +218,24 @@ describe("testing a trigger with a past event", () => {
     assert.equal((await started("one")).status, "running");
   });
 
+  it("finds an older event behind more than a page of other kinds", async () => {
+    const { database, listed, receiptId } = await world();
+    for (let index = 0; index < 120; index += 1) {
+      const accepted = await database.acceptGitHubEvent({
+        installationId: INSTALLATION,
+        deliveryId: randomUUID(),
+        source: "github.push",
+        payload: { ...commentEvent("noise"), type: "push", payload: { ref: "refs/heads/main" } },
+        receivedAt: new Date(),
+      });
+      assert.equal(accepted.status, "accepted");
+    }
+    assert.deepEqual(
+      (await listed()).map((event) => event.receiptId),
+      [receiptId],
+    );
+  });
+
   it("refuses an event of another type, and one whose content has expired", async () => {
     const { database, save, trigger, listed, start } = await world();
     await save({ on: "github.issues" }, trigger.id);
