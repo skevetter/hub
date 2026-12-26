@@ -1,5 +1,5 @@
 import { OrganizationTriggerNotFoundError } from "../db/errors.js";
-import { testOf } from "../reruns/delivery.js";
+import { startedThroughApi, testOf } from "../reruns/delivery.js";
 import type { ApprovalDecision } from "../workflows/wait-output.js";
 import type { DecideWaitStep, WaitDecisionResult } from "../workflows/wait-step.js";
 import type { RerunActor, RerunCheck, RerunResult, RunReruns } from "../reruns/rerun.js";
@@ -1163,6 +1163,14 @@ function completionTime(run: ProjectActivityRunListRecord["run"]): string | null
   return "completedAt" in run ? (run.completedAt?.toISOString() ?? null) : null;
 }
 
+/** What the delivery says about who asked for the run. */
+function originMarks({ source, deliveryId }: { source: string; deliveryId: string }) {
+  return {
+    ...(testOf(deliveryId) === undefined ? {} : { test: true as const }),
+    ...(startedThroughApi(source, deliveryId) ? { viaApi: true as const } : {}),
+  };
+}
+
 function activityRow(
   trigger: ActivityOwner,
   { run, receipt, webhookActor }: ProjectActivityRunListRecord,
@@ -1178,7 +1186,7 @@ function activityRow(
       payloadExpiredAt: run.payloadExpiredAt?.toISOString() ?? null,
       status: run.status,
       ...listFlags(run),
-      ...(testOf(receipt.deliveryId) === undefined ? {} : { test: true as const }),
+      ...originMarks(receipt),
       receivedAt: receipt.receivedAt.toISOString(),
       startedAt: run.createdAt.toISOString(),
       completedAt: completionTime(run),

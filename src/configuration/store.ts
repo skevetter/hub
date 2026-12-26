@@ -959,7 +959,10 @@ function resolveChatResource(
 }
 
 function triggerFilterPath(trigger: CompiledTrigger, field: string): readonly (string | number)[] {
-  return [trigger.sourceFile ?? ".paseo/workflows", "filters", field];
+  if (trigger.sourceFile !== undefined) return [trigger.sourceFile, "filters", field];
+  // A self-contained trigger names its event, and writes the connection beside the filters.
+  const event = ["on", trigger.on];
+  return field === "connection" ? [...event, field] : [...event, "filters", field];
 }
 
 function resourceField(provider: ConnectionProvider): "repo" | "workspace" | "guild" | "project" {

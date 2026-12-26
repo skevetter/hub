@@ -56,7 +56,7 @@ export function TriggerActivityTable({
                 primary={
                   run.payloadExpiredAt == null
                     ? ((run.test ? undefined : run.webhookSummary?.headline) ??
-                      runSourceLabel(run.source, run.provider, run.test))
+                      runSourceLabel(run.source, run.provider, run))
                     : "Run payload expired"
                 }
                 {...(run.webhookSummary?.prompt === undefined

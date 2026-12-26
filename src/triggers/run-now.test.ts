@@ -261,7 +261,7 @@ describe("Run now", () => {
       "a default that fails the input filters",
       { filtered: true },
       { mode: "prod" },
-      "dispatch_conflict",
+      "invalid_input",
     ],
   ] as const)(
     "offers the form for %s, and starts with what it sends",

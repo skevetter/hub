@@ -4,6 +4,9 @@
 
 ### Changed
 
+- **API:** `POST /api/v1/manual-runs` now answers `400 invalid_input` when the trigger's input filters turn the input away. It answered `409 dispatch_conflict` and asked for a retry, which could never work.
+- A run started with an API key or CLI login reads "Started with API" instead of "Run now".
+- Save errors name the field they are about, and no longer start with a stray colon.
 - The trigger editor is shorter and follows the rest of Hub: ruled, numbered sections in place of boxed cards, optional event filters under **Narrow which events**, one step's time limits under **Time limits**, and templates under **Start from a template**.
 - A failed run says why right under its status, and a failed script shows its last line next to the exit code.
 - The Alerts page shows the daily summary fields only once alerts are on, and the Settings tabs fit one line on a phone.

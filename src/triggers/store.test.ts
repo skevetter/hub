@@ -31,6 +31,25 @@ describe("organization trigger store", () => {
     assert.equal((await store.activeRevision(second)).version, 2);
   });
 
+  it("names the event a missing repository was written under, with no stray colon", async () => {
+    const database = await enrolledDatabase();
+    const store = new OrganizationTriggerStore(database, "org", acceptingAgentValidator());
+    const tooLong = triggerYaml(true).replace("max_runtime: 1h", "max_runtime: 1m");
+    const unknownRepository = triggerYaml(true).replace(
+      /^on:\n(?: {2}.*\n)+/mu,
+      "on:\n  github.issue_created:\n    filters: { repo: acme/nope, from_users: [a] }\n",
+    );
+
+    await assert.rejects(
+      store.save({ yaml: tooLong, userId: null }),
+      /TriggerDocumentError: step run idle_timeout/u,
+    );
+    await assert.rejects(
+      store.save({ yaml: unknownRepository, userId: null }),
+      /TriggerDocumentError: on\.github\.issue_created\.filters\.repo: "acme\/nope"/u,
+    );
+  });
+
   it("fails validation before creating storage when the daemon is unknown", async () => {
     const database = await createTestDatabase({ organizationIds: ["org"] });
     const store = new OrganizationTriggerStore(database, "org", acceptingAgentValidator());
