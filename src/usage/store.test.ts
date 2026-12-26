@@ -4,6 +4,8 @@ import { UsageRecorder } from "../daemons/usage-recorder.js";
 import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import { seedRun } from "../db/test-utils/seed-run.js";
 
+const someTime: unknown = expect.any(String);
+
 test("keeps what an agent reports on its execution and totals its runs", async () => {
   const database = await createTestDatabase();
   const { projectId, revisionId, runId } = await seedRun(database, "org-usage");
@@ -27,6 +29,8 @@ test("keeps what an agent reports on its execution and totals its runs", async (
       triggerName: "seeded",
       runs: 1,
       didNotFinish: 0,
+      agentRuns: 1,
+      lastRunAt: someTime,
       runsWithoutCost: 1,
       inputTokens: null,
       cachedInputTokens: null,
@@ -52,6 +56,8 @@ test("keeps what an agent reports on its execution and totals its runs", async (
       triggerName: "seeded",
       runs: 1,
       didNotFinish: 0,
+      agentRuns: 1,
+      lastRunAt: someTime,
       runsWithoutCost: 0,
       inputTokens: 1200,
       cachedInputTokens: 800,
@@ -80,6 +86,8 @@ test("counts a run with no agent step, without a cost and not as a missing one",
       triggerName: "seeded",
       runs: 1,
       didNotFinish: 1,
+      agentRuns: 0,
+      lastRunAt: someTime,
       runsWithoutCost: 0,
       inputTokens: null,
       cachedInputTokens: null,

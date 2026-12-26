@@ -16,13 +16,13 @@ import {
 import { FailureAlert } from "../components/app/failure-alert.js";
 import { PageAlert } from "../components/app/page-alert.js";
 import { PageHeader } from "../components/app/page.js";
-import { RelativeTime } from "../components/app/relative-time.js";
+import { formatAbsolute, RelativeTime } from "../components/app/relative-time.js";
 import { Section } from "../components/app/section.js";
 import { StatusPill } from "../components/app/status-pill.js";
 import type { EntitlementChangeSource } from "../db/types.js";
 import { useRouteTenant } from "../projects/context.js";
 import type { UsageDashboard, UsageMeasure } from "./dashboard.js";
-import { formatCost, formatCostFigure, formatTokens } from "./format.js";
+import { costCaption, formatCost, formatCostFigure, formatTokens, NO_AGENT } from "./format.js";
 import {
   DEFAULT_USAGE_RANGE,
   USAGE_RANGE_DAYS,
@@ -184,7 +184,7 @@ function AgentUsage({ snapshot, range }: { snapshot: Snapshot; range: UsageRange
         Costs are each agent's own estimate at list prices, not a bill, and can be too high for
         custom model names. Some agents, Codex among them, report tokens but no cost.
       </p>
-      <UsageFigureRow totals={totals} />
+      <UsageFigureRow totals={totals} days={USAGE_RANGE_DAYS[range]} />
       <DataTable
         label="Runs and cost by trigger"
         columns={AGENT_USAGE_COLUMNS}
@@ -192,20 +192,25 @@ function AgentUsage({ snapshot, range }: { snapshot: Snapshot; range: UsageRange
         empty={AGENT_USAGE_EMPTY}
       >
         {triggers.map((trigger) => (
-          <DataRow key={trigger.triggerId ?? trigger.triggerName}>
+          <DataRow key={trigger.triggerId ?? `${trigger.triggerName} ${trigger.lastRunAt}`}>
             <DataCell>
               <TriggerRuns trigger={trigger} organizationSlug={organizationSlug} range={range} />
+              {trigger.deleted ? (
+                <span className="block text-xs text-muted-foreground">
+                  Deleted. Last ran {formatAbsolute(trigger.lastRunAt)}
+                </span>
+              ) : null}
             </DataCell>
             <DataCell muted>{trigger.runs}</DataCell>
             <DataCell muted={trigger.didNotFinish === 0}>
               <DidNotFinish trigger={trigger} organizationSlug={organizationSlug} range={range} />
             </DataCell>
-            <DataCell muted>{formatTokens(trigger)}</DataCell>
-            <DataCell>
-              {formatCost(trigger.costUsd)}
+            <DataCell muted>{trigger.agentRuns === 0 ? NO_AGENT : formatTokens(trigger)}</DataCell>
+            <DataCell muted={trigger.agentRuns === 0}>
+              {trigger.agentRuns === 0 ? NO_AGENT : formatCost(trigger.costUsd)}
               {trigger.costUsd === null || trigger.runsWithoutCost === 0 ? null : (
                 <span className="block text-xs text-muted-foreground">
-                  {trigger.runsWithoutCost} of {trigger.runs} runs not fully reported
+                  {trigger.runsWithoutCost} of {trigger.agentRuns} agent runs not fully reported
                 </span>
               )}
             </DataCell>
@@ -216,23 +221,23 @@ function AgentUsage({ snapshot, range }: { snapshot: Snapshot; range: UsageRange
   );
 }
 
-function UsageFigureRow({ totals }: { totals: Snapshot["totals"] }) {
-  const { runs, didNotFinish, runsWithoutCost, costUsd } = totals;
-  const incomplete =
-    costUsd === null || runsWithoutCost === 0
-      ? undefined
-      : `${String(runsWithoutCost)} of ${String(runs)} runs not fully reported.`;
+function UsageFigureRow({ totals, days }: { totals: Snapshot["totals"]; days: number }) {
+  const { runs, didNotFinish, agentRuns, costUsd } = totals;
   return (
     <Figures label="Totals">
-      <Figure value={formatCostFigure(costUsd)} unit="estimated cost" words={costUsd === null}>
-        {incomplete}
+      <Figure
+        value={formatCostFigure(totals)}
+        unit="estimated cost"
+        words={agentRuns === 0 || costUsd === null}
+      >
+        {costCaption(days, totals)}
       </Figure>
       <Figure
         value={String(didNotFinish)}
         unit="did not finish"
         tone={didNotFinish > 0 ? "attention" : undefined}
       >
-        {`Of ${String(runs)} ${runs === 1 ? "run" : "runs"}.`}
+        {`Of ${String(runs)} ${runs === 1 ? "run" : "runs"} in ${String(days)} days.`}
       </Figure>
     </Figures>
   );
