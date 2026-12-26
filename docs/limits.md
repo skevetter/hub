@@ -43,8 +43,8 @@ cost stays unknown and counts as nothing. A real figure needs a change in the Pa
 ## One run's cost
 
 The number compared with `run_cost_usd`, and with `daily_cost_usd`, is the agent's own estimate. It
-can be too high for custom model names, so a limit can be reached before that much is billed. See
-[What a run costs](#what-a-run-costs).
+can be too high for custom model names, so a limit can be reached before that much is billed.
+[Price custom model names](#price-custom-model-names) corrects it for Claude Code.
 
 `run_cost_usd` is checked before each step of a run. When the run has spent that much, it fails
 before the next step, with `run_cost_limit`. A step in progress is never interrupted, so one long
@@ -84,13 +84,67 @@ What moves the cost, largest first:
   any model mapping or gateway set in that user's Claude settings, so the templates keep it.
 
 The cost Hub shows is what the agent reports, not a bill. Claude Code works it out from its own
-price list, and prices a model name it does not know, such as a gateway's alias, as a large model.
-Cache writes are not listed among the token counts but are part of the cost. A daemon may also make
+price list, and prices a model name it does not know, such as a gateway's alias, as a large model
+unless [you give it a price](#price-custom-model-names). Cache writes are not listed among the token counts but are part of the cost. A daemon may also make
 a short model call of its own to name a new workspace, which no run reports.
 
 The gallery templates start with a cost cap. `run_cost_usd` stops a run before its next step. A
 template whose run is a single agent has `daily_cost_usd` instead, since nothing stops a step part
 way.
+
+## Price custom model names
+
+Claude Code takes your own prices from its
+[`modelPricing`](https://code.claude.com/docs/en/settings-reference#modelpricing) setting. It is
+read only from managed settings, so it goes on each daemon host, not in a trigger or in the daemon
+user's settings. On Linux the file is `/etc/claude-code/managed-settings.json`, and an empty
+`setting-sources` does not leave it out. It needs Claude Code 2.1.242, and `longPrompt` needs
+2.1.334.
+
+This example prices two aliases at the list prices of the models behind them, Sonnet 5.6 and Haiku
+5.5, as of 2026-12-26. Check the
+[pricing page](https://platform.claude.com/docs/en/about-claude/pricing), or use what your gateway
+charges. Prices are US dollars per million tokens.
+
+```json
+{
+  "modelPricing": {
+    "overrides": {
+      "fleet-sonnet": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite5m": 2.5,
+        "cacheWrite1h": 4
+      },
+      "fleet-haiku": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite5m": 0.125,
+        "cacheWrite1h": 0.2,
+        "longPrompt": {
+          "abovePromptTokens": 100000,
+          "input": 0.5,
+          "output": 2.5,
+          "cacheRead": 0.05,
+          "cacheWrite5m": 0.625,
+          "cacheWrite1h": 1
+        }
+      }
+    }
+  }
+}
+```
+
+Each key is the exact model ID Claude Code asks for, whether a step names it or a variable such as
+`ANTHROPIC_DEFAULT_SONNET_MODEL` maps to it. The model name the gateway answers with does not
+matter. A run which Hub lists as `default` needs a price for the ID that default resolves to on the
+host.
+
+The new figure appears on runs made afterwards, in the run page, Usage and both cost limits. Past
+runs keep the old one. To check it, multiply a run's token counts by the prices. Cache writes are not
+listed, so the figure can be somewhat higher than that sum.
 
 ## Failures in a row
 
