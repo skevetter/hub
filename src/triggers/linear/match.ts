@@ -10,7 +10,8 @@ import type {
 } from "./events.js";
 
 import { eventDefinition, isEditorEvent } from "../configuration/events.js";
-import { matchesInputFilters, parseInvocation, type InvocationParseResult } from "../invocation.js";
+import { connectionMiss, either, firstMiss } from "../filter-miss.js";
+import { inputFilterMiss, parseInvocation, type InvocationParseResult } from "../invocation.js";
 
 type MatchedTriggerDefinition = Pick<CompiledTrigger, "name" | "on" | "filters">;
 
@@ -75,7 +76,11 @@ function parserMessageAfterPattern(
  * than another run for every later title, estimate, or description update.
  */
 export function matchLinearTriggers(
-  config: { triggers: readonly MatchedTriggerDefinition[]; unfiltered?: true | undefined },
+  config: {
+    triggers: readonly MatchedTriggerDefinition[];
+    unfiltered?: true | undefined;
+    onFiltered?: ((reason: string) => void) | undefined;
+  },
   event: NormalizedLinearEvent,
   connectionId?: string | null,
   appUserId?: string,
@@ -83,8 +88,13 @@ export function matchLinearTriggers(
   if (isPaseoAppAuthor(event, { appUserId })) return [];
   return config.triggers.flatMap((trigger) => {
     if (!matchesLinearEvent(trigger.on, event, appUserId)) return [];
-    if (config.unfiltered !== true && !matchesTriggerFilter(trigger, event, connectionId))
-      return [];
+    if (config.unfiltered !== true) {
+      const miss = filterMiss(trigger, event, connectionId);
+      if (miss !== undefined) {
+        config.onFiltered?.(miss);
+        return [];
+      }
+    }
     return [{ event, trigger }];
   });
 }
@@ -125,7 +135,11 @@ export function linearInvocationUsesAppUser(event: NormalizedLinearEvent): boole
 }
 
 export function matchLinearInvocations(
-  configuration: { triggers: readonly CompiledTrigger[]; unfiltered?: true | undefined },
+  configuration: {
+    triggers: readonly CompiledTrigger[];
+    unfiltered?: true | undefined;
+    onFiltered?: ((reason: string) => void) | undefined;
+  },
   event: NormalizedLinearEvent,
   connectionId?: string | null,
   appUserId?: string,
@@ -145,12 +159,13 @@ export function matchLinearInvocations(
         ? readLinearCommentInvocationParserMessage(event, compiled.filters)
         : prompt,
     );
-    if (
-      configuration.unfiltered !== true &&
-      invocation.status === "accepted" &&
-      !matchesInputFilters(invocation.inputs, compiled.filters?.inputs)
-    )
-      continue;
+    if (configuration.unfiltered !== true && invocation.status === "accepted") {
+      const miss = inputFilterMiss(invocation.inputs, compiled.filters?.inputs);
+      if (miss !== undefined) {
+        configuration.onFiltered?.(miss);
+        continue;
+      }
+    }
     matches.push({ triggerName: trigger.name, invocation });
   }
   return matches;
@@ -161,30 +176,45 @@ export function matchesIssueScope(
   filter: TriggerFilter | undefined,
   connectionId?: string | null,
 ): boolean {
-  if (filter === undefined) return false;
-  if (filter.connectionId !== undefined && filter.connectionId !== connectionId) return false;
-  if (filter.project !== undefined && filter.project !== issue.projectId) return false;
-  if (filter.states !== undefined && !matchesOptionalId(filter.states, issue.stateId)) return false;
-  if (filter.assignees !== undefined && !matchesOptionalId(filter.assignees, issue.assigneeId)) {
-    return false;
-  }
-  return matchesIssueLabels(issue, filter);
+  return issueScopeMiss(issue, filter, connectionId) === undefined;
 }
 
-function matchesIssueLabels(issue: NormalizedLinearIssue, filter: TriggerFilter): boolean {
-  if (
-    filter.labels !== undefined &&
-    !filter.labels.every((label) => issue.labelIds.includes(label))
-  ) {
-    return false;
-  }
-  if (
-    filter.exclude_labels !== undefined &&
-    filter.exclude_labels.some((label) => issue.labelIds.includes(label))
-  ) {
-    return false;
-  }
-  return true;
+function issueScopeMiss(
+  issue: NormalizedLinearIssue,
+  filter: TriggerFilter | undefined,
+  connectionId?: string | null,
+): string | undefined {
+  if (filter === undefined) return "This trigger allows no user";
+  const { project, states, assignees } = filter;
+  return firstMiss([
+    () => connectionMiss(filter.connectionId, connectionId),
+    () =>
+      project === undefined || project === issue.projectId
+        ? undefined
+        : `Project is ${issue.projectId ?? "none"}; this trigger watches ${project}`,
+    () => oneOfMiss("State", states, issue.stateId),
+    () => oneOfMiss("Assignee", assignees, issue.assigneeId),
+    () => issueLabelsMiss(issue, filter),
+  ]);
+}
+
+function oneOfMiss(
+  noun: string,
+  allowed: readonly string[] | undefined,
+  value: string | null,
+): string | undefined {
+  return allowed === undefined || (value !== null && allowed.includes(value))
+    ? undefined
+    : `${noun} is ${value ?? "none"}; this trigger wants ${either(allowed)}`;
+}
+
+function issueLabelsMiss(issue: NormalizedLinearIssue, filter: TriggerFilter): string | undefined {
+  const missing = filter.labels?.find((label) => !issue.labelIds.includes(label));
+  if (missing !== undefined) return `Issue does not have label ${missing}`;
+  const excluded = filter.exclude_labels?.find((label) => issue.labelIds.includes(label));
+  return excluded === undefined
+    ? undefined
+    : `Issue has label ${excluded}, which this trigger excludes`;
 }
 
 function matchesLinearEvent(
@@ -216,34 +246,38 @@ function isNewAssignment(
   );
 }
 
-function matchesTriggerFilter(
+function filterMiss(
   trigger: MatchedTriggerDefinition,
   event: NormalizedLinearEvent,
   connectionId?: string | null,
-): boolean {
+): string | undefined {
   if (trigger.on === "linear.issue_entered_scope") {
+    if (event.type !== "issue") return "The event is not about an issue";
     return (
-      event.type === "issue" &&
-      enteredConfiguredScope(event, trigger.filters, connectionId) &&
-      matchesActorIfPresent(event, trigger.filters?.from_users)
+      enteredScopeMiss(event, trigger.filters, connectionId) ??
+      actorIfPresentMiss(event, trigger.filters?.from_users)
     );
   }
   const issue = event.issue;
-  if (issue === null || !matchesIssueScope(issue, trigger.filters, connectionId)) return false;
-  if (!matchesActor(event, trigger.filters?.from_users)) return false;
-  return event.type !== "comment" || matchesCommentText(event, trigger.filters);
+  if (issue === null) return "Hub could not read the issue the event is about";
+  return firstMiss([
+    () => issueScopeMiss(issue, trigger.filters, connectionId),
+    () => actorMiss(event, trigger.filters?.from_users),
+    () => (event.type === "comment" ? commentTextMiss(event, trigger.filters) : undefined),
+  ]);
 }
 
 /** The filter-specific edge check, separated to keep the generic event selection readable. */
-function enteredConfiguredScope(
+function enteredScopeMiss(
   event: NormalizedLinearIssueEvent,
   filter: TriggerFilter | undefined,
   connectionId?: string | null,
-): boolean {
-  if (!matchesIssueScope(event.issue, filter, connectionId)) return false;
-  if (event.action === "create") return true;
-  if (event.action !== "update") return false;
-  return !matchesIssueScope(previousIssue(event), filter, connectionId);
+): string | undefined {
+  const miss = issueScopeMiss(event.issue, filter, connectionId);
+  if (miss !== undefined || event.action === "create") return miss;
+  return event.action === "update" && !matchesIssueScope(previousIssue(event), filter, connectionId)
+    ? undefined
+    : "Issue was already in this trigger's scope";
 }
 
 function previousIssue(event: NormalizedLinearIssueEvent): NormalizedLinearIssue {
@@ -264,33 +298,35 @@ function previousIssue(event: NormalizedLinearIssueEvent): NormalizedLinearIssue
   };
 }
 
-function matchesActorIfPresent(
+function actorIfPresentMiss(
   event: NormalizedLinearEvent,
   allowed: readonly string[] | undefined,
-): boolean {
-  return allowed === undefined || allowed.length === 0 || matchesActor(event, allowed);
+): string | undefined {
+  return allowed === undefined || allowed.length === 0 ? undefined : actorMiss(event, allowed);
 }
 
-function matchesActor(
+function actorMiss(
   event: NormalizedLinearEvent,
   allowed: readonly string[] | undefined,
-): boolean {
-  if (allowed === undefined || allowed.length === 0 || event.actor === null) return false;
-  return allowed.includes(event.actor.id);
+): string | undefined {
+  const { actor } = event;
+  // Linear names people by ID here, so "*" allows nobody and is not passed on as a wildcard.
+  if (allowed === undefined || allowed.length === 0) return "This trigger allows no user";
+  if (actor !== null && allowed.includes(actor.id)) return undefined;
+  return `Sender ${actor?.name ?? actor?.id ?? "unknown"} is not an allowed user`;
 }
 
-function matchesOptionalId(allowed: readonly string[], value: string | null): boolean {
-  return value !== null && allowed.includes(value);
-}
-
-function matchesCommentText(
+function commentTextMiss(
   event: NormalizedLinearCommentEvent,
   filter: TriggerFilter | undefined,
-): boolean {
-  const pattern = filter?.pattern;
-  if (pattern !== undefined && !event.comment.body.startsWith(pattern)) return false;
-  const contains = filter?.contains;
-  return contains === undefined || event.comment.body.includes(contains);
+): string | undefined {
+  const { pattern, contains } = filter ?? {};
+  const { body } = event.comment;
+  if (pattern !== undefined && !body.startsWith(pattern))
+    return `Comment does not start with ${pattern}`;
+  return contains === undefined || body.includes(contains)
+    ? undefined
+    : `Comment does not contain ${contains}`;
 }
 
 function consumeLeadingLinearCommandMarker(

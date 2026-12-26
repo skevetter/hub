@@ -3,6 +3,7 @@ import type {
   TriggerFilter,
 } from "../../config/index.js";
 import type { NormalizedSlackMentionEvent } from "./events.js";
+import { connectionMiss, either, firstMiss, senderMiss } from "../filter-miss.js";
 
 type MatchedTriggerDefinition = Pick<CompiledTrigger, "name" | "on" | "filters">;
 
@@ -12,62 +13,72 @@ export interface MatchedSlackTrigger {
 }
 
 export function matchSlackTriggers(
-  config: { triggers: readonly MatchedTriggerDefinition[]; unfiltered?: true | undefined },
+  config: {
+    triggers: readonly MatchedTriggerDefinition[];
+    unfiltered?: true | undefined;
+    onFiltered?: ((reason: string) => void) | undefined;
+  },
   event: NormalizedSlackMentionEvent,
   botUserId: string,
   connectionId?: string | null,
 ): MatchedSlackTrigger[] {
   if (event.author.id === botUserId) return [];
   return config.triggers.flatMap((trigger) => {
-    return trigger.on === "slack.mention" &&
-      (config.unfiltered === true ||
-        matchesFilters(event, trigger.filters, botUserId, connectionId))
-      ? [{ event, trigger }]
-      : [];
+    if (trigger.on !== "slack.mention") return [];
+    if (config.unfiltered !== true) {
+      const miss = filterMiss(event, trigger.filters, botUserId, connectionId);
+      if (miss !== undefined) {
+        config.onFiltered?.(miss);
+        return [];
+      }
+    }
+    return [{ event, trigger }];
   });
 }
 
-function matchesFilters(
+function filterMiss(
   event: NormalizedSlackMentionEvent,
   filters: TriggerFilter | undefined,
   botUserId: string,
   connectionId?: string | null,
-): boolean {
-  if (filters === undefined || !event.content.includes(`<@${botUserId}>`)) return false;
-  if (!matchesAuthor(event, filters)) return false;
-  if (filters.connectionId !== undefined && filters.connectionId !== connectionId) return false;
-  return matchesLocation(event, filters) && matchesPattern(event, filters, botUserId);
+): string | undefined {
+  if (filters === undefined) return "This trigger allows no user";
+  const { id, username } = event.author;
+  return firstMiss([
+    () =>
+      event.content.includes(`<@${botUserId}>`) ? undefined : "Message does not mention the bot",
+    () => senderMiss(filters.from_users, [id, username], username ?? id),
+    () => connectionMiss(filters.connectionId, connectionId),
+    () => locationMiss(event, filters),
+    () => patternMiss(event, filters, botUserId),
+  ]);
 }
 
-function matchesAuthor(event: NormalizedSlackMentionEvent, filters: TriggerFilter): boolean {
-  if (
-    filters.from_users === undefined ||
-    (!filters.from_users.includes("*") &&
-      !filters.from_users.includes(event.author.id) &&
-      (event.author.username === undefined || !filters.from_users.includes(event.author.username)))
-  )
-    return false;
-  return true;
-}
-
-function matchesLocation(event: NormalizedSlackMentionEvent, filters: TriggerFilter): boolean {
+function locationMiss(
+  event: NormalizedSlackMentionEvent,
+  filters: TriggerFilter,
+): string | undefined {
   const workspace = readString(filters, "workspace");
-  if (workspace !== undefined && workspace !== event.teamId) return false;
+  if (workspace !== undefined && workspace !== event.teamId)
+    return `Workspace is ${event.teamId}; this trigger watches ${workspace}`;
   const channels = readStrings(filters, "channels");
-  return channels === undefined || channels.includes(event.channelId);
+  return channels === undefined || channels.includes(event.channelId)
+    ? undefined
+    : `Channel is ${event.channelId}; this trigger watches ${either(channels)}`;
 }
 
-function matchesPattern(
+function patternMiss(
   event: NormalizedSlackMentionEvent,
   filters: TriggerFilter,
   botUserId: string,
-): boolean {
+): string | undefined {
   const pattern = readPatternMarker(filters);
-  if (pattern === undefined || pattern.length === 0) return true;
+  if (pattern === undefined || pattern.length === 0) return undefined;
   const body = readSlackPromptBody(event, botUserId);
-  if (!body.startsWith(pattern)) return false;
   const nextCharacter = body.at(pattern.length);
-  return nextCharacter === undefined || /\s/u.test(nextCharacter);
+  return body.startsWith(pattern) && (nextCharacter === undefined || /\s/u.test(nextCharacter))
+    ? undefined
+    : `Message does not start with ${pattern}`;
 }
 
 export function readSlackPromptBody(event: NormalizedSlackMentionEvent, botUserId: string): string {

@@ -6,6 +6,7 @@ import type { RerunActor, RerunCheck, RerunResult, RunReruns } from "../reruns/r
 import type {
   TestActor,
   TestEventList,
+  TurnedAwayList,
   TestResult,
   TestRuns,
   TestStart,
@@ -424,6 +425,16 @@ export class TriggerDashboard {
     const { actor, name } = await this.testTarget(request, organizationSlug, triggerId);
     if (name === undefined) return { status: "trigger_not_found" };
     return this.requireTestRuns().events(actor, name);
+  }
+
+  async turnedAwayEvents(
+    request: Request,
+    organizationSlug: string,
+    triggerId: string,
+  ): Promise<TurnedAwayList> {
+    const { actor, name } = await this.testTarget(request, organizationSlug, triggerId);
+    if (name === undefined) return { status: "trigger_not_found" };
+    return this.requireTestRuns().turnedAway(actor, name);
   }
 
   async startTest(
