@@ -6,13 +6,18 @@ import { respondWithFailure } from "../failures/index.js";
 import { tenantRouteNotFoundMessage } from "../projects/access.js";
 import { getApplication } from "../server/runtime.js";
 import type { UsageDashboard } from "./dashboard.js";
+import { DEFAULT_USAGE_RANGE, USAGE_RANGES } from "./range.js";
 
 const organizationScopeSchema = z
   .object({ organizationSlug: z.string().trim().min(1).max(100) })
   .strict();
 
+const usageScopeSchema = organizationScopeSchema
+  .extend({ range: z.enum(USAGE_RANGES).default(DEFAULT_USAGE_RANGE) })
+  .strict();
+
 export const usageSnapshot = createServerFn({ method: "GET" })
-  .validator(organizationScopeSchema)
+  .validator(usageScopeSchema)
   .handler(async ({ data }): Promise<Result<Awaited<ReturnType<UsageDashboard["snapshot"]>>>> => {
     try {
       const dashboard = (await getApplication()).usageDashboard;

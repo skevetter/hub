@@ -50,3 +50,29 @@ export function totalUsage(usages: readonly (UsageFigures | null)[]): UsageFigur
     costUsd: sum("costUsd"),
   };
 }
+
+export interface RunTotals {
+  runs: number;
+  didNotFinish: number;
+  runsWithoutCost: number;
+  costUsd: number | null;
+}
+
+/** Adds up rows of runs. The cost is `null` only when none was reported. */
+export function totalRuns(rows: readonly RunTotals[]): RunTotals {
+  return rows.reduce<RunTotals>(
+    (total, row) => ({
+      runs: total.runs + row.runs,
+      didNotFinish: total.didNotFinish + row.didNotFinish,
+      runsWithoutCost: total.runsWithoutCost + row.runsWithoutCost,
+      costUsd: row.costUsd === null ? total.costUsd : (total.costUsd ?? 0) + row.costUsd,
+    }),
+    { runs: 0, didNotFinish: 0, runsWithoutCost: 0, costUsd: null },
+  );
+}
+
+/** A figure's numeral, which its unit already calls an estimate. */
+export function formatCostFigure(costUsd: number | null): string {
+  if (costUsd === null) return COST_NOT_REPORTED;
+  return costUsd < 0.01 && costUsd > 0 ? "<$0.01" : dollars.format(costUsd);
+}

@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHubApplication } from "../app.js";
@@ -68,7 +69,7 @@ function accountAuth(userId: string, accountEmail: string): AuthServer {
   };
 }
 
-async function harness() {
+async function harness(role: "owner" | "admin" | "member" = "member") {
   const database = await createTestDatabase({
     organizationIds: ["org-2"],
     memberships: [
@@ -78,7 +79,7 @@ async function harness() {
         organizationSlug: "acme",
         organizationName: "Acme",
         membershipId: "membership-1",
-        role: "member",
+        role,
       },
     ],
   });
@@ -96,12 +97,13 @@ function triggerYaml(options: {
   scheduled?: boolean;
   required?: boolean;
   filtered?: boolean;
+  alsoNames?: string[];
   asks?: boolean;
   limited?: boolean;
 }) {
   const event = options.scheduled
     ? "  schedule.tick:\n    recurrence: { start: '2099-01-01T00:00:00', rule: FREQ=DAILY, timezone: UTC }"
-    : `  manual.run:\n    filters: { from_users: [${JSON.stringify(options.actor ?? "*")}]${options.filtered ? ", inputs: { mode: prod }" : ""} }`;
+    : `  manual.run:\n    filters: { from_users: [${[options.actor ?? "*", ...(options.alsoNames ?? [])].map((name) => JSON.stringify(name)).join(", ")}]${options.filtered ? ", inputs: { mode: prod }" : ""} }`;
   const action = options.script
     ? "  script: printf ok"
     : `  agent: { provider: codex, mode: full-access }\n  prompt: ${options.asks ? "'Do ${{ paseo.prompt }}'" : "Run it"}`;
@@ -198,7 +200,10 @@ describe("Run now", () => {
     if (mail && !verified) {
       expect(result).toStrictEqual({
         status: "error",
-        error: { code: "actor_forbidden", message: "Verify your email to run this trigger." },
+        error: {
+          code: "actor_forbidden",
+          message: "Your email isn't verified, so Hub can't start this run.",
+        },
       });
       expect(setResponseStatus).toHaveBeenCalledWith(403);
       expect(receipt).toBeUndefined();
@@ -261,7 +266,7 @@ describe("Run now", () => {
       "a default that fails the input filters",
       { filtered: true },
       { mode: "prod" },
-      "dispatch_conflict",
+      "invalid_input",
     ],
   ] as const)(
     "offers the form for %s, and starts with what it sends",
@@ -367,7 +372,7 @@ describe("Run now", () => {
     [
       { actor: "script-key", script: true },
       "key_actor_required",
-      "This trigger requires an API key with a bound actor.",
+      "This trigger runs a script. Only an owner or admin it names by email can run it here.",
     ],
   ] as const)("denies unauthorized runs for %j", async (options, code, message) => {
     const trigger = await save(options);
@@ -466,4 +471,129 @@ describe("Run now", () => {
       ).rejects.toMatchObject({ code: "actor_forbidden" });
     },
   );
+
+  describe("a script trigger", () => {
+    const refusedByName = { eligible: false, reason: "key_actor_required" };
+
+    function useSignedIn(verified: boolean, address = email) {
+      const query = vi
+        .fn<NonNullable<TriggerDashboardOptions["databaseQuery"]>["query"]>()
+        .mockResolvedValue({ rows: [{ email_verified: verified }], rowCount: 1 });
+      const reruns = hub.application.hub.runReruns;
+      useAccount(memberId, address, {
+        databaseQuery: { query },
+        ...(reruns === null ? {} : { runReruns: reruns }),
+      });
+    }
+
+    async function become(role: "owner" | "admin" | "member") {
+      await hub.application.hub.stop();
+      hub = await harness(role);
+      await hub.application.hub.start();
+    }
+
+    async function attempt(actor: string) {
+      const trigger = await save({ actor, script: true });
+      const shown = await runNow(trigger.id);
+      const result = await run(trigger.id);
+      const runs = await hub.database.listTriggerRunsForProject(trigger.runtimeProjectId, 10);
+      return { shown, result, runs: runs.length };
+    }
+
+    function expectRefused(outcome: Awaited<ReturnType<typeof attempt>>, reason: string) {
+      expect(outcome.shown).toStrictEqual({ eligible: false, reason });
+      expect(outcome.result).toMatchObject({ status: "error" });
+      expect(outcome.runs).toBe(0);
+    }
+
+    it.each(["owner", "admin"] as const)("runs for a verified %s it names", async (role) => {
+      await become(role);
+      useSignedIn(true);
+      const outcome = await attempt(email);
+      expect(outcome.shown).toMatchObject({ eligible: true });
+      expect(outcome.result).toMatchObject({ status: "ok" });
+      expect(outcome.runs).toBe(1);
+    });
+
+    it.each(["owner", "admin"] as const)("refuses a %s it does not name", async (role) => {
+      await become(role);
+      useSignedIn(true);
+      expectRefused(await attempt("someone-else"), "key_actor_required");
+    });
+
+    it("runs again only for those who could start it", async () => {
+      await become("owner");
+      useSignedIn(true);
+      const trigger = await save({ actor: email, alsoNames: ["deploy-bot"], script: true });
+      const started = await run(trigger.id);
+      expect(started).toMatchObject({ status: "ok" });
+      const [first] = await hub.database.listTriggerRunsForProject(trigger.runtimeProjectId, 10);
+      assert.ok(first);
+      await hub.database.failWorkflowRun(first.id, "failed", "boom");
+      const check = async () =>
+        dashboard.checkRerun(new Request("https://hub.test"), "acme", first.id);
+      expect(await check()).toMatchObject({ status: "ready" });
+
+      // The same owner under an address the trigger does not name, though they started the run.
+      useSignedIn(true, "other@example.test");
+      expect(await check()).toStrictEqual({ status: "refused", reason: "not_allowed" });
+      useSignedIn(false);
+      expect(await check()).toStrictEqual({ status: "refused", reason: "not_allowed" });
+
+      const manager = {
+        organizationId,
+        manager: true,
+        canRead: () => true,
+        manualIdentity: async () => undefined,
+      };
+      const as = (kind: "api-key" | "cli-credential", actor: string) => async () => ({
+        actor,
+        authenticatedBy: { kind, credentialId: "credential", boundActor: actor },
+      });
+      const { runReruns } = hub.application.hub;
+      assert.ok(runReruns);
+      const refused = { status: "refused", reason: "not_allowed" };
+      // An unbound key, then a CLI login, then the key bound to the name the trigger allows.
+      expect(await runReruns.check(manager, first.id)).toStrictEqual(refused);
+      expect(
+        await runReruns.check(
+          { ...manager, userId: memberId, manualIdentity: as("cli-credential", email) },
+          first.id,
+        ),
+      ).toStrictEqual(refused);
+      expect(
+        await runReruns.check(
+          { ...manager, manualIdentity: as("api-key", "deploy-bot") },
+          first.id,
+        ),
+      ).toMatchObject({ status: "ready" });
+    });
+
+    it("cannot be saved for a wildcard", async () => {
+      await expect(save({ actor: "*", script: true })).rejects.toThrow("A wildcard or empty list");
+    });
+
+    it("refuses a member it names", async () => {
+      useSignedIn(true);
+      const outcome = await attempt(email);
+      expect(outcome.shown).toStrictEqual(refusedByName);
+      expectRefused(outcome, "key_actor_required");
+    });
+
+    it("refuses an unverified owner it names, and says why, without a mailer", async () => {
+      await become("owner");
+      useSignedIn(false);
+      const outcome = await attempt(email);
+      expectRefused(outcome, "unverified_email");
+      expect(outcome.result).toMatchObject({
+        error: { message: "Your email isn't verified, so Hub can't start this run." },
+      });
+    });
+
+    it("refuses an owner it names when verification cannot be read at all", async () => {
+      await become("owner");
+      useAccount(memberId, email);
+      expectRefused(await attempt(email), "unverified_email");
+    });
+  });
 });

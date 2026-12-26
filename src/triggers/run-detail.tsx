@@ -335,7 +335,7 @@ function RunHeader({
     <div className="min-w-0 max-w-full overflow-hidden [&_p]:break-words">
       <PageHeader
         title={run.configuredTriggerName}
-        description={`Started with ${runSourceLabel(run.source, run.provider, run.test)} on ${formatAbsolute(startedAt)}`}
+        description={`Started with ${runSourceLabel(run.source, run.provider, run)} on ${formatAbsolute(startedAt)}`}
       >
         <StopRunAction
           detail={detail}

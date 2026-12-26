@@ -1,4 +1,4 @@
-import { notATestDelivery } from "../reruns/delivery.js";
+import { notATestDelivery, startedThroughApi } from "../reruns/delivery.js";
 import { CLAIM_WORKFLOW_WAKEUP_SQL, wakeupDaemonUuid } from "./workflow-wakeups.js";
 import { organizationConnectionUsage } from "./connection-usage.js";
 import { ACTIVE_TRIGGER_REVISIONS_SQL, summarizeTriggerRuns } from "../home/queries.js";
@@ -4665,7 +4665,7 @@ class PgDatabase implements Database {
               runs.status, receipts.provider, receipts.source, receipts.received_at, runs.payload_expired_at,
               runs.concurrency_group, runs.concurrency_started_at,
               runs.rejection ->> 'code' as rejection_code,
-              not (${notATestDelivery("receipts.delivery_id")}) as is_test,
+              not (${notATestDelivery("receipts.delivery_id")}) as is_test, receipts.delivery_id,
               (select case when runs.payload_expiry_state is null then executions.launch_intent -> 'agent'
                            when steps.payload_summary ->> 'provider' is not null then steps.payload_summary
                            else executions.launch_agent end
@@ -4699,6 +4699,7 @@ class PgDatabase implements Database {
           payloadExpiredAt: row.payload_expired_at?.toISOString() ?? null,
         },
         row.is_test ? { test: true as const } : {},
+        startedThroughApi(row.source, row.delivery_id) ? { viaApi: true as const } : {},
         listFlags({
           status: row.status,
           concurrencyGroup: row.concurrency_group,
@@ -5443,6 +5444,7 @@ interface ProjectActivityRunRow extends TriggerRunRow {
 }
 
 interface OrganizationRunRow extends QueryRow {
+  delivery_id: string;
   id: string;
   is_test: boolean;
   trigger_name: string;

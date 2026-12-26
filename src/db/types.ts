@@ -139,6 +139,7 @@ export interface OrganizationRunRecord {
   queued?: true;
   skipped?: true;
   test?: true;
+  viaApi?: true;
   receivedAt: Date;
   payloadExpiredAt?: string | null;
   /** The agent the dispatched launch intent named; null before dispatch or when nothing launched. */

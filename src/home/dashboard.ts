@@ -16,6 +16,7 @@ import { resolveRouteTenant } from "../projects/access.js";
 import { linearConnectionRequiresReauthorization } from "../providers/linear/client.js";
 import { hasRequiredSlackScopes } from "../providers/slack/client.js";
 import { projectTriggerForm } from "../triggers/configuration/editor.js";
+import { totalRuns, type RunTotals } from "../usage/format.js";
 import { matchGitHubInvocations } from "../triggers/github/match.js";
 import { matchLinearInvocations } from "../triggers/linear/match.js";
 import type { RunAwaitingApproval } from "../workflows/wait-queries.js";
@@ -73,6 +74,8 @@ export interface HomeSnapshot {
   }[];
   /** Runs per UTC day for the chart, oldest first and zero-filled. Empty when read only for setup. */
   runDays: readonly RunsDay[];
+  /** What the runs in the chart's days cost. Null when read only for setup. */
+  runCost: RunTotals | null;
   /**
    * Enabled triggers that matched events the week before and none in the last week while their
    * app still sent events, most earlier matches first. Empty when read only for setup.
@@ -164,6 +167,7 @@ export class HomeDashboard {
       runs,
       summaries,
       runDays,
+      costRows,
       matchActivity,
       sessionStarted,
       checklistCompletedAt,
@@ -176,6 +180,7 @@ export class HomeDashboard {
       this.database.listOrganizationRunsSince(organizationId, since, LATEST_RUNS),
       reader === null ? [] : this.database.summarizeTriggerRuns(organizationId, since),
       reader === null ? [] : this.database.listRunsPerDay(organizationId, chart.since, chart.until),
+      reader === null ? null : this.database.agentUsage.runsSince(organizationId, chart.since),
       reader === null
         ? []
         : this.database.listTriggerMatchActivity(organizationId, matchWindow(now)),
@@ -194,6 +199,7 @@ export class HomeDashboard {
       triggers: snapshotTriggers(triggers, revisions, connections),
       triggerRuns: summaries.map(snapshotTriggerRun),
       runDays: fillRunDays(runDays, chart.since),
+      runCost: costRows === null ? null : totalRuns(costRows),
       stoppedTriggers: stoppedTriggers(matchActivity),
       approvals,
       runs: snapshotRuns(runs),
@@ -298,6 +304,7 @@ function snapshotRuns(runs: readonly OrganizationRunRecord[]): HomeSnapshot["run
     ...(run.queued === undefined ? {} : { queued: run.queued }),
     ...(run.skipped === undefined ? {} : { skipped: run.skipped }),
     ...(run.test === undefined ? {} : { test: run.test }),
+    ...(run.viaApi === undefined ? {} : { viaApi: run.viaApi }),
     receivedAt: run.receivedAt.toISOString(),
     agent: run.agent,
     payloadExpiredAt: run.payloadExpiredAt ?? null,

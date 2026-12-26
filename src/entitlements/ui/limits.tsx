@@ -9,12 +9,13 @@ import { useRouteTenant } from "../../projects/context.js";
 import { billingConfigured } from "../../server/capabilities.js";
 import type { UsageLimitsView } from "../../usage/dashboard.js";
 import { usageSnapshot } from "../../usage/functions.js";
+import { DEFAULT_USAGE_RANGE, usageQueryKey } from "../../usage/range.js";
 
 export function useOrganizationLimits(enabled = true): UsageLimitsView | undefined {
   const tenant = useRouteTenant();
   const load = useServerFn(usageSnapshot);
   const query = useSnapshotQuery({
-    queryKey: ["usage", tenant.account.id, tenant.organization.id],
+    queryKey: usageQueryKey(tenant.account.id, tenant.organization.id, DEFAULT_USAGE_RANGE),
     queryFn: () => load({ data: { organizationSlug: tenant.organization.slug } }),
     enabled,
   });

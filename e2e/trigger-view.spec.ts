@@ -8,7 +8,7 @@ const SHOTS = "/tmp/hub-ui/trigger-view-shots";
 const NAME = "review-queue";
 const PHONE = { width: 390, height: 844 };
 const TOAST_MS = 9000;
-const REFUSAL = "Verify your email to run this trigger.";
+const REFUSAL = "Your email isn't verified, so Hub can't start this run.";
 const LONG_REFUSAL = `${REFUSAL} We could not confirm the address on this account, so Hub did not start the run. Open the verification message in your inbox, follow its link, then come back to this page and try again. If the message is missing, request a new one from your account settings (reference trace-0123456789abcdef0123456789abcdef).`;
 const owner = {
   name: "Trigger Owner",

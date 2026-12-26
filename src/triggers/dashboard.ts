@@ -1,5 +1,6 @@
+import type { OrganizationRole } from "../auth/organization-contract.js";
 import { OrganizationTriggerNotFoundError } from "../db/errors.js";
-import { testOf } from "../reruns/delivery.js";
+import { startedThroughApi, testOf } from "../reruns/delivery.js";
 import type { ApprovalDecision } from "../workflows/wait-output.js";
 import type { DecideWaitStep, WaitDecisionResult } from "../workflows/wait-step.js";
 import type { RerunActor, RerunCheck, RerunResult, RunReruns } from "../reruns/rerun.js";
@@ -29,7 +30,6 @@ import { listFlags, readRunConcurrencyNote } from "./run-queue.js";
 import { canControlRun, type RunStopActor, type StopRun } from "./run-stop.js";
 import { resolveRouteTenant } from "../projects/access.js";
 import { ProjectCommandError } from "../projects/command-error.js";
-import { parseCompiledHubConfig } from "../config/compiler.js";
 import type { DaemonAgentConfigurationValidator } from "../configuration/store.js";
 import {
   describeTriggerEvent,
@@ -73,10 +73,11 @@ import type { DispatchManualRunResult } from "../public-operations/types.js";
 import type { ManualDispatchIdentity } from "../public-operations/manual-replay.js";
 import { readRunNowTarget, runNowEligibility, type RunNowEligibility } from "./run-now-target.js";
 import { logger } from "../logger.js";
+import { legacyRunScope } from "./legacy-scope.js";
 import { z } from "zod";
 
 const DAY_MS = 24 * 60 * 60_000;
-const ACTIVITY_RANGE_DAYS = { "24h": 1, "7d": 7, "30d": 30 } as const;
+const ACTIVITY_RANGE_DAYS = { "24h": 1, "7d": 7, "30d": 30, "90d": 90 } as const;
 const NOTIFICATION_EVENT = "github.notification";
 const triggerIdSchema = z.uuid();
 
@@ -84,7 +85,10 @@ type DashboardTenant = Awaited<ReturnType<typeof resolveRouteTenant>>["tenant"];
 type DashboardAccount = Awaited<ReturnType<typeof resolveRouteTenant>>["account"];
 
 interface RunNowViewer {
-  identity: ManualDispatchIdentity;
+  /** Who is asking, marked as able to start a script when they are a verified owner or admin. */
+  identity(): Promise<ManualDispatchIdentity>;
+  /** The same person as a verified one would be, to tell them when verification is what is missing. */
+  asVerified: ManualDispatchIdentity | undefined;
   /** True unless this Hub requires a verified mail address and the viewer's is not. */
   emailAllowed(): Promise<boolean>;
 }
@@ -282,7 +286,7 @@ export class TriggerDashboard {
   ) {
     const now = this.options.now?.() ?? new Date();
     const canManage = capabilitiesFor(tenant.membership.role).manageResources;
-    const viewer = this.runNowViewer(tenant.organization.id, account);
+    const viewer = this.runNowViewer(tenant.organization.id, account, tenant.membership.role);
     const [storedKeys, daemons, connections, triggerViews] = await Promise.all([
       // Names and hosts only, and only to those who may change triggers.
       canManage ? this.database.storedKeys.list(tenant.organization.id) : [],
@@ -470,13 +474,13 @@ export class TriggerDashboard {
     const { account, tenant } = await resolveRouteTenant(this.auth, this.database, request, {
       organizationSlug,
     });
-    const viewer = this.runNowViewer(tenant.organization.id, account);
+    const viewer = this.runNowViewer(tenant.organization.id, account, tenant.membership.role);
     return {
       organizationId: tenant.organization.id,
       userId: account.account.id,
       manager: capabilitiesFor(tenant.membership.role).manageResources,
       canRead: () => true,
-      manualIdentity: async () => ((await viewer.emailAllowed()) ? viewer.identity : undefined),
+      manualIdentity: async () => ((await viewer.emailAllowed()) ? viewer.identity() : undefined),
     };
   }
 
@@ -556,14 +560,15 @@ export class TriggerDashboard {
     if (trigger?.enabled !== true) return { status: "trigger_not_found" };
     if (this.options.dispatchManualRun === undefined)
       return { status: "infrastructure_unavailable" };
-    const viewer = this.runNowViewer(organizationId, account);
-    if (!(await viewer.emailAllowed())) {
+    const viewer = this.runNowViewer(organizationId, account, tenant.membership.role);
+    const eligibility = await this.eligibilityFor(trigger, viewer);
+    if (eligibility?.eligible === false && eligibility.reason === "unverified_email") {
       return { status: "actor_forbidden", reason: "unverified_email" };
     }
     const name = await this.manualDispatchName(trigger);
     if (name === undefined) return { status: "trigger_not_found" };
     return this.options.dispatchManualRun({
-      identity: viewer.identity,
+      identity: await viewer.identity(),
       projectId: trigger.runtimeProjectId,
       input: {
         trigger: name,
@@ -579,22 +584,49 @@ export class TriggerDashboard {
     return target === undefined ? trigger.name : target.name;
   }
 
-  private runNowViewer(organizationId: string, { account }: DashboardAccount): RunNowViewer {
+  private runNowViewer(
+    organizationId: string,
+    { account }: DashboardAccount,
+    role: OrganizationRole,
+  ): RunNowViewer {
     const { id, email } = account;
-    let allowed: Promise<boolean> | undefined;
-    return {
-      identity: {
-        organizationId,
-        actor: email.toLowerCase(),
-        authenticatedBy: { kind: "browser-session", credentialId: id, boundActor: null },
-        startedByUserId: id,
-      },
-      emailAllowed: () =>
-        (allowed ??=
-          this.options.verifiedActorEmailRequired === true
-            ? this.hasVerifiedActorEmail(id, email)
-            : Promise.resolve(true)),
+    const identity: ManualDispatchIdentity = {
+      organizationId,
+      actor: email.toLowerCase(),
+      authenticatedBy: { kind: "browser-session", credentialId: id, boundActor: null },
+      startedByUserId: id,
     };
+    const asVerified = capabilitiesFor(role).manageResources
+      ? {
+          ...identity,
+          authenticatedBy: { ...identity.authenticatedBy, scriptOperator: true },
+        }
+      : undefined;
+    let verified: Promise<boolean> | undefined;
+    const isVerified = () => (verified ??= this.hasVerifiedActorEmail(id, email));
+    return {
+      // A script asks for a verified address even on a Hub that sends no mail.
+      identity: async () =>
+        asVerified !== undefined && (await isVerified()) ? asVerified : identity,
+      asVerified,
+      emailAllowed: () =>
+        this.options.verifiedActorEmailRequired === true ? isVerified() : Promise.resolve(true),
+    };
+  }
+
+  private async eligibilityFor(
+    trigger: OrganizationTriggerRecord,
+    viewer: RunNowViewer,
+  ): Promise<RunNowEligibility | null> {
+    if (!(await viewer.emailAllowed())) return { eligible: false, reason: "unverified_email" };
+    const target = await readRunNowTarget(this.database, trigger);
+    const answer = runNowEligibility(target, await viewer.identity());
+    if (answer?.eligible !== false || answer.reason !== "key_actor_required") return answer;
+    if (viewer.asVerified === undefined) return answer;
+    const verified = runNowEligibility(target, viewer.asVerified);
+    return verified?.eligible === false && verified.reason === "key_actor_required"
+      ? answer
+      : { eligible: false, reason: "unverified_email" };
   }
 
   /** What dispatch would do for this viewer; null when the trigger is off, not manual, or this Hub could not tell. */
@@ -605,8 +637,7 @@ export class TriggerDashboard {
   ): Promise<RunNowEligibility | null> {
     if (!enabled || !manual) return null;
     try {
-      if (!(await viewer.emailAllowed())) return { eligible: false, reason: "unverified_email" };
-      return runNowEligibility(await readRunNowTarget(this.database, trigger), viewer.identity);
+      return await this.eligibilityFor(trigger, viewer);
     } catch (error) {
       // One unreadable answer must not take the whole list down; the page then says it could not check.
       logger.warn(
@@ -741,21 +772,8 @@ export class TriggerDashboard {
     });
   }
 
-  private async triggerScopes(trigger: ActivityOwner) {
-    const migrationRevision = await this.database.findOrganizationTriggerMigrationRevision(
-      trigger.id,
-    );
-    const evidence = record(migrationRevision?.sourceEvidence);
-    const legacyProjectId = string(evidence?.["legacyProjectId"]);
-    const legacyTriggerName =
-      migrationRevision === undefined
-        ? undefined
-        : parseCompiledHubConfig(migrationRevision.normalizedConfiguration).triggers[0]?.name;
-    return { legacyProjectId, legacyTriggerName };
-  }
-
   private async activityForTrigger(trigger: OrganizationTriggerRecord) {
-    const { legacyProjectId, legacyTriggerName } = await this.triggerScopes(trigger);
+    const { legacyProjectId, legacyTriggerName } = await legacyRunScope(this.database, trigger.id);
     const [current, historical] = await Promise.all([
       this.database.listProjectActivityRuns(trigger.runtimeProjectId, 100),
       legacyProjectId === undefined
@@ -873,7 +891,10 @@ export class TriggerDashboard {
       triggers
         .filter(({ id }) => triggerId === undefined || id === triggerId)
         .map(async (trigger) => {
-          const { legacyProjectId, legacyTriggerName } = await this.triggerScopes(trigger);
+          const { legacyProjectId, legacyTriggerName } = await legacyRunScope(
+            this.database,
+            trigger.id,
+          );
           return { trigger, legacyProjectId, legacyTriggerName };
         }),
     );
@@ -1174,6 +1195,14 @@ function completionTime(run: ProjectActivityRunListRecord["run"]): string | null
   return "completedAt" in run ? (run.completedAt?.toISOString() ?? null) : null;
 }
 
+/** What the delivery says about who asked for the run. */
+function originMarks({ source, deliveryId }: { source: string; deliveryId: string }) {
+  return {
+    ...(testOf(deliveryId) === undefined ? {} : { test: true as const }),
+    ...(startedThroughApi(source, deliveryId) ? { viaApi: true as const } : {}),
+  };
+}
+
 function activityRow(
   trigger: ActivityOwner,
   { run, receipt, webhookActor }: ProjectActivityRunListRecord,
@@ -1189,7 +1218,7 @@ function activityRow(
       payloadExpiredAt: run.payloadExpiredAt?.toISOString() ?? null,
       status: run.status,
       ...listFlags(run),
-      ...(testOf(receipt.deliveryId) === undefined ? {} : { test: true as const }),
+      ...originMarks(receipt),
       receivedAt: receipt.receivedAt.toISOString(),
       startedAt: run.createdAt.toISOString(),
       completedAt: completionTime(run),
@@ -1425,10 +1454,6 @@ function stringArray(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === "string")
     : [];
-}
-
-function string(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
 }
 
 function timelineSummary(state: RunTimelineState | undefined) {

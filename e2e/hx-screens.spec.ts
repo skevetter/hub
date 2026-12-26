@@ -123,6 +123,28 @@ test("captures the organization screens", async ({ hub, page }) => {
                    'script exited 1')) as step(name, ordinal, status, output, reason)
      where trigger_runs.status = 'failed'`,
   );
+  // An agent step with a reported cost on the succeeded runs, for Usage and Home's cost.
+  await hub.primaryApplication().query(
+    `with step as (
+       insert into workflow_step_runs (trigger_run_id, step_id, ordinal, status)
+       select id, 'work', 0, 'succeeded' from trigger_runs where status = 'succeeded'
+       returning id, trigger_run_id
+     ), execution as (
+       insert into agent_executions
+         (organization_id, project_id, configuration_revision_id, workflow_step_run_id, status,
+          started_at, completed_at, deadline_at, usage)
+       select run.organization_id, run.project_id, run.configuration_revision_id, step.id,
+              'succeeded', run.created_at, run.completed_at, now() + interval '1 hour',
+              '{"inputTokens":39000,"cachedInputTokens":140000,"outputTokens":2200,"costUsd":0.62}'
+       from step join trigger_runs run on run.id = step.trigger_run_id
+       returning id
+     )
+     select count(*) from execution`,
+  );
+  await hub.primaryApplication().query(
+    `update workflow_step_runs step set agent_execution_id = execution.id
+     from agent_executions execution where execution.workflow_step_run_id = step.id`,
+  );
 
   await open("home", "Home");
   await capture(page, "home-populated");
@@ -166,6 +188,14 @@ test("captures the organization screens", async ({ hub, page }) => {
   await capture(page, "settings");
   await open("settings/usage", "Usage");
   await capture(page, "usage");
+  await page.getByRole("radio", { name: "90 days" }).click();
+  await expect(page.getByRole("heading", { name: "Runs and cost, last 90 days" })).toBeVisible();
+  await page
+    .getByRole("table", { name: "Runs and cost by trigger" })
+    .getByRole("link", { name: "deploy", exact: true })
+    .click();
+  await expect(page).toHaveURL(/activity\?.*range=90d/);
+  await expect(page.getByRole("heading", { name: "Activity", level: 1 })).toBeVisible();
   await page.goto(`${base}/settings/alerts`);
   await expect(page.getByRole("button", { name: "Turn on" })).toBeVisible();
   await capture(page, "alerts");

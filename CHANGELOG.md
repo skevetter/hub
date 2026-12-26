@@ -5,10 +5,14 @@
 ### Added
 
 - The trigger form edits a trigger with several events from one service and connection. Add or remove an event there, and give each its own filters and, when they differ, its own audience.
+- **Run now** starts a trigger which runs a script, for a verified owner or admin the trigger names by email, after a confirmation.
 - The trigger form edits request and notify steps, so more triggers and templates no longer need YAML. A template opens in the form whenever the form can show it, and a step added from a service stays there.
 
 ### Changed
 
+- **API:** `POST /api/v1/manual-runs` now answers `400 invalid_input` when the trigger's input filters turn the input away. It answered `409 dispatch_conflict` and asked for a retry, which could never work.
+- A run started with an API key or CLI login reads "Started with API" instead of "Run now".
+- Save errors name the field they are about, and no longer start with a stray colon.
 - The trigger editor is shorter and follows the rest of Hub: ruled, numbered sections in place of boxed cards, optional event filters under **Narrow which events**, one step's time limits under **Time limits**, and templates under **Start from a template**.
 - A failed run says why right under its status, and a failed script shows its last line next to the exit code.
 - The Alerts page shows the daily summary fields only once alerts are on, and the Settings tabs fit one line on a phone.
@@ -16,6 +20,7 @@
 
 ### Fixed
 
+- **Run again** on a manual run of a script trigger now asks the same of whoever repeats it as starting it does.
 - A trigger's history shows each version's date and time, names the keys each change sits under, and says when a version brings an earlier one back.
 - A skipped step reads as skipped in a run's technical details and to members, not as a failed run.
 - More failed runs read plainly: a script which stopped to wait says why and lists what it waits on, a refused push, an HTTP error status, a closed terminal and unreadable CI checks say what is known and what to check, and limits read "45m" rather than "45m 0s".
