@@ -79,7 +79,8 @@ The script reads the token from `GH_TOKEN`. Hub sets no Git configuration, so pa
 helper yourself, and push from a repository whose hooks and settings you trust.
 
 - Hub mints the token when the step starts and revokes it when the step ends, fails, times out or is
-  stopped. Each new attempt and each repeat pass gets its own.
+  stopped. Each new attempt and each repeat pass gets its own. GitHub
+  itself ends a token after one hour, so a longer script has to push or call GitHub within that hour.
 - A terminal's arguments are visible in the host's process list, so Hub never puts the token there.
   It types the token into the terminal once the shell has turned echo off.
 - Hub replaces the token with `[token]` in the output before storing it. That catches the token as

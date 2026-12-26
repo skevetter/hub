@@ -97,6 +97,7 @@ interface ActiveScript {
   controller: AbortController;
   done: Promise<void>;
   daemonId: string;
+  stepRunId: string;
   triggerKey: string;
 }
 
@@ -293,6 +294,7 @@ export class ScriptStepRuntime {
       controller,
       done,
       daemonId: launch.daemonId,
+      stepRunId: launch.stepRun.id,
       triggerKey: triggerKey(run),
     });
   }
@@ -405,7 +407,8 @@ export class ScriptStepRuntime {
         target !== undefined &&
         (daemonId === undefined || target === daemonId) &&
         dispatchable?.includes(target) !== false &&
-        !this.active.has(step.triggerRunId)
+        // The watched step stops its own terminal. An earlier attempt of the run is not watched.
+        this.active.get(step.triggerRunId)?.stepRunId !== step.id
       );
     });
     // Each place to look once: the workspace the daemon chose when a record has it, else the directory.
