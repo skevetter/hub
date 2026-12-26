@@ -124,4 +124,38 @@ describe("keys of a deleted trigger", () => {
     assert.deepEqual(await revoked(hub, reused.ids), [true, true, false]);
     assert.deepEqual(await revoked(hub, [later.summary.id]), [false]);
   });
+
+  it("are not mistaken for the keys of a live, renamed or future trigger", async () => {
+    const off = await webhookKeys(hub, "off");
+    await hub.save("off", { triggerId: off.trigger.id, enabled: false });
+    const renamed = await webhookKeys(hub, "before-rename");
+    await hub.save("after-rename", { triggerId: renamed.trigger.id });
+    const neverExisted = await bearer(hub, "never-existed");
+    const early = await bearer(hub, "made-later");
+    const elsewhere = await hub.createKey(
+      ["events:send"],
+      { actor: "sender", allowedTriggers: ["before-rename"] },
+      "webhook-b",
+    );
+    // Later triggers take the freed name and the awaited one, and are deleted by an older build.
+    const successor = await hub.save("before-rename");
+    const madeLater = await hub.save("made-later");
+    await hub.runtime.query(
+      `update organization_triggers set deleted_at = clock_timestamp(), deleted_name = name,
+         name = 'deleted:' || id, enabled = false, active_revision_id = null
+       where id = any($1::uuid[])`,
+      [[successor.id, madeLater.id]],
+    );
+
+    await hub.runtime.transaction((client) => revokeKeysOfDeletedTriggers(hub.locks, client));
+
+    assert.deepEqual(await revoked(hub, off.ids), [false, false, false]);
+    assert.deepEqual(await revoked(hub, renamed.ids), [false, false, false]);
+    assert.deepEqual(await revoked(hub, [neverExisted.summary.id, early.summary.id]), [
+      false,
+      false,
+    ]);
+    const other = await hub.keys.list("webhook-b");
+    assert.equal(other.find((key) => key.id === elsewhere.summary.id)?.revokedAt, null);
+  });
 });

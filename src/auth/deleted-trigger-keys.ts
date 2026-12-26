@@ -6,6 +6,10 @@ import { revokeWithClient } from "./api-keys.js";
  * A deleted trigger's webhook keys. A signed key names its trigger by id. A bearer webhook key,
  * one limited to events:send and a single trigger, names it only, so it counts as long as no
  * trigger uses that name again: from then on it belongs to the new one.
+ *
+ * Cleaning up after the fact cannot see which trigger a bearer key was made for, so it also asks
+ * that the deleted trigger already carried the name when the key was made. That keeps a key made
+ * for a trigger since renamed, or for one not created yet.
  */
 const keysOfDeletedTriggers = `
   select key.id, key.organization_id
@@ -20,6 +24,13 @@ const keysOfDeletedTriggers = `
           key.webhook_auth_mode is null and key.scopes = array['events:send']::text[]
           and key.allowed_triggers = array[deleted.deleted_name]::text[]
           and key.created_at <= deleted.deleted_at
+          and ($1::uuid is not null or (
+            select revision.normalized_configuration->'triggers'->0->>'name'
+            from organization_trigger_revisions as revision
+            where revision.trigger_id = deleted.id and revision.created_at <= key.created_at
+            order by revision.version desc
+            limit 1
+          ) = deleted.deleted_name)
           and not exists (
             select 1 from organization_triggers as live
             where live.organization_id = key.organization_id and live.deleted_at is null
