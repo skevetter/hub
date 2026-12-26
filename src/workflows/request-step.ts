@@ -1,6 +1,8 @@
 import { REQUEST_UNREACHABLE_PREFIX } from "./retry-reasons.js";
 import { z } from "zod";
-import type { CompiledRequestStep, JsonValue } from "../config/compiler.js";
+import type { CompiledNotifyStep, CompiledRequestStep, JsonValue } from "../config/compiler.js";
+import type { NotifyRun } from "../alerts/notify.js";
+import { alertErrorMessage } from "../alerts/notifier.js";
 import { retryWithBackoff, type BackoffPolicy, type RetryRuntime } from "../db/retry.js";
 import type {
   AcceptedTriggerRunRecord,
@@ -9,14 +11,15 @@ import type {
   WorkflowWakeupRecord,
 } from "../db/types.js";
 import type { RunTimeline } from "../run-timeline/index.js";
-import type { ExpressionContext } from "./expression.js";
+import { renderExpressionTemplate, type ExpressionContext } from "./expression.js";
 import type { OutboundResponse, SendRequest } from "./http-request.js";
 import {
   resolveRequestHeaders,
   type RequestCredentials,
   type ResolvedHeaders,
 } from "./request-credentials.js";
-import { renderRequest, type RenderedRequest } from "./request-render.js";
+import { NOTIFY_FAILED_PREFIX, NOTIFY_INTERRUPTED_REASON } from "./notify-step-reasons.js";
+import { renderRequest } from "./request-render.js";
 import { REQUEST_INTERRUPTED_REASON } from "./request-step-reasons.js";
 
 /** Time past a request's own limit before deadline recovery acts on it. */
@@ -37,6 +40,8 @@ export interface RequestStepRuntimeOptions {
   database: Database;
   send: SendRequest;
   credentials: RequestCredentials | undefined;
+  /** Without it a notify step fails. */
+  notify: NotifyRun | undefined;
   now: () => Date;
   report: (error: unknown, operation: string, diagnostic?: Record<string, unknown>) => void;
   failRun: (triggerRunId: string, reason: string, stepId: string) => Promise<void>;
@@ -47,7 +52,7 @@ export interface RequestStepRuntimeOptions {
 
 export interface RequestStepLaunch {
   run: AcceptedTriggerRunRecord;
-  step: CompiledRequestStep;
+  step: CompiledRequestStep | CompiledNotifyStep;
   stepRun: WorkflowStepRunRecord;
   context: ExpressionContext;
   /** Another step of this run has already started, so the source has been told. */
@@ -60,8 +65,11 @@ interface Outcome {
   output: RequestStepResult | null;
 }
 
+/** A send whose run data has been filled in. */
+type Delivery = (timeoutMs: number, stopped: AbortSignal) => Promise<Outcome>;
+
 /**
- * Sends request steps for the durable workflow engine, each in a task of its own so a slow service
+ * Sends request and notify steps for the durable workflow engine, each in a task of its own so a slow service
  * does not hold up other runs. A request is sent at most once: the step is marked running first,
  * and a Hub that restarts fails it as interrupted. Headers and bodies are never stored or logged.
  */
@@ -104,9 +112,9 @@ export class RequestStepRuntime {
       await this.releaseLater(wakeup, CAP_RETRY_MS);
       return "deferred";
     }
-    let rendered: RenderedRequest;
+    let delivery: Delivery;
     try {
-      rendered = renderRequest(step.request, launch.context);
+      delivery = this.prepare(launch);
     } catch (error) {
       await this.options.failRun(run.id, message(error), step.id);
       return undefined;
@@ -137,13 +145,14 @@ export class RequestStepRuntime {
       this.options.report(error, "run.timeline.capture", { triggerRunId: run.id });
     }
     if (!launch.runAlreadyStarted) await this.options.notifyStarted(run.id);
-    this.track(launch, rendered, timeoutMs);
+    this.track(launch, delivery, timeoutMs);
     await database.deleteWorkflowWakeup(run.id, wakeup.leaseExpiresAt);
     return undefined;
   }
 
   /** A step left running by a Hub that is gone. It may have been delivered, so it only fails. */
   async recoverOrphan(
+    step: CompiledRequestStep | CompiledNotifyStep,
     stepRun: WorkflowStepRunRecord,
     wakeup: WorkflowWakeupRecord,
   ): Promise<"deferred" | undefined> {
@@ -153,7 +162,7 @@ export class RequestStepRuntime {
     }
     await this.finish(stepRun.id, {
       status: "failed",
-      reason: REQUEST_INTERRUPTED_REASON,
+      reason: step.kind === "notify" ? NOTIFY_INTERRUPTED_REASON : REQUEST_INTERRUPTED_REASON,
       output: null,
     });
     return undefined;
@@ -170,10 +179,45 @@ export class RequestStepRuntime {
     );
   }
 
-  private track(launch: RequestStepLaunch, rendered: RenderedRequest, timeoutMs: number): void {
+  private prepare({ run, step, context }: RequestStepLaunch): Delivery {
+    if (step.kind === "notify") {
+      const text = renderExpressionTemplate(step.notify.message, context);
+      if (text.trim() === "") throw new Error(`${NOTIFY_FAILED_PREFIX}: the message is empty`);
+      return (_timeoutMs, stopped) => this.notify(run, text, stopped);
+    }
+    const rendered = renderRequest(step.request, context);
+    return (timeoutMs, stopped) => this.send({ run, step }, rendered, timeoutMs, stopped);
+  }
+
+  /** The sender has its own time limit. A stop does not wait for it. */
+  private async notify(
+    run: AcceptedTriggerRunRecord,
+    text: string,
+    stopped: AbortSignal,
+  ): Promise<Outcome> {
+    try {
+      const { notify } = this.options;
+      if (notify === undefined) throw new Error("this Hub cannot send notifications");
+      const sent = notify({
+        organizationId: run.organizationId,
+        projectId: run.projectId,
+        runId: run.id,
+        triggerName: run.configuredTriggerName,
+        text,
+      });
+      await Promise.race([sent, aborted(stopped)]);
+      return { status: "succeeded", output: null };
+    } catch (error) {
+      // The error may carry the webhook address, which only its short form leaves out.
+      const reason = `${NOTIFY_FAILED_PREFIX}: ${alertErrorMessage(error)}`;
+      return { status: "failed", reason, output: null };
+    }
+  }
+
+  private track(launch: RequestStepLaunch, delivery: Delivery, timeoutMs: number): void {
     const { run, step, stepRun } = launch;
     const controller = new AbortController();
-    const done = this.send(launch, rendered, timeoutMs, controller.signal)
+    const done = delivery(timeoutMs, controller.signal)
       // Stopped by a cancel or a shutdown: whoever stopped it owns the step's status.
       .then((outcome) => (controller.signal.aborted ? undefined : this.finish(stepRun.id, outcome)))
       .catch((error: unknown) =>
@@ -187,8 +231,8 @@ export class RequestStepRuntime {
   }
 
   private async send(
-    launch: RequestStepLaunch,
-    rendered: RenderedRequest,
+    launch: { run: AcceptedTriggerRunRecord; step: CompiledRequestStep },
+    rendered: ReturnType<typeof renderRequest>,
     timeoutMs: number,
     stopped: AbortSignal,
   ): Promise<Outcome> {
@@ -244,8 +288,16 @@ export class RequestStepRuntime {
   }
 }
 
+function aborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    const stop = () => reject(new Error("stopped"));
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+  });
+}
+
 /** A body a connection's provider checked goes out as the JSON it was checked as. */
-function outboundContent(rendered: RenderedRequest, resolved: ResolvedHeaders) {
+function outboundContent(rendered: ReturnType<typeof renderRequest>, resolved: ResolvedHeaders) {
   const { jsonBody } = resolved;
   const entries = Object.entries(resolved.headers);
   const contentType =

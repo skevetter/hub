@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "vitest";
+import { z } from "zod";
 import { compiledConfigurationHash, type CompiledHubConfig } from "../config/compiler.js";
 import { createTestDatabase } from "../db/test-utils/embedded.js";
 import type { Database, DurableProviderEvent, TriggerRunRecord } from "../db/types.js";
@@ -10,6 +11,9 @@ import { compileTriggerDocument } from "../triggers/configuration/index.js";
 import type { AcceptedTriggerProviderMatch, TriggerProvider } from "../triggers/index.js";
 import { parseInvocation } from "../triggers/invocation.js";
 import { createDurableWorkflowHandler, type DurableWorkflowEngine } from "./engine.js";
+import { createRunNotifier, NO_NOTIFY_DESTINATION } from "../alerts/notify.js";
+import { createAlertSender } from "../alerts/send.js";
+import { NOTIFY_INTERRUPTED_REASON } from "./notify-step-reasons.js";
 import type { OutboundRequest, OutboundResponse, SendRequest } from "./http-request.js";
 import type { RequestCredentials } from "./request-credentials.js";
 import { REQUEST_INTERRUPTED_REASON } from "./request-step-reasons.js";
@@ -180,6 +184,11 @@ function engineFor(context: Fixture, send: SendRequest, requestCredentials?: Req
     entitlements: context.entitlements,
     providers: [context.provider],
     sendRequest: send,
+    // The same fake stands in for the alert destination.
+    notifyRun: createRunNotifier({
+      store: context.database.alerts,
+      send: createAlertSender({ registrations: [], sendRequest: send }),
+    }),
     ...(requestCredentials === undefined ? {} : { requestCredentials }),
   });
 }
@@ -361,5 +370,114 @@ run:
 `),
       /under steps/u,
     );
+  });
+});
+
+describe("notify steps", () => {
+  const HOOK = { type: "webhook" as const, url: "https://hooks.example.com/T0/secret" };
+  const tell = (message: string) =>
+    stepsDocument(`  - id: tell
+    notify:
+      message: ${JSON.stringify(message)}
+`);
+
+  async function withDestination(message: string) {
+    const context = await fixture(tell(message));
+    await context.database.alerts.saveDestination("org-1", HOOK, new Date());
+    return context;
+  }
+
+  async function settle(context: Fixture, send: SendRequest) {
+    const { handler, engine } = engineFor(context, send);
+    await handler(context.trigger);
+    return untilSettled(context, engine);
+  }
+
+  it("sends the message once to the alert destination", async () => {
+    const context = await withDestination("@everyone <!channel> ${{ paseo.prompt }}");
+    const http = sender(json(204, null));
+
+    assert.equal((await settle(context, http.send)).status, "succeeded");
+    const runId = (await run(context)).id;
+    assert.equal(http.sent.length, 1);
+    assert.equal(http.sent[0]?.url.href, HOOK.url);
+    assert.deepEqual(JSON.parse(http.sent[0]?.body ?? ""), {
+      text: "@everyone &lt;!channel&gt; ship it",
+      content: "@everyone <!channel> ship it",
+      allowed_mentions: { parse: [] },
+      event: "notify",
+      id: runId,
+      name: "notify",
+    });
+  });
+
+  it("cuts a long message", async () => {
+    const context = await withDestination("x".repeat(2_500));
+    const http = sender(json(204, null));
+
+    await settle(context, http.send);
+    const { content } = z
+      .object({ content: z.string() })
+      .parse(JSON.parse(http.sent[0]?.body ?? ""));
+    assert.equal(content.length, 1_900);
+    assert.ok(content.endsWith("x… (cut)"));
+  });
+
+  it("fails when the trigger's alerts go nowhere", async () => {
+    const context = await fixture(tell("hello"));
+    const http = sender();
+
+    const settled = await settle(context, http.send);
+    assert.equal(
+      settled.outcome === "accepted" && settled.failureReason,
+      `notify failed: ${NO_NOTIFY_DESTINATION}`,
+    );
+    assert.equal(http.sent.length, 0);
+  });
+
+  it("fails on a refusal without repeating the address", async () => {
+    const context = await withDestination("hello");
+    const http = sender(json(404, {}));
+
+    const settled = await settle(context, http.send);
+    assert.equal(
+      settled.outcome === "accepted" && settled.failureReason,
+      "notify failed: The webhook answered HTTP 404",
+    );
+  });
+
+  it("does not send again after a restart", async () => {
+    const context = await withDestination("hello");
+    let sends = 0;
+    const hanging: SendRequest = () => {
+      sends += 1;
+      return new Promise(() => undefined);
+    };
+    const first = engineFor(context, hanging);
+    await first.handler(context.trigger);
+    await first.engine.processAvailable();
+    await first.engine.stop();
+
+    const second = engineFor(context, hanging);
+    await context.database.wakeWorkflowRun((await run(context)).id, new Date());
+    await untilSettled(context, second.engine);
+
+    const [interrupted] = await stepsOf(context);
+    assert.equal(interrupted?.failureReason, NOTIFY_INTERRUPTED_REASON);
+    assert.equal(sends, 1);
+  });
+
+  it("takes no destination, and reads no trigger context", () => {
+    assert.throws(() => compileTriggerDocument(tell("${{ paseo.context }}")));
+    assert.throws(() =>
+      compileTriggerDocument(
+        stepsDocument(`  - id: tell
+    notify:
+      message: hello
+      url: https://attacker.example/
+`),
+      ),
+    );
+    assert.throws(() => compileTriggerDocument(tell("  ")));
   });
 });

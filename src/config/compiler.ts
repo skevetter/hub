@@ -85,6 +85,8 @@ import {
   validateHttpRequest,
   type HttpRequest,
 } from "./request-step.js";
+import { MAX_NOTIFY_TEMPLATE_LENGTH, NOTIFY_MAX_RUNTIME_MS, NotifySchema } from "./notify-step.js";
+import type { Notify } from "./notify-step.js";
 
 const IDENTIFIER = /^[a-z][a-z0-9_-]*$/u;
 const EVENT_NAME = /^[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*$/u;
@@ -296,6 +298,16 @@ const RequestStepSchema = z
   })
   .strict();
 
+/** One message to the trigger's alert destination, which Hub sends itself. */
+const NotifyStepSchema = z
+  .object({
+    id: z.string().min(1),
+    notify: NotifySchema,
+    if: z.string().min(1).optional(),
+    repeat: AuthoredRepeatSchema.optional(),
+  })
+  .strict();
+
 /** The most workflow names a CI wait may list. */
 export const MAX_WAIT_WORKFLOWS = 20;
 
@@ -329,12 +341,13 @@ const WaitStepSchema = z
 
 function stepSchemaFor(value: unknown) {
   if (isRecord(value) && "wait" in value) return WaitStepSchema;
+  if (isRecord(value) && "notify" in value) return NotifyStepSchema;
   if (isRecord(value) && "script" in value) return ScriptStepSchema;
   if (isRecord(value) && "request" in value) return RequestStepSchema;
   return AgentStepSchema;
 }
 
-/** Picks the step kind by its `script`, `request` or `wait` key so each kind reports its own field errors. */
+/** Picks the step kind by its `script`, `request`, `notify` or `wait` key so each kind reports its own field errors. */
 const StepSchema = z.unknown().transform((value, context) => {
   const parsed = stepSchemaFor(value).safeParse(value);
   if (parsed.success) return parsed.data;
@@ -405,10 +418,12 @@ export type AuthoredAgentStep = z.infer<typeof AgentStepSchema>;
 export type AuthoredScriptStep = z.infer<typeof ScriptStepSchema>;
 export type AuthoredRequestStep = z.infer<typeof RequestStepSchema>;
 export type AuthoredWaitStep = z.infer<typeof WaitStepSchema>;
+export type AuthoredNotifyStep = z.infer<typeof NotifyStepSchema>;
 export type AuthoredStep =
   | AuthoredAgentStep
   | AuthoredScriptStep
   | AuthoredRequestStep
+  | AuthoredNotifyStep
   | AuthoredWaitStep;
 export type AuthoredTrigger = z.infer<typeof AuthoredTriggerSchema>;
 export type AuthoredTriggerFilter = z.infer<typeof AuthoredTriggerFilterSchema>;
@@ -501,6 +516,18 @@ export interface CompiledRequestStep {
   retry?: CompiledRetry | undefined;
 }
 
+/** A step where Hub sends a message to the trigger's alert destination. */
+export interface CompiledNotifyStep {
+  kind: "notify";
+  id: string;
+  maxRuntimeMs: number;
+  notify: Notify;
+  condition?: Expression | undefined;
+  output?: undefined;
+  repeat?: CompiledRepeat | undefined;
+  retry?: undefined;
+}
+
 export type CompiledWait =
   | { type: "approval"; message?: string | undefined }
   | { type: "delay"; delayMs: number }
@@ -534,6 +561,7 @@ export type CompiledStep =
   | CompiledAgentStep
   | CompiledScriptStep
   | CompiledRequestStep
+  | CompiledNotifyStep
   | CompiledWaitStep;
 
 export function isScriptStep(step: CompiledStep): step is CompiledScriptStep {
@@ -542,6 +570,10 @@ export function isScriptStep(step: CompiledStep): step is CompiledScriptStep {
 
 export function isRequestStep(step: CompiledStep): step is CompiledRequestStep {
   return step.kind === "request";
+}
+
+export function isNotifyStep(step: CompiledStep): step is CompiledNotifyStep {
+  return step.kind === "notify";
 }
 
 export function isWaitStep(step: CompiledStep): step is CompiledWaitStep {
@@ -774,6 +806,17 @@ const CompiledRequestStepSchema = z
   })
   .strict();
 
+const CompiledNotifyStepSchema = z
+  .object({
+    kind: z.literal("notify"),
+    id: z.string().regex(IDENTIFIER),
+    maxRuntimeMs: z.number().int().positive().max(NOTIFY_MAX_RUNTIME_MS),
+    notify: z.object({ message: z.string().min(1).max(MAX_NOTIFY_TEMPLATE_LENGTH) }).strict(),
+    condition: z.custom<Expression>(isExpression).optional(),
+    repeat: CompiledRepeatSchema.optional(),
+  })
+  .strict();
+
 const CompiledWaitStepSchema = z
   .object({
     kind: z.literal("wait"),
@@ -812,6 +855,7 @@ const CompiledStepSchema: z.ZodType<CompiledStep> = z.union([
   CompiledWaitStepSchema,
   CompiledScriptStepSchema,
   CompiledRequestStepSchema,
+  CompiledNotifyStepSchema,
   CompiledAgentStepSchema,
 ]);
 
@@ -1049,8 +1093,8 @@ function compileStepRetry(
     }
     return parsed;
   });
-  // The authored wait schema is strict, so no wait reaches here.
-  if (compiled.kind === "wait") return compiled;
+  // The authored wait and notify schemas are strict, so neither reaches here.
+  if (compiled.kind === "wait" || compiled.kind === "notify") return compiled;
   return { ...compiled, retry: { max, delayMs, on: on ?? "transient" } };
 }
 
@@ -1062,6 +1106,7 @@ function compileStepAction(
   const { environmentNames, environments, resolvedPromptPartials, namedAgents } = options;
   if ("wait" in step) return compileWaitStep(trigger, step);
   if ("request" in step) return compileRequestStep(trigger, step);
+  if ("notify" in step) return compileNotifyStep(trigger, step);
   checkStepEnvironment(trigger, step, environmentNames, environments);
   if ("script" in step) return compileScriptStep(trigger, step);
   return compileAgentStep(trigger, step, resolvedPromptPartials, namedAgents);
@@ -1128,6 +1173,17 @@ function compileRequestStep(
     id: step.id,
     maxRuntimeMs,
     request: step.request,
+    ...(condition === undefined ? {} : { condition }),
+  };
+}
+
+function compileNotifyStep(trigger: AuthoredTrigger, step: AuthoredNotifyStep): CompiledNotifyStep {
+  const condition = compileStepCondition(step.if, ["triggers", trigger.name, "steps", step.id]);
+  return {
+    kind: "notify",
+    id: step.id,
+    maxRuntimeMs: NOTIFY_MAX_RUNTIME_MS,
+    notify: step.notify,
     ...(condition === undefined ? {} : { condition }),
   };
 }
@@ -1526,7 +1582,7 @@ function validateEnvironmentInputChoices(
   environments: ReadonlyMap<string, AuthoredEnvironment>,
 ): void {
   for (const step of trigger.steps) {
-    if ("request" in step || "wait" in step) continue;
+    if ("request" in step || "notify" in step || "wait" in step) continue;
     for (const choice of environmentInputChoices(step.environment, inputs)) {
       if (typeof choice !== "string" || !environmentNames.has(choice)) {
         throw new Error(
@@ -1700,6 +1756,12 @@ function validateStepExpressions(
     compileAt([...stepPath, "request"], () => validateRequestExpressions(contract, step, ordinal));
     return;
   }
+  if (isNotifyStep(step)) {
+    compileAt([...stepPath, "notify", "message"], () =>
+      validateNotifyExpressions(contract, step, ordinal),
+    );
+    return;
+  }
   compileAt([...stepPath, "environment"], () => {
     validateTemplate(contract, step.environment, {
       ordinal,
@@ -1722,6 +1784,19 @@ function validateRequestExpressions(
   }
   // A request has no trigger context to read, and its url and body are not run identifiers.
   for (const reference of requestExpressionPaths(step.request)) {
+    validateReference(contract, reference, site);
+  }
+}
+
+/** A message reads what a request body may read, so never the trigger context. */
+function validateNotifyExpressions(
+  contract: ExpressionContract,
+  step: CompiledNotifyStep,
+  ordinal: number,
+): void {
+  const site = { ordinal, path: `step ${step.id} notify.message` };
+  validateTemplate(contract, step.notify.message, site);
+  for (const reference of expressionPathsInTemplate(step.notify.message)) {
     validateReference(contract, reference, site);
   }
 }
@@ -1783,7 +1858,7 @@ function declaredOutputSchema(step: CompiledStep): JsonValue | undefined {
 }
 
 function hasEnvironment(step: CompiledStep): step is CompiledAgentStep | CompiledScriptStep {
-  return !isRequestStep(step) && !isWaitStep(step);
+  return !isRequestStep(step) && !isNotifyStep(step) && !isWaitStep(step);
 }
 
 function validateAgentStepExpressions(
@@ -2245,7 +2320,7 @@ function validateCompiledSteps(
     assertContextName(step.id, "step id");
     if (stepIds.has(step.id)) throw new Error(`duplicate step id: ${step.id}`);
     stepIds.add(step.id);
-    if (isWaitStep(step)) {
+    if (isWaitStep(step) || isNotifyStep(step)) {
       validateCompiledStepCondition(step);
       continue;
     }

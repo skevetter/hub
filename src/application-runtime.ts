@@ -3,6 +3,7 @@ import { createKeyCipher } from "./stored-keys/cipher.js";
 import { StoredKeyDashboard } from "./stored-keys/dashboard.js";
 import { createStoredKeys, type StoredKeys } from "./stored-keys/keys.js";
 import { AlertNotifier } from "./alerts/notifier.js";
+import { createRunNotifier } from "./alerts/notify.js";
 import { createAlertSender, type SendAlert } from "./alerts/send.js";
 import { RunPayloadRetention } from "./run-payload-retention/index.js";
 import {
@@ -150,14 +151,13 @@ async function createOwnedApplicationRuntime(
   const { connections, integrations } = collectProviderConnections(registrations);
   const connectionsForProject = createConnectionsForProject(options.database, integrations);
   const storedKeys = storedKeysFor(options);
+  const notifying = createNotifying(options, registrations);
   const executionAuthority = createRuntimeExecutionAuthority(
     options.database,
     connectionsForProject,
     integrations,
     storedKeys,
   );
-  const outputRegistry = createOutputRegistry(registrations);
-
   const progress = createProgressReporter(options, timelineRuntime.timelineBus, ownership);
   const replies = createRunReplyReporter(options, ownership);
   const interactiveSessions = createInteractiveSessionsRuntime(options, (daemonId) =>
@@ -173,17 +173,16 @@ async function createOwnedApplicationRuntime(
     ...hubProviderOptions(registrations, executionAuthority),
     connectionsForProject,
     requestCredentials: createRequestCredentials(options.database, registrations, storedKeys),
-    ...hubApplicationSettings(options, outputRegistry),
+    ...hubApplicationSettings(options, createOutputRegistry(registrations)),
+    ...notifying.options,
     integrationTools: createIntegrationTools(registrations),
   });
   ownership.own(() => application.hub.stop(), "composition.hub");
   interactiveSessions?.ownStream(ownership);
   await startHub(application.hub, options, registrations, [progress, replies]);
-
   startRunPayloadRetention(options, ownership);
-  const sendAlert = startAlertNotifier(options, ownership, registrations);
+  startAlertNotifier(options, ownership, notifying.sendAlert);
   interactiveSessions?.startRetention(ownership);
-
   return createApplicationSurface({
     options,
     ownership,
@@ -193,7 +192,7 @@ async function createOwnedApplicationRuntime(
     interactiveSessions,
     registrations,
     connections,
-    sendAlert,
+    sendAlert: notifying.sendAlert,
     storedKeys,
   });
 }
@@ -915,12 +914,22 @@ function startRunPayloadRetention(
   retention.start();
 }
 
+/** One sender for Hub's own alerts and for notify steps. */
+function createNotifying(
+  options: ApplicationCompositionOptions,
+  registrations: readonly ProviderRegistration[],
+): { sendAlert: SendAlert; options: Pick<HubRuntimeOptions, "notifyRun"> } {
+  const sendAlert = createAlertSender({ registrations });
+  if (options.database === null) return { sendAlert, options: {} };
+  const notifyRun = createRunNotifier({ store: options.database.alerts, send: sendAlert });
+  return { sendAlert, options: { notifyRun } };
+}
+
 function startAlertNotifier(
   options: ApplicationCompositionOptions,
   ownership: CompositionResources,
-  registrations: readonly ProviderRegistration[],
-): SendAlert {
-  const send = createAlertSender({ registrations });
+  send: SendAlert,
+): void {
   if (options.database !== null) {
     const notifier = new AlertNotifier({
       store: options.database.alerts,
@@ -930,7 +939,6 @@ function startAlertNotifier(
     ownership.own(() => notifier.stop(), "composition.alerts");
     notifier.start();
   }
-  return send;
 }
 
 function alertDashboardFor(

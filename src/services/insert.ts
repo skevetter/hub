@@ -70,7 +70,8 @@ export function agentPlaces(yaml: string): AgentPlace[] {
   } catch {
     return [];
   }
-  const isAgent = (step: unknown) => isRecord(step) && !("script" in step) && !("request" in step);
+  const isAgent = (step: unknown) =>
+    isRecord(step) && !("script" in step) && !("request" in step) && !("notify" in step);
   const run = value["run"];
   if (run !== undefined) return isAgent(run) ? [{ path: ["run"], label: "the agent" }] : [];
   return asList(value["steps"]).flatMap((step, index) => {
