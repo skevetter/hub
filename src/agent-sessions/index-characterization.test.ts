@@ -166,6 +166,7 @@ test("dispatch prepares outside the lock and saves, attaches and delivers in ord
     "agentId",
     "workspaceId",
     "compatibility",
+    "compatibilityParts",
     "tools",
     "capabilityTokenHash",
     "creationOptions",
@@ -241,7 +242,7 @@ test("dispatch restores archived agents, rejects incompatible settings and repor
   await assert.rejects(f.dispatch({ continuation: { ...continuation, compatibility: {} } }), {
     constructor: AgentSessionError,
     message:
-      "Continuation settings differ from the existing agent; use a different key or choose a new agent",
+      "Continuation settings differ from the existing agent (model); use a different key or choose a new agent",
   });
   assert.deepEqual(f.events, [["lock", lock], ["unlock"]]);
   f.connection.get = async () => ({ ...agent, status: "error" });

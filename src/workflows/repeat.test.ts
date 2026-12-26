@@ -153,9 +153,11 @@ describe("repeat in the durable workflow engine", () => {
     const activity = await held.context.database.findOrganizationActivityRun(organizationId, id);
     assert.ok(activity);
     const detail = activityRunDetailView(activity, []);
-    const passes = await describePasses(held.context.database, activity, detail);
+    const passes = await describePasses(held.context.database, activity, detail, {
+      forMember: false,
+    });
     assert.deepEqual(passes.repeats, [{ from: 0, to: 1, max: 2 }]);
-    assert.equal(detail.run.failureReason, "Still failing after 2 passes");
+    assert.equal(detail.run.failure?.message, "Still failing after 2 passes.");
     assert.equal(detail.earlierSteps?.length, 2);
   });
 

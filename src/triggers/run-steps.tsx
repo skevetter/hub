@@ -23,6 +23,7 @@ import {
   type WaitingChecks,
 } from "../workflows/wait-output.js";
 import type { RunEvent } from "./run-events.js";
+import { RunFailure } from "./run-failure.js";
 import type { StepRetry } from "./run-passes.js";
 
 const OPEN_LINK = cn("block w-fit text-xs text-link underline underline-offset-4", PHONE_LINK);
@@ -212,7 +213,9 @@ function StepTable({
                 <span>Exit code {event.data["exitCode"]}</span>
               ) : null}
             </DataCell>
-            <DataCell muted>{step.failureReason ?? "-"}</DataCell>
+            <DataCell muted>
+              <StepFailure step={step} />
+            </DataCell>
           </DataRow>
         );
       })}
@@ -241,7 +244,7 @@ function StepAttempts({ step, attempts }: { step: Step; attempts: Attempts }) {
       >
         {before.map((row) => (
           <span key={row.id} className="block text-xs">
-            Attempt {row.attempt ?? 1}: {row.failureReason ?? "failed"}, {time(row.completedAt)}
+            Attempt {row.attempt ?? 1}: {failureWords(row)}, {time(row.completedAt)}
           </span>
         ))}
       </Disclosure>
@@ -259,9 +262,18 @@ function RetryWait({ step, status, attempts }: { step: Step; status: string; att
   return (
     <span className="block">
       Retrying {formatDuration(retryDelayMs(retry, attempt - 1))} after the failure:{" "}
-      {failed.failureReason ?? "failed"}
+      {failureWords(failed)}
     </span>
   );
+}
+
+function StepFailure({ step }: { step: Step }) {
+  if (step.failureReason === null) return "-";
+  return <RunFailure reason={step.failureReason} failure={step.failure} brief />;
+}
+
+function failureWords(step: Step) {
+  return step.failure?.message ?? step.failureReason ?? "failed";
 }
 
 function stepBlock(step: RunDetail["steps"][number], status: string) {

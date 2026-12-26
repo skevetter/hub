@@ -11,6 +11,9 @@
 
 ### Fixed
 
+- A failed run says what happened and what to do: which time or cost limit it reached and its value, how to allow a tool the agent was not permitted to use, who rejected an approval, and what an interrupted agent means. The stored reason stays underneath in small type, and the API is unchanged.
+- A failed script's reason is the line that says why, such as git's `error:`, rather than the hint printed after it.
+- A refused continuation names the settings which differ.
 - A trigger's summary line separates its filters with commas and says what its runs do in a sentence of its own.
 - A trigger's page lists how many runs go at once, and what happens when it is full.
 - **Limit to the checkout** says what it would change, and asks before it replaces provider options you wrote.

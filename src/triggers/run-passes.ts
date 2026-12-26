@@ -4,44 +4,50 @@ import { parseCompiledHubConfig } from "../config/compiler.js";
 import { triggerDocumentName } from "../configuration/store.js";
 import type { Database, ProjectActivityRunRecord, TriggerRunRecord } from "../db/types.js";
 import type { ActivityRunDetail } from "../projects/activity-run-view.js";
-import { REPEAT_EXHAUSTED_REASON } from "../workflows/repeat.js";
+import { explainRun } from "./run-explanations.js";
 
 /** The `retry` of one step, by the step's place in the trigger. */
 export type StepRetry = CompiledRetry & { ordinal: number };
 
 /**
- * What the run page says about a run whose steps ran more than once: which ranges it repeats,
- * which steps retry, and, in place of the stored code, how many passes it took to give up.
+ * What the run page says about a run: each failure in plain words, and for steps which ran more
+ * than once, which ranges it repeats and which steps retry.
  */
 export async function describePasses(
   database: Database,
   activity: ProjectActivityRunRecord,
   detail: ActivityRunDetail,
+  { forMember }: { forMember: boolean },
 ): Promise<{ repeats?: RepeatRange[]; retries?: StepRetry[] }> {
-  const { run } = activity;
-  if (run.outcome === "accepted" && run.failureReason === REPEAT_EXHAUSTED_REASON) {
-    const passes = Math.max(...activity.steps.map((step) => step.iteration));
-    detail.run.failureReason = `Still failing after ${passes} passes`;
-  }
-  if (detail.earlierSteps === undefined) return {};
-  const steps = await triggerSteps(database, activity.run);
-  if (steps === undefined) return {};
+  const rows = [...(detail.earlierSteps ?? []), ...detail.steps];
+  const failed = detail.run.failureReason !== null || rows.some((row) => row.failureReason);
+  if (!failed && detail.earlierSteps === undefined) return {};
+  const trigger = await runTrigger(database, activity.run);
+  explainRun(detail, { trigger, forMember });
+  if (detail.earlierSteps === undefined || trigger === undefined) return {};
+  const { steps } = trigger;
   const retries = steps.flatMap((step, ordinal) =>
     "retry" in step && step.retry !== undefined ? [{ ...step.retry, ordinal }] : [],
   );
   return { repeats: repeatRanges(steps), ...(retries.length === 0 ? {} : { retries }) };
 }
 
-/** The steps of the trigger as it was when the run started. */
-async function triggerSteps(database: Database, run: TriggerRunRecord) {
+/**
+ * The trigger as it was when the run started. A revision this build can no longer read costs the
+ * run page its limits and pass numbers, never the page.
+ */
+async function runTrigger(database: Database, run: TriggerRunRecord) {
   const revision = await database.findProjectConfigurationRevision(
     run.projectId,
     run.configurationRevisionId,
   );
   if (revision === undefined) return undefined;
   const name = triggerDocumentName(revision) ?? run.configuredTriggerName;
-  const trigger = parseCompiledHubConfig(revision.normalizedConfiguration).triggers.find(
-    (candidate) => candidate.name === name,
-  );
-  return trigger?.steps;
+  try {
+    return parseCompiledHubConfig(revision.normalizedConfiguration).triggers.find(
+      (candidate) => candidate.name === name,
+    );
+  } catch {
+    return undefined;
+  }
 }

@@ -10,6 +10,8 @@ interface AgentSessionIdentity {
   continuationKey: string | null;
   daemonId: string;
   compatibility: string;
+  /** One fingerprint for each setting, to say which differ. Absent on older sessions. */
+  compatibilityParts?: Readonly<Record<string, string>>;
   capabilityTokenHash: string;
   tools: readonly OutputToolDefinition[];
 }

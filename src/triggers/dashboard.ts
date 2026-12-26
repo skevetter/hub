@@ -638,7 +638,7 @@ export class TriggerDashboard {
         return this.runDetailForProject({ organizationId, projectId, runId }, forMember);
     }
     const detail = activityRunDetailView(activity, executions, { forMember });
-    const passes = await describePasses(this.database, activity, detail);
+    const passes = await describePasses(this.database, activity, detail, { forMember });
     return {
       ...detail,
       ...passes,
