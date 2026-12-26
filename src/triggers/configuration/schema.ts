@@ -16,7 +16,11 @@ import {
   replyMessageError,
 } from "./events.js";
 import { AuthoredGitHubAuthoritySchema } from "../../config/github-authority.js";
-import { MAX_APPROVAL_MESSAGE_LENGTH, MAX_WAIT_WORKFLOWS } from "../../config/compiler.js";
+import {
+  MAX_APPROVAL_MESSAGE_LENGTH,
+  MAX_WAIT_WORKFLOWS,
+  parseDurationMs,
+} from "../../config/compiler.js";
 import { ConcurrencySchema } from "../../config/concurrency.js";
 import { LimitsSchema } from "../../config/limits.js";
 import { McpServersSchema } from "../../config/mcp-servers.js";
@@ -154,6 +158,22 @@ const TriggerOutputSchema = z
   })
   .strict();
 
+const DEFAULT_IDLE_TIMEOUT = "10m";
+
+/** An unwritten idle limit is never longer than the written time limit. */
+function withIdleDefault(value: object): object {
+  if ("idle_timeout" in value || !("max_runtime" in value)) return value;
+  const { max_runtime: max } = value;
+  if (typeof max !== "string") return value;
+  try {
+    const shorter = parseDurationMs(max, "") < parseDurationMs(DEFAULT_IDLE_TIMEOUT, "");
+    return shorter ? { ...value, idle_timeout: max } : value;
+  } catch {
+    // The compiler refuses the duration, and names the field.
+    return value;
+  }
+}
+
 const TriggerAgentRunSchema = z
   .object({
     target: TriggerTargetSchema,
@@ -163,7 +183,7 @@ const TriggerAgentRunSchema = z
     title: z.string().min(1).optional(),
     prompt: z.string().min(1),
     max_runtime: z.string().min(1).default("2h"),
-    idle_timeout: z.string().min(1).default("10m"),
+    idle_timeout: z.string().min(1).default(DEFAULT_IDLE_TIMEOUT),
     startup_timeout: z.string().min(1).optional(),
     env: z.record(z.string().min(1), z.string()).optional(),
     github: AuthoredGitHubAuthoritySchema.optional(),
@@ -396,7 +416,7 @@ function parseAgentRun(value: object, issue: RunIssue): TriggerRun {
     issue([], "run needs an action: agent with prompt, or script.");
     return z.NEVER;
   }
-  return readRunResult(TriggerAgentRunSchema.safeParse(value), issue);
+  return readRunResult(TriggerAgentRunSchema.safeParse(withIdleDefault(value)), issue);
 }
 
 function parseScriptRun(value: object, issue: RunIssue): TriggerRun {
@@ -446,7 +466,7 @@ const TriggerStepSchema = z.unknown().transform((value, context): TriggerStep =>
     issue([], "A step needs an action: agent with prompt, or script.");
     return z.NEVER;
   }
-  return readRunResult(TriggerAgentStepSchema.safeParse(value), issue);
+  return readRunResult(TriggerAgentStepSchema.safeParse(withIdleDefault(value)), issue);
 });
 
 /** The kinds of step Hub runs itself, chosen by their key. */
