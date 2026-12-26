@@ -1533,3 +1533,68 @@ describe("a script step with a GitHub token", () => {
     await waitFor(() => revoked.includes(step.id));
   });
 });
+
+describe("a retried script step whose earlier attempt left its terminal behind", () => {
+  const RETRIED = `
+name: deploy
+on:
+  github.notification:
+    filters:
+      repo: acme/webapp
+      reason: review_requested
+target:
+  daemon: devbox
+  cwd: /workspace/webapp
+steps:
+  - id: deploy
+    script: ./deploy.sh
+    max_runtime: 10m
+    retry:
+      max: 1
+      delay: 5s
+      on: any
+`;
+
+  it("stops it while the next attempt is still running", async () => {
+    const context = await fixture(RETRIED);
+    const control = controllableRunner();
+    let now = new Date();
+    const { handler, engine } = engineFor(context, {
+      scriptRunner: control.runner,
+      now: () => now,
+    });
+    await handler(context.trigger);
+    const tick = async () => {
+      now = new Date(now.getTime() + 10_000);
+      await engine.processAvailable();
+    };
+    await waitFor(async () => {
+      await tick();
+      return control.runs.length === 1;
+    });
+    const first = await onlyStep(context);
+    // The daemon did not confirm the stop, so the terminal is left for a sweep.
+    control.runs[0]?.finish({
+      status: "timed_out",
+      exitCode: null,
+      outputTail: "",
+      truncated: false,
+      failureReason: "script timed out",
+      cleanup: { cwd: "/workspace/webapp", name: scriptTerminalName(first.id), terminalId: "t-1" },
+    });
+    await waitFor(async () => {
+      await tick();
+      return control.runs.length === 2;
+    });
+
+    await engine.sweepScriptTerminals("daemon-1");
+
+    assert.deepEqual(
+      control.cleanups.map(({ target }) => target.terminalId),
+      ["t-1"],
+    );
+    control.runs[1]?.finish(SUCCESS);
+    assert.equal((await untilSettled(context, engine)).status, "succeeded");
+    await engine.stop();
+  });
+});
