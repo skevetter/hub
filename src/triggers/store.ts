@@ -26,6 +26,7 @@ import {
   unattendedModeRefusal,
   unattendedProviderRefusal,
 } from "./configuration/unattended.js";
+import { withEnabled } from "./enabled.js";
 
 export interface SaveTriggerInput {
   triggerId?: string;
@@ -83,11 +84,7 @@ export class OrganizationTriggerStore {
   async save(
     input: SaveTriggerInput,
   ): Promise<OrganizationTriggerRecord & { warnings?: readonly string[] }> {
-    const previousYaml = await this.activeYaml(input.triggerId);
-    const prepared = await this.validate(
-      input.yaml,
-      previousYaml === undefined ? {} : { previousYaml },
-    );
+    const prepared = await this.prepare(input);
     const recurrence = prepared.compiled.authored.on["schedule.tick"]?.recurrence;
     const saved = await this.database.saveOrganizationTrigger({
       organizationId: this.organizationId,
@@ -97,7 +94,7 @@ export class OrganizationTriggerStore {
       enabled: prepared.compiled.authored.enabled,
       format: "single_run",
       yaml: input.yaml,
-      normalizedConfiguration: prepared.resolved.configuration,
+      normalizedConfiguration: prepared.configuration,
       contentHash: prepared.compiled.authoredHash,
       sourceKind: input.sourceKind ?? "manual",
       sourceEvidence: input.sourceEvidence ?? {
@@ -105,7 +102,7 @@ export class OrganizationTriggerStore {
         authoredFormat: "self_contained_trigger_v1",
       },
       createdByUserId: input.userId,
-      routes: prepared.compiled.authored.enabled ? prepared.resolved.routes : [],
+      routes: prepared.compiled.authored.enabled ? prepared.routes : [],
     });
     return prepared.warnings.length === 0 ? saved : { ...saved, warnings: prepared.warnings };
   }
@@ -137,11 +134,32 @@ export class OrganizationTriggerStore {
     return { compiled, resolved, warnings };
   }
 
-  private async activeYaml(triggerId: string | undefined): Promise<string | undefined> {
-    if (triggerId === undefined) return undefined;
-    const trigger = await this.find(triggerId);
-    if (trigger === undefined) throw new OrganizationTriggerNotFoundError();
-    return (await this.activeRevision(trigger)).yaml;
+  /**
+   * What a save stores. Turning a trigger off changes nothing that runs, so it keeps what is
+   * stored and checks nothing: a connection or daemon removed since must not keep it on.
+   */
+  private async prepare(input: SaveTriggerInput) {
+    let previousYaml: string | undefined;
+    if (input.triggerId !== undefined) {
+      const trigger = await this.find(input.triggerId);
+      if (trigger === undefined) throw new OrganizationTriggerNotFoundError();
+      const active = await this.activeRevision(trigger);
+      if (trigger.enabled && input.yaml === withEnabled(active.yaml, false)) {
+        return {
+          compiled: compileTriggerDocument(input.yaml),
+          configuration: active.normalizedConfiguration,
+          routes: [],
+          warnings: [],
+        };
+      }
+      previousYaml = active.yaml;
+    }
+    const { compiled, resolved, warnings } = await this.validate(
+      input.yaml,
+      previousYaml === undefined ? {} : { previousYaml },
+    );
+    const { configuration, routes } = resolved;
+    return { compiled, configuration, routes, warnings };
   }
 
   /**
