@@ -1,4 +1,5 @@
 name: CI
+# Temporary test comment.
 
 on:
   pull_request:
