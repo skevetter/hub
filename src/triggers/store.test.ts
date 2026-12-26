@@ -31,6 +31,20 @@ describe("organization trigger store", () => {
     assert.equal((await store.activeRevision(second)).version, 2);
   });
 
+  it("shortens the unwritten idle limit to a shorter time limit", async () => {
+    const database = await enrolledDatabase();
+    const store = new OrganizationTriggerStore(database, "org", acceptingAgentValidator());
+    const yaml = triggerYaml(true)
+      .replace("max_runtime: 1h", "max_runtime: 5m")
+      .replace("  idle_timeout: 5m\n", "");
+
+    const saved = await store.save({ yaml, userId: null });
+
+    const { normalizedConfiguration } = await store.activeRevision(saved);
+    const [step] = parseCompiledHubConfig(normalizedConfiguration).triggers[0]?.steps ?? [];
+    assert.equal(step !== undefined && "idleTimeoutMs" in step && step.idleTimeoutMs, 300_000);
+  });
+
   it("names the event a missing repository was written under, with no stray colon", async () => {
     const database = await enrolledDatabase();
     const store = new OrganizationTriggerStore(database, "org", acceptingAgentValidator());
