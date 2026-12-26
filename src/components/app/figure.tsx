@@ -22,6 +22,7 @@ export function Figure({
   unit,
   children,
   tone,
+  words = false,
 }: {
   /** A count, or a ticking duration. */
   value: ReactNode;
@@ -29,11 +30,21 @@ export function Figure({
   /** The caption line. */
   children?: ReactNode;
   tone?: FigureTone | undefined;
+  /** The value is words standing where a number is missing, set small so they fit the column. */
+  words?: boolean;
 }) {
   return (
     <div data-slot="figure" className={FRAME}>
       <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-        <span className={cn("font-strong text-3xl tabular-nums", tone && TONE[tone])}>{value}</span>
+        <span
+          className={cn(
+            "font-strong tabular-nums",
+            words ? "text-lg leading-12 md:leading-14" : "text-3xl",
+            tone && TONE[tone],
+          )}
+        >
+          {value}
+        </span>
         <span className="text-sm">{unit}</span>
       </p>
       {children === undefined ? null : (

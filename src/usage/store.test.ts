@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { expect, test } from "vitest";
 import { UsageRecorder } from "../daemons/usage-recorder.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import { seedRun } from "../db/test-utils/seed-run.js";
 
-test("keeps what an agent reports on its execution and totals it by trigger", async () => {
+test("keeps what an agent reports on its execution and totals its runs", async () => {
   const database = await createTestDatabase();
   const { projectId, revisionId, runId } = await seedRun(database, "org-usage");
   const [step] = await database.listWorkflowStepRunsForTriggerRun(runId);
@@ -21,10 +21,12 @@ test("keeps what an agent reports on its execution and totals it by trigger", as
   await database.linkWorkflowStepRunExecution(step.id, execution.id);
   const since = new Date(Date.now() - 60_000);
 
-  expect(await database.agentUsage.byTrigger("org-usage", since)).toEqual([
+  expect(await database.agentUsage.runsSince("org-usage", since)).toEqual([
     {
+      projectId,
       triggerName: "seeded",
       runs: 1,
+      didNotFinish: 0,
       runsWithoutCost: 1,
       inputTokens: null,
       cachedInputTokens: null,
@@ -44,10 +46,12 @@ test("keeps what an agent reports on its execution and totals it by trigger", as
     inputTokens: 1200,
     costUsd: 0.07,
   });
-  expect(await database.agentUsage.byTrigger("org-usage", since)).toEqual([
+  expect(await database.agentUsage.runsSince("org-usage", since)).toEqual([
     {
+      projectId,
       triggerName: "seeded",
       runs: 1,
+      didNotFinish: 0,
       runsWithoutCost: 0,
       inputTokens: 1200,
       cachedInputTokens: 800,
@@ -55,5 +59,35 @@ test("keeps what an agent reports on its execution and totals it by trigger", as
       costUsd: 0.07,
     },
   ]);
-  expect(await database.agentUsage.byTrigger("org-other", since)).toEqual([]);
+  expect(await database.agentUsage.runsSince("org-other", since)).toEqual([]);
+});
+
+test("counts a run with no agent step, without a cost and not as a missing one", async () => {
+  const database = await createTestDatabase();
+  const { projectId, runId } = await seedRun(database, "org-scripts");
+  await testDatabaseRuntime(database).query(
+    "update trigger_runs set status = 'timed_out' where id = $1",
+    [runId],
+  );
+  await testDatabaseRuntime(database).query(
+    "delete from workflow_step_runs where trigger_run_id = $1",
+    [runId],
+  );
+
+  expect(await database.agentUsage.runsSince("org-scripts", new Date(0))).toEqual([
+    {
+      projectId,
+      triggerName: "seeded",
+      runs: 1,
+      didNotFinish: 1,
+      runsWithoutCost: 0,
+      inputTokens: null,
+      cachedInputTokens: null,
+      outputTokens: null,
+      costUsd: null,
+    },
+  ]);
+  expect(await database.agentUsage.runsSince("org-scripts", new Date(Date.now() + 60_000))).toEqual(
+    [],
+  );
 });

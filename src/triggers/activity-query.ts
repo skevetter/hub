@@ -19,11 +19,12 @@ export function activityStatusLabel(status: RunStatusFilter): string {
   return status === DID_NOT_FINISH_FILTER ? "Did not finish" : statusLabel(status);
 }
 
-export const ACTIVITY_RANGES = ["24h", "7d", "30d"] as const;
+export const ACTIVITY_RANGES = ["24h", "7d", "30d", "90d"] as const;
 export const ACTIVITY_RANGE_LABELS: Record<(typeof ACTIVITY_RANGES)[number], string> = {
   "24h": "Last 24 hours",
   "7d": "Last 7 days",
   "30d": "Last 30 days",
+  "90d": "Last 90 days",
 };
 
 export const activityFiltersSchema = z.object({
