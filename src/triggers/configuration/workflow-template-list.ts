@@ -629,11 +629,24 @@ ${step(
 `,
 };
 
+/**
+ * Stops before anything is spent while an earlier update, of any week, is still open: a second one
+ * would change the same lockfile, and pushing over the first would change what someone is reviewing.
+ * Only branches of this repository count, so a fork cannot hold the updates back.
+ */
+const WAITING_UPDATE = `set -eu
+open=$(gh api --paginate "repos/{{REPOSITORY}}/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.id == .base.repo.id and (.head.ref | startswith("hub/deps-"))) | .html_url')
+[ -z "$open" ] || {
+  echo "waiting: a dependency update is already open. Merge or close it, then run this again:"
+  printf '%s\\n' "$open"
+  exit 1
+}`;
+
 const weeklyDependencies: WorkflowTemplate = {
   id: "weekly-dependency-update",
   title: "Weekly dependency update",
   description:
-    "Every Monday at 9:00, an agent updates dependencies within their declared ranges, runs the tests, and Hub opens a draft pull request.",
+    "Every Monday at 9:00, an agent updates dependencies within their declared ranges, runs the tests, and Hub opens a draft pull request. It waits while an earlier one is still open.",
   needs: [
     "A GitHub connection with Contents read and Pull requests write",
     NEEDS.claude,
@@ -655,6 +668,8 @@ ${ONE_AT_A_TIME}
 ${runCap(5)}
 ${TARGET}
 steps:
+  - id: waiting
+${step(githubToken("pull_requests: read"), script(WAITING_UPDATE), "max_runtime: 2m")}
   ${install('"{{BASE_BRANCH}}"')}
   - id: update
 ${step(
@@ -702,7 +717,7 @@ exit 1`),
   - id: push
     if: "\${{ steps.update.outputs.result == 'updated' }}"
 ${pushStep(
-  pushScript(`fix="hub/deps-$(date -u +%Y%m%d)"\n${FROM_BASE_BRANCH}`, {
+  pushScript(`fix="hub/deps-$(date -u +%Y%m%d-%H%M)"\n${FROM_BASE_BRANCH}`, {
     failWithoutCommit: "an update was reported, but there is no new commit",
   }),
 )}

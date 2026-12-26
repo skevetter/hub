@@ -103,7 +103,7 @@ function runScript(
 const PUSHING = [
   ["fix-failing-ci", /^hub\/ci-fix-10$/u],
   ["implement-issue", /^hub\/issue-7$/u],
-  ["weekly-dependency-update", /^hub\/deps-\d{8}$/u],
+  ["weekly-dependency-update", /^hub\/deps-\d{8}-\d{4}$/u],
 ] as const;
 
 describe.each(PUSHING)("the %s push step", (id, branch) => {
@@ -381,5 +381,29 @@ describe("a private repository", () => {
     } finally {
       await server.close();
     }
+  });
+});
+
+describe("the weekly update's waiting step", () => {
+  /** The step with a `gh` that prints the open update pull requests it is told to. */
+  function waiting(open: string) {
+    const bin = mkdtempSync(path.join(tmpdir(), "workflow-template-gh-"));
+    directories.push(bin);
+    writeFileSync(path.join(bin, "gh"), `#!/bin/sh\nprintf '%s' "$OPEN"\n`, { mode: 0o755 });
+    return spawnSync("/bin/sh", ["-c", scriptOf("weekly-dependency-update", "waiting")], {
+      encoding: "utf8",
+      env: { ...process.env, OPEN: open, PATH: `${bin}:${process.env["PATH"] ?? ""}` },
+    });
+  }
+
+  it("lets the run go on when no update is open", () => {
+    assert.equal(waiting("").status, 0);
+  });
+
+  it("stops the run and names the open update", () => {
+    const result = waiting("https://github.com/acme/webapp/pull/4");
+
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /^waiting: .*\nhttps:\/\/github\.com\/acme\/webapp\/pull\/4$/mu);
   });
 });
