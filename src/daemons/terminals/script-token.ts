@@ -71,22 +71,58 @@ export class TokenHandover {
 /**
  * Masks a token the script printed, also when the terminal wrapped it over lines or a capture
  * starts or ends inside it. The number of lines stays the same.
+ *
+ * It runs on every screen read, so it uses no patterns: compiling two for each length of a
+ * stateless GitHub token, about 520 characters, stops the whole process for seconds.
  */
 export function maskToken(lines: readonly string[], token: string): string[] {
   if (lines.length === 0 || token === "") return [...lines];
-  const mask = (match: string) => `${MASK}${match.replaceAll(/[^\n]/gu, "")}`;
-  let text = lines.join("\n").replaceAll(new RegExp(wrapped(token), "gu"), mask);
-  for (let length = token.length - 1; length >= SHORTEST_MASKED_PIECE; length -= 1) {
-    text = text
-      .replace(new RegExp(`^${wrapped(token.slice(-length))}`, "u"), mask)
-      .replace(new RegExp(`${wrapped(token.slice(0, length))}(?=\\n*$)`, "u"), mask);
+  const joined = lines.join("\n");
+  // The text as the script printed it, and where each of its characters sits on the screen.
+  const text = lines.join("").replaceAll("\n", "");
+  const offsets: number[] = [];
+  for (let offset = 0; offset < joined.length; offset += 1) {
+    if (joined[offset] !== "\n") offsets.push(offset);
   }
-  return text.split("\n");
+  let masked = "";
+  let copied = 0;
+  for (const [start, end] of tokenRanges(text, token)) {
+    // A range is never empty and lies inside the text, so both offsets exist.
+    const from = offsets[start] ?? 0;
+    const to = (offsets[end - 1] ?? 0) + 1;
+    const breaks = joined.slice(from, to).replaceAll(/[^\n]/gu, "");
+    masked += `${joined.slice(copied, from)}${MASK}${breaks}`;
+    copied = to;
+  }
+  return (masked + joined.slice(copied)).split("\n");
 }
 
-/** A pattern for the text with a line break allowed between any two of its characters. */
-function wrapped(text: string): string {
-  return Array.from(text, (character) => character.replace(/[$()*+.?[\\\]^{|}]/u, "\\$&")).join(
-    "\\n?",
-  );
+/** Where the token, or a piece of it at either edge, sits in the text, in order. */
+function tokenRanges(text: string, token: string): [start: number, end: number][] {
+  const ranges: [number, number][] = [];
+  let end = 0;
+  for (let at = text.indexOf(token); at !== -1; at = text.indexOf(token, end)) {
+    end = at + token.length;
+    ranges.push([at, end]);
+  }
+  const longest = token.length - 1;
+  // The end of a token whose start has scrolled out of the capture.
+  const first = ranges[0]?.[0] ?? text.length;
+  for (let length = Math.min(longest, first); length >= SHORTEST_MASKED_PIECE; length -= 1) {
+    if (!text.startsWith(token.slice(-length))) continue;
+    ranges.unshift([0, length]);
+    end = Math.max(end, length);
+    break;
+  }
+  // The start of a token which is still being printed.
+  for (
+    let length = Math.min(longest, text.length - end);
+    length >= SHORTEST_MASKED_PIECE;
+    length -= 1
+  ) {
+    if (!text.endsWith(token.slice(0, length))) continue;
+    ranges.push([text.length - length, text.length]);
+    break;
+  }
+  return ranges;
 }
