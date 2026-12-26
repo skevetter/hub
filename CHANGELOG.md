@@ -5,6 +5,7 @@
 ### Added
 
 - **Run now** starts a trigger which runs a script, for a verified owner or admin the trigger names by email, after a confirmation.
+- The trigger form edits request and notify steps, so more triggers and templates no longer need YAML. A template opens in the form whenever the form can show it, and a step added from a service stays there.
 
 ### Changed
 
@@ -16,7 +17,6 @@
 ### Fixed
 
 - **Run again** on a manual run of a script trigger now asks the same of whoever repeats it as starting it does.
-
 - A trigger's history shows each version's date and time, names the keys each change sits under, and says when a version brings an earlier one back.
 - A skipped step reads as skipped in a run's technical details and to members, not as a failed run.
 - More failed runs read plainly: a script which stopped to wait says why and lists what it waits on, a refused push, an HTTP error status, a closed terminal and unreadable CI checks say what is known and what to check, and limits read "45m" rather than "45m 0s".

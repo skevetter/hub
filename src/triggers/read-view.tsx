@@ -29,6 +29,7 @@ import { RunNowDialog, type RunNowOutcome } from "./run-now-dialog.js";
 import type { RunNowPayload } from "./run-now-form.js";
 import { ToggleTriggerButton, ToggleTriggerFailure, useToggleTrigger } from "./toggle-trigger.js";
 import { TestTrigger, type TriggerTestActions } from "./test-dialog.js";
+import { TriggerTurnedAway } from "./turned-away.js";
 import { TRIGGER_PROVIDER_LABELS } from "./list-providers.js";
 import {
   RunLink,
@@ -126,6 +127,7 @@ function TriggerReadView({
       <div className="grid min-w-0 gap-6 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2">
           <TriggerReadRuns {...scope} />
+          {canManage && hasFilteredEvents(trigger) ? <TriggerTurnedAway {...scope} /> : null}
           <TriggerLimits {...scope} />
           <TriggerReadSteps {...scope} canManage={canManage} />
           <TriggerInvocation
@@ -151,6 +153,11 @@ function TriggerReadView({
       <RunNowPrompt triggerId={scope.triggerId} runner={runner} />
     </>
   );
+}
+
+/** A run started by hand or on a schedule has no event for a filter to turn away. */
+function hasFilteredEvents({ manual, event }: Trigger): boolean {
+  return !manual && event !== "schedule.tick";
 }
 
 function triggerDescription({ description, event }: Trigger): string {

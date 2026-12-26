@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
+import { mergeTriggerForm, projectTriggerForm } from "./editor.js";
 import { compileTriggerDocument } from "./index.js";
+import { parseTriggerDocument } from "./document.js";
 import { TEMPLATE_GALLERY } from "./templates.js";
 import { WORKFLOW_TEMPLATES } from "./workflow-template-list.js";
 import {
@@ -44,6 +46,38 @@ describe("workflow templates", () => {
     const leftover = yaml.replace("/srv/checkouts/webapp", "{{CWD}}");
     assert.throws(() => compileTriggerDocument(leftover), /Replace \{\{CWD\}\}/u);
     assert.ok(template.needs.length > 0);
+  });
+
+  const oneEvent = WORKFLOW_TEMPLATES.filter(
+    (template) => Object.keys(parseTriggerDocument(filled(template)).on).length === 1,
+  );
+
+  it.each(oneEvent)("$id opens in the form and saves unchanged", (template) => {
+    const yaml = filled(template);
+    const projected = projectTriggerForm(yaml);
+    assert.equal(projected.status, "editable", JSON.stringify(projected));
+    if (projected.status !== "editable") return;
+    assert.deepEqual(mergeTriggerForm(yaml, projected.value), { status: "ok", yaml });
+  });
+
+  it.each(oneEvent)("$id changes only the line of an edited request URL", (template) => {
+    const yaml = filled(template);
+    const projected = projectTriggerForm(yaml);
+    assert.equal(projected.status, "editable");
+    if (projected.status !== "editable") return;
+    for (const [index, step] of projected.value.steps.entries()) {
+      if (step.action !== "request") continue;
+      const steps = projected.value.steps.with(index, {
+        ...step,
+        requestUrl: `${step.requestUrl}x`,
+      });
+      const merged = mergeTriggerForm(yaml, { ...projected.value, steps });
+      assert.equal(merged.status, "ok", JSON.stringify(merged));
+      if (merged.status !== "ok") return;
+      const after = merged.yaml.split("\n");
+      assert.equal(after.length, yaml.split("\n").length, merged.yaml);
+      assert.equal(yaml.split("\n").filter((line, at) => line !== after[at]).length, 1);
+    }
   });
 
   it.each(WORKFLOW_TEMPLATES)("$id refuses every blank field", (template) => {

@@ -6,7 +6,12 @@ off, and testing does not turn it on.
 
 Pick one of the latest 20 stored events of the trigger's event types, found among the newest 1000
 stored events. Each one says whether the
-trigger's filters pass it. The filters do not block a test.
+trigger's filters pass it, and names the first one that does not. The filters do not block a test.
+
+The trigger's page also lists, under **Events that did not start it**, the latest five events its
+filters turn away among its newest 100 events of those types. They are judged against the current
+version, so an event older than your last edit may read differently from what happened then. GitHub
+notifications are filtered as Hub collects them, so none are listed.
 
 **The agent runs for real, with the access this trigger gives it. Only Hub's own replies are held
 back.** A held test records the final reply, progress messages, reactions, failure comments and

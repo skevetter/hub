@@ -174,6 +174,25 @@ async function world() {
 const admin: TestActor = { organizationId: ORG, manager: true, canRead: () => true };
 
 describe("testing a trigger with a past event", () => {
+  it("names the filter for each event the trigger's current version turns away", async () => {
+    const { testRuns, trigger, save, listed } = await world();
+    const turnedAway = async () => {
+      const list = await testRuns.turnedAway(admin, "review");
+      assert.ok(list.status === "events", JSON.stringify(list));
+      return list.events.map(({ filteredBecause }) => filteredBecause);
+    };
+    assert.deepEqual(await turnedAway(), []);
+
+    await save({ from: "hubot" }, trigger.id);
+    const reason = "Sender octocat is not an allowed user";
+    assert.deepEqual(await turnedAway(), [reason]);
+    assert.equal((await listed())[0]?.filteredBecause, reason);
+    assert.deepEqual(await testRuns.turnedAway({ ...admin, manager: false }, "review"), {
+      status: "refused",
+      reason: "not_allowed",
+    });
+  });
+
   it("lists the event, and starts one held run for a repeated request", async () => {
     const { database, listed, started, receiptId } = await world();
     const [event, ...others] = await listed();

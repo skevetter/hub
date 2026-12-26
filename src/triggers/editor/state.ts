@@ -81,7 +81,7 @@ export function useTriggerEditorState({
     mode,
     yaml,
     form,
-    openYaml,
+    ...opening(representations, openYaml),
     insertSource: insertSource({ mode, yaml, form, other }),
     description,
     errors: refused ? errors : NO_FIELD_ERRORS,
@@ -97,6 +97,28 @@ export function useTriggerEditorState({
     setForm,
     switchMode,
     submit,
+  };
+}
+
+/**
+ * Takes what a template or the service catalog wrote. It stays in the form when the form can show
+ * it, and opens as YAML otherwise. A catalog entry only stays when it added a step the form shows.
+ */
+function opening(
+  { mode, form, setForm, setYaml, setMode }: ReturnType<typeof useEditorRepresentations>,
+  openYaml: (next: string) => void,
+) {
+  const show = (next: string, wanted: (value: TriggerFormValue) => boolean) => {
+    const projected = projectTriggerForm(next);
+    if (projected.status !== "editable" || !wanted(projected.value)) return openYaml(next);
+    setYaml(next);
+    setForm(projected.value);
+    setMode("form");
+  };
+  return {
+    openTemplate: (next: string) => show(next, () => true),
+    insertYaml: (next: string) =>
+      show(next, (value) => mode === "form" && value.steps.length > form.steps.length),
   };
 }
 
