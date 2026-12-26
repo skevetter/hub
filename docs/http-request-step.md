@@ -3,8 +3,8 @@
 A request step calls an HTTPS API from Hub. It needs no agent and no script, so a workflow can hand
 an agent's answer to any service that accepts an HTTP request.
 
-Write it under `steps` in the trigger's YAML. The form editor does not edit request steps yet, and a
-single `run` cannot be a request.
+Add it as a **Request** step in the trigger form, or write it under `steps` in the YAML. A single
+`run` cannot be a request.
 
 ```yaml
 name: comment-summary

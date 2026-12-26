@@ -16,8 +16,8 @@ key and shows only the status code. Jira, for example, is read at `/rest/api/3/m
 
 ## Add an action to a trigger
 
-In the trigger editor, **Add from a service** appends a request step for an action and switches to
-the YAML view. Words in capitals, such as `SENTRY_ORG`, are yours to replace. Saving refuses a
+In the trigger editor, **Add from a service** appends a request step for an action. The form shows
+it as a step, or the editor switches to the YAML view when the form cannot show it. Words in capitals, such as `SENTRY_ORG`, are yours to replace. Saving refuses a
 trigger which still has one. Read each service's API documentation before adding fields to a body.
 
 For Jira the same list can add Atlassian's MCP server to an agent step. An MCP server is started by

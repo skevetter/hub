@@ -6,6 +6,7 @@ import { validateHttpRequest, HttpRequestSchema } from "../config/request-step.j
 import { validateMcpServers } from "../config/mcp-servers.js";
 import {
   newStepFormValue,
+  mergeTriggerForm,
   projectTriggerForm,
   type TriggerFormValue,
 } from "../triggers/configuration/editor.js";
@@ -151,7 +152,10 @@ describe("adding a service to a trigger", () => {
 
   it("keeps an inserted step as written when the editor reads it", () => {
     const yaml = filled(insertServiceAction(AGENT_RUN, sentry, "create-release"));
-    assert.equal(projectTriggerForm(yaml).status, "yaml_only");
+    const projected = projectTriggerForm(yaml);
+    assert.equal(projected.status, "editable");
+    if (projected.status !== "editable") return;
+    assert.deepEqual(mergeTriggerForm(yaml, projected.value), { status: "ok", yaml });
   });
 
   it("fills the customer's host from the saved key", () => {

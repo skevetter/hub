@@ -26,7 +26,7 @@ steps:
 | `id`, `if`       | As on any step.                                                            |
 | `notify.message` | What to send. It may read what a [request body](http-request-step.md) may. |
 
-It is written under `steps`, and edited as YAML.
+It is written under `steps`, and edited in the trigger form or as YAML.
 
 ## Where it goes
 
