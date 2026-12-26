@@ -1,11 +1,12 @@
 import { OrganizationTriggerNotFoundError } from "../db/errors.js";
-import { testOf } from "../reruns/delivery.js";
+import { startedThroughApi, testOf } from "../reruns/delivery.js";
 import type { ApprovalDecision } from "../workflows/wait-output.js";
 import type { DecideWaitStep, WaitDecisionResult } from "../workflows/wait-step.js";
 import type { RerunActor, RerunCheck, RerunResult, RunReruns } from "../reruns/rerun.js";
 import type {
   TestActor,
   TestEventList,
+  TurnedAwayList,
   TestResult,
   TestRuns,
   TestStart,
@@ -424,6 +425,16 @@ export class TriggerDashboard {
     const { actor, name } = await this.testTarget(request, organizationSlug, triggerId);
     if (name === undefined) return { status: "trigger_not_found" };
     return this.requireTestRuns().events(actor, name);
+  }
+
+  async turnedAwayEvents(
+    request: Request,
+    organizationSlug: string,
+    triggerId: string,
+  ): Promise<TurnedAwayList> {
+    const { actor, name } = await this.testTarget(request, organizationSlug, triggerId);
+    if (name === undefined) return { status: "trigger_not_found" };
+    return this.requireTestRuns().turnedAway(actor, name);
   }
 
   async startTest(
@@ -1163,6 +1174,14 @@ function completionTime(run: ProjectActivityRunListRecord["run"]): string | null
   return "completedAt" in run ? (run.completedAt?.toISOString() ?? null) : null;
 }
 
+/** What the delivery says about who asked for the run. */
+function originMarks({ source, deliveryId }: { source: string; deliveryId: string }) {
+  return {
+    ...(testOf(deliveryId) === undefined ? {} : { test: true as const }),
+    ...(startedThroughApi(source, deliveryId) ? { viaApi: true as const } : {}),
+  };
+}
+
 function activityRow(
   trigger: ActivityOwner,
   { run, receipt, webhookActor }: ProjectActivityRunListRecord,
@@ -1178,7 +1197,7 @@ function activityRow(
       payloadExpiredAt: run.payloadExpiredAt?.toISOString() ?? null,
       status: run.status,
       ...listFlags(run),
-      ...(testOf(receipt.deliveryId) === undefined ? {} : { test: true as const }),
+      ...originMarks(receipt),
       receivedAt: receipt.receivedAt.toISOString(),
       startedAt: run.createdAt.toISOString(),
       completedAt: completionTime(run),

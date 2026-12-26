@@ -1,5 +1,5 @@
 /* oxlint-disable eslint-plugin-react-perf/jsx-no-new-function-as-prop, eslint-plugin-react-perf/jsx-no-new-object-as-prop, eslint-plugin-react-perf/jsx-no-new-array-as-prop -- the controls bind one trigger form */
-import { Hourglass, MessageSquareText, SquareTerminal } from "lucide-react";
+import { Bell, Globe, Hourglass, MessageSquareText, SquareTerminal } from "lucide-react";
 import { useLayoutEffect, useRef, type ComponentProps, type ReactElement } from "react";
 
 import { CheckboxField } from "../components/app/checkbox-field.js";
@@ -80,12 +80,25 @@ const ACTION_OPTIONS: readonly SegmentedOption[] = [
     icon: Hourglass,
     hint: "Hold the run for a person's approval, a set time or CI.",
   },
+  {
+    value: "request",
+    label: "Request",
+    icon: Globe,
+    hint: "Hub sends one HTTPS request.",
+  },
+  {
+    value: "notify",
+    label: "Notify",
+    icon: Bell,
+    hint: "Hub sends a message where this trigger's alerts go.",
+  },
 ];
 
 function parseAction(value: string): TriggerAction {
-  if (value === "script" || value === "wait") return value;
-  return "prompt";
+  return ACTIONS.find((action) => action === value) ?? "prompt";
 }
+
+const ACTIONS: readonly TriggerAction[] = ["prompt", "script", "wait", "request", "notify"];
 
 /** What this step runs when its turn comes. */
 export function StepActionField({
@@ -146,6 +159,9 @@ const LIMIT_COPY: Record<TriggerAction, string> = {
   prompt: AGENT_LIMIT_COPY,
   script: SCRIPT_LIMIT_COPY,
   wait: APPROVAL_LIMIT_COPY,
+  request: "Hub gives up on the request at this deadline, at most 5m.",
+  // A notification has no limit of its own, so the field is not shown.
+  notify: "",
 };
 const CHECKS_LIMIT_COPY = "How long to wait for CI to finish, for example 45m.";
 
@@ -154,7 +170,8 @@ export function StepLimitFields(props: StepFieldProps) {
   const { form, index } = props;
   const step = stepAt(form, index);
   const update = stepUpdate(props);
-  if (step.action === "wait" && step.waitKind === "delay") return null;
+  if (step.action === "notify" || (step.action === "wait" && step.waitKind === "delay"))
+    return null;
   return (
     <>
       <FormField
@@ -693,5 +710,7 @@ export function agentStepDescription(
 ): string | undefined {
   if (action === "wait") return WAIT_DESCRIPTION;
   if (action === "script") return SCRIPT_DESCRIPTION;
+  if (action === "request") return "Hub sends this itself. No daemon or agent is involved.";
+  if (action === "notify") return "Hub sends this where the trigger's alerts go.";
   return hasDaemon ? undefined : NO_AGENT_DESCRIPTION;
 }

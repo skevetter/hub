@@ -3,6 +3,7 @@ import { isMap, isSeq, parseDocument, type Document, type YAMLMap } from "yaml";
 import { expressionPaths, parseExpression } from "../../workflows/expression.js";
 import { MAX_REPEAT_PASSES, MIN_REPEAT_PASSES } from "../../config/repeat.js";
 import { MAX_RETRY_DELAY_MS, MIN_RETRY_DELAY_MS } from "../../config/retry.js";
+import { DEFAULT_REQUEST_MAX_RUNTIME } from "../../config/request-step.js";
 import { ContinuationSchema } from "../continuation.js";
 import type { TriggerFieldErrors } from "./editor.js";
 import {
@@ -22,6 +23,17 @@ import {
   type StepToolsFormValue,
   type ToolErrorField,
 } from "./editor-tools.js";
+import {
+  BLANK_REQUEST_FIELDS,
+  notifyErrors,
+  patchNotify,
+  patchRequest,
+  projectRequestFields,
+  requestDocument,
+  requestErrors,
+  type RequestStepField,
+  type RequestStepFormValue,
+} from "./editor-request.js";
 import {
   BROKEN_YAML_ALIAS,
   deleteIfPresent,
@@ -44,13 +56,12 @@ import {
   isWaitStep,
   MAX_TRIGGER_STEPS,
   type TriggerAgentStep,
-  type TriggerScriptStep,
   type TriggerStep,
   type TriggerWaitStep,
 } from "./schema.js";
 import { SHORTHAND_STEP_ID, stepContinuation } from "./steps.js";
 
-export type TriggerAction = "prompt" | "script" | "wait";
+export type TriggerAction = "prompt" | "script" | "wait" | "request" | "notify";
 export type TriggerWaitKind = "approval" | "delay" | "github_checks";
 
 const DEFAULT_DELAY = "10m";
@@ -96,10 +107,11 @@ export type TriggerStepField =
   | "retryMax"
   | "retryDelay"
   | "retryAny"
-  | "outputSchema";
+  | "outputSchema"
+  | RequestStepField;
 
-/** One step of the form: an agent prompt or a script, with the fields that step owns. */
-export interface TriggerStepFormValue {
+/** One step of the form: what it does, with the fields that action owns. */
+export interface TriggerStepFormValue extends RequestStepFormValue {
   /** Where the step sits in the document it was read from. A step added in the form has none. */
   origin?: number;
   id: string;
@@ -201,22 +213,21 @@ export function newStepFormValue(
     retryDelay: "",
     retryAny: false,
     outputSchema: "",
+    ...BLANK_REQUEST_FIELDS,
     ...overrides,
   };
 }
 
 /** Why a document whose steps the form cannot show is edited as YAML. */
 export function yamlOnlySteps(steps: readonly TriggerStep[]): string {
-  if (steps.some(isRequestStep)) return "Request steps";
-  return steps.some(isNotifyStep) ? "Notify steps" : "Agent choices";
+  const workflows = steps.filter(isWaitStep).some((step) => !listable(step));
+  return workflows ? "Workflow names with commas" : "Agent choices";
 }
 
 /** The form edits an agent, never a choice between agents. */
 export function projectSteps(steps: readonly TriggerStep[]): TriggerStepFormValue[] | undefined {
   const projected: TriggerStepFormValue[] = [];
   for (const [origin, step] of steps.entries()) {
-    // The form has no fields for a request or a notify yet, so such a document is edited as YAML.
-    if (isRequestStep(step) || isNotifyStep(step)) return undefined;
     const value = projectStep(step, origin);
     if (value === undefined) return undefined;
     projected.push(value);
@@ -224,15 +235,25 @@ export function projectSteps(steps: readonly TriggerStep[]): TriggerStepFormValu
   return projected;
 }
 
-function projectStep(
-  step: TriggerAgentStep | TriggerScriptStep | TriggerWaitStep,
-  origin: number,
-): TriggerStepFormValue | undefined {
+/** The form separates workflow names with commas, so a name holding one is edited as YAML. */
+function listable(step: TriggerWaitStep): boolean {
+  return (step.wait.github_checks?.workflows ?? []).every((name) => !name.includes(","));
+}
+
+function projectStep(step: TriggerStep, origin: number): TriggerStepFormValue | undefined {
   const common = { origin, id: step.id, runIf: step.if ?? "", ...projectRepeat(step.repeat) };
-  if (isWaitStep(step)) {
-    // The form separates workflow names with commas, so a name holding one is edited as YAML.
-    const workflows = step.wait.github_checks?.workflows ?? [];
-    return workflows.some((name) => name.includes(",")) ? undefined : projectWaitStep(step, common);
+  if (isWaitStep(step)) return listable(step) ? projectWaitStep(step, common) : undefined;
+  if (isRequestStep(step)) {
+    return newStepFormValue({
+      ...common,
+      ...projectRetry(step.retry),
+      ...projectRequestFields(step.request),
+      action: "request",
+      maxRuntime: step.max_runtime,
+    });
+  }
+  if (isNotifyStep(step)) {
+    return newStepFormValue({ ...common, action: "notify", notifyMessage: step.notify.message });
   }
   if (isScriptStep(step)) {
     return newStepFormValue({
@@ -481,6 +502,7 @@ function defaultMaxRuntime({
   waitKind,
 }: Pick<TriggerStepFormValue, "action" | "waitKind">): string {
   if (action === "wait") return WAIT_MAX_RUNTIMES[waitKind];
+  if (action === "request") return DEFAULT_REQUEST_MAX_RUNTIME;
   return action === "script" ? DEFAULT_SCRIPT_MAX_RUNTIME : DEFAULT_AGENT_MAX_RUNTIME;
 }
 
@@ -630,7 +652,7 @@ function oneStepErrors(
   const delay = step.action === "wait" && step.waitKind === "delay";
   return {
     ...idErrors(steps, index),
-    ...(!delay && step.maxRuntime.trim().length === 0
+    ...(!delay && step.action !== "notify" && step.maxRuntime.trim().length === 0
       ? { maxRuntime: "Maximum runtime is required." }
       : {}),
     ...actionErrors(step),
@@ -644,6 +666,8 @@ function oneStepErrors(
 function actionErrors(step: TriggerStepFormValue): Partial<Record<TriggerStepField, string>> {
   if (step.action === "script") return scriptErrors(step);
   if (step.action === "prompt") return agentErrors(step);
+  if (step.action === "request") return requestErrors(step);
+  if (step.action === "notify") return notifyErrors(step);
   if (step.waitKind === "github_checks") return checksErrors(step);
   if (step.waitKind !== "delay" || step.waitDelay.trim().length > 0) return {};
   return { waitDelay: "Delay is required." };
@@ -698,7 +722,7 @@ function validateRunIfOrder(condition: string, earlier: readonly TriggerStepForm
 
 function retryErrors(step: TriggerStepFormValue): Partial<Record<TriggerStepField, string>> {
   const delay = step.retryDelay.trim();
-  if (step.action === "wait" || step.retryMax === "" || delay === "") return {};
+  if (!retries(step) || step.retryMax === "" || delay === "") return {};
   let ms: number;
   try {
     ms = parseDurationMs(delay, "delay");
@@ -857,6 +881,10 @@ export function stepDocument(
     };
   }
   if (step.action === "wait") return waitStepDocument(head, step);
+  if (step.action === "request") {
+    return { ...head, request: requestDocument(step), max_runtime: step.maxRuntime.trim() };
+  }
+  if (step.action === "notify") return { ...head, notify: { message: step.notifyMessage } };
   return agentStepDocument(head, step, shorthand);
 }
 
@@ -870,9 +898,13 @@ function repeatDocument(step: TriggerStepFormValue) {
   };
 }
 
-/** A wait has nothing to try again, so it never writes `retry`. */
+/** A wait and a notification have nothing to try again, so they never write `retry`. */
+export function retries({ action }: Pick<TriggerStepFormValue, "action">): boolean {
+  return action !== "wait" && action !== "notify";
+}
+
 function retryDocument(step: TriggerStepFormValue) {
-  if (step.action === "wait" || step.retryMax === "") return undefined;
+  if (!retries(step) || step.retryMax === "") return undefined;
   const delay = step.retryDelay.trim();
   return {
     max: Number(step.retryMax),
@@ -1029,8 +1061,6 @@ function staysShorthand(
   const addsSchema = only.action === "prompt" && only.outputSchema.trim() !== "";
   return (
     next.length === 1 &&
-    // A wait is only ever a step.
-    only.action !== "wait" &&
     only.id === SHORTHAND_STEP_ID &&
     conditionText(only.runIf) === undefined &&
     plainStep(only) &&
@@ -1038,9 +1068,9 @@ function staysShorthand(
   );
 }
 
-/** Neither `repeat` nor `retry` has a place in `run:`. */
-function plainStep({ repeatFrom, retryMax }: TriggerStepFormValue): boolean {
-  return repeatFrom === "" && retryMax === "";
+/** Neither `repeat` nor `retry` has a place in `run:`, and it only runs an agent or a script. */
+function plainStep({ action, repeatFrom, retryMax }: TriggerStepFormValue): boolean {
+  return (action === "prompt" || action === "script") && repeatFrom === "" && retryMax === "";
 }
 
 function patchShorthandLayout(
@@ -1157,6 +1187,19 @@ export function patchStep(
   patchRepeat(document, base, previous, next);
   patchRetry(document, base, previous, next);
   patchOutputSchema(document, base, previous, next);
+  if (previous.action !== next.action) dropCalls(document, base, previous);
+  if (patchCallStep(document, base, previous, next)) return;
+  patchAction(document, planned, previous, next);
+}
+
+/** Writes what belongs to a wait, a script or an agent. */
+function patchAction(
+  document: Document,
+  planned: PlannedStep,
+  previous: TriggerStepFormValue,
+  next: TriggerStepFormValue,
+): void {
+  const { base } = planned;
   if (next.action === "wait") {
     patchWaitStep(document, planned, next);
     return;
@@ -1172,6 +1215,38 @@ export function patchStep(
   }
   if (actionChanged) deleteIfPresent(document, [...base, "script"]);
   patchAgentStep(document, planned, next);
+}
+
+/** The keys of the actions Hub performs itself, which no other action keeps. */
+function dropCalls(document: Document, base: YamlPath, previous: TriggerStepFormValue): void {
+  if (previous.action === "request") deleteIfPresent(document, [...base, "request"]);
+  if (previous.action === "notify") deleteIfPresent(document, [...base, "notify"]);
+}
+
+/** Writes a request or a notify step, and says whether this step is one. */
+function patchCallStep(
+  document: Document,
+  base: YamlPath,
+  previous: TriggerStepFormValue,
+  next: TriggerStepFormValue,
+): boolean {
+  if (next.action !== "request" && next.action !== "notify") return false;
+  const changed = previous.action !== next.action;
+  if (changed) {
+    for (const key of [...AGENT_ONLY_KEYS, "script", "wait"]) {
+      deleteIfPresent(document, [...base, key]);
+    }
+  }
+  if (next.action === "notify") {
+    deleteIfPresent(document, [...base, "max_runtime"]);
+    patchNotify(document, base, previous, next);
+    return true;
+  }
+  if (changed || previous.maxRuntime !== next.maxRuntime) {
+    setIfChanged(document, [...base, "max_runtime"], next.maxRuntime.trim());
+  }
+  patchRequest(document, base, previous, next);
+  return true;
 }
 
 function patchRepeat(
@@ -1440,6 +1515,12 @@ const STEP_FIELD_PATHS: [TriggerStepField, ...string[]][] = [
   ["waitRef", "wait", "github_checks", "ref"],
   ["waitWorkflows", "wait", "github_checks", "workflows"],
   ["waitPoll", "wait", "github_checks", "poll"],
+  ["requestMethod", "request", "method"],
+  ["requestUrl", "request", "url"],
+  ["requestHeaders", "request", "headers"],
+  ["requestBodyKind", "request", "body"],
+  ["requestBody", "request", "body"],
+  ["notifyMessage", "notify", "message"],
 ];
 
 /** The fields of one step that another node of the document shares through a YAML anchor. */

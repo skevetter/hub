@@ -21,7 +21,7 @@ import {
   readDiscordInvocationParserMessage,
   readDiscordPromptBody,
 } from "./match.js";
-import { matchesInputFilters, parseInvocation } from "../invocation.js";
+import { inputFilterMiss, parseInvocation } from "../invocation.js";
 import { NormalizedDiscordMessageEventSchema } from "./events.js";
 import { limitContextEmbeds } from "./embed-budget.js";
 import type {
@@ -142,7 +142,11 @@ async function matchDiscordTrigger(
     return "no_trigger_for_source";
   const botClientId = options.bot.getSelfUserId();
   const matchedTriggers = matchDiscordTriggers(
-    { triggers: stored.configuration.triggers, unfiltered: externalTrigger.unfiltered },
+    {
+      triggers: stored.configuration.triggers,
+      unfiltered: externalTrigger.unfiltered,
+      onFiltered: externalTrigger.onFiltered,
+    },
     event,
     botClientId,
     externalTrigger.connectionId,
@@ -197,12 +201,12 @@ function buildDiscordMatch({
     undefined,
     readDiscordInvocationParserMessage(event, botClientId, compiledTrigger.filters),
   );
-  if (
-    externalTrigger.unfiltered !== true &&
-    invocation.status === "accepted" &&
-    !matchesInputFilters(invocation.inputs, compiledTrigger.filters?.inputs)
-  ) {
-    return undefined;
+  if (externalTrigger.unfiltered !== true && invocation.status === "accepted") {
+    const miss = inputFilterMiss(invocation.inputs, compiledTrigger.filters?.inputs);
+    if (miss !== undefined) {
+      externalTrigger.onFiltered?.(miss);
+      return undefined;
+    }
   }
   const base = {
     conversation: {

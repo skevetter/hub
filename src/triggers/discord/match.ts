@@ -3,6 +3,7 @@ import type {
   TriggerFilter,
 } from "../../config/index.js";
 import type { NormalizedDiscordMessageEvent } from "./events.js";
+import { connectionMiss, either, firstMiss, senderMiss } from "../filter-miss.js";
 
 type MatchedTriggerDefinition = Pick<CompiledTrigger, "name" | "on" | "filters">;
 
@@ -12,7 +13,11 @@ export interface MatchedDiscordTrigger {
 }
 
 export function matchDiscordTriggers(
-  config: { triggers: readonly MatchedTriggerDefinition[]; unfiltered?: true | undefined },
+  config: {
+    triggers: readonly MatchedTriggerDefinition[];
+    unfiltered?: true | undefined;
+    onFiltered?: ((reason: string) => void) | undefined;
+  },
   event: NormalizedDiscordMessageEvent,
   botClientId: string,
   connectionId?: string | null,
@@ -22,11 +27,12 @@ export function matchDiscordTriggers(
 
   for (const trigger of config.triggers) {
     if (trigger.on !== expectedEventName) continue;
-    if (
-      config.unfiltered !== true &&
-      !matchesFilter(event, trigger.filters, botClientId, connectionId)
-    ) {
-      continue;
+    if (config.unfiltered !== true) {
+      const miss = filterMiss(event, trigger.filters, botClientId, connectionId);
+      if (miss !== undefined) {
+        config.onFiltered?.(miss);
+        continue;
+      }
     }
 
     matches.push({ event, trigger });
@@ -35,49 +41,35 @@ export function matchDiscordTriggers(
   return matches;
 }
 
-function matchesFilter(
+function filterMiss(
   event: NormalizedDiscordMessageEvent,
   filter: TriggerFilter | undefined,
   botClientId: string,
   connectionId?: string | null,
-): boolean {
+): string | undefined {
   const pattern = filter === undefined ? undefined : readPatternFilter(filter);
-  if (!matchesBotMentionPattern(event, botClientId, pattern)) {
-    return false;
-  }
-
-  if (filter === undefined) {
-    return false;
-  }
-
-  if (filter.connectionId !== undefined && filter.connectionId !== connectionId) {
-    return false;
-  }
-
-  return matchesAllowlist(event, filter);
+  const mention = botMentionPatternMiss(event, botClientId, pattern);
+  if (mention !== undefined) return mention;
+  if (filter === undefined) return "This trigger allows no user";
+  const { username, id } = event.author;
+  return firstMiss([
+    () => connectionMiss(filter.connectionId, connectionId),
+    () => senderMiss(filter.from_users, [username, id], username),
+    () => locationMiss(event, filter),
+  ]);
 }
 
-function matchesAllowlist(event: NormalizedDiscordMessageEvent, filter: TriggerFilter): boolean {
-  if (filter.from_users === undefined || filter.from_users.length === 0) {
-    return false;
-  }
-
-  return (
-    matchesLocation(event, filter) &&
-    (filter.from_users.includes("*") ||
-      filter.from_users.includes(event.author.username) ||
-      filter.from_users.includes(event.author.id))
-  );
-}
-
-function matchesLocation(event: NormalizedDiscordMessageEvent, filter: TriggerFilter): boolean {
+function locationMiss(
+  event: NormalizedDiscordMessageEvent,
+  filter: TriggerFilter,
+): string | undefined {
   const guild = readStringFilter(filter, "guild");
-  if (guild !== undefined && guild !== event.guildId) {
-    return false;
-  }
-
+  if (guild !== undefined && guild !== event.guildId)
+    return `Server is ${event.guildId ?? "none"}; this trigger watches ${guild}`;
   const channels = readStringArrayFilter(filter, "channels");
-  return channels === undefined || matchesChannel(event, channels);
+  return channels === undefined || matchesChannel(event, channels)
+    ? undefined
+    : `Channel is ${event.channelId}; this trigger watches ${either(channels)}`;
 }
 
 export function readDiscordPromptBody(
@@ -110,29 +102,26 @@ export function readDiscordInvocationParserMessage(
     : body;
 }
 
-function matchesBotMentionPattern(
+function botMentionPatternMiss(
   event: NormalizedDiscordMessageEvent,
   botClientId: string,
   pattern: string | undefined,
-): boolean {
+): string | undefined {
   if (
     !event.mentionedUserIds.includes(botClientId) &&
     (event.mentionedBotRoleIds ?? []).length === 0
   ) {
-    return false;
+    return "Message does not mention the bot";
   }
+
+  if (pattern === undefined || pattern.length === 0) return undefined;
 
   const afterMention = readDiscordPromptBody(event, botClientId);
-  if (pattern === undefined || pattern.length === 0) {
-    return true;
-  }
-
-  if (!afterMention.startsWith(pattern)) {
-    return false;
-  }
-
   const nextCharacter = afterMention.at(pattern.length);
-  return nextCharacter === undefined || /\s/u.test(nextCharacter);
+  return afterMention.startsWith(pattern) &&
+    (nextCharacter === undefined || /\s/u.test(nextCharacter))
+    ? undefined
+    : `Message does not start with ${pattern}`;
 }
 
 function findBotMention(

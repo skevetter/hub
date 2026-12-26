@@ -17,12 +17,17 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   Link: ({
     to,
     params,
+    hash,
     children,
   }: {
     to: string;
     params: Record<string, string>;
+    hash?: string;
     children: ReactNode;
-  }) => <a href={to.replace(/\$(\w+)/gu, (_, key: string) => params[key] ?? "")}>{children}</a>,
+  }) => {
+    const path = to.replace(/\$(\w+)/gu, (_, key: string) => params[key] ?? "");
+    return <a href={hash === undefined ? path : `${path}#${hash}`}>{children}</a>;
+  },
 }));
 
 // A cell finds its column through the table around it, so the row is drawn inside one.
@@ -48,7 +53,7 @@ describe("the review link on a dropped event", () => {
           <DroppedEvent event={event} organizationSlug="acme" />
         </DataTable>,
       );
-      const path = canManage ? "/o/acme/triggers/trigger-1/edit" : "/o/acme/triggers/trigger-1";
+      const path = "/o/acme/triggers/trigger-1#events-not-started";
       // The row draws its guidance twice, for narrow and wide screens.
       const links = markup.match(/href="[^"]*"/gu) ?? [];
       assert.ok(links.length > 0 && links.every((link) => link === `href="${path}"`));
@@ -56,20 +61,14 @@ describe("the review link on a dropped event", () => {
     }
   });
 
-  it("opens the editor for someone who can save the trigger", () => {
-    assert.equal(
-      reviewTarget("acme", event, true).to,
-      "/o/$organizationSlug/triggers/$triggerId/edit",
-    );
-  });
-
-  it("stops a member at the read view", () => {
-    assert.equal(reviewTarget("acme", event, false).to, "/o/$organizationSlug/triggers/$triggerId");
+  it("opens the trigger's page at the events it turned away", () => {
+    const target = reviewTarget("acme", event);
+    assert.equal(target.to, "/o/$organizationSlug/triggers/$triggerId");
+    assert.equal(target.hash, "events-not-started");
   });
 
   it("opens the trigger list for an event that no trigger handled", () => {
     const unbound = { ...event, triggerId: null };
-    assert.equal(reviewTarget("acme", unbound, true).to, "/o/$organizationSlug/triggers");
-    assert.equal(reviewTarget("acme", unbound, false).to, "/o/$organizationSlug/triggers");
+    assert.equal(reviewTarget("acme", unbound).to, "/o/$organizationSlug/triggers");
   });
 });

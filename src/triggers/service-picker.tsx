@@ -49,7 +49,7 @@ function serviceChoices(yaml: string, storedKeys: readonly SavedKey[]): Choice[]
   });
 }
 
-/** Adds a catalog request step or MCP server to the trigger, which is then edited as YAML. */
+/** Adds a catalog request step or MCP server to the trigger. */
 export function ServicePicker({
   yaml,
   storedKeys,

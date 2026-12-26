@@ -114,6 +114,11 @@ export function reservedStepIdErrors(steps: TriggerFormValue["steps"]): TriggerF
   return errors;
 }
 
+function callSummary(step: TriggerStepFormValue): string {
+  if (step.action === "request") return `Request: ${step.requestMethod} ${step.requestUrl}`;
+  return `Notify: ${step.notifyMessage.split("\n")[0] ?? ""}`;
+}
+
 /** One line a collapsed step shows: the model it runs, or the first line of its script. */
 export function stepSummary(step: TriggerStepFormValue, modelLabel: string | undefined): string {
   if (step.action === "script") {
@@ -127,6 +132,7 @@ export function stepSummary(step: TriggerStepFormValue, modelLabel: string | und
     if (step.waitKind === "delay") return `Wait: ${step.waitDelay.trim()}`;
     return step.waitKind === "approval" ? "Wait: for approval" : "Wait: for CI checks";
   }
+  if (step.action === "request" || step.action === "notify") return callSummary(step);
   return `Agent: ${modelLabel ?? (step.agent === "" ? "not chosen" : step.agent)}`;
 }
 

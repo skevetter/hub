@@ -18,7 +18,7 @@ import {
   stepListEditError,
   type TriggerFormValue,
 } from "./configuration/editor.js";
-import type { StepListChange } from "./configuration/editor-steps.js";
+import { retries, type StepListChange } from "./configuration/editor-steps.js";
 import { MAX_TRIGGER_STEPS } from "./configuration/schema.js";
 import { EditorPart } from "./editor-part.js";
 import {
@@ -30,6 +30,7 @@ import {
   agentStepDescription,
   type StepAgentProps,
 } from "./step-fields.js";
+import { StepNotifyFields, StepRequestFields } from "./step-request-fields.js";
 import { StepRepeatFields } from "./step-repeat-fields.js";
 import { StepRetryFields } from "./step-retry-fields.js";
 import { StepWaitFields } from "./step-wait-fields.js";
@@ -187,6 +188,8 @@ export function StepBody(props: StepAgentProps & { hasDaemon: boolean }) {
       {action === "script" ? <StepScriptFields {...fields} /> : null}
       {action === "script" ? <StepGitHubFields {...fields} /> : null}
       {action === "wait" ? <StepWaitFields {...fields} connections={fields.connections} /> : null}
+      {action === "request" ? <StepRequestFields {...fields} /> : null}
+      {action === "notify" ? <StepNotifyFields {...fields} /> : null}
       {action === "prompt" && hasDaemon ? <StepAgentFields {...fields} /> : null}
     </>
   );
@@ -225,7 +228,7 @@ export function StepCard(props: StepAgentProps & { hasDaemon: boolean; rows: Ste
       </div>
       <StepConditionFields {...body} />
       <StepRepeatFields {...body} />
-      {step.action === "wait" ? null : <StepRetryFields {...body} />}
+      {retries(step) ? <StepRetryFields {...body} /> : null}
     </EditorPart>
   );
 }

@@ -1,10 +1,11 @@
 import { z } from "zod";
 import type { ProjectConfigurationStore } from "../../configuration/store.js";
 import { isScriptStep, type CompiledTrigger } from "../../config/compiler.js";
-import type { TriggerProvider, TriggerProviderMatch } from "../index.js";
+import type { ExternalTrigger, TriggerProvider, TriggerProviderMatch } from "../index.js";
 import {
   formatInvocationRejection,
   matchesInputFilters,
+  inputFilterMiss,
   parseInvocation,
   parseStructuredInvocation,
   type InvocationInputDefinitions,
@@ -228,8 +229,7 @@ export function createManualRunProvider(
           },
         ];
       }
-      if (external.unfiltered !== true && !manualInvocationPassesFilters(trigger, invocation))
-        return "trigger_filters_rejected";
+      if (turnedAwayByInputs(external, trigger, invocation)) return "trigger_filters_rejected";
       const match: TriggerProviderMatch<ManualRunContext, ManualRunOutputContext> = {
         conversation: null,
         triggerName: trigger.name,
@@ -245,6 +245,17 @@ export function createManualRunProvider(
       return triggerContext.event;
     },
   };
+}
+
+function turnedAwayByInputs(
+  external: Pick<ExternalTrigger, "unfiltered" | "onFiltered">,
+  trigger: CompiledTrigger,
+  invocation: InvocationParseResult,
+): boolean {
+  if (external.unfiltered === true) return false;
+  const miss = inputFilterMiss(invocation.inputs, trigger.filters?.inputs);
+  if (miss !== undefined) external.onFiltered?.(miss);
+  return miss !== undefined;
 }
 
 export function manualInvocationPassesFilters(

@@ -265,10 +265,20 @@ export function matchesInputFilters(
   inputs: InvocationInputs,
   filters: Readonly<Record<string, JsonPrimitive>> | undefined,
 ): boolean {
-  if (filters === undefined) return true;
-  return Object.entries(filters).every(
-    ([name, value]) => Object.hasOwn(inputs, name) && inputs[name] === value,
+  return inputFilterMiss(inputs, filters) === undefined;
+}
+
+export function inputFilterMiss(
+  inputs: InvocationInputs,
+  filters: Readonly<Record<string, JsonPrimitive>> | undefined,
+): string | undefined {
+  const missed = Object.entries(filters ?? {}).find(
+    ([name, value]) => !Object.hasOwn(inputs, name) || inputs[name] !== value,
   );
+  if (missed === undefined) return undefined;
+  const [name, wanted] = missed;
+  const actual = Object.hasOwn(inputs, name) ? String(inputs[name]) : "not set";
+  return `Input ${name} is ${actual}; this trigger wants ${String(wanted)}`;
 }
 
 function consumeDeclaredHeaders(

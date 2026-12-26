@@ -46,3 +46,11 @@ export function isCopiedDelivery(deliveryId: string): boolean {
 export function notATestDelivery(column: string): string {
   return `${column} !~ '^test(-live)?:'`;
 }
+
+/**
+ * Whether a manual run was asked for with an API key or a CLI login. The dashboard's Run now marks
+ * its own deliveries apart.
+ */
+export function startedThroughApi(source: string, deliveryId: string): boolean {
+  return source === "manual.run" && deliveryId.startsWith("public-manual-");
+}

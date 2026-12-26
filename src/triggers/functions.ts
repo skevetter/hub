@@ -7,7 +7,7 @@ import { classifyFailure, respondWithFailure } from "../failures/index.js";
 import { respondRefusing } from "./refusal.js";
 import type { BrowserStopResult } from "./run-stop.js";
 import type { RerunCheck, RerunResult } from "../reruns/rerun.js";
-import type { TestEventList, TestResult } from "../test-runs/service.js";
+import type { TestEventList, TurnedAwayList, TestResult } from "../test-runs/service.js";
 import { getApplication } from "../server/runtime.js";
 import { PAGE_SIZES } from "../components/app/page-size.js";
 import { activityFiltersSchema, droppedActivityFiltersSchema } from "./activity-query.js";
@@ -182,6 +182,24 @@ export const triggerTestEvents = createServerFn({ method: "GET" })
         {
           fallback: "Hub couldn't list the events for this test.",
         },
+      );
+    }
+  });
+
+export const triggerTurnedAwayEvents = createServerFn({ method: "GET" })
+  .validator(testScopeSchema)
+  .handler(async ({ data }): Promise<Result<TurnedAwayList>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      return respondOk(
+        await dashboard.turnedAwayEvents(getRequest(), data.organizationSlug, data.triggerId),
+      );
+    } catch (error) {
+      return respondWithFailure(
+        error,
+        triggerContext("trigger.turned_away", data.organizationSlug),
+        { fallback: "Hub couldn't check which events were turned away." },
       );
     }
   });

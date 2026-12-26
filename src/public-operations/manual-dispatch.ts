@@ -113,6 +113,7 @@ async function dispatchManualRun(
     {
       receiptId: settled.receiptId,
       receipt: settled.receipt,
+      deliveryId,
     },
   );
 }
@@ -154,7 +155,11 @@ async function readDispatchedRun(
     target: ManualRunTarget;
     deliveryKey: string;
   },
-  { receipt, receiptId }: { receipt: ProviderEventReplayMetadata | undefined; receiptId: string },
+  {
+    receipt,
+    receiptId,
+    deliveryId,
+  }: { receipt: ProviderEventReplayMetadata | undefined; receiptId: string; deliveryId: string },
 ): Promise<DispatchManualRunResult> {
   const { identity, target, deliveryKey } = request;
   if (receipt?.payloadExpiryState != null) {
@@ -166,7 +171,7 @@ async function readDispatchedRun(
     receiptId,
     target.publicTriggerName,
   );
-  if (run === undefined) return { status: "dispatch_conflict" };
+  if (run === undefined) return withoutRun(repository, identity.organizationId, deliveryId);
   if (
     receipt?.payloadExpiryState != null &&
     run.configurationRevisionId !== receipt.manualReplayBinding?.configurationRevisionId
@@ -180,6 +185,21 @@ async function readDispatchedRun(
     triggerRunId: run.id,
     configuredTriggerName: run.configuredTriggerName,
     workflowStatus: run.status,
+  };
+}
+
+/** An event the input filters turned away never becomes a run, so asking again cannot help. */
+async function withoutRun(
+  repository: PublicOperationRepository,
+  organizationId: string,
+  deliveryId: string,
+): Promise<DispatchManualRunResult> {
+  const receipt = await repository.findManualReceipt(organizationId, deliveryId);
+  if (receipt?.droppedReason !== "trigger_filters_rejected") return { status: "dispatch_conflict" };
+  return {
+    status: "invalid_input",
+    providerEventReceiptId: receipt.id,
+    issues: [{ path: ["input"], message: "The trigger's input filters do not accept this input." }],
   };
 }
 

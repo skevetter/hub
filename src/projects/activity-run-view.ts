@@ -12,7 +12,7 @@ import type {
   TriggerRunRecord,
   WorkflowStepRunRecord,
 } from "../db/types.js";
-import { rerunOf, testOf } from "../reruns/delivery.js";
+import { rerunOf, startedThroughApi, testOf } from "../reruns/delivery.js";
 import { listFlags } from "../triggers/run-queue.js";
 import { formatInvocationRejection } from "../triggers/invocation.js";
 import {
@@ -54,6 +54,8 @@ export interface ActivityRunDetail {
     rerunOf?: string;
     /** Set for a test run; `held` when Hub recorded its replies instead of sending them. */
     test?: { held: boolean };
+    /** Set for a manual run asked for with an API key or a CLI login. */
+    viaApi?: true;
   };
   steps: {
     id: string;
@@ -141,6 +143,7 @@ export function activityRunDetailView(
       configuredTriggerName: run.configuredTriggerName,
       ...rerunOrigin(activity.receipt.deliveryId),
       ...testMark(activity.receipt.deliveryId),
+      ...(startedThroughApi(receipt.source, receipt.deliveryId) ? { viaApi: true as const } : {}),
       createdAt: run.createdAt.toISOString(),
       completedAt: run.completedAt?.toISOString() ?? null,
       outcome: run.outcome,
