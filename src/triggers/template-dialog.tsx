@@ -146,6 +146,7 @@ function Field({
   onChange?: (value: string) => void;
 }) {
   const field: TemplateField = TEMPLATE_FIELDS[name];
+  const initial = value ?? field.default;
   return (
     <FormField
       id={`template-${name.toLowerCase()}`}
@@ -155,7 +156,7 @@ function Field({
       name={name}
       required
       {...(field.pattern === undefined ? {} : { pattern: field.pattern })}
-      {...(value === undefined ? {} : { defaultValue: value })}
+      {...(initial === undefined ? {} : { defaultValue: initial })}
       {...(onChange === undefined ? {} : { onChange })}
       {...(error === undefined ? {} : { error })}
     />
