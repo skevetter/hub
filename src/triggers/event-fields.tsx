@@ -26,6 +26,7 @@ export function EventFields({
   connections,
   organizationSlug,
   discoverChoices,
+  idPrefix = "trigger",
 }: {
   value: TriggerFormValue;
   errors: TriggerFieldErrors;
@@ -33,8 +34,9 @@ export function EventFields({
   connections: TriggerSnapshot["connections"];
   organizationSlug: string;
   discoverChoices: boolean;
+  /** Tells the fields of one event from another's when a trigger has several. */
+  idPrefix?: string;
 }) {
-  const sharedRecurrence = sharedYamlField(value, "recurrence");
   const connection = connections.find(
     (item) => item.provider === "slack" && item.slug === value.connection,
   );
@@ -43,21 +45,21 @@ export function EventFields({
     !sharedYamlField(value, "qualifiers.channels").disabled;
   return (
     <>
-      {value.event === "schedule.tick" ? (
-        <fieldset disabled={sharedRecurrence.disabled} className="grid min-w-0 gap-4">
-          {sharedRecurrence.description === undefined ? null : (
-            <p className="text-sm text-muted-foreground">{sharedRecurrence.description}</p>
-          )}
-          <ScheduleFields
-            event={value.event}
-            value={value.recurrence}
-            error={errors.recurrence}
-            onChange={(recurrence) => onChange({ ...value, recurrence })}
-          />
-        </fieldset>
-      ) : null}
-      <QualifierFields value={value} errors={errors} onChange={onChange} filters={false} />
-      <EventFilters key={value.event} value={value} errors={errors} onChange={onChange}>
+      <RecurrenceFields value={value} errors={errors} onChange={onChange} />
+      <QualifierFields
+        value={value}
+        errors={errors}
+        onChange={onChange}
+        idPrefix={idPrefix}
+        filters={false}
+      />
+      <EventFilters
+        key={value.event}
+        value={value}
+        errors={errors}
+        onChange={onChange}
+        idPrefix={idPrefix}
+      >
         {value.event === "slack.mention" && discoverChoices ? (
           <SlackPickers
             key={`${organizationSlug}:${connection?.id}:${pickersEnabled}`}
@@ -69,6 +71,33 @@ export function EventFields({
         ) : null}
       </EventFilters>
     </>
+  );
+}
+
+/** When a schedule fires. */
+function RecurrenceFields({
+  value,
+  errors,
+  onChange,
+}: {
+  value: TriggerFormValue;
+  errors: TriggerFieldErrors;
+  onChange: (value: TriggerFormValue) => void;
+}) {
+  if (value.event !== "schedule.tick") return null;
+  const shared = sharedYamlField(value, "recurrence");
+  return (
+    <fieldset disabled={shared.disabled} className="grid min-w-0 gap-4">
+      {shared.description === undefined ? null : (
+        <p className="text-sm text-muted-foreground">{shared.description}</p>
+      )}
+      <ScheduleFields
+        event={value.event}
+        value={value.recurrence}
+        error={errors.recurrence}
+        onChange={(recurrence) => onChange({ ...value, recurrence })}
+      />
+    </fieldset>
   );
 }
 
@@ -92,8 +121,10 @@ function EventFilters({
   value,
   errors,
   onChange,
+  idPrefix,
   children,
 }: {
+  idPrefix: string;
   value: TriggerFormValue;
   errors: TriggerFieldErrors;
   onChange: (value: TriggerFormValue) => void;
@@ -106,14 +137,20 @@ function EventFilters({
   if (filters.length === 0) return null;
   return (
     <Disclosure
-      id="trigger-event-filters"
+      id={`${idPrefix}-event-filters`}
       open={open}
       onOpenChange={setOpen}
       title={set === 0 ? "Narrow which events" : `Narrow which events (${String(set)} set)`}
       description="Optional. Empty matches every event."
     >
       <div className="grid gap-4">
-        <QualifierFields value={value} errors={errors} onChange={onChange} filters />
+        <QualifierFields
+          value={value}
+          errors={errors}
+          onChange={onChange}
+          idPrefix={idPrefix}
+          filters
+        />
         {children}
       </div>
     </Disclosure>
@@ -125,7 +162,9 @@ function QualifierFields({
   errors,
   onChange,
   filters,
+  idPrefix,
 }: {
+  idPrefix: string;
   value: TriggerFormValue;
   errors: TriggerFieldErrors;
   onChange: (value: TriggerFormValue) => void;
@@ -143,21 +182,19 @@ function QualifierFields({
         const draft = value.qualifiers[qualifier.key] ?? "";
         if (qualifier.kind === "flag") {
           return (
-            <CheckboxField
+            <FlagQualifier
               key={qualifier.key}
-              id={`trigger-qualifier-${qualifier.key}`}
-              label={qualifier.label}
-              description={qualifier.description}
-              checked={draft === "true"}
-              onChange={(checked) => updateQualifier(qualifier.key, checked ? "true" : "")}
-              {...sharedYamlField(value, `qualifiers.${qualifier.key}`)}
+              id={`${idPrefix}-qualifier-${qualifier.key}`}
+              qualifier={qualifier}
+              value={value}
+              onChange={updateQualifier}
             />
           );
         }
         return (
           <FormField
             key={qualifier.key}
-            id={`trigger-qualifier-${qualifier.key}`}
+            id={`${idPrefix}-qualifier-${qualifier.key}`}
             name={qualifier.key}
             label={qualifier.label}
             description={
@@ -179,5 +216,28 @@ function QualifierFields({
         );
       })}
     </div>
+  );
+}
+
+function FlagQualifier({
+  id,
+  qualifier,
+  value,
+  onChange,
+}: {
+  id: string;
+  qualifier: QualifierDefinition;
+  value: TriggerFormValue;
+  onChange: (key: QualifierKey, next: string) => void;
+}) {
+  return (
+    <CheckboxField
+      id={id}
+      label={qualifier.label}
+      description={qualifier.description}
+      checked={value.qualifiers[qualifier.key] === "true"}
+      onChange={(checked) => onChange(qualifier.key, checked ? "true" : "")}
+      {...sharedYamlField(value, `qualifiers.${qualifier.key}`)}
+    />
   );
 }

@@ -4,6 +4,7 @@
 
 ### Added
 
+- The trigger form edits a trigger with several events from one service and connection. Add or remove an event there, and give each its own filters and, when they differ, its own audience.
 - The trigger form edits request and notify steps, so more triggers and templates no longer need YAML. A template opens in the form whenever the form can show it, and a step added from a service stays there.
 
 ### Changed
