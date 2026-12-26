@@ -9,22 +9,20 @@ import {
   indent,
   installScript,
   NEEDS,
+  prompt,
   pushScript,
+  step,
+  TARGET,
   UNATTENDED,
 } from "./workflow-template-parts.js";
+import { downService } from "./workflow-template-monitoring.js";
 import type { WorkflowTemplate } from "./workflow-templates.js";
-
-const prompt = (...parts: string[]) => `prompt: |-\n${indent(parts.join("\n"), 2)}`;
 
 /** For agents whose checkout no script has checked is theirs to reset. */
 const NO_FORCE = `First run \`git status --porcelain --untracked-files=no\`. If it prints anything, or Git
 refuses a checkout, the checkout holds someone's work: say so in your reply and stop. Never use
 checkout -f, git clean, git reset, git restore or git stash, and never delete a file you did not
 create.`;
-
-const TARGET = `target:
-  daemon: "{{DAEMON}}"
-  cwd: "{{CWD}}"`;
 
 const ONE_AT_A_TIME = `concurrency:
   limit: 1
@@ -41,8 +39,6 @@ limits:
 const DAILY_CAP = `# A run of one agent cannot be stopped part way, so the cap is on a day's runs together.
 limits:
   daily_cost_usd: 10`;
-
-const step = (...parts: string[]) => indent(parts.join("\n"), 4);
 
 const script = (text: string) => `script: |\n${indent(text, 2)}`;
 
@@ -794,4 +790,5 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   weeklyDependencies,
   weeklySummary,
   sentryIssue,
+  downService,
 ];

@@ -162,6 +162,8 @@ with urllib.request.urlopen(request, timeout=30) as response:
     print(response.read().decode("utf-8"))
 ```
 
+For Uptime Kuma and Beszel, see [alerts from a monitor](monitoring-alerts.md).
+
 ## Signed webhooks
 
 A sender that signs its requests needs no Bearer key. When your operator enables signed webhooks

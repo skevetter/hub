@@ -248,6 +248,7 @@ const GALLERY_ORDER = [
   "weekly-dependency-update",
   "weekly-summary",
   "sentry-issue",
+  "down-service",
   "page-on-call",
   "daily-summary-to-notion",
 ];
