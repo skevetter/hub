@@ -265,6 +265,9 @@ The trigger editor offers **Fix failing CI**, **Implement a labelled issue** and
 dependency update**, which write the steps on this page into a new trigger. **Review a pull
 request** and **Do what a comment asks** write an agent with a read-only token.
 
+A **Weekly dependency update** whose checks fail does not finish, so it is not mistaken for a week
+with nothing to update.
+
 Their push steps ask for a token with contents write, and their `install` steps for one with
 contents read, which is gone from the environment before your install command runs.
 
