@@ -67,5 +67,23 @@ test("runs a script and approval trigger from its page on a phone", async ({ hub
     await confirm.getByRole("button", { name: /Approve/u }).click();
   }
   await expect(page.getByText(`Approved by ${owner.email}`, { exact: false })).toBeVisible();
+  await expect(
+    page.getByText("This run started without a message.", { exact: true }),
+  ).toBeVisible();
+  const again = page.getByRole("button", { name: "Run again" });
+  await expect(again).toBeEnabled({ timeout: 45_000 });
+  const runUrl = page.url();
+
+  // The trigger stops naming them: the run says so before the click.
+  await triggers.open();
+  await triggers.openTrigger(NAME);
+  await triggers.switchToYaml();
+  await triggers.replaceYaml(yaml(daemon, "someone-else@example.test"));
+  await triggers.save(NAME);
+  await page.goto(runUrl);
+  await expect(again).toBeDisabled();
+  await expect(again).toHaveAccessibleDescription(
+    "Add your email to the allowed users to run it here.",
+  );
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });

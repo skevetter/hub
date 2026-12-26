@@ -23,6 +23,10 @@ export interface RunDetailSnapshot extends Omit<ActivityRunDetail, "steps"> {
   canStop?: boolean;
   /** The reader may answer this run's approvals. */
   canDecide?: boolean;
+  /** Why this reader cannot run it again, known before asking. Script triggers only. */
+  rerunBlocked?: { triggerId: string; reason: string };
+  /** Set when a run without a message has no agent step either. */
+  runsNoAgent?: true;
   /** Runs started by running this one again, newest first. */
   reruns?: { runId: string; createdAt: string }[];
   stopDetails?: RunStopDetails;

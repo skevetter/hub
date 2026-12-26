@@ -39,6 +39,14 @@ describe("run prompt", () => {
     assert.equal(promptAbsence({ source, payloadExpiredAt }).replace("'", "&#x27;"), line);
   });
 
+  it("does not speak of agents for a run which has none", () => {
+    const markup = renderToStaticMarkup(
+      createElement(RunPromptSection, { run: { ...run, prompt: null }, runsNoAgent: true }),
+    );
+    assert.match(markup, /This run started without a message\./u);
+    assert.doesNotMatch(markup, /agents/u);
+  });
+
   it("reports expiry before the webhook reason and offers no copy button", () => {
     const markup = show({ source: "webhook.received", payloadExpiredAt: EXPIRED_AT });
     assert.match(markup, /expired under this Hub&#x27;s retention policy/u);
