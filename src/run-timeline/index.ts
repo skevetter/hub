@@ -145,6 +145,43 @@ export class RunTimeline implements TimelineQueue {
     );
   }
 
+  /**
+   * Records what the daemon already holds of a turn. The whole batch is one piece of queued work,
+   * so a long turn does not fill the queue and push out the newest calls.
+   */
+  restoreAgentEvents(
+    executionId: string,
+    events: readonly { event: DaemonAgentStreamEvent; at: Date }[],
+  ): void {
+    const capture = this.executions.get(executionId);
+    const scope = capture?.scope;
+    if (scope === undefined || events.length === 0) return;
+    this.queue.enqueue(scope, async () => {
+      for (const { event, at } of events) {
+        if (!this.acceptsAgentEvent(capture, "live", event)) return;
+        for (const item of this.newItems(capture, event, at))
+          await this.appendAgentEvent(capture, item);
+      }
+    });
+  }
+
+  /** What an event adds to the timeline: nothing, itself, or a restored start ahead of it. */
+  private newItems(
+    capture: ExecutionCapture,
+    event: DaemonAgentStreamEvent,
+    at: Date,
+  ): PendingAgentEvent[] {
+    const projected = projectTimelineEvent({ kind: "agent_event", event }, this.options.scrub);
+    if (projected === undefined) return [];
+    const key = timelineDedupeKey(projected.kind, "", projected.data);
+    if (key !== undefined && capture.seen.has(key)) return [];
+    const items = [{ event: projected, at, key }];
+    const start = capture.resumed ? this.restoredStart(capture, projected, at) : undefined;
+    if (start !== undefined) items.unshift(start);
+    for (const item of items) if (item.key !== undefined) capture.seen.add(item.key);
+    return items;
+  }
+
   observeAgentEvent(
     executionId: string,
     event: DaemonAgentStreamEvent,
@@ -154,34 +191,29 @@ export class RunTimeline implements TimelineQueue {
     const capture = this.executions.get(executionId);
     if (!this.acceptsAgentEvent(capture, source, event)) return;
     try {
-      const projected = projectTimelineEvent({ kind: "agent_event", event }, this.options.scrub);
-      if (projected === undefined) return;
-      const key = timelineDedupeKey(projected.kind, "", projected.data);
-      if (key !== undefined && capture.seen.has(key)) return;
-      if (capture.resumed) this.restoreToolStart(capture, projected, observedAt);
-      const item = { event: projected, at: observedAt, key };
-      if (!this.queueAgentEvent(capture, item)) return;
-      if (key !== undefined) capture.seen.add(key);
+      for (const item of this.newItems(capture, event, observedAt)) {
+        if (!this.queueAgentEvent(capture, item) && item.key !== undefined)
+          capture.seen.delete(item.key);
+      }
     } catch (error) {
       this.report(error, "run.timeline.capture", capture.scope);
     }
   }
 
   /**
-   * Queued ahead of its finish, and stored only when no start is: the database keeps one of each
+   * Goes ahead of its finish, and is stored only when no start is: the database keeps one of each
    * per call. The time it began is unknown, so it takes the time of the finish.
    */
-  private restoreToolStart(
+  private restoredStart(
     capture: ExecutionCapture,
     finished: ProjectedTimelineEvent,
     at: Date,
-  ): void {
-    if (finished.kind !== "tool_finished") return;
+  ): PendingAgentEvent | undefined {
+    if (finished.kind !== "tool_finished") return undefined;
     const { status: _status, ...data } = finished.data;
     const key = timelineDedupeKey("tool_started", "", data);
-    if (key === undefined || capture.seen.has(key)) return;
-    const item = { event: { kind: "tool_started" as const, data }, at, key };
-    if (this.queueAgentEvent(capture, item)) capture.seen.add(key);
+    if (key === undefined || capture.seen.has(key)) return undefined;
+    return { event: { kind: "tool_started" as const, data }, at, key };
   }
 
   private queueAgentEvent(capture: ExecutionCapture, item: PendingAgentEvent): boolean {

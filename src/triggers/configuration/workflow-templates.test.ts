@@ -131,9 +131,19 @@ describe("workflow templates", () => {
 
     const steps = [...yaml.matchAll(/^ {2}- id: (\S+)/gmu)].map((match) => match[1]);
     assert.deepEqual(steps, ["install", "plan", "approve", "apply", "push", "pull-request"]);
-    assert.match(yaml, /if: .*steps\.push\.outputs\.output_tail != 'nothing to push'/u);
+    assert.match(yaml, /refuse "the apply step made no commit"/u);
     // No agent holds a GitHub token.
     assert.equal(yaml.match(/contents: write/gu)?.length, 1);
+    compileTriggerDocument(yaml);
+  });
+
+  it("does not end a dependency update as succeeded when its checks failed", () => {
+    const update = WORKFLOW_TEMPLATES.find(({ id }) => id === "weekly-dependency-update");
+    assert.ok(update !== undefined);
+    const yaml = filled(update);
+
+    assert.match(yaml, /if: .*steps\.update\.outputs\.result == 'checks_failed'/u);
+    assert.match(yaml, /tools: Bash$/mu);
     compileTriggerDocument(yaml);
   });
 

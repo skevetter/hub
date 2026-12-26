@@ -11,6 +11,7 @@ import {
   type TerminalConnection,
   type TerminalInfo,
 } from "./index.js";
+import { timedWaits, type SlowWait } from "./slow-wait.js";
 import { TOKEN_NOT_RECEIVED_REASON, TokenHandover, tokenPreamble } from "./script-token.js";
 
 export const SCRIPT_PERMISSION_MESSAGE =
@@ -20,8 +21,12 @@ export const TERMINAL_ENDED_MESSAGE = "terminal ended before reporting an exit c
 export const MAX_OUTPUT_TAIL_BYTES = 64 * 1024;
 const CAPTURE_LINES = 400;
 const TERMINAL_SIZE = { rows: 50, cols: 240 };
-/** How long the wrapper keeps the terminal alive after the script ends, so capture still works. */
-const LINGER_SECONDS = 30;
+/**
+ * How long the wrapper keeps the terminal alive after the script ends, so capture still works. Hub
+ * stops the terminal as soon as it reads the exit code, so this only runs out when the daemon is
+ * slow to answer, and a slow daemon must not lose the result of a script that finished.
+ */
+const LINGER_SECONDS = 600;
 const FAST_POLL_MS = 250;
 const SLOW_POLL_MS = 1_000;
 const FAST_POLL_WINDOW_MS = 10_000;
@@ -47,6 +52,8 @@ export interface ScriptRunInput {
   /** Called once the terminal exists, before any polling, so the id can be made durable. */
   onTerminal?: (terminal: { id: string; workspaceId?: string | undefined }) => Promise<void>;
   signal?: AbortSignal;
+  /** Told about a read or a pause which took far longer than it should have. */
+  onSlowWait?: (wait: SlowWait) => void;
   /** The script's `GH_TOKEN`, typed into the terminal and masked in everything read back. */
   token?: string | undefined;
 }
@@ -451,11 +458,12 @@ async function poll({
   const view = terminalView(terminals, terminalId, markerId, input.token);
   const last: PollTail = { lines: [], total: 0 };
   let lastLivenessCheck = Number.NEGATIVE_INFINITY;
+  const timed = timedWaits(() => clock.now(), input.onSlowWait);
   /** At most every few seconds, asks the daemon whether the terminal still exists. */
   const hasEnded = async (): Promise<boolean> => {
     if (clock.now() - lastLivenessCheck < LIVENESS_INTERVAL_MS) return false;
     lastLivenessCheck = clock.now();
-    return !(await stillListed(terminals, terminalId, scope));
+    return !(await timed("terminal list", () => stillListed(terminals, terminalId, scope)));
   };
   const history = new CaptureHistory(clock);
   const ended = (): ScriptRunResult => ({
@@ -477,12 +485,15 @@ async function poll({
       };
     }
     const elapsed = clock.now() - startedAt;
-    await clock.sleep(elapsed < FAST_POLL_WINDOW_MS ? FAST_POLL_MS : SLOW_POLL_MS, input.signal);
+    const pause = elapsed < FAST_POLL_WINDOW_MS ? FAST_POLL_MS : SLOW_POLL_MS;
+    await timed("pause", () => clock.sleep(pause, input.signal));
     if (isAborted(input.signal)) throw new ScriptRunAborted();
-    const capture = await terminals
-      .capture(terminalId, -CAPTURE_LINES)
-      .then(view)
-      .catch((error: unknown) => error);
+    const capture = await timed("screen read", () =>
+      terminals
+        .capture(terminalId, -CAPTURE_LINES)
+        .then(view)
+        .catch((error: unknown) => error),
+    );
     history.record(capture);
     const decision = inspectCapture(capture, exit, last, input);
     if (decision === "has-output") continue;
