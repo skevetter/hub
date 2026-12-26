@@ -1,4 +1,6 @@
 import { parkWorkflowWakeup } from "./wakeup.js";
+import { logger } from "../logger.js";
+import type { SlowWait } from "../daemons/terminals/slow-wait.js";
 import type { RunTimeline } from "../run-timeline/index.js";
 import type { CompiledScriptStep, JsonValue } from "../config/compiler.js";
 import { retryWithBackoff, type BackoffPolicy, type RetryRuntime } from "../db/retry.js";
@@ -552,6 +554,7 @@ export class ScriptStepRuntime {
         timeoutMs,
         signal,
         onTerminal: this.terminalRecorder(launch, daemonId, stepRun),
+        onSlowWait: slowWaitReporter(launch),
       });
     } catch (error) {
       if (error instanceof ScriptRunAborted) {
@@ -804,4 +807,12 @@ function formatDuration(milliseconds: number): string {
   if (milliseconds % 60_000 === 0) return `${String(milliseconds / 60_000)}m`;
   if (milliseconds % 1_000 === 0) return `${String(milliseconds / 1_000)}s`;
   return `${String(milliseconds)}ms`;
+}
+
+function slowWaitReporter({ run, step, daemonId }: ScriptStepLaunch) {
+  return (wait: SlowWait) =>
+    logger.warn(
+      { triggerRunId: run.id, stepId: step.id, daemonId, ...wait },
+      "script step waited too long",
+    );
 }
