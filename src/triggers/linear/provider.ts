@@ -1,3 +1,4 @@
+import { storedConfiguration } from "../stored-configuration.js";
 import { z } from "zod";
 import type { LinearConnectionRecord } from "../../db/types.js";
 import type { ProjectConfigurationStore } from "../../configuration/store.js";
@@ -117,9 +118,7 @@ async function matchLinearTrigger(
   externalTrigger: ExternalTrigger,
 ): Promise<TriggerProviderResult<LinearTriggerContext, LinearOutputContext>> {
   const event = NormalizedLinearEventSchema.parse(externalTrigger.payload);
-  const stored = await options
-    .configurationStoreForProject(externalTrigger.projectId)
-    .getRevision(externalTrigger.configurationRevisionId);
+  const stored = await storedConfiguration(externalTrigger, options.configurationStoreForProject);
   if (stored === undefined) return "configuration_unavailable";
   if (!hasLinearSourceTrigger(stored.configuration.triggers, externalTrigger.source)) {
     return "no_trigger_for_source";

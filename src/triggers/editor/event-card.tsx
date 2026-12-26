@@ -1,40 +1,20 @@
-import { useState } from "react";
-import { EditorPart } from "../editor-part.js";
-import { Combobox, type ComboboxOption } from "../../components/app/combobox.js";
+import { Plus } from "lucide-react";
+import { useCallback, useState } from "react";
 import { CheckboxField } from "../../components/app/checkbox-field.js";
-import { WarningAlert } from "../../components/app/failure-alert.js";
-import { FormActions } from "../../components/app/form-actions.js";
-import { FormField } from "../../components/app/form-field.js";
 import { Button } from "../../components/ui/button.js";
-import { ProviderGlyph } from "../../connections/provider-glyph.js";
+import { EditorPart } from "../editor-part.js";
 import {
-  changeTriggerEvent,
-  droppedTriggerRules,
+  addableEvents,
+  addTriggerEvent,
   sharedYamlField,
   type TriggerFormValue,
 } from "../configuration/editor.js";
-import { fieldError, type TriggerFieldProps } from "../step-form-model.js";
-import type { TriggerSnapshot } from "../functions.js";
-import { EventFields } from "../event-fields.js";
+import { audiencesAgree, eventViews } from "../configuration/editor-event-list.js";
+import { hasReplyDestination } from "../configuration/events.js";
 import { hasProgressDestination } from "../progress-events.js";
-import { TriggerFilterSchema } from "../configuration/schema.js";
-import {
-  EDITOR_EVENTS,
-  eventDefinition,
-  hasReplyDestination,
-  parseEditorEvent,
-} from "../configuration/events.js";
-
-const EVENT_OPTIONS: readonly ComboboxOption[] = EDITOR_EVENTS.map((value) => {
-  const { label, provider } = eventDefinition(value);
-  return {
-    value,
-    label,
-    detail: value,
-    keywords: [label, value],
-    icon: <ProviderGlyph provider={provider} />,
-  };
-});
+import type { TriggerSnapshot } from "../functions.js";
+import type { TriggerFieldProps } from "../step-form-model.js";
+import { EventBlock } from "./event-block.js";
 
 export function ProgressMessageField({
   event,
@@ -74,171 +54,77 @@ type TriggerEventCardProps = TriggerFieldProps & {
   organizationSlug: string;
   discoverChoices: boolean;
   progressMessagesEnabled: boolean;
+  splitAudience: boolean;
 };
 
 export function TriggerEventCard({
   form,
   errors,
   progressMessagesEnabled,
+  splitAudience,
   onChange,
   ...eventScope
 }: TriggerEventCardProps) {
-  const [pendingEvent, setPendingEvent] = useState<TriggerFormValue["event"]>();
-  const proposedEvent =
-    pendingEvent === undefined ? undefined : changeTriggerEvent(form, pendingEvent);
-  const droppedRules = proposedEvent === undefined ? [] : droppedTriggerRules(form, proposedEvent);
-  const selectEvent = (event: TriggerFormValue["event"]) => {
-    const next = changeTriggerEvent(form, event);
-    if (droppedTriggerRules(form, next).length === 0) {
-      setPendingEvent(undefined);
-      onChange(next);
-    } else {
-      setPendingEvent(event);
-    }
-  };
-  const closePreview = () => {
-    setPendingEvent(undefined);
-    document.getElementById("trigger-event")?.focus();
-  };
+  const views = eventViews(form);
+  const post = useCallback(
+    (progressMessage: boolean) => onChange({ ...form, progressMessage }),
+    [form, onChange],
+  );
   return (
     <EditorPart title={EDITOR_STEPS.event.title}>
-      <TriggerEventSelector
-        form={form}
-        errors={errors}
-        connections={eventScope.connections}
-        onChange={onChange}
-        selectEvent={selectEvent}
-      />
-      {proposedEvent === undefined ? null : (
-        <TriggerEventPreview
-          proposedEvent={proposedEvent}
-          droppedRules={droppedRules}
-          closePreview={closePreview}
+      {views.map((_, index) => (
+        <EventBlock
+          key={blockKey(index)}
+          {...eventScope}
+          form={form}
+          index={index}
+          errors={errors}
+          splitAudience={splitAudience}
           onChange={onChange}
         />
-      )}
-      <TriggerAdvancedFilters form={form} />
-      <EventFields value={form} errors={errors} onChange={onChange} {...eventScope} />
-      <ProgressMessageField
-        event={form.event}
-        checked={form.progressMessage === true}
-        hubEnabled={progressMessagesEnabled}
-        {...sharedYamlField(form, "progressMessage")}
-        onChange={(progressMessage) => onChange({ ...form, progressMessage })}
-      />
+      ))}
+      <AddEvent form={form} onChange={onChange} />
+      {views.every(({ event }) => hasProgressDestination(event)) ? (
+        <ProgressMessageField
+          event={form.event}
+          checked={form.progressMessage === true}
+          hubEnabled={progressMessagesEnabled}
+          {...sharedYamlField(form, "progressMessage")}
+          onChange={post}
+        />
+      ) : null}
       <TriggerReplyField form={form} errors={errors} onChange={onChange} />
     </EditorPart>
   );
 }
 
-function TriggerAdvancedFilters({ form }: { form: TriggerFormValue }) {
-  const advancedFilters = (form.advancedFilters ?? []).filter((key) =>
-    Object.hasOwn(TriggerFilterSchema.shape, key),
-  );
-  return advancedFilters.length === 0 ? null : (
-    <WarningAlert title="Advanced filters">
-      <p>Open YAML to edit these filters. Form edits preserve them.</p>
-      <ul className="list-disc pl-4">
-        {advancedFilters.map((key) => (
-          <li key={key}>{key}</li>
-        ))}
-      </ul>
-    </WarningAlert>
-  );
+/** Events are told apart by position: a block keeps its place when its type changes. */
+function blockKey(position: number): string {
+  return `event-${String(position)}`;
 }
 
-function TriggerEventSelector({
-  form,
-  errors,
-  onChange,
-  connections,
-  selectEvent,
-}: TriggerFieldProps & {
-  connections: TriggerSnapshot["connections"];
-  selectEvent: (event: TriggerFormValue["event"]) => void;
-}) {
-  const { provider, origin } = eventDefinition(form.event);
-  const connectionOptions = connections
-    .filter((connection) => connection.provider === provider)
-    .map((connection) => ({ value: connection.slug, label: connection.label }));
+function AddEvent({ form, onChange }: Pick<TriggerFieldProps, "form" | "onChange">) {
+  const add = useCallback(() => onChange(addTriggerEvent(form)), [form, onChange]);
+  if (addableEvents(form).length === 0) return null;
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <FormField id="trigger-event" label="When this happens" {...sharedYamlField(form, "event")}>
-        {(control) => (
-          <Combobox
-            {...control}
-            value={form.event}
-            options={EVENT_OPTIONS}
-            placeholder="Select an event"
-            empty="No events found."
-            onChange={(option) => selectEvent(parseEditorEvent(option.value))}
-          />
-        )}
-      </FormField>
-      {origin === "hub" ? null : (
-        <FormField
-          id="trigger-connection"
-          label="Connection"
-          description="The organization connection that receives the event."
-          required
-          {...sharedYamlField(form, "connection")}
-          {...fieldError(errors, "connection")}
-        >
-          {(control) => (
-            <Combobox
-              {...control}
-              required
-              value={form.connection}
-              options={connectionOptions}
-              placeholder="Select a connection"
-              empty="No connections found."
-              onChange={(option) => onChange({ ...form, connection: option.value })}
-            />
-          )}
-        </FormField>
-      )}
+    <div>
+      <Button type="button" variant="outline" onClick={add}>
+        <Plus aria-hidden="true" /> Add event
+      </Button>
     </div>
   );
 }
 
-function TriggerEventPreview({
-  proposedEvent,
-  droppedRules,
-  closePreview,
-  onChange,
-}: {
-  proposedEvent: TriggerFormValue;
-  droppedRules: ReturnType<typeof droppedTriggerRules>;
-  closePreview: () => void;
-  onChange: TriggerFieldProps["onChange"];
-}) {
-  return (
-    <>
-      <WarningAlert title={`Switch to ${eventDefinition(proposedEvent.event).label}?`}>
-        <p>Changing the event removes these rules from the draft.</p>
-        <ul className="list-disc pl-4">
-          {droppedRules.map((rule) => (
-            <li key={rule}>{rule}</li>
-          ))}
-        </ul>
-      </WarningAlert>
-      <FormActions>
-        <Button type="button" variant="ghost" onClick={closePreview}>
-          Keep current event
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            closePreview();
-            onChange(proposedEvent);
-          }}
-        >
-          Change event
-        </Button>
-      </FormActions>
-    </>
-  );
+/**
+ * Whether each event names its own audience. It stays so once they have differed, so that typing
+ * one into agreement does not move the field away from the reader.
+ */
+export function useSplitAudience(form: TriggerFormValue): boolean {
+  const [differed, setDiffered] = useState(false);
+  const several = form.otherEvents !== undefined;
+  const differ = several && !audiencesAgree(form);
+  if (differed !== (several && (differed || differ))) setDiffered(!differed);
+  return several && (differed || differ);
 }
 
 function TriggerReplyField({ form, errors, onChange }: TriggerFieldProps) {

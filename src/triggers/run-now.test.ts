@@ -534,11 +534,20 @@ describe("Run now", () => {
         dashboard.checkRerun(new Request("https://hub.test"), "acme", first.id);
       expect(await check()).toMatchObject({ status: "ready" });
 
+      const blockedReason = async () =>
+        (await dashboard.runDetail(new Request("https://hub.test"), "acme", first.id))?.rerunBlocked
+          ?.reason;
+      expect(await blockedReason()).toBeUndefined();
+
       // The same owner under an address the trigger does not name, though they started the run.
       useSignedIn(true, "other@example.test");
       expect(await check()).toStrictEqual({ status: "refused", reason: "not_allowed" });
+      expect(await blockedReason()).toBe("Add your email to the allowed users to run it here.");
       useSignedIn(false);
       expect(await check()).toStrictEqual({ status: "refused", reason: "not_allowed" });
+      expect(await blockedReason()).toBe(
+        "Run again is unavailable because your email isn't verified.",
+      );
 
       const manager = {
         organizationId,

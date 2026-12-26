@@ -5,11 +5,7 @@ import { FormField } from "../../components/app/form-field.js";
 import { Section } from "../../components/app/section.js";
 import { Steps } from "../../components/app/steps.js";
 import { EditorPart } from "../editor-part.js";
-import {
-  sharedYamlField,
-  needsActorFilter,
-  type TriggerFormValue,
-} from "../configuration/editor.js";
+import { sharedYamlField, type TriggerFormValue } from "../configuration/editor.js";
 import { isShorthandSteps } from "../configuration/editor-steps.js";
 import {
   StepBody,
@@ -27,10 +23,10 @@ import {
 } from "../step-form-model.js";
 import { useDaemonProviderCatalog } from "../use-daemon-provider-catalog.js";
 import type { TriggerSnapshot } from "../functions.js";
-import { AccessCard, descriptionProp } from "./access-card.js";
+import { descriptionProp, SharedAccessCard } from "./access-card.js";
 import { ConcurrencyFields } from "./concurrency-fields.js";
 import { LimitsFields } from "./limits-fields.js";
-import { EDITOR_STEPS, TriggerEventCard } from "./event-card.js";
+import { EDITOR_STEPS, TriggerEventCard, useSplitAudience } from "./event-card.js";
 import { TriggerTargetCard, triggerFieldUpdate, triggerTextField } from "./target-card.js";
 
 export type TriggerFormProps = TriggerFieldProps & {
@@ -119,6 +115,7 @@ function TriggerSteps({
   addFromService: ReactNode;
 }) {
   const fields = { form, errors, onChange };
+  const split = useSplitAudience(form);
   return (
     <Section>
       <Steps>
@@ -128,8 +125,9 @@ function TriggerSteps({
           organizationSlug={snapshot.organization.slug}
           discoverChoices={snapshot.canManage}
           progressMessagesEnabled={snapshot.progressMessagesEnabled}
+          splitAudience={split}
         />
-        {needsActorFilter(form) ? <AccessCard {...fields} /> : null}
+        {split ? null : <SharedAccessCard {...fields} />}
         <TriggerTargetCard {...fields} snapshot={snapshot} selected={selected} listed={listed} />
         {stepCards({ listed, rows, step })}
       </Steps>

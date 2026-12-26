@@ -1,3 +1,4 @@
+import { storedConfiguration } from "../stored-configuration.js";
 import type {
   ProjectConfigurationStore,
   StoredProjectConfiguration,
@@ -151,9 +152,7 @@ async function matchSlackTrigger(
   const rawEvent = NormalizedSlackMentionEventSchema.parse(trigger.payload);
   const botUserId = await options.botUserIdForWorkspace(trigger.organizationId, rawEvent.teamId);
   if (botUserId === undefined) return "configuration_unavailable";
-  const stored = await options
-    .configurationStoreForProject(trigger.projectId)
-    .getRevision(trigger.configurationRevisionId);
+  const stored = await storedConfiguration(trigger, options.configurationStoreForProject);
   if (stored === undefined) return "configuration_unavailable";
   if (!stored.configuration.triggers.some((candidate) => candidate.on === trigger.source))
     return "no_trigger_for_source";

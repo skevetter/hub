@@ -325,7 +325,10 @@ function triggerFacts(
 ): Pick<HomeSnapshot["triggers"][number], "event" | "commentEvents"> {
   if (revision === undefined) return { event: "" };
   const projection = projectTriggerForm(revision.yaml);
-  const primaryEvent = projection.status === "editable" ? projection.value.event : undefined;
+  const primaryEvent =
+    projection.status === "editable" && projection.value.otherEvents === undefined
+      ? projection.value.event
+      : undefined;
   // A form-owned event is the whole configuration, and needs no comment projection here.
   if (primaryEvent !== undefined && !isTryCommentEvent(primaryEvent))
     return { event: primaryEvent };

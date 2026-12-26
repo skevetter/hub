@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { mergeTriggerForm, projectTriggerForm } from "./editor.js";
 import { compileTriggerDocument } from "./index.js";
-import { parseTriggerDocument } from "./document.js";
 import { TEMPLATE_GALLERY } from "./templates.js";
 import { WORKFLOW_TEMPLATES } from "./workflow-template-list.js";
 import {
@@ -48,11 +47,7 @@ describe("workflow templates", () => {
     assert.ok(template.needs.length > 0);
   });
 
-  const oneEvent = WORKFLOW_TEMPLATES.filter(
-    (template) => Object.keys(parseTriggerDocument(filled(template)).on).length === 1,
-  );
-
-  it.each(oneEvent)("$id opens in the form and saves unchanged", (template) => {
+  it.each(WORKFLOW_TEMPLATES)("$id opens in the form and saves unchanged", (template) => {
     const yaml = filled(template);
     const projected = projectTriggerForm(yaml);
     assert.equal(projected.status, "editable", JSON.stringify(projected));
@@ -60,7 +55,7 @@ describe("workflow templates", () => {
     assert.deepEqual(mergeTriggerForm(yaml, projected.value), { status: "ok", yaml });
   });
 
-  it.each(oneEvent)("$id changes only the line of an edited request URL", (template) => {
+  it.each(WORKFLOW_TEMPLATES)("$id changes only the line of an edited request URL", (template) => {
     const yaml = filled(template);
     const projected = projectTriggerForm(yaml);
     assert.equal(projected.status, "editable");

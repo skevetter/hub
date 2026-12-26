@@ -218,6 +218,9 @@ export function applyTriggerTemplate(
   const candidates = context.connections.filter((entry) => entry.provider === provider);
   const only = candidates.length === 1 ? candidates[0]?.slug : undefined;
   const connection = origin === "provider" ? next.connection || (only ?? "") : "";
+  // A template starts one event.
+  delete next.otherEvents;
+  delete next.was;
   return {
     ...next,
     name: templateName(form.name, template.id),

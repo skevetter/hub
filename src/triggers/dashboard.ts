@@ -30,7 +30,12 @@ import { listFlags, readRunConcurrencyNote } from "./run-queue.js";
 import { canControlRun, type RunStopActor, type StopRun } from "./run-stop.js";
 import { resolveRouteTenant } from "../projects/access.js";
 import { ProjectCommandError } from "../projects/command-error.js";
-import type { DaemonAgentConfigurationValidator } from "../configuration/store.js";
+import {
+  parseProjectConfiguration,
+  type DaemonAgentConfigurationValidator,
+} from "../configuration/store.js";
+import { isAgentStep } from "../config/compiler.js";
+import { scriptRerunBlockedReason } from "./run-now-reason.js";
 import {
   describeTriggerEvent,
   projectTriggerForm,
@@ -83,6 +88,8 @@ const triggerIdSchema = z.uuid();
 
 type DashboardTenant = Awaited<ReturnType<typeof resolveRouteTenant>>["tenant"];
 type DashboardAccount = Awaited<ReturnType<typeof resolveRouteTenant>>["account"];
+
+type RouteTenant = Awaited<ReturnType<typeof resolveRouteTenant>>["tenant"];
 
 interface RunNowViewer {
   /** Who is asking, marked as able to start a script when they are a verified owner or admin. */
@@ -371,6 +378,8 @@ export class TriggerDashboard {
       canDecide,
       ...(await this.triggerVersionField(run, forMember)),
       ...(await this.heldFields(tenant.organization.id, runId, detail.run.test)),
+      ...(await this.rerunBlockedField(tenant, account, runId)),
+      ...(await this.noAgentField(run, detail.run.prompt)),
       ...(stopDetails === undefined ? {} : { stopDetails }),
       ...(reruns.length === 0
         ? {}
@@ -474,6 +483,10 @@ export class TriggerDashboard {
     const { account, tenant } = await resolveRouteTenant(this.auth, this.database, request, {
       organizationSlug,
     });
+    return this.accountRerunActor(tenant, account);
+  }
+
+  private accountRerunActor(tenant: RouteTenant, account: DashboardAccount): RerunActor {
     const viewer = this.runNowViewer(tenant.organization.id, account, tenant.membership.role);
     return {
       organizationId: tenant.organization.id,
@@ -481,6 +494,31 @@ export class TriggerDashboard {
       manager: capabilitiesFor(tenant.membership.role).manageResources,
       canRead: () => true,
       manualIdentity: async () => ((await viewer.emailAllowed()) ? viewer.identity() : undefined),
+    };
+  }
+
+  /** Said before the click, so Run again is not offered to someone it would only refuse. */
+  private async rerunBlockedField(tenant: RouteTenant, account: DashboardAccount, runId: string) {
+    const actor = this.accountRerunActor(tenant, account);
+    // A trigger which cannot be read must not take the run page with it; the dialog still checks.
+    const blocked = await this.options.runReruns
+      ?.scriptBlock(actor, runId)
+      .catch((error: unknown) => {
+        logger.warn({ err: error, runId }, "run again availability unreadable");
+        return undefined;
+      });
+    if (blocked === undefined) return {};
+    const { id, email } = account.account;
+    const canManage = actor.manager;
+    const mustVerify =
+      this.options.verifiedActorEmailRequired === true ||
+      (canManage && blocked.allowed.includes(email.toLowerCase()));
+    const unverified = mustVerify && !(await this.hasVerifiedActorEmail(id, email));
+    return {
+      rerunBlocked: {
+        triggerId: blocked.triggerId,
+        reason: scriptRerunBlockedReason({ unverified, canManage }),
+      },
     };
   }
 
@@ -713,6 +751,26 @@ export class TriggerDashboard {
       run.configurationRevisionId,
     );
     return triggerVersion === undefined ? {} : { triggerVersion };
+  }
+
+  /** Read from the version the run used, and only where the page would speak of its agents. */
+  private async noAgentField(run: TriggerRunRecord, prompt: string | null) {
+    if (prompt !== null) return {};
+    const revision = await this.database.findProjectConfigurationRevision(
+      run.projectId,
+      run.configurationRevisionId,
+    );
+    if (revision === undefined) return {};
+    try {
+      const compiled = parseProjectConfiguration(revision).triggers.find(
+        (trigger) => trigger.name === run.configuredTriggerName,
+      );
+      const agentless = compiled !== undefined && !compiled.steps.some(isAgentStep);
+      return agentless ? { runsNoAgent: true as const } : {};
+    } catch {
+      // A version this build cannot read says nothing either way; the page keeps its usual words.
+      return {};
+    }
   }
 
   private async concurrencyField(run: TriggerRunRecord) {
@@ -1321,7 +1379,9 @@ async function triggerView({
   const legacy = trigger.format === "legacy_multistep";
   const draft = legacy ? null : editableDraft(revision.yaml);
   // The draft projects the event from the resolved document, so only a manager may rely on it.
-  const formEvent = canManage ? (draft?.event ?? event) : event;
+  // A trigger with several events is named by the one that last ran it.
+  const oneEvent = singleEventDraft(draft);
+  const formEvent = canManage ? (oneEvent?.event ?? event) : event;
   const source: ExecutionSource = {
     draft,
     readable: canManage ? undefined : triggerStepsView(revision.yaml, { detail: false }),
@@ -1342,7 +1402,12 @@ async function triggerView({
         namedCallers: canManage,
         hideSharedEventKeys: !canManage,
       }) ?? null,
-    eventSummary: eventSummaryView({ draft, event: formEvent, yaml: revision.yaml, canManage }),
+    eventSummary: eventSummaryView({
+      draft: oneEvent,
+      event: formEvent,
+      yaml: revision.yaml,
+      canManage,
+    }),
     target: triggerTarget(source),
     concurrency: triggerConcurrency(revision.yaml, canManage),
     action: triggerAction(source, trigger.format),
@@ -1368,6 +1433,10 @@ function eventSummaryView(options: {
   const field = draft?.event === "schedule.tick" ? "recurrence" : "connection";
   const literal = literalPathReader(yaml)?.(["on", event, field]) === true;
   return literal ? summary : { kind: summary.kind };
+}
+
+function singleEventDraft(draft: TriggerFormValue | null): TriggerFormValue | null {
+  return draft?.otherEvents === undefined ? draft : null;
 }
 
 function editableDraft(yaml: string): TriggerFormValue | null {

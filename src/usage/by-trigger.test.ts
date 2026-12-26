@@ -7,6 +7,8 @@ const row = (projectId: string, triggerName: string, costUsd: number | null): Ru
   triggerName,
   runs: 2,
   didNotFinish: 1,
+  agentRuns: 2,
+  lastRunAt: "2026-12-20T00:00:00.000Z",
   runsWithoutCost: costUsd === null ? 2 : 0,
   inputTokens: null,
   cachedInputTokens: null,
@@ -39,19 +41,35 @@ test("groups runs by the trigger which owns them, costliest first", async () => 
   ]);
 
   expect(
-    usage.map(({ triggerId, triggerName, runs, didNotFinish, costUsd }) => ({
+    usage.map(({ triggerId, triggerName, deleted, runs, didNotFinish, costUsd }) => ({
       triggerId,
+      deleted,
       triggerName,
       runs,
       didNotFinish,
       costUsd,
     })),
   ).toEqual([
-    { triggerId: null, triggerName: "unowned", runs: 2, didNotFinish: 1, costUsd: 2 },
-    { triggerId: "gone", triggerName: "deploy (deleted)", runs: 4, didNotFinish: 2, costUsd: 1.5 },
+    {
+      triggerId: null,
+      triggerName: "unowned",
+      deleted: true,
+      runs: 2,
+      didNotFinish: 1,
+      costUsd: 2,
+    },
+    {
+      triggerId: "gone",
+      triggerName: "deploy",
+      deleted: true,
+      runs: 4,
+      didNotFinish: 2,
+      costUsd: 1.5,
+    },
     {
       triggerId: "again",
-      triggerName: "nightly (deleted)",
+      triggerName: "nightly",
+      deleted: true,
       runs: 2,
       didNotFinish: 1,
       costUsd: null,

@@ -4,20 +4,24 @@ import type { RunDetailSnapshot } from "./run-events.js";
 
 type Run = RunDetailSnapshot["run"];
 
-export function promptAbsence(run: Pick<Run, "source" | "payloadExpiredAt">): string {
+export function promptAbsence(
+  run: Pick<Run, "source" | "payloadExpiredAt">,
+  runsNoAgent = false,
+): string {
   if (run.payloadExpiredAt != null) {
     return "The prompt expired under this Hub's retention policy.";
   }
   if (run.source === "webhook.received") return "Prompts are not shown for webhook runs.";
+  if (runsNoAgent) return "This run started without a message.";
   return "This run started without a message. Its agents follow the prompts in the trigger.";
 }
 
-export function RunPromptSection({ run }: { run: Run }) {
+export function RunPromptSection({ run, runsNoAgent }: { run: Run; runsNoAgent?: true }) {
   const { prompt } = run;
   return (
     <Section title="Prompt">
       {prompt === null ? (
-        <p className="text-sm text-muted-foreground">{promptAbsence(run)}</p>
+        <p className="text-sm text-muted-foreground">{promptAbsence(run, runsNoAgent)}</p>
       ) : (
         <PromptText prompt={prompt} />
       )}

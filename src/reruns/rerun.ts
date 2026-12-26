@@ -53,6 +53,14 @@ export type RerunResult =
 export interface RunReruns {
   check(actor: RerunActor, runId: string): Promise<RerunCheck>;
   rerun(actor: RerunActor, runId: string, requestKey: string): Promise<RerunResult>;
+  /** Set when the run is of a manual script trigger which does not let this actor start it. */
+  scriptBlock(actor: RerunActor, runId: string): Promise<ScriptBlock | undefined>;
+}
+
+interface ScriptBlock {
+  triggerId: string;
+  /** The actors the trigger names, as it is now. */
+  allowed: readonly string[];
 }
 
 export interface RunRerunOptions {
@@ -103,6 +111,17 @@ export function createRunReruns(options: RunRerunOptions): RunReruns {
         triggerName: plan.trigger.name,
         repliesAgain: repliesAgain(plan.compiled),
       };
+    },
+
+    async scriptBlock(actor, runId) {
+      const run = await readRun(actor, runId);
+      if (run === undefined || run.outcome === "rejected") return undefined;
+      const current = await currentTrigger(database, actor.organizationId, run);
+      if (current === undefined) return undefined;
+      const { trigger, compiled } = current;
+      const manualScript = compiled.on === "manual.run" && compiled.steps.some(isScriptStep);
+      if (!manualScript || (await mayRerun(actor, run, compiled))) return undefined;
+      return { triggerId: trigger.id, allowed: compiled.filters?.from_users ?? [] };
     },
 
     async rerun(actor, runId, requestKey) {

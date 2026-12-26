@@ -1,3 +1,4 @@
+import { storedConfiguration } from "../stored-configuration.js";
 import { z } from "zod";
 import type { ProjectConfigurationStore } from "../../configuration/store.js";
 import { isScriptStep, type CompiledTrigger } from "../../config/compiler.js";
@@ -198,9 +199,8 @@ export function createManualRunProvider(
     name: "manual",
     eventNames: ["manual.run", "webhook.received"],
     async match(external) {
-      const store = configurationStoreForProject(external.projectId);
       const payload = ManualRunPayloadSchema.parse(external.payload);
-      const stored = await store.getRevision(external.configurationRevisionId);
+      const stored = await storedConfiguration(external, configurationStoreForProject);
       if (!stored) throw new ManualRunRejected("configuration_not_found");
       if (
         payload.expectedVersionId !== undefined &&

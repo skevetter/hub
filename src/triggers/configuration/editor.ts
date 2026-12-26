@@ -5,9 +5,9 @@ import {
   type Recurrence,
 } from "../schedule/recurrence.js";
 import { hasProgressDestination, PROGRESS_DESTINATION_REQUIRED } from "../progress-events.js";
-import { isMap, isScalar, parseDocument, stringify, type Document } from "yaml";
-import { z } from "zod";
+import { parseDocument, stringify, type Document } from "yaml";
 import { parseTriggerDocument } from "./document.js";
+import { parseEditorDocument, type ParsedEditorDocument } from "./editor-parse.js";
 import {
   addStep,
   changeStepAction,
@@ -63,16 +63,12 @@ import {
   writtenLimits,
   type LimitsFormValue,
 } from "./editor-limits.js";
-import {
-  IDENTIFIER,
-  TriggerDocumentSchema,
-  TriggerFilterSchema,
-  type TriggerDocument,
-} from "./schema.js";
+import { IDENTIFIER, TriggerFilterSchema, type TriggerDocument } from "./schema.js";
 import { normalizeSteps } from "./steps.js";
 import { fallbackDaemonErrors, formDaemons, targetDaemonValue } from "./editor-daemons.js";
 
 import {
+  EDITOR_EVENTS,
   eventDefinition,
   hasReplyDestination,
   isEditorEvent,
@@ -84,6 +80,14 @@ import {
   type QualifierKey,
 } from "./events.js";
 import { authoredCount, authoredItemNumber } from "./editor-numbers.js";
+import {
+  appendEvent,
+  eventViews,
+  mixedEventsReason,
+  patchEventList,
+  prefixedErrors,
+  type TriggerEventValue,
+} from "./editor-event-list.js";
 
 export {
   addStep,
@@ -114,6 +118,10 @@ export interface TriggerFormValue extends StepOrderMetadata {
   advancedFilters?: string[];
   sharedFields?: TriggerFormField[];
   recurrence?: Recurrence;
+  /** The name this event has in the document. Set when the document holds several. */
+  was?: EditorEvent;
+  /** The events after the first, from the same service and connection. */
+  otherEvents?: TriggerEventValue[];
   daemon: string;
   /** Daemons tried after `daemon`, in order. Absent when the trigger names one. */
   fallbackDaemons?: string[];
@@ -131,6 +139,7 @@ export interface TriggerFormValue extends StepOrderMetadata {
 export type TriggerFormField =
   | Exclude<keyof TriggerFormValue, keyof StepOrderMetadata>
   | `qualifiers.${QualifierKey}`
+  | `events.${number}.${string}`
   | `steps.${number}.${TriggerStepField}`;
 
 const STEP_FIELD_KEY = /^steps\.(\d+)\.(.+)$/u;
@@ -159,40 +168,59 @@ export type TriggerFormProjection =
 export function projectTriggerForm(yaml: string): TriggerFormProjection {
   const parsed = parseEditorDocument(yaml);
   if (!parsed.success) return { status: "yaml_only", reason: parsed.error };
-  const events = Object.entries(parsed.data.on);
-  const [entry] = events;
-  if (events.length !== 1 || entry === undefined) {
-    return { status: "yaml_only", reason: "The form supports exactly one event." };
-  }
-  return projectEditorEvent(parsed, entry, yaml);
+  const mixed = mixedEventsReason(parsed.data.on);
+  if (mixed !== undefined) return { status: "yaml_only", reason: mixed };
+  return projectEvents(parsed, yaml);
 }
 
-function projectEditorEvent(
+/** One event's fields, or why the form cannot show it. */
+function projectEvent(
   parsed: ParsedEditorDocument,
   [event, definition]: [string, TriggerDocument["on"][string]],
-  yaml: string,
-): TriggerFormProjection {
-  const trigger = parsed.data;
-  if (!isEditorEvent(event)) {
-    return { status: "yaml_only", reason: `The form does not support the ${event} event.` };
-  }
+) {
+  if (!isEditorEvent(event)) return `The form does not support the ${event} event.`;
   const ownedKeys = eventFilterKeys(event);
   const advancedFilters = [
     ...Object.keys(definition.filters ?? {}),
-    ...parsed.unknownFilters,
+    ...(parsed.unknownFilters[event] ?? []),
   ].filter((key) => !ownedKeys.has(key));
   const sharedFields = sharedTriggerFields(parsed.source, event);
-  const metadata = {
+  return {
+    ...toEventValue(event, definition),
     ...(advancedFilters.length === 0 ? {} : { advancedFilters }),
     ...(sharedFields.length === 0 ? {} : { sharedFields }),
   };
+}
+
+function projectEvents(parsed: ParsedEditorDocument, yaml: string): TriggerFormProjection {
+  const trigger = parsed.data;
+  const entries = Object.entries(trigger.on);
+  const events: (TriggerEventValue & { connection: string })[] = [];
+  for (const entry of entries) {
+    const event = projectEvent(parsed, entry);
+    if (typeof event === "string") return { status: "yaml_only", reason: event };
+    events.push(entries.length === 1 ? event : { ...event, was: event.event });
+  }
+  const [first, ...others] = events;
+  if (first === undefined) return { status: "yaml_only", reason: "The trigger has no event." };
   const { target, steps, shorthand } = normalizeSteps(trigger);
   const projected = projectSteps(steps);
   if (projected === undefined) {
     return { status: "yaml_only", reason: `${yamlOnlySteps(steps)} can only be edited in YAML.` };
   }
+  // A connection written once and shared through an anchor is read-only for every event.
+  const sharedConnection = others.some(({ sharedFields }) => sharedFields?.includes("connection"));
   const value: TriggerFormValue = {
-    ...toBaseFormValue(trigger, event, definition),
+    name: trigger.name,
+    enabled: trigger.enabled,
+    ...messageFormFields(trigger),
+    ...first,
+    ...(sharedConnection
+      ? { sharedFields: [...new Set([...(first.sharedFields ?? []), "connection" as const])] }
+      : {}),
+    ...(others.length === 0
+      ? {}
+      : { otherEvents: others.map(({ connection: _connection, ...event }) => event) }),
     ...formDaemons(target),
     cwd: target.cwd,
     runMaxRuntime: trigger.max_runtime ?? "",
@@ -204,7 +232,6 @@ function projectEditorEvent(
         sharedStepFields(parsed.source, shorthand ? ["run"] : ["steps", index]),
       ),
     ),
-    ...metadata,
     ...stepOrderMetadata(parsed.source, yaml, projected),
   };
   return { status: "editable", value };
@@ -252,15 +279,8 @@ function sharedTriggerFields(source: Document, event: EditorEvent): TriggerFormF
   return [...shared];
 }
 
-function toBaseFormValue(
-  trigger: TriggerDocument,
-  event: EditorEvent,
-  definition: TriggerDocument["on"][string],
-) {
+function toEventValue(event: EditorEvent, definition: TriggerDocument["on"][string]) {
   return {
-    name: trigger.name,
-    enabled: trigger.enabled,
-    ...messageFormFields(trigger),
     event,
     connection: definition.connection ?? "",
     allowedUsers: definition.filters?.from_users?.join(", ") ?? defaultAudience(event),
@@ -311,7 +331,9 @@ function patchExistingDocument(
   if (unchanged) return;
   if (previous.name !== value.name) setIfChanged(document, ["name"], value.name);
   if (previous.enabled !== value.enabled) setIfChanged(document, ["enabled"], value.enabled);
-  patchEvent(document, previous, value);
+  for (const pair of patchEventList(document, previous, value, formEventDefinition)) {
+    patchEvent(document, pair.previous, pair.next);
+  }
   patchConcurrency(document, previous.concurrency, value.concurrency);
   patchLimits(document, previous.limits, value.limits);
   patchRun(document, previous, value);
@@ -334,8 +356,6 @@ function patchRun(document: Document, previous: TriggerFormValue, next: TriggerF
 
 function patchEvent(document: Document, previous: TriggerFormValue, next: TriggerFormValue) {
   const changed = previous.event !== next.event;
-  if (changed) renameEvent(document, previous.event, next.event);
-
   const eventPath = ["on", next.event];
   patchEventConnection(document, [...eventPath, "connection"], { previous, next, changed });
   if (changed || !sameValue(previous.recurrence, next.recurrence)) {
@@ -364,17 +384,6 @@ function patchEventConnection(
   } else if (changed || previous.connection !== next.connection) {
     setIfChanged(document, path, next.connection);
   }
-}
-
-function renameEvent(document: Document, previous: EditorEvent, next: EditorEvent): void {
-  if (sharedYamlPath(document, ["on"], yamlAliases(document), false)) {
-    throw new Error(SHARED_YAML_FIELD);
-  }
-  const events = document.getIn(["on"], true);
-  if (!isMap(events)) throw new Error("Expected an event mapping.");
-  const entry = events.items.find(({ key }) => isScalar(key) && key.value === previous);
-  if (!isScalar(entry?.key)) throw new Error("Expected an event name.");
-  entry.key.value = next;
 }
 
 function patchEventFilters(
@@ -468,7 +477,9 @@ export function createTriggerYaml(value: TriggerFormValue, { unfinished = false 
   const trigger = {
     name: value.name,
     enabled: value.enabled,
-    on: { [value.event]: formEventDefinition(value) },
+    on: Object.fromEntries(
+      eventViews(value).map((view) => [view.event, formEventDefinition(view)]),
+    ),
     ...(value.progressMessage === true ? { progress_message: true } : {}),
     ...(value.replyMessage === true ? { reply_message: true } : {}),
     ...writtenConcurrency(value.concurrency),
@@ -543,7 +554,8 @@ function workingDirectoryErrors(value: TriggerFormValue): TriggerFieldErrors {
 }
 
 function progressMessageErrors(value: TriggerFormValue): TriggerFieldErrors {
-  return value.progressMessage === true && !hasProgressDestination(value.event)
+  const unsupported = eventViews(value).some(({ event }) => !hasProgressDestination(event));
+  return value.progressMessage === true && unsupported
     ? { progressMessage: PROGRESS_DESTINATION_REQUIRED }
     : {};
 }
@@ -591,15 +603,30 @@ function triggerEventErrors(value: TriggerFormValue): TriggerFieldErrors {
     if (value.connection.trim().length === 0) errors.connection = "Connection is required.";
   }
   Object.assign(errors, progressMessageErrors(value));
-  if (value.replyMessage === true) {
-    const error = replyMessageError(value.event, commaSeparated(value.allowedUsers));
-    if (error !== undefined) errors.replyMessage = error;
+  Object.assign(errors, replyErrors(value));
+  for (const [index, view] of eventViews(value).entries()) {
+    const own = oneEventErrors(view);
+    Object.assign(errors, index === 0 ? own : prefixedErrors(own, index));
   }
-  if (needsActorFilter(value)) Object.assign(errors, actorErrors(value));
-  Object.assign(errors, qualifierErrors(value));
-  Object.assign(errors, scriptEventErrors(value));
-  Object.assign(errors, recurrenceErrors(value));
   return errors;
+}
+
+function replyErrors(value: TriggerFormValue): TriggerFieldErrors {
+  if (value.replyMessage !== true) return {};
+  for (const view of eventViews(value)) {
+    const error = replyMessageError(view.event, commaSeparated(view.allowedUsers));
+    if (error !== undefined) return { replyMessage: error };
+  }
+  return {};
+}
+
+function oneEventErrors(view: TriggerFormValue): TriggerFieldErrors {
+  return {
+    ...(needsActorFilter(view) ? actorErrors(view) : {}),
+    ...qualifierErrors(view),
+    ...scriptEventErrors(view),
+    ...recurrenceErrors(view),
+  };
 }
 
 function qualifierErrors(value: TriggerFormValue): TriggerFieldErrors {
@@ -660,70 +687,32 @@ function validateFormValue(value: TriggerFormValue): void {
   if (message !== undefined) throw new Error(message);
 }
 
-const EditorEventFiltersSchema = z.looseObject({
-  on: z.record(
-    z.string(),
-    z.looseObject({ filters: z.record(z.string(), z.unknown()).optional() }),
-  ),
-});
-
-interface ParsedEditorDocument {
-  success: true;
-  data: TriggerDocument;
-  unknownFilters: string[];
-  source: Document;
-}
-
-function parseEditorDocument(
-  yaml: string,
-): ParsedEditorDocument | { success: false; error: string } {
-  const document = parseDocument(yaml, { compat: ["timestamp"] });
-  const [error] = document.errors;
-  if (error !== undefined) return { success: false, error: error.message };
-  const raw: unknown = document.toJS();
-  const parsed = TriggerDocumentSchema.safeParse(raw);
-  if (parsed.success)
-    return { success: true, data: parsed.data, unknownFilters: [], source: document };
-
-  return projectUnknownFilters(raw, document) ?? editorSchemaError(parsed.error);
-}
-
-function editorSchemaError(error: z.ZodError): {
-  success: false;
-  error: string;
-} {
-  const [issue] = error.issues;
-  if (issue === undefined)
-    throw new TypeError("Cannot read properties of undefined (reading 'path')");
-  return { success: false, error: `${issue.path.join(".") || "YAML"}: ${issue.message}` };
-}
-
-// The editor can preserve unrecognized filter nodes without extending the saved schema.
-function projectUnknownFilters(raw: unknown, document: Document): ParsedEditorDocument | undefined {
-  const shape = EditorEventFiltersSchema.safeParse(raw);
-  const events = shape.success ? Object.entries(shape.data.on) : [];
-  const [entry] = events;
-  if (!shape.success || events.length !== 1 || entry === undefined) return undefined;
-  const [event, definition] = entry;
-  const entries = Object.entries(definition.filters ?? {});
-  const unknownFilters = entries
-    .filter(([key]) => !Object.hasOwn(TriggerFilterSchema.shape, key))
-    .map(([key]) => key);
-  if (unknownFilters.length === 0) return undefined;
-  const filters = Object.fromEntries(
-    entries.filter(([key]) => Object.hasOwn(TriggerFilterSchema.shape, key)),
-  );
-  const projected = TriggerDocumentSchema.safeParse({
-    ...shape.data,
-    on: { [event]: { ...definition, filters } },
-  });
-  return projected.success
-    ? { success: true, data: projected.data, unknownFilters, source: document }
-    : undefined;
-}
-
 function sameFormValue(left: TriggerFormValue, right: TriggerFormValue): boolean {
   return sameValue(left, right);
+}
+
+/** The events of the first one's service which the trigger does not listen to yet. */
+export function addableEvents(value: TriggerFormValue): EditorEvent[] {
+  const { provider } = eventDefinition(value.event);
+  const used = new Set(eventViews(value).map(({ event }) => event));
+  return EDITOR_EVENTS.filter(
+    (event) => eventDefinition(event).provider === provider && !used.has(event),
+  );
+}
+
+/** A further event starts on the same repository and audience, with no filters of its own. */
+export function addTriggerEvent(value: TriggerFormValue): TriggerFormValue {
+  const [event] = addableEvents(value);
+  if (event === undefined) return value;
+  const next = changeTriggerEvent({ ...value, advancedFilters: [] }, event);
+  const { repo } = value.qualifiers;
+  const view = { ...next, qualifiers: repo === undefined ? {} : { repo } };
+  delete view.advancedFilters;
+  delete view.sharedFields;
+  return {
+    ...appendEvent(value, view),
+    ...disabledMessageFields(value, event),
+  };
 }
 
 /** Provider-bound state and qualifier compatibility belong to the form model. */

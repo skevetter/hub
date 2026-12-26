@@ -4,6 +4,7 @@
 
 ### Added
 
+- The trigger form edits a trigger with several events from one service and connection. Add or remove an event there, and give each its own filters and, when they differ, its own audience.
 - **Run now** starts a trigger which runs a script, for a verified owner or admin the trigger names by email, after a confirmation.
 - The trigger form edits request and notify steps, so more triggers and templates no longer need YAML. A template opens in the form whenever the form can show it, and a step added from a service stays there.
 
@@ -20,6 +21,7 @@
 
 ### Fixed
 
+- **Run again** on a script run is off, with the reason and the way to fix it, when the trigger does not let you start it, and a run with no agent step no longer speaks of its agents.
 - **Run again** on a manual run of a script trigger now asks the same of whoever repeats it as starting it does.
 - A trigger's history shows each version's date and time, names the keys each change sits under, and says when a version brings an earlier one back.
 - A skipped step reads as skipped in a run's technical details and to members, not as a failed run.
