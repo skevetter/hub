@@ -22,6 +22,8 @@ export interface ExternalTrigger {
   unfiltered?: true;
   /** Only asking what would match, so nothing is fetched to describe the event further. */
   preview?: true;
+  /** Told why a trigger which listens for this event turned it away. */
+  onFiltered?: (reason: string) => void;
 }
 
 export interface TriggerDispatchOutcome {

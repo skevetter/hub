@@ -1,3 +1,4 @@
+import { TURNED_AWAY_ANCHOR } from "./turned-away.js";
 import { getRouteApi, Link, linkOptions } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useId, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
@@ -429,11 +430,7 @@ function DropGuidance({
         </Link>
       ) : null}
       {action === "review" ? (
-        <ReviewTriggerLink
-          organizationSlug={organizationSlug}
-          event={event}
-          canEdit={capabilities.manageResources}
-        />
+        <ReviewTriggerLink organizationSlug={organizationSlug} event={event} />
       ) : null}
       {action === "connections" ? (
         <Link className="text-link hover:underline" {...connections}>
@@ -447,13 +444,11 @@ function DropGuidance({
 function ReviewTriggerLink({
   organizationSlug,
   event,
-  canEdit,
 }: {
   organizationSlug: string;
   event: DroppedEventRow;
-  canEdit: boolean;
 }) {
-  const target = reviewTarget(organizationSlug, event, canEdit);
+  const target = reviewTarget(organizationSlug, event);
   return (
     <Link className="text-link hover:underline" {...target}>
       Review trigger filters
@@ -461,8 +456,8 @@ function ReviewTriggerLink({
   );
 }
 
-// A member can read a trigger's filters but not save them, so their link stops at the read view.
-export function reviewTarget(organizationSlug: string, event: DroppedEventRow, canEdit: boolean) {
+// The trigger's page lists what its filters turned away, and leads on to the editor.
+export function reviewTarget(organizationSlug: string, event: DroppedEventRow) {
   if (event.triggerId === null) {
     return linkOptions({
       to: "/o/$organizationSlug/triggers",
@@ -470,10 +465,11 @@ export function reviewTarget(organizationSlug: string, event: DroppedEventRow, c
       search: { provider: event.provider },
     });
   }
-  const params = { organizationSlug, triggerId: event.triggerId };
-  return canEdit
-    ? linkOptions({ to: "/o/$organizationSlug/triggers/$triggerId/edit", params })
-    : linkOptions({ to: "/o/$organizationSlug/triggers/$triggerId", params });
+  return linkOptions({
+    to: "/o/$organizationSlug/triggers/$triggerId",
+    params: { organizationSlug, triggerId: event.triggerId },
+    hash: TURNED_AWAY_ANCHOR,
+  });
 }
 
 function pageTarget(

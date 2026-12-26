@@ -126,7 +126,11 @@ async function matchLinearTrigger(
   }
   const appUserId = await installedAppUserIdFor(options, event, externalTrigger);
   const matches = matchLinearInvocations(
-    { triggers: stored.configuration.triggers, unfiltered: externalTrigger.unfiltered },
+    {
+      triggers: stored.configuration.triggers,
+      unfiltered: externalTrigger.unfiltered,
+      onFiltered: externalTrigger.onFiltered,
+    },
     event,
     externalTrigger.connectionId,
     appUserId,

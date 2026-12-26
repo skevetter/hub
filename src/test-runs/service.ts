@@ -22,6 +22,9 @@ import type { TestRefusal } from "./refusal.js";
 import type { TestEventScope } from "./store.js";
 
 const LISTED = 20;
+const TURNED_AWAY_LISTED = 5;
+/** How many of the trigger's latest events are judged when looking for ones it turns away. */
+const TURNED_AWAY_JUDGED = 100;
 const ABOUT_LENGTH = 80;
 /** How far back to look for events of this trigger's types among those on its connections. */
 const SEARCH_PAGE = 100;
@@ -57,6 +60,12 @@ export type TestEventList =
   | { status: "refused"; reason: TestRefusal }
   | { status: "trigger_not_found" };
 
+/** Stored events the trigger's current filters turn away, newest first. */
+export type TurnedAwayList =
+  | { status: "events"; events: TestEvent[] }
+  | { status: "refused"; reason: TestRefusal }
+  | { status: "trigger_not_found" };
+
 export interface TestStart {
   /** Omitted for a schedule. */
   receiptId?: string | undefined;
@@ -72,6 +81,7 @@ export type TestResult =
 
 export interface TestRuns {
   events(actor: TestActor, triggerName: string): Promise<TestEventList>;
+  turnedAway(actor: TestActor, triggerName: string): Promise<TurnedAwayList>;
   start(actor: TestActor, triggerName: string, test: TestStart): Promise<TestResult>;
 }
 
@@ -120,6 +130,11 @@ function createTestRuns(options: TestRunOptions): TestRuns {
       const notHeld = actsAnyway(target);
       if (listensFor(target, SCHEDULE_TICK)) return { status: "schedule", notHeld };
       return { status: "events", events: await listEvents(options, target), notHeld };
+    },
+    async turnedAway(actor, triggerName) {
+      const target = await findTarget(options.database, actor, triggerName);
+      if ("status" in target) return target;
+      return { status: "events", events: await listTurnedAway(options, target) };
     },
     async start(actor, triggerName, test) {
       const target = await findTarget(options.database, actor, triggerName);
@@ -200,8 +215,8 @@ async function triggerRoutes(
   }
 }
 
-async function listEvents(options: TestRunOptions, target: Target): Promise<TestEvent[]> {
-  const events: TestEvent[] = [];
+/** The trigger's stored events, newest first, as far back as the search goes. */
+async function* ownEvents(options: TestRunOptions, target: Target) {
   let before: string | undefined;
   for (let page = 0; page < SEARCH_PAGES; page += 1) {
     const candidates = await options.database.testRuns.listEvents(
@@ -210,22 +225,40 @@ async function listEvents(options: TestRunOptions, target: Target): Promise<Test
       before,
     );
     for (const candidate of candidates) {
-      const event = await testEvent(options, target, candidate);
-      if (event !== undefined) events.push(event);
-      if (events.length === LISTED) return events;
+      const judged = await judgeEvent(options, target, candidate);
+      if (judged !== undefined) yield judged;
     }
-    if (candidates.length < SEARCH_PAGE) break;
+    if (candidates.length < SEARCH_PAGE) return;
     before = candidates.at(-1)?.providerEventReceiptId;
+  }
+}
+
+async function listEvents(options: TestRunOptions, target: Target): Promise<TestEvent[]> {
+  const events: TestEvent[] = [];
+  for await (const { event } of ownEvents(options, target)) {
+    events.push(event);
+    if (events.length === LISTED) break;
   }
   return events;
 }
 
-/** How the list shows a stored event, or undefined when the trigger has no use for its type. */
-async function testEvent(
+async function listTurnedAway(options: TestRunOptions, target: Target): Promise<TestEvent[]> {
+  const events: TestEvent[] = [];
+  let judged = 0;
+  for await (const { event, turnedAway } of ownEvents(options, target)) {
+    if (turnedAway) events.push(event);
+    judged += 1;
+    if (events.length === TURNED_AWAY_LISTED || judged === TURNED_AWAY_JUDGED) break;
+  }
+  return events;
+}
+
+/** How a stored event reads, or undefined when the trigger has no use for its type. */
+async function judgeEvent(
   options: TestRunOptions,
   target: Target,
   candidate: DurableProviderEvent,
-): Promise<TestEvent | undefined> {
+): Promise<{ event: TestEvent; turnedAway: boolean } | undefined> {
   const event = {
     ...candidate,
     configurationRevisionId: target.revisionId,
@@ -233,13 +266,16 @@ async function testEvent(
   };
   const match = await decidedMatch(options, target, { ...event, unfiltered: true });
   if (match === undefined) return undefined;
-  const filteredBecause = await filterVerdict(options, event);
+  const { filteredBecause, turnedAway } = await filterVerdict(options, event);
   return {
-    receiptId: event.providerEventReceiptId,
-    source: event.source,
-    receivedAt: event.receivedAt.toISOString(),
-    about: describeEvent(match),
-    ...(filteredBecause === undefined ? {} : { filteredBecause }),
+    turnedAway,
+    event: {
+      receiptId: event.providerEventReceiptId,
+      source: event.source,
+      receivedAt: event.receivedAt.toISOString(),
+      about: describeEvent(match),
+      ...(filteredBecause === undefined ? {} : { filteredBecause }),
+    },
   };
 }
 
@@ -250,17 +286,28 @@ function describeEvent({ outputContext, invocation }: TriggerProviderMatch): str
   return `${place}: ${line.length > ABOUT_LENGTH ? `${line.slice(0, ABOUT_LENGTH)}…` : line}`;
 }
 
+/** Turned away means no run at all: an input the trigger rejects still makes a rejected run. */
 async function filterVerdict(
   options: TestRunOptions,
   event: DurableProviderEvent,
-): Promise<string | undefined> {
-  if (UNFILTERED_SOURCES[event.source] !== undefined) return undefined;
-  const { matches, dropReason } = await readMatches(options, event);
+): Promise<{ filteredBecause?: string; turnedAway: boolean }> {
+  if (UNFILTERED_SOURCES[event.source] !== undefined) return { turnedAway: false };
+  const reasons: string[] = [];
+  const { matches, dropReason } = await readMatches(options, {
+    ...event,
+    onFiltered: (reason) => reasons.push(reason),
+  });
   const [match] = matches;
   if (match === undefined) {
-    return providerEventDropReasonSummary(dropReason) ?? "It did not match the filters.";
+    return {
+      filteredBecause:
+        reasons[0] ?? providerEventDropReasonSummary(dropReason) ?? "It did not match the filters.",
+      turnedAway: dropReason === "trigger_filters_rejected",
+    };
   }
-  return match.invocation.status === "rejected" ? match.invocation.reason : undefined;
+  return match.invocation.status === "rejected"
+    ? { filteredBecause: match.invocation.reason, turnedAway: false }
+    : { turnedAway: false };
 }
 
 /** A stored event a provider cannot read matches nothing, so one bad event does not hide the rest. */

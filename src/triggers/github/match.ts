@@ -4,10 +4,11 @@ import type {
 } from "../../config/index.js";
 import type { NormalizedGitHubEvent } from "../../auth/github-events.js";
 import { classifyGitHubEvent } from "./classification.js";
+import { connectionMiss, either, firstMiss, senderMiss } from "../filter-miss.js";
 import { readReview } from "./review.js";
 import { isForkRun, readWorkflowRun, type GitHubWorkflowRun } from "./workflow-run.js";
 import type { ExternalTrigger } from "../index.js";
-import { matchesInputFilters, parseInvocation, type InvocationParseResult } from "../invocation.js";
+import { inputFilterMiss, parseInvocation, type InvocationParseResult } from "../invocation.js";
 
 type MatchedTriggerDefinition = Pick<CompiledTrigger, "name" | "on" | "filters">;
 
@@ -42,7 +43,11 @@ function readGitHubMention(
 }
 
 export function matchTriggers(
-  config: { triggers: readonly MatchedTriggerDefinition[]; unfiltered?: true | undefined },
+  config: {
+    triggers: readonly MatchedTriggerDefinition[];
+    unfiltered?: true | undefined;
+    onFiltered?: ((reason: string) => void) | undefined;
+  },
   event: NormalizedGitHubEvent,
   connectionId?: string | null,
   appSlug?: string,
@@ -56,12 +61,14 @@ export function matchTriggers(
 
   for (const trigger of config.triggers) {
     if (!eventNames.has(trigger.on)) continue;
-    if (
-      config.unfiltered !== true &&
-      (!matchesFilter(classified, trigger.filters, event, connectionId) ||
-        isOwnReviewActivity(trigger, classified, appSlug))
-    ) {
-      continue;
+    if (config.unfiltered !== true) {
+      const miss =
+        filterMiss(classified, trigger.filters, event, connectionId) ??
+        ownReviewActivityMiss(trigger, classified, appSlug);
+      if (miss !== undefined) {
+        config.onFiltered?.(miss);
+        continue;
+      }
     }
 
     matches.push({ event, trigger });
@@ -73,7 +80,7 @@ export function matchTriggers(
 export function matchGitHubInvocations(
   configuration: { triggers: readonly CompiledTrigger[] },
   event: NormalizedGitHubEvent,
-  route: Pick<ExternalTrigger, "source" | "connectionId" | "unfiltered">,
+  route: Pick<ExternalTrigger, "source" | "connectionId" | "unfiltered" | "onFiltered">,
   appSlug?: string,
 ) {
   const sourceNames = new Set([route.source, classifyGitHubEvent(event).semanticEvent]);
@@ -82,7 +89,7 @@ export function matchGitHubInvocations(
   }
   const matches: { triggerName: string; invocation: InvocationParseResult }[] = [];
   const { connectionId, unfiltered } = route;
-  const config = { triggers: configuration.triggers, unfiltered };
+  const config = { triggers: configuration.triggers, unfiltered, onFiltered: route.onFiltered };
   const candidates = matchTriggers(config, event, connectionId, appSlug);
   for (const { trigger } of candidates) {
     const compiled = configuration.triggers.find((candidate) => candidate.name === trigger.name);
@@ -93,61 +100,54 @@ export function matchGitHubInvocations(
       readGitHubMention(event, compiled.filters),
       readGitHubInvocationParserMessage(event, compiled.filters),
     );
-    if (
-      unfiltered !== true &&
-      invocation.status === "accepted" &&
-      !matchesInputFilters(invocation.inputs, compiled.filters?.inputs)
-    )
-      continue;
+    if (unfiltered !== true && invocation.status === "accepted") {
+      const miss = inputFilterMiss(invocation.inputs, compiled.filters?.inputs);
+      if (miss !== undefined) {
+        route.onFiltered?.(miss);
+        continue;
+      }
+    }
     matches.push({ triggerName: trigger.name, invocation });
   }
   return matches.length === 0 ? ("trigger_filters_rejected" as const) : matches;
 }
 
-function matchesFilter(
-  classified: ReturnType<typeof classifyGitHubEvent>,
+type Classified = ReturnType<typeof classifyGitHubEvent>;
+
+function filterMiss(
+  classified: Classified,
   filter: TriggerFilter | undefined,
   event: NormalizedGitHubEvent,
   connectionId?: string | null,
-): boolean {
-  if (filter === undefined) {
-    return false;
-  }
-
-  if (filter.from_users === undefined || filter.from_users.length === 0) {
-    return false;
-  }
-
-  if (!matchesRoute(filter, event, connectionId)) return false;
-
-  if (!matchesText(classified.text, filter)) {
-    return false;
-  }
-
-  if (!filter.from_users.includes("*") && !filter.from_users.includes(classified.actor)) {
-    return false;
-  }
-
-  return (
-    matchesSubject(classified, filter) &&
-    matchesWorkflowRun(filter, event) &&
-    matchesReviewState(filter, event)
-  );
+): string | undefined {
+  if (filter === undefined) return "This trigger allows no user";
+  const { actor } = classified;
+  return firstMiss([
+    () => routeMiss(filter, event, connectionId),
+    () => textMiss(classified.text, filter, event.type.includes("comment") ? "Comment" : "Text"),
+    () => senderMiss(filter.from_users, [actor], actor),
+    () => subjectMiss(classified, filter),
+    () => workflowRunMiss(filter, event),
+    () => reviewStateMiss(filter, event),
+  ]);
 }
 
 /** Which pull request or issue it is about: the one named by number, carrying the labels. */
-function matchesSubject(
-  classified: ReturnType<typeof classifyGitHubEvent>,
-  filter: TriggerFilter,
-): boolean {
-  if (filter.number !== undefined && classified.item?.number !== filter.number) return false;
-  return matchesLabels(classified, filter);
+function subjectMiss(classified: Classified, filter: TriggerFilter): string | undefined {
+  const number = classified.item?.number;
+  if (filter.number !== undefined && number !== filter.number) {
+    const actual = number === undefined || number === null ? "none" : `#${String(number)}`;
+    return `Pull request or issue is ${actual}; this trigger wants #${String(filter.number)}`;
+  }
+  return labelMiss(classified, filter);
 }
 
-function matchesReviewState(filter: TriggerFilter, event: NormalizedGitHubEvent): boolean {
-  if (filter.review_states === undefined) return true;
+function reviewStateMiss(filter: TriggerFilter, event: NormalizedGitHubEvent): string | undefined {
+  if (filter.review_states === undefined) return undefined;
   const state = readReview(event)?.state;
-  return state !== undefined && filter.review_states.includes(state);
+  return state !== undefined && filter.review_states.includes(state)
+    ? undefined
+    : `Review is ${state ?? "not a review"}; this trigger wants ${either(filter.review_states)}`;
 }
 
 const REVIEW_EVENTS: ReadonlySet<string> = new Set([
@@ -159,80 +159,90 @@ const REVIEW_EVENTS: ReadonlySet<string> = new Set([
  * An agent that answers a review raises the same events again. Its replies come from the pull
  * request's author or from the Hub's own App, so "*" covers neither. Naming the login does.
  */
-function isOwnReviewActivity(
+function ownReviewActivityMiss(
   trigger: MatchedTriggerDefinition,
-  { actor, item }: ReturnType<typeof classifyGitHubEvent>,
+  { actor, item }: Classified,
   appSlug: string | undefined,
-): boolean {
-  if (!REVIEW_EVENTS.has(trigger.on) || trigger.filters?.from_users?.includes(actor)) return false;
-  return actor === item?.author?.login || (appSlug !== undefined && actor === `${appSlug}[bot]`);
+): string | undefined {
+  if (!REVIEW_EVENTS.has(trigger.on) || trigger.filters?.from_users?.includes(actor))
+    return undefined;
+  const own =
+    actor === item?.author?.login || (appSlug !== undefined && actor === `${appSlug}[bot]`);
+  return own
+    ? `Sender ${actor} is the pull request's author or Hub's own App, which "*" does not cover`
+    : undefined;
 }
 
-function matchesWorkflowRun(filter: TriggerFilter, event: NormalizedGitHubEvent): boolean {
-  if (event.type !== "workflow_run") return true;
+function workflowRunMiss(filter: TriggerFilter, event: NormalizedGitHubEvent): string | undefined {
+  if (event.type !== "workflow_run") return undefined;
   const run = readWorkflowRun(event);
-  if (run === undefined) return false;
+  if (run === undefined) return "Hub could not read the workflow run";
   // Anyone can open a pull request from a fork, so "*" does not cover one. Name the sender.
   const actor = classifyGitHubEvent(event).actor;
-  if (isForkRun(run, event.repositoryId) && !filter.from_users?.includes(actor)) return false;
-  return matchesRunFilters(filter, run);
+  if (isForkRun(run, event.repositoryId) && !filter.from_users?.includes(actor))
+    return `The run is from a fork, and sender ${actor} is not named in the allowed users`;
+  return runFiltersMiss(filter, run);
 }
 
-function matchesRunFilters(filter: TriggerFilter, run: GitHubWorkflowRun): boolean {
-  if (!filter.conclusions?.some((conclusion) => conclusion === run.conclusion)) return false;
-  if (filter.branches && !filter.branches.includes(run.head_branch ?? "")) return false;
-  return !filter.workflows || filter.workflows.includes(run.name);
+function runFiltersMiss(filter: TriggerFilter, run: GitHubWorkflowRun): string | undefined {
+  const { branches, workflows } = filter;
+  const conclusion = conclusionMiss(filter.conclusions, run.conclusion);
+  if (conclusion !== undefined) return conclusion;
+  if (branches && !branches.includes(run.head_branch ?? ""))
+    return `Branch is ${run.head_branch ?? "none"}; this trigger wants ${either(branches)}`;
+  return !workflows || workflows.includes(run.name)
+    ? undefined
+    : `Workflow is ${run.name}; this trigger wants ${either(workflows)}`;
 }
 
-function matchesRoute(
+function conclusionMiss(
+  wanted: TriggerFilter["conclusions"],
+  actual: GitHubWorkflowRun["conclusion"],
+): string | undefined {
+  if (wanted?.some((conclusion) => conclusion === actual)) return undefined;
+  const listed = wanted === undefined ? "a listed conclusion" : either(wanted);
+  return `Conclusion is ${actual ?? "none"}; this trigger wants ${listed}`;
+}
+
+function routeMiss(
   filter: TriggerFilter,
   event: NormalizedGitHubEvent,
   connectionId?: string | null,
-): boolean {
-  if (filter.connectionId !== undefined && filter.connectionId !== connectionId) {
-    return false;
-  }
-
+): string | undefined {
+  const connection = connectionMiss(filter.connectionId, connectionId);
+  if (connection !== undefined) return connection;
   const repo = filter["repo"];
-  if (typeof repo === "string" && repo !== event.repo) {
-    return false;
-  }
-
+  if (typeof repo === "string" && repo !== event.repo)
+    return `Repository is ${event.repo}; this trigger watches ${repo}`;
   const resourceId = filter["resourceId"];
-  if (typeof resourceId === "string" && resourceId !== String(event.repositoryId)) {
-    return false;
-  }
-
-  return true;
+  return typeof resourceId === "string" && resourceId !== String(event.repositoryId)
+    ? `Repository is ${event.repo}, which is not the one this trigger watches`
+    : undefined;
 }
 
-function matchesLabels(
-  classified: ReturnType<typeof classifyGitHubEvent>,
-  filter: TriggerFilter,
-): boolean {
+function labelMiss(classified: Classified, filter: TriggerFilter): string | undefined {
   const label = readStringFilter(filter, "label");
-  if (label !== undefined && !sameLabel(label, classified.changedLabel)) {
-    return false;
-  }
-
-  const labels = filter.labels;
-  if (
-    labels !== undefined &&
-    !labels.every((labelName) => classified.labels.some((current) => sameLabel(labelName, current)))
-  ) {
-    return false;
-  }
-
-  return true;
+  if (label !== undefined && !sameLabel(label, classified.changedLabel))
+    return `Label is ${classified.changedLabel ?? "none"}; this trigger wants ${label}`;
+  const missing = filter.labels?.find(
+    (wanted) => !classified.labels.some((current) => sameLabel(wanted, current)),
+  );
+  if (missing === undefined) return undefined;
+  const carried = classified.labels.length === 0 ? "none" : classified.labels.join(", ");
+  return `Labels are ${carried}; this trigger wants ${missing}`;
 }
 
-function matchesText(text: string, filter: TriggerFilter): boolean {
+function textMiss(text: string, filter: TriggerFilter, noun: string): string | undefined {
   const pattern = readStringFilter(filter, "pattern");
-  if (pattern !== undefined && !text.startsWith(pattern)) return false;
+  if (pattern !== undefined && !text.startsWith(pattern))
+    return `${noun} does not start with ${pattern}`;
   const contains = readStringFilter(filter, "contains");
-  if (contains !== undefined && !text.includes(contains)) return false;
+  if (contains !== undefined && !text.includes(contains))
+    return `${noun} does not contain ${contains}`;
   const excluded = readStringFilter(filter, "exclude_contains");
-  return excluded === undefined || !text.includes(excluded);
+  return excluded === undefined || !text.includes(excluded)
+    ? undefined
+    : `${noun} contains ${excluded}, which this trigger excludes`;
 }
 
 function readStringFilter(

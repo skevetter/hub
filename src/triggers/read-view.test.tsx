@@ -84,6 +84,7 @@ vi.mock("./toggle-trigger.js", () => ({
   ToggleTriggerFailure: () => null,
 }));
 vi.mock("./read-history.js", () => ({ TriggerHistory: () => null }));
+vi.mock("./turned-away.js", () => ({ TriggerTurnedAway: () => null }));
 vi.mock("./read-steps.js", () => ({ TriggerReadSteps: () => null }));
 vi.mock("./read-invocation.js", () => ({ TriggerInvocation: () => null }));
 vi.mock("../alerts/trigger-alerts.js", () => ({ TriggerAlerts: () => null }));

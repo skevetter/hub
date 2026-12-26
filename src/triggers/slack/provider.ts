@@ -23,7 +23,7 @@ import {
   readSlackInvocationParserMessage,
   readSlackPromptBody,
 } from "./match.js";
-import { matchesInputFilters, parseInvocation } from "../invocation.js";
+import { inputFilterMiss, parseInvocation } from "../invocation.js";
 
 interface SlackAttachmentLocator {
   id: string;
@@ -161,7 +161,11 @@ async function matchSlackTrigger(
     ? await enrichSlackAuthor(rawEvent, trigger.organizationId, options.client)
     : rawEvent;
   const matchedTriggers = matchSlackTriggers(
-    { triggers: stored.configuration.triggers, unfiltered: trigger.unfiltered },
+    {
+      triggers: stored.configuration.triggers,
+      unfiltered: trigger.unfiltered,
+      onFiltered: trigger.onFiltered,
+    },
     event,
     botUserId,
     trigger.connectionId,
@@ -218,12 +222,12 @@ function buildSlackMatch({
     undefined,
     readSlackInvocationParserMessage(rawEvent, botUserId, compiledTrigger.filters),
   );
-  if (
-    trigger.unfiltered !== true &&
-    invocation.status === "accepted" &&
-    !matchesInputFilters(invocation.inputs, compiledTrigger.filters?.inputs)
-  ) {
-    return undefined;
+  if (trigger.unfiltered !== true && invocation.status === "accepted") {
+    const miss = inputFilterMiss(invocation.inputs, compiledTrigger.filters?.inputs);
+    if (miss !== undefined) {
+      trigger.onFiltered?.(miss);
+      return undefined;
+    }
   }
   const base = {
     conversation: {
