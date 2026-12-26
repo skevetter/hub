@@ -40,7 +40,7 @@ import { TriggerReadSteps } from "./read-steps.js";
 import { TriggerHistory } from "./read-history.js";
 import { TriggerInvocation } from "./read-invocation.js";
 import { PHONE_LINK } from "../components/app/phone-link.js";
-import { ADD_EMAIL_REASON, manualAccess, runNowBlockedReason } from "./run-now-reason.js";
+import { ADD_EMAIL_HINT, manualAccess, runNowBlockedReason } from "./run-now-reason.js";
 
 type Trigger = TriggerSnapshot["triggers"][number];
 type TriggerState = NonNullable<Parameters<typeof PageHeader>[0]["status"]>;
@@ -370,7 +370,7 @@ function RunStatus({
   return (
     <StatusLine>
       {reason !== null ? <span id={id}>{reason} </span> : null}
-      {reason === ADD_EMAIL_REASON ? (
+      {reason === ADD_EMAIL_HINT ? (
         <Link
           to="/o/$organizationSlug/triggers/$triggerId/edit"
           params={scope}

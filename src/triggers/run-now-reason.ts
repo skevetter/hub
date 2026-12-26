@@ -15,7 +15,7 @@ type RunNowEligibilityView =
     };
 
 /** Said to someone who can edit the trigger, so the page puts the way to Edit after it. */
-export const ADD_EMAIL_REASON = "Add your email to the allowed users to run it here.";
+export const ADD_EMAIL_HINT = "Add your email to the allowed users to run it here.";
 
 const ELIGIBILITY_REASONS = {
   trigger_not_found:
@@ -61,7 +61,7 @@ export function runNowBlockedReason({
   if (noCallers) return noCallersReason(legacy, canManage);
   if (eligibility === null) return ELIGIBILITY_UNKNOWN;
   if (eligibility.eligible) return null;
-  if (eligibility.reason === "key_actor_required" && canManage) return ADD_EMAIL_REASON;
+  if (eligibility.reason === "key_actor_required" && canManage) return ADD_EMAIL_HINT;
   return ELIGIBILITY_REASONS[eligibility.reason];
 }
 
