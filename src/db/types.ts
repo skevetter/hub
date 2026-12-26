@@ -136,6 +136,7 @@ export interface OrganizationRunRecord {
   status: TriggerRunRecord["status"];
   /** Waiting for its trigger's concurrency limit. */
   queued?: true;
+  skipped?: true;
   test?: true;
   receivedAt: Date;
   payloadExpiredAt?: string | null;
@@ -1106,6 +1107,8 @@ export interface CreateAcceptedTriggerRunInput {
   deadlineAt: Date;
   stepIds: readonly string[];
   createdAt?: Date;
+  /** A concurrency slot the run holds from the start. */
+  concurrencySlot?: { group: string; startedAt: Date };
 }
 
 export interface CreateRejectedTriggerRunInput {

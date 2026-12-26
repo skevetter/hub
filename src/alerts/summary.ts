@@ -1,3 +1,4 @@
+import { notSkipped } from "../triggers/run-status.js";
 import { z } from "zod";
 import type { QueryHandle, QueryRow } from "../db/runtime/index.js";
 import { testOf } from "../reruns/delivery.js";
@@ -77,6 +78,7 @@ const RUNS = `
   left join workflow_step_runs step on step.trigger_run_id = run.id
   left join agent_executions execution on execution.id = step.agent_execution_id
   where run.organization_id = $1 and run.created_at > $2 and run.created_at <= $3
+    and ${notSkipped("run.rejection")}
   group by run.id, t.deleted_name, t.name, receipt.delivery_id`;
 
 interface TriggerTotals {

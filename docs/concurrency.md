@@ -14,7 +14,7 @@ concurrency:
 | ----------- | ----------------------------------------------------------------------------------------------------- |
 | `limit`     | Required. A whole number from 1 to 20.                                                                |
 | `group`     | Optional. A template; runs with different results are counted apart. It may read `paseo` values only. |
-| `when_full` | `queue` (default) or `cancel_running`.                                                                |
+| `when_full` | `queue` (default), `cancel_running`, `skip`.                                                          |
 
 All events of one trigger share the limit. A group which renders blank, or longer than 200
 characters, fails the run with `concurrency_group_invalid`.
@@ -46,6 +46,18 @@ left to finish, and the newer one waits for it.
 
 A limit applies to runs accepted after it was saved. Editing it does not change runs already
 accepted.
+
+## Skipping what arrives while full
+
+With `when_full: skip`, an event which arrives while `limit` runs are unfinished starts nothing. Use
+it for an event which repeats while nothing has changed, such as a monitor which flaps: the first one
+gets an agent and the rest are only recorded.
+
+Each is recorded as a run with status `rejected`, shown as **Skipped**, whose page links to the oldest
+run which was in the way. It costs nothing, sends no alert, and does not count as a failure, toward
+[limits](limits.md), or in the run counts on Home and in the daily summary. Run now and Run again are
+skipped like any other event, and answer `Skipped: <trigger> is busy`. A test run is not skipped; it
+waits its turn.
 
 ## Per machine
 

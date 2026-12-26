@@ -37,7 +37,20 @@ export type InvocationRejection =
   /** Not about an input: the loop guard stopped a CI failure trigger from starting again. */
   | { code: "consecutive_failures"; limit: number }
   /** A trigger's own `limits` kept the run from starting. */
-  | LimitRejection;
+  | LimitRejection
+  | SkipRejection;
+
+export const SKIPPED_REJECTION_CODE = "already_running";
+
+/** The trigger is at its concurrency limit and asks for further events to be skipped. */
+export interface SkipRejection {
+  code: typeof SKIPPED_REJECTION_CODE;
+  /** The trigger as its author named it. */
+  trigger: string;
+  limit: number;
+  /** The oldest of the runs which were in its way. */
+  runId: string;
+}
 
 export interface LimitRejection {
   code: "daily_cost_limit" | "daily_run_limit" | "trigger_paused";
@@ -92,6 +105,14 @@ export const InvocationRejectionSchema = z.discriminatedUnion("code", [
       limit: z.number(),
     })
     .strict(),
+  z
+    .object({
+      code: z.literal(SKIPPED_REJECTION_CODE),
+      trigger: z.string(),
+      limit: z.number(),
+      runId: z.string(),
+    })
+    .strict(),
 ]);
 
 export function parseInvocationRejection(value: unknown): InvocationRejection {
@@ -109,6 +130,7 @@ export function inputPath(rejection: InvocationRejection): string[] {
 }
 
 export function formatInvocationRejection(rejection: InvocationRejection): string {
+  if (rejection.code === SKIPPED_REJECTION_CODE) return `Skipped: ${rejection.trigger} is busy`;
   if ("trigger" in rejection) return formatLimitRejection(rejection);
   switch (rejection.code) {
     case "invalid_choice":

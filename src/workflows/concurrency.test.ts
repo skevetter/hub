@@ -4,6 +4,7 @@ import { describe, it, vi } from "vitest";
 import { compiledConfigurationHash, type CompiledHubConfig } from "../config/compiler.js";
 import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import { manualReceipt } from "../db/test-utils/seed-run.js";
+import { listRunsPerDay } from "../home/runs-per-day.js";
 import type { AcceptedTriggerRunRecord, Database } from "../db/types.js";
 import { UNLIMITED_TEMPLATE } from "../entitlements/catalog.js";
 import { EntitlementsService } from "../entitlements/service.js";
@@ -129,10 +130,7 @@ async function fixture(concurrency: string, maxRuntime = "24h") {
   const { handler, engine } = createEngine();
   const receipts = new Map<string, string>();
 
-  const accept = async (prompt: string, branch = "main") => {
-    next = { prompt, branch };
-    const receiptId = await manualReceipt(database, ORGANIZATION, project.id);
-    receipts.set(prompt, receiptId);
+  const deliver = async (receiptId: string) => {
     clock += 1;
     await handler({
       providerEventReceiptId: receiptId,
@@ -146,6 +144,25 @@ async function fixture(concurrency: string, maxRuntime = "24h") {
       connectionId: null,
       resourceId: null,
     });
+  };
+  const accept = async (prompt: string, branch = "main") => {
+    next = { prompt, branch };
+    const receiptId = await manualReceipt(database, ORGANIZATION, project.id);
+    receipts.set(prompt, receiptId);
+    await deliver(receiptId);
+  };
+  const redeliver = async (prompt: string) => {
+    next = { prompt, branch: "main" };
+    await deliver(receipts.get(prompt) ?? "");
+  };
+  const recorded = async (prompt: string) =>
+    database.findTriggerRunsByProviderEventReceiptId(receipts.get(prompt) ?? "");
+  const outcomes = async (...prompts: string[]) =>
+    (await Promise.all(prompts.map(recorded))).flat().map((found) => found.outcome);
+  const skipped = async (prompt: string) => {
+    const [found] = await recorded(prompt);
+    assert.ok(found?.outcome === "rejected");
+    return found;
   };
   const run = async (prompt: string): Promise<AcceptedTriggerRunRecord> => {
     const [found] = await database.findTriggerRunsByProviderEventReceiptId(
@@ -174,6 +191,9 @@ async function fixture(concurrency: string, maxRuntime = "24h") {
     engine,
     project,
     accept,
+    redeliver,
+    outcomes,
+    skipped,
     run,
     tick,
     finish,
@@ -307,6 +327,71 @@ describe("trigger concurrency limit", () => {
     assert.equal(second.supersededByRunId, third.id);
     await context.tick();
     await context.sent("first", "third");
+  });
+
+  it("skips, and records, what arrives while a skip trigger is full", async () => {
+    const context = await fixture("concurrency:\n  limit: 1\n  when_full: skip");
+    await context.accept("first");
+    await context.accept("second");
+    await context.tick();
+    await context.sent("first");
+
+    const first = await context.run("first");
+    const second = await context.skipped("second");
+    assert.equal(second.status, "rejected");
+    assert.deepEqual(second.rejection, {
+      code: "already_running",
+      trigger: "deploy",
+      limit: 1,
+      runId: first.id,
+    });
+    assert.deepEqual(await readRunConcurrencyNote(context.database.concurrency, second), {
+      state: "skipped",
+      holderRunId: first.id,
+    });
+    const listed = await context.database.listOrganizationRunsSince(ORGANIZATION, new Date(0), 10);
+    assert.deepEqual(
+      listed.map((run) => run.skipped === true),
+      [true, false],
+    );
+
+    // A skip is neither a run nor a failure in the counts.
+    const days = await listRunsPerDay(
+      testDatabaseRuntime(context.database),
+      ORGANIZATION,
+      new Date(0),
+      new Date(context.now().getTime() + 1),
+    );
+    assert.deepEqual(
+      days.map(({ total, failed }) => [total, failed]),
+      [[1, 0]],
+    );
+
+    await context.finish("first");
+    await context.accept("third");
+    await context.tick();
+    await context.sent("first", "third");
+    await context.finish("third");
+  });
+
+  it("lets only one of two events at once take the last slot", async () => {
+    const context = await fixture("concurrency:\n  limit: 1\n  when_full: skip");
+    await Promise.all([context.accept("first"), context.accept("second")]);
+
+    const outcomes = await context.outcomes("first", "second");
+    assert.deepEqual(outcomes.toSorted(), ["accepted", "rejected"]);
+  });
+
+  it("keeps a delivery's first answer when it is delivered again", async () => {
+    const context = await fixture("concurrency:\n  limit: 1\n  when_full: skip");
+    await context.accept("first");
+    await context.accept("second");
+    await context.tick();
+    await context.finish("first");
+
+    await context.redeliver("second");
+
+    assert.deepEqual(await context.outcomes("second"), ["rejected"]);
   });
 
   it("leaves alone a run that shares its agent session", async () => {

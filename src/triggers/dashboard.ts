@@ -23,7 +23,7 @@ import type {
   TriggerRunRecord,
 } from "../db/types.js";
 import { readRunDaemonWait } from "./run-daemon-wait.js";
-import { queuedFlag, readRunConcurrencyNote } from "./run-queue.js";
+import { listFlags, readRunConcurrencyNote } from "./run-queue.js";
 import { canControlRun, type RunStopActor, type StopRun } from "./run-stop.js";
 import { resolveRouteTenant } from "../projects/access.js";
 import { ProjectCommandError } from "../projects/command-error.js";
@@ -1127,7 +1127,7 @@ function activityRow(
       repo: run.payloadExpiredAt == null ? receipt.repo : (run.payloadSummary?.repository ?? null),
       payloadExpiredAt: run.payloadExpiredAt?.toISOString() ?? null,
       status: run.status,
-      ...queuedFlag(run),
+      ...listFlags(run),
       ...(testOf(receipt.deliveryId) === undefined ? {} : { test: true as const }),
       receivedAt: receipt.receivedAt.toISOString(),
       startedAt: run.createdAt.toISOString(),
@@ -1154,7 +1154,14 @@ interface TriggerViewInput {
   store: OrganizationTriggerStore;
   trigger: OrganizationTriggerRecord;
   lastTriggered:
-    | { provider: string; source: string; status: string; queued?: true; receivedAt: string }
+    | {
+        provider: string;
+        source: string;
+        status: string;
+        queued?: true;
+        skipped?: true;
+        receivedAt: string;
+      }
     | undefined;
   recentRuns: RecentRuns;
   canManage: boolean;

@@ -57,6 +57,8 @@ it("locks the receipt before writing the run, ordered steps, and wakeup", async 
         now,
         now,
         null,
+        null,
+        null,
       ],
     ],
     ["insert into workflow_step_runs", ["run", "first", 0]],

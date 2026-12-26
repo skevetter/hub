@@ -1,10 +1,10 @@
 import type { QueryHandle, QueryRow } from "../db/runtime/index.js";
 import type { TriggerRunSummary } from "../db/types.js";
 import { notATestDelivery } from "../reruns/delivery.js";
-import { FAILED_RUN_STATUSES } from "../triggers/run-status.js";
+import { FAILED_RUN_STATUSES, notSkipped } from "../triggers/run-status.js";
 
-// A test says nothing about how a trigger is doing.
-const NOT_A_TEST = `not exists (
+// A test or a skip says nothing about how a trigger is doing.
+const COUNTED = `${notSkipped("trigger_runs.rejection")} and not exists (
   select 1 from provider_event_receipts receipt
    where receipt.id = trigger_runs.provider_event_receipt_id
      and not (${notATestDelivery("receipt.delivery_id")}))`;
@@ -18,12 +18,12 @@ export const TRIGGER_RUN_SUMMARY_SQL = `select trigger.id as trigger_id, counts.
     select count(*)::int as total, (count(*) filter (where status = any($3::text[])))::int as failed
     from trigger_runs
     where organization_id = $1 and project_id = trigger.runtime_project_id and created_at >= $2
-      and ${NOT_A_TEST}
+      and ${COUNTED}
   ) counts
   left join lateral (
     select id, status, created_at
     from trigger_runs
-    where organization_id = $1 and project_id = trigger.runtime_project_id and ${NOT_A_TEST}
+    where organization_id = $1 and project_id = trigger.runtime_project_id and ${COUNTED}
     order by created_at desc, id desc
     limit 1
   ) latest on true

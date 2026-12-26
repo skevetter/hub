@@ -42,4 +42,11 @@ describe("what a run page says about the concurrency limit", () => {
     assert.match(off, /Canceled because the trigger was turned off/u);
     assert.match(deleted, /Canceled because the trigger was deleted/u);
   });
+
+  it("links a skipped run to the one which was in its way", () => {
+    const markup = notice({ state: "skipped", holderRunId: "older" }, "rejected");
+
+    assert.match(markup, /Skipped because the trigger was busy/u);
+    assert.match(markup, /href="\/o\/acme\/activity\/older"/u);
+  });
 });

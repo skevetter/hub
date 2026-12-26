@@ -15,6 +15,11 @@ const WHEN_FULL = [
     label: "Cancel running",
     hint: "The newest run cancels what stands in its way.",
   },
+  {
+    value: "skip",
+    label: "Skip",
+    hint: "Events which arrive while it is full are recorded and start nothing.",
+  },
 ];
 
 export function ConcurrencyFields({ form, errors, onChange }: TriggerFieldProps) {

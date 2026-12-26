@@ -104,7 +104,13 @@ import { createRequestSender, type SendRequest } from "./http-request.js";
 import type { RequestCredentials } from "./request-credentials.js";
 import { WaitStepRuntime, type WaitDecisionRequest, type WaitDecisionResult } from "./wait-step.js";
 import { RequestStepRuntime } from "./request-step.js";
-import { CONCURRENCY_GROUP_INVALID_REASON, ConcurrencyGate } from "./concurrency.js";
+import {
+  CONCURRENCY_GROUP_INVALID_REASON,
+  ConcurrencyGate,
+  type ClaimedSlot,
+} from "./concurrency.js";
+import type { CompiledConcurrency } from "../config/concurrency.js";
+import type { InvocationRejection } from "../triggers/invocation.js";
 import { testOf } from "../reruns/delivery.js";
 import { LimitsGate, RUN_COST_LIMIT_REASON } from "../limits/gate.js";
 import { storedLimits, type CompiledLimits } from "../config/limits.js";
@@ -177,6 +183,8 @@ interface AcceptedRunTiming {
   configurationRevisionId: string;
   createdAt: Date;
   compiledTrigger: CompiledProjectConfiguration["triggers"][number];
+  /** The slot a `skip` trigger's run is created holding. */
+  concurrencySlot?: ClaimedSlot;
 }
 
 interface LinkWorkflowStepOptions {
@@ -804,15 +812,88 @@ export class DurableWorkflowEngine {
     );
     if (compiledTrigger === undefined)
       throw new Error(`compiled trigger not found: ${acceptedMatch.triggerName}`);
-    const { limits } = compiledTrigger;
-    if (limits !== undefined && this.limits !== undefined) {
-      return this.admitLimitedRun(database, trigger, acceptedMatch, {
-        ...timing,
-        compiledTrigger,
-        limits,
-      });
+    const admission = { ...timing, compiledTrigger };
+    const { concurrency } = compiledTrigger;
+    // A test run is asked for by a person, who wants to see it run.
+    if (concurrency?.whenFull === "skip" && testOf(trigger.deliveryId) === undefined) {
+      return this.admitUnlessBusy(database, trigger, acceptedMatch, { ...admission, concurrency });
     }
-    return this.startAcceptedRun(database, trigger, acceptedMatch, { ...timing, compiledTrigger });
+    return this.admitRun(database, trigger, acceptedMatch, admission);
+  }
+
+  private async admitRun(
+    database: Database,
+    trigger: DurableProviderEvent,
+    match: AcceptedTriggerProviderMatch,
+    admission: AcceptedRunTiming,
+  ): Promise<boolean> {
+    const { limits } = admission.compiledTrigger;
+    if (limits !== undefined && this.limits !== undefined) {
+      return this.admitLimitedRun(database, trigger, match, { ...admission, limits });
+    }
+    return this.startAcceptedRun(database, trigger, match, admission);
+  }
+
+  /** Records a skip, and starts nothing, when the trigger's concurrency slots are all taken. */
+  private async admitUnlessBusy(
+    database: Database,
+    trigger: DurableProviderEvent,
+    match: AcceptedTriggerProviderMatch,
+    admission: AcceptedRunTiming & { concurrency: CompiledConcurrency },
+  ): Promise<boolean> {
+    const gate = this.concurrency;
+    if (gate === undefined) return this.admitRun(database, trigger, match, admission);
+    // A delivery seen before keeps its first answer, whatever is running now.
+    const earlier = await database.findTriggerRunForReceipt(
+      trigger.organizationId,
+      trigger.projectId,
+      trigger.providerEventReceiptId,
+      match.triggerName,
+    );
+    if (earlier !== undefined) {
+      return earlier.outcome === "rejected"
+        ? false
+        : this.startAcceptedRun(database, trigger, match, admission);
+    }
+    const context = arrivalContext(match, admission.compiledTrigger.values);
+    return gate.arrive(
+      { projectId: trigger.projectId, concurrency: admission.concurrency, context },
+      (verdict) =>
+        "rejection" in verdict
+          ? this.recordRefusedRun(database, trigger, match, {
+              ...admission,
+              rejection: verdict.rejection,
+            })
+          : this.admitRun(database, trigger, match, {
+              ...admission,
+              ...(verdict.slot === undefined ? {} : { concurrencySlot: verdict.slot }),
+            }),
+    );
+  }
+
+  private async recordRefusedRun(
+    database: Database,
+    trigger: DurableProviderEvent,
+    match: AcceptedTriggerProviderMatch,
+    refusal: AcceptedRunTiming & { rejection: InvocationRejection },
+  ): Promise<boolean> {
+    const rejected = await database.createRejectedTriggerRun(
+      {
+        organizationId: trigger.organizationId,
+        projectId: trigger.projectId,
+        configurationRevisionId: refusal.configurationRevisionId,
+        providerEventReceiptId: trigger.providerEventReceiptId,
+        configuredTriggerName: match.triggerName,
+        prompt: match.invocation.prompt,
+        inputs: match.invocation.inputs,
+        triggerContext: match.triggerContext,
+        outputContext: match.outputContext,
+        rejection: refusal.rejection,
+        createdAt: refusal.createdAt,
+      },
+      "acknowledge",
+    );
+    return "receiptReplay" in rejected;
   }
 
   private async admitLimitedRun(
@@ -846,23 +927,7 @@ export class DurableWorkflowEngine {
         if (rejection === undefined) {
           return this.startAcceptedRun(database, trigger, match, admission);
         }
-        const rejected = await database.createRejectedTriggerRun(
-          {
-            organizationId: trigger.organizationId,
-            projectId: trigger.projectId,
-            configurationRevisionId: admission.configurationRevisionId,
-            providerEventReceiptId: trigger.providerEventReceiptId,
-            configuredTriggerName: match.triggerName,
-            prompt: match.invocation.prompt,
-            inputs: match.invocation.inputs,
-            triggerContext: match.triggerContext,
-            outputContext: match.outputContext,
-            rejection,
-            createdAt: admission.createdAt,
-          },
-          "acknowledge",
-        );
-        return "receiptReplay" in rejected;
+        return this.recordRefusedRun(database, trigger, match, { ...admission, rejection });
       },
     );
   }
@@ -871,7 +936,7 @@ export class DurableWorkflowEngine {
     database: Database,
     trigger: DurableProviderEvent,
     acceptedMatch: AcceptedTriggerProviderMatch,
-    { configurationRevisionId, createdAt, compiledTrigger }: AcceptedRunTiming,
+    { configurationRevisionId, createdAt, compiledTrigger, concurrencySlot }: AcceptedRunTiming,
   ): Promise<boolean> {
     const runDeadline = new Date(createdAt.getTime() + compiledTrigger.maxRuntimeMs);
     // Accepting a trigger reserves nothing: a trigger can skip every step, and multi-step
@@ -893,6 +958,7 @@ export class DurableWorkflowEngine {
         deadlineAt: runDeadline,
         stepIds: compiledTrigger.steps.map((step) => step.id),
         createdAt,
+        ...(concurrencySlot === undefined ? {} : { concurrencySlot }),
       },
       "acknowledge",
     );
@@ -2573,6 +2639,20 @@ function materializeAgent(selection: CompiledAgentStep["agent"], context: Expres
   return {
     ...agent,
     ...(agent.options === undefined ? {} : { options: structuredClone(agent.options) }),
+  };
+}
+
+/** What a concurrency group can read as an event arrives: the event and its inputs. */
+function arrivalContext(
+  { invocation }: AcceptedTriggerProviderMatch,
+  values: Readonly<Record<string, Expression>>,
+): ExpressionContext {
+  return {
+    prompt: invocation.prompt,
+    context: null,
+    inputs: inputContext(invocation.inputs),
+    steps: {},
+    values,
   };
 }
 

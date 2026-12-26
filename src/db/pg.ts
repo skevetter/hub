@@ -4,7 +4,7 @@ import { organizationConnectionUsage } from "./connection-usage.js";
 import { ACTIVE_TRIGGER_REVISIONS_SQL, summarizeTriggerRuns } from "../home/queries.js";
 import { listRunsPerDay } from "../home/runs-per-day.js";
 import { listTriggerMatchActivity } from "../home/trigger-matches.js";
-import { runStatusesFor } from "../triggers/run-status.js";
+import { FAILED_RUN_FILTER, notSkipped, runStatusesFor } from "../triggers/run-status.js";
 import { SurfaceRepository } from "../surfaces/postgres-store.js";
 import {
   linearTriggerRoutesLock,
@@ -60,7 +60,7 @@ import { GitHubNotificationRepository } from "../triggers/github-notifications/i
 import { AlertRepository } from "../alerts/store.js";
 import { TimedOutReportRepository } from "../daemons/report-store.js";
 import { AgentUsageRepository } from "../usage/store.js";
-import { queuedFlag, TRIGGER_CANCEL_REASONS } from "../triggers/run-queue.js";
+import { listFlags, TRIGGER_CANCEL_REASONS } from "../triggers/run-queue.js";
 import { ConcurrencyRepository } from "../workflows/concurrency-store.js";
 import { RepeatRepository, type RepeatStore } from "../workflows/repeat-store.js";
 import { retryFailedStep } from "../workflows/retry-store.js";
@@ -4656,6 +4656,7 @@ class PgDatabase implements Database {
               coalesce(triggers.deleted_name, triggers.name, runs.configured_trigger_name) as trigger_name,
               runs.status, receipts.provider, receipts.source, receipts.received_at, runs.payload_expired_at,
               runs.concurrency_group, runs.concurrency_started_at,
+              runs.rejection ->> 'code' as rejection_code,
               not (${notATestDelivery("receipts.delivery_id")}) as is_test,
               (select case when runs.payload_expiry_state is null then executions.launch_intent -> 'agent'
                            when steps.payload_summary ->> 'provider' is not null then steps.payload_summary
@@ -4690,10 +4691,11 @@ class PgDatabase implements Database {
           payloadExpiredAt: row.payload_expired_at?.toISOString() ?? null,
         },
         row.is_test ? { test: true as const } : {},
-        queuedFlag({
+        listFlags({
           status: row.status,
           concurrencyGroup: row.concurrency_group,
           concurrencyStartedAt: row.concurrency_started_at,
+          rejection: row.rejection_code === null ? null : { code: row.rejection_code },
         }),
       ),
     );
@@ -5443,6 +5445,7 @@ interface OrganizationRunRow extends QueryRow {
   agent: unknown;
   payload_expired_at: Date | null;
   concurrency_group: string | null;
+  rejection_code: string | null;
   concurrency_started_at: Date | null;
 }
 
@@ -6129,6 +6132,9 @@ function activityRunFilterSql(request: ActivityRunPageRequest, params: unknown[]
     filters.push(
       `and runs.status = any($${params.push([...runStatusesFor(request.status)])}::text[])`,
     );
+  }
+  if (request.status === FAILED_RUN_FILTER) {
+    filters.push(`and ${notSkipped("runs.rejection")}`);
   }
   if (request.createdSince !== undefined) {
     filters.push(
