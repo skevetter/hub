@@ -13,7 +13,7 @@ const ready = {
 
 describe("run now blocked reason", () => {
   it.each([
-    [true, "Run now is unavailable because this trigger is off. Turn it on from Edit."],
+    [true, "Run now is unavailable because this trigger is off. Turn it on first."],
     [
       false,
       "Run now is unavailable because this trigger is off. An organization admin can turn it on.",
