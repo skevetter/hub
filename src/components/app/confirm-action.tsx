@@ -95,6 +95,7 @@ export function ConfirmAction({
   confirmDisabled = false,
   keepOpenOnConfirm = false,
   quiet = false,
+  size = "sm",
   refusal,
   open,
   onOpenChange,
@@ -104,6 +105,8 @@ export function ConfirmAction({
   busy?: boolean;
   /** A lesser action beside a primary one: no outline, so the two do not weigh the same. */
   quiet?: boolean;
+  /** `default` beside a page header's other buttons, so they stand at one height. */
+  size?: "sm" | "default";
   /** Why it cannot be done. Shown in place of the description, and there is nothing to confirm. */
   refusal?: ReactNode;
   confirmDisabled?: boolean;
@@ -117,7 +120,7 @@ export function ConfirmAction({
       {...(onOpenChange === undefined ? {} : { onOpenChange })}
     >
       <AlertDialogTrigger asChild>
-        <Button type="button" variant={quiet ? "ghost" : "outline"} size="sm" disabled={busy}>
+        <Button type="button" variant={quiet ? "ghost" : "outline"} size={size} disabled={busy}>
           {label}
         </Button>
       </AlertDialogTrigger>

@@ -51,7 +51,7 @@ export function runNowBlockedReason({
 }: RunNowOptions): string | null {
   if (!enabled) {
     return canManage
-      ? "Run now is unavailable because this trigger is off. Turn it on from Edit."
+      ? "Run now is unavailable because this trigger is off. Turn it on first."
       : "Run now is unavailable because this trigger is off. An organization admin can turn it on.";
   }
   if (!manual) {

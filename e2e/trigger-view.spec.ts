@@ -570,3 +570,44 @@ test("deletes a trigger and keeps its run in Activity", async ({ hub, page }) =>
   await expect(page.getByRole("link", { name: NAME }).first()).toBeVisible();
   await page.screenshot({ path: join(SHOTS, "deleted-activity.png") });
 });
+
+test("turns a trigger off and on from its page, and offers a member neither", async ({
+  hub,
+  page,
+}) => {
+  // Two widths, both themes and a second account do not fit the default 30 s on CI.
+  test.slow();
+  await createManualTrigger(hub, page);
+  const triggerUrl = page.url();
+  const off = page.getByRole("button", { name: "Turn off", exact: true });
+  const on = page.getByRole("button", { name: "Turn on", exact: true });
+  for (const viewport of [{ width: 1280, height: 800 }, PHONE]) {
+    await page.setViewportSize(viewport);
+    await off.click();
+    const stop = page.getByRole("alertdialog", { name: `Turn off ${NAME}?` });
+    await expect(stop).toContainText("Its events stop starting runs.");
+    await stop.getByRole("button", { name: "Turn off trigger" }).click();
+    await expect(page.getByText("Off", { exact: true })).toBeVisible();
+
+    await on.click();
+    const start = page.getByRole("alertdialog", { name: `Turn on ${NAME}?` });
+    await expect(start).toContainText("When a manual or webhook request arrives");
+    await expect(start).toContainText("Events from now on start runs.");
+    await captureThemes(page, viewport, "turn-on-dialog");
+    await start.getByRole("button", { name: "Turn on trigger" }).click();
+    await expect(page.getByText("On", { exact: true })).toBeVisible();
+    await expect(off).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+    await captureThemes(page, viewport, "switchable");
+  }
+
+  await hub.addNewMember("owner", "member", {
+    name: "Trigger Member",
+    email: "trigger-view-member@example.test",
+    password: "trigger-view-member-password",
+  });
+  const memberPage = hub.browserPage("member");
+  await memberPage.goto(triggerUrl);
+  await expect(memberPage.getByRole("heading", { name: NAME, level: 1 })).toBeVisible();
+  await expect(memberPage.getByRole("button", { name: /^Turn (on|off)$/u })).toHaveCount(0);
+});

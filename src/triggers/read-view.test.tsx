@@ -77,6 +77,11 @@ vi.mock("./delete-trigger.js", () => ({
   useDeleteTrigger: () => ({ failure: null }),
   DeleteTriggerButton: () => null,
 }));
+vi.mock("./toggle-trigger.js", () => ({
+  useToggleTrigger: () => ({ failure: null }),
+  ToggleTriggerButton: () => <button type="button">Toggle trigger</button>,
+  ToggleTriggerFailure: () => null,
+}));
 vi.mock("./read-steps.js", () => ({ TriggerReadSteps: () => null }));
 vi.mock("./read-invocation.js", () => ({ TriggerInvocation: () => null }));
 vi.mock("../alerts/trigger-alerts.js", () => ({ TriggerAlerts: () => null }));
@@ -129,10 +134,7 @@ describe("trigger read run action", () => {
   });
 
   it.each([
-    [
-      { enabled: false },
-      "Run now is unavailable because this trigger is off. Turn it on from Edit.",
-    ],
+    [{ enabled: false }, "Run now is unavailable because this trigger is off. Turn it on first."],
     [
       { enabled: true, manual: false },
       "Run now is only for triggers with a manual event. This one starts when its configured event arrives.",

@@ -27,6 +27,7 @@ import {
 } from "./functions.js";
 import { RunNowDialog, type RunNowOutcome } from "./run-now-dialog.js";
 import type { RunNowPayload } from "./run-now-form.js";
+import { ToggleTriggerButton, ToggleTriggerFailure, useToggleTrigger } from "./toggle-trigger.js";
 import { TestTrigger, type TriggerTestActions } from "./test-dialog.js";
 import { TRIGGER_PROVIDER_LABELS } from "./list-providers.js";
 import {
@@ -113,6 +114,7 @@ function TriggerReadView({
         title={trigger.name}
         description={description}
         state={state}
+        enabled={trigger.enabled}
         reason={reason}
         canManage={canManage}
         runner={runner}
@@ -209,11 +211,58 @@ function triggerRunReason(trigger: Trigger, canManage: boolean) {
 
 type ManualRun = ReturnType<typeof useManualRun>;
 
+/** The list position the reader came from, carried into the editor. */
+function useEditorSearch() {
+  return (
+    useLocation({ select: ({ state: history }) => history.triggerListSearch }) ?? NO_EDITOR_SEARCH
+  );
+}
+
+/** What only someone who manages triggers is offered in the header. */
+function ManagerActions({
+  scope,
+  title,
+  description,
+  enabled,
+  testable,
+  toggler,
+  remover,
+}: {
+  scope: TriggerReadScope;
+  title: string;
+  description: string;
+  enabled: boolean;
+  testable: boolean;
+  toggler: ReturnType<typeof useToggleTrigger>;
+  remover: ReturnType<typeof useDeleteTrigger>;
+}) {
+  const search = useEditorSearch();
+  return (
+    <>
+      <ToggleTriggerButton
+        name={title}
+        enabled={enabled}
+        description={description}
+        scope={scope}
+        runner={toggler}
+      />
+      {testable ? <TriggerTest scope={scope} /> : null}
+      <Button variant="outline" asChild>
+        <Link to="/o/$organizationSlug/triggers/$triggerId/edit" params={scope} search={search}>
+          Edit
+        </Link>
+      </Button>
+      <DeleteTriggerButton name={title} scope={scope} runner={remover} />
+    </>
+  );
+}
+
 function TriggerReadHeader({
   scope,
   title,
   description,
   state,
+  enabled,
   reason,
   canManage,
   runner,
@@ -223,14 +272,14 @@ function TriggerReadHeader({
   title: string;
   description: string;
   state: TriggerState;
+  enabled: boolean;
   reason: string | null;
   canManage: boolean;
   runner: ManualRun;
   testable: boolean;
 }) {
-  const search =
-    useLocation({ select: ({ state: history }) => history.triggerListSearch }) ?? NO_EDITOR_SEARCH;
   const remover = useDeleteTrigger(scope);
+  const toggler = useToggleTrigger(scope);
   return (
     <div>
       <PageHeader title={title} description={description} status={state}>
@@ -240,30 +289,38 @@ function TriggerReadHeader({
           runner={runner}
           className="max-md:hidden"
         />
-        {canManage && testable ? <TriggerTest scope={scope} /> : null}
         {canManage ? (
-          <Button variant="outline" asChild>
-            <Link to="/o/$organizationSlug/triggers/$triggerId/edit" params={scope} search={search}>
-              Edit
-            </Link>
-          </Button>
+          <ManagerActions
+            scope={scope}
+            title={title}
+            description={description}
+            enabled={enabled}
+            testable={testable}
+            toggler={toggler}
+            remover={remover}
+          />
         ) : null}
-        {canManage ? <DeleteTriggerButton name={title} scope={scope} runner={remover} /> : null}
       </PageHeader>
       <TriggerPauseAlert {...scope} canManage={canManage} />
-      {remover.failure ? (
-        <FailureAlert
-          page
-          title="Trigger not deleted"
-          error={remover.failure}
-          fallback="Hub couldn't delete this trigger."
-        />
-      ) : null}
+      <ToggleTriggerFailure enabled={enabled} runner={toggler} />
+      <DeleteFailure error={remover.failure} />
       <div className="max-md:hidden">
         <RunFailure scope={scope} run={runner.run} page />
         <RunStatus scope={scope} run={runner.run} reason={reason} id="run-reason-desktop" />
       </div>
     </div>
+  );
+}
+
+function DeleteFailure({ error }: { error: ReturnType<typeof useDeleteTrigger>["failure"] }) {
+  if (!error) return null;
+  return (
+    <FailureAlert
+      page
+      title="Trigger not deleted"
+      error={error}
+      fallback="Hub couldn't delete this trigger."
+    />
   );
 }
 
