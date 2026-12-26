@@ -2,6 +2,7 @@ import type { Database } from "../db/types.js";
 import { resumeTrigger } from "../limits/status.js";
 import type { PublicOperationCapabilities } from "../public-operations/types.js";
 import { runTriggerBulkAction } from "./bulk.js";
+import { listTriggerRevisions } from "./history.js";
 import type { OrganizationTriggerStore } from "./store.js";
 
 /** What the public API may do with an organization's triggers. */
@@ -13,6 +14,12 @@ export function createOrganizationTriggerOperations(
     async resume(name, resumedBy) {
       const trigger = (await store.list()).find((candidate) => candidate.name === name);
       return trigger === undefined ? undefined : resumeTrigger(database, trigger, resumedBy);
+    },
+    async revisions(name, page) {
+      const trigger = (await store.list()).find((candidate) => candidate.name === name);
+      return trigger === undefined
+        ? undefined
+        : listTriggerRevisions(database, store, trigger, page);
     },
     bulk(input) {
       return runTriggerBulkAction(store, {

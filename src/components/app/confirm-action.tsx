@@ -97,6 +97,7 @@ export function ConfirmAction({
   quiet = false,
   size = "sm",
   refusal,
+  detail,
   open,
   onOpenChange,
   ...confirmation
@@ -109,6 +110,8 @@ export function ConfirmAction({
   size?: "sm" | "default";
   /** Why it cannot be done. Shown in place of the description, and there is nothing to confirm. */
   refusal?: ReactNode;
+  /** What the confirmation is about, when a sentence cannot show it: the lines that would change. */
+  detail?: ReactNode;
   confirmDisabled?: boolean;
   keepOpenOnConfirm?: boolean;
   open?: boolean;
@@ -130,6 +133,7 @@ export function ConfirmAction({
         confirmDisabled={confirmDisabled}
         keepOpenOnConfirm={keepOpenOnConfirm}
         refusal={refusal}
+        detail={detail}
       />
     </AlertDialog>
   );
@@ -158,12 +162,14 @@ function ConfirmBody({
   confirmDisabled = false,
   keepOpenOnConfirm = false,
   refusal,
+  detail,
 }: {
   confirmation: Confirmation;
   busy: boolean;
   confirmDisabled?: boolean;
   keepOpenOnConfirm?: boolean;
   refusal?: ReactNode;
+  detail?: ReactNode;
 }) {
   const {
     title,
@@ -186,6 +192,7 @@ function ConfirmBody({
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription>{refusal ?? description}</AlertDialogDescription>
       </AlertDialogHeader>
+      {detail}
       <AlertDialogFooter>
         <AlertDialogCancel type="button" disabled={busy}>
           {cancelLabel}

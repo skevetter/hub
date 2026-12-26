@@ -643,6 +643,24 @@ function rerunRows(detail: RunDetailSnapshot, organizationSlug: string) {
   ];
 }
 
+function triggerVersionRows({ triggerVersion }: RunDetailSnapshot, organizationSlug: string) {
+  if (triggerVersion === undefined) return [];
+  const { triggerId, version } = triggerVersion;
+  return [
+    {
+      label: "Trigger version",
+      value: (
+        <a
+          className={RERUN_LINK}
+          href={`/o/${encodeURIComponent(organizationSlug)}/triggers/${triggerId}#version-${version}`}
+        >
+          Version {version}
+        </a>
+      ),
+    },
+  ];
+}
+
 function runSummaryRows({
   detail,
   organizationSlug,
@@ -661,6 +679,7 @@ function runSummaryRows({
     { label: "Started", value: <RelativeTime value={startedAt} /> },
     ...daemonRows(detail),
     ...runProviderRows(detail),
+    ...triggerVersionRows(detail, organizationSlug),
     ...rerunRows(detail, organizationSlug),
     ...(run.repo ? [{ label: "Repository", value: run.repo }] : []),
     ...(Math.abs(Date.parse(startedAt) - Date.parse(run.receivedAt)) > 1000

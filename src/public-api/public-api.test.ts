@@ -387,6 +387,7 @@ const DOCUMENTED_READS = new Set([
   "/api/v1/setup-resources",
   "/api/v1/runs",
   "/api/v1/runs/{id}",
+  "/api/v1/triggers/{name}/revisions",
 ]);
 
 function documentedOperation(path: string) {
@@ -427,6 +428,7 @@ describe("generated public OpenAPI", () => {
       "/api/v1/triggers/install",
       "/api/v1/triggers/validate",
       "/api/v1/triggers/{name}/resume",
+      "/api/v1/triggers/{name}/revisions",
       "/api/v1/triggers/{name}/test-events",
       "/api/v1/triggers/{name}/tests",
     ]);
@@ -453,6 +455,10 @@ describe("generated public OpenAPI", () => {
       "/api/v1/triggers/{name}/resume": [
         "configuration:install",
         ["200", "401", "403", "404", "500", "503"],
+      ],
+      "/api/v1/triggers/{name}/revisions": [
+        "configuration:validate",
+        ["200", "400", "401", "403", "404", "500", "503"],
       ],
       "/api/v1/manual-runs": [
         "runs:dispatch",

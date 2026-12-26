@@ -47,6 +47,7 @@ export function createPublicOperations(
     validateTrigger: validateTrigger.bind(undefined, context),
     installTrigger: installTrigger.bind(undefined, context),
     resumeTrigger: resumeTrigger.bind(undefined, context),
+    listTriggerRevisions: listTriggerRevisions.bind(undefined, context),
     listProjects: listProjects.bind(undefined, context),
     listConfigurationResources: listConfigurationResources.bind(undefined, context),
     listSetupResources: listSetupResources.bind(undefined, context),
@@ -174,6 +175,25 @@ async function resumeTrigger(
       resumedBy,
     );
     return resumed === undefined ? { status: "trigger_not_found" } : { status: "resumed", resumed };
+  } catch (error) {
+    return storageUnavailableOrThrow(error);
+  }
+}
+
+async function listTriggerRevisions(
+  { capabilities }: OperationContext,
+  authorization: PublicAuthorization,
+  name: string,
+  query: Parameters<Operation<"listTriggerRevisions">>[2],
+): ReturnType<Operation<"listTriggerRevisions">> {
+  try {
+    const page = await triggerCapability(capabilities, authorization.organizationId).revisions(
+      name,
+      query,
+    );
+    return page === undefined
+      ? { status: "trigger_not_found" }
+      : { status: "revisions_listed", ...page };
   } catch (error) {
     return storageUnavailableOrThrow(error);
   }

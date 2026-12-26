@@ -21,7 +21,7 @@ export function stepsQueryKey(organizationSlug: string, triggerId: string, canMa
 
 function holdsManagerData({ queryKey, state }: Query): boolean {
   const [, , kind, , role] = queryKey;
-  if (kind === "editor") return true;
+  if (kind === "editor" || kind === "history") return true;
   if (kind === "steps") return role === MANAGER_STEPS;
   if (kind !== "read") return false;
   const data: unknown = state.data;

@@ -60,6 +60,7 @@ import { GitHubNotificationRepository } from "../triggers/github-notifications/i
 import { AlertRepository } from "../alerts/store.js";
 import { TimedOutReportRepository } from "../daemons/report-store.js";
 import { AgentUsageRepository } from "../usage/store.js";
+import { TriggerRevisionRepository } from "../triggers/revision-store.js";
 import { listFlags, TRIGGER_CANCEL_REASONS } from "../triggers/run-queue.js";
 import { ConcurrencyRepository } from "../workflows/concurrency-store.js";
 import { RepeatRepository, type RepeatStore } from "../workflows/repeat-store.js";
@@ -692,6 +693,7 @@ class PgDatabase implements Database {
   readonly githubNotifications;
   readonly alerts;
   readonly agentUsage;
+  readonly triggerRevisions;
   readonly storedKeys;
   readonly heldReplies;
   readonly testRuns;
@@ -813,6 +815,7 @@ class PgDatabase implements Database {
     this.githubNotifications = new GitHubNotificationRepository(this.pool, locks);
     this.alerts = new AlertRepository(this.pool);
     this.agentUsage = new AgentUsageRepository(this.pool);
+    this.triggerRevisions = new TriggerRevisionRepository(this.pool);
     this.storedKeys = new StoredKeyRepository(this.pool);
     this.heldReplies = new HeldReplyRepository(this.pool);
     this.testRuns = new TestRunRepository(this.pool);

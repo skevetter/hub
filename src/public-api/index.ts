@@ -36,6 +36,7 @@ import type {
   ValidateTriggerResult,
   DecideStepResult,
   ResumeTriggerResult,
+  ListTriggerRevisionsResult,
   InfrastructureUnavailable,
 } from "../public-operations/types.js";
 import {
@@ -56,6 +57,7 @@ import {
   StoppedRunSchema,
   DecidedStepSchema,
   ResumedTriggerSchema,
+  TriggerRevisionListSchema,
   RunListSchema,
   RerunRunSchema,
   RunDetailSchema,
@@ -95,6 +97,7 @@ type PublicOperationResult =
   | StopRunResult
   | DecideStepResult
   | ResumeTriggerResult
+  | ListTriggerRevisionsResult
   | ListRunsResult
   | ReadRunResult
   | RerunResult
@@ -666,6 +669,11 @@ const operationResponses = {
     resumeTriggerResponse,
     "invalid trigger resume result",
   ),
+  "trigger-revisions": checkedResponse(
+    isRevisionsResult,
+    revisionsResponse,
+    "invalid trigger revisions result",
+  ),
   "trigger-test-events": checkedResponse(
     isTestEventsResult,
     testEventsResponse,
@@ -727,6 +735,33 @@ const operationResponses = {
     "invalid enrollment operation result",
   ),
 } satisfies Record<PublicOperationDefinition["resultMapping"], OperationResponse>;
+
+function isRevisionsResult(result: PublicOperationResult): result is ListTriggerRevisionsResult {
+  return ["revisions_listed", "trigger_not_found", "infrastructure_unavailable"].includes(
+    result.status,
+  );
+}
+
+function revisionsResponse(requestId: string, result: ListTriggerRevisionsResult): Response {
+  switch (result.status) {
+    case "revisions_listed":
+      return success(requestId, 200, TriggerRevisionListSchema, {
+        revisions: result.revisions,
+        nextBefore: result.nextBefore,
+      });
+    case "trigger_not_found":
+      return problem(requestId, {
+        status: 404,
+        code: "trigger_not_found",
+        title: "Trigger not found",
+        detail: "The organization has no trigger of that name.",
+      });
+    case "infrastructure_unavailable":
+      return infrastructureProblem(requestId);
+    default:
+      return unhandledResult(result);
+  }
+}
 
 function isResumeTriggerResult(result: PublicOperationResult): result is ResumeTriggerResult {
   return ["resumed", "trigger_not_found", "infrastructure_unavailable"].includes(result.status);
@@ -1340,6 +1375,7 @@ const webhookResultStatus: Record<
   daemon_offline: false,
   dispatch_conflict: true,
   resumed: false,
+  revisions_listed: false,
   expected_configuration_not_current: false,
   filtered: true,
   forbidden: false,
@@ -1638,6 +1674,7 @@ const stopRunProblemStatus: Record<
   summarized: null,
   project_not_found: null,
   resumed: null,
+  revisions_listed: null,
   run_not_found: 404,
   step_not_waiting: null,
   succeeded: null,

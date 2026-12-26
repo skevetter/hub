@@ -184,6 +184,11 @@ A CLI login whose user is not an owner or admin answers `403`. See
 
 ## Resuming a paused trigger
 
+`GET /api/v1/triggers/{name}/revisions`, with `configuration:validate`, lists every saved version of
+one trigger, newest first, with its YAML. `limit` is 1 to 50 and defaults to 10; pass `nextBefore`
+from one page as `before` for the next. There is no restore call: install the YAML of the version
+you want, and set `enabled` in it first, because installing saves that value too.
+
 `POST /api/v1/triggers/{name}/resume`, with `configuration:install`, ends the pause a trigger's
 [`limits`](limits.md) put on it. The answer is `{ "resumed": true }`, or `false` when it was not
 paused.

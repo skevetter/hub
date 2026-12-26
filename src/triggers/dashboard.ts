@@ -1,3 +1,4 @@
+import { OrganizationTriggerNotFoundError } from "../db/errors.js";
 import { testOf } from "../reruns/delivery.js";
 import type { ApprovalDecision } from "../workflows/wait-output.js";
 import type { DecideWaitStep, WaitDecisionResult } from "../workflows/wait-step.js";
@@ -38,6 +39,7 @@ import { describeTriggerYaml, literalPathReader } from "./configuration/describe
 import { readTriggerLimits, resumeTrigger } from "../limits/status.js";
 import { CONFIGURED_EVENT, declaredTriggerEvent, declaresReusedEvent } from "./event-key.js";
 import { runTriggerBulkAction } from "./bulk.js";
+import { readTriggerHistory, restoreTriggerRevision } from "./history.js";
 import type { TriggerBulkAction } from "./bulk-contract.js";
 import { OrganizationTriggerStore } from "./store.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
@@ -362,6 +364,7 @@ export class TriggerDashboard {
       ...detail,
       canStop,
       canDecide,
+      ...(await this.triggerVersionField(run, forMember)),
       ...(await this.heldFields(tenant.organization.id, runId, detail.run.test)),
       ...(stopDetails === undefined ? {} : { stopDetails }),
       ...(reruns.length === 0
@@ -660,6 +663,16 @@ export class TriggerDashboard {
     };
   }
 
+  /** Which saved version the run used. History is for managers, so only they are told. */
+  private async triggerVersionField(run: TriggerRunRecord, forMember: boolean) {
+    if (forMember) return {};
+    const triggerVersion = await this.database.triggerRevisions.forRun(
+      run.organizationId,
+      run.configurationRevisionId,
+    );
+    return triggerVersion === undefined ? {} : { triggerVersion };
+  }
+
   private async concurrencyField(run: TriggerRunRecord) {
     const concurrency = await readRunConcurrencyNote(this.database.concurrency, run);
     return concurrency === undefined ? {} : { concurrency };
@@ -921,6 +934,41 @@ export class TriggerDashboard {
       tenant.organization.id,
       this.agentValidator,
     ).delete(triggerId);
+  }
+
+  async history(request: Request, organizationSlug: string, triggerId: string, before?: number) {
+    const { store, trigger } = await this.managedTrigger(request, organizationSlug, triggerId);
+    return readTriggerHistory(this.database, store, trigger, before);
+  }
+
+  async restore(
+    request: Request,
+    organizationSlug: string,
+    input: { triggerId: string; version: number; activeRevisionId: string },
+  ) {
+    const { store, trigger, userId } = await this.managedTrigger(
+      request,
+      organizationSlug,
+      input.triggerId,
+    );
+    return restoreTriggerRevision(this.database, store, trigger, { ...input, userId });
+  }
+
+  private async managedTrigger(request: Request, organizationSlug: string, triggerId: string) {
+    const { account, tenant } = await resolveRouteTenant(this.auth, this.database, request, {
+      organizationSlug,
+    });
+    if (!capabilitiesFor(tenant.membership.role).manageResources) {
+      throw new ProjectCommandError("forbidden");
+    }
+    const store = new OrganizationTriggerStore(
+      this.database,
+      tenant.organization.id,
+      this.agentValidator,
+    );
+    const trigger = await store.find(triggerId);
+    if (trigger === undefined) throw new OrganizationTriggerNotFoundError();
+    return { store, trigger, userId: account.account.id };
   }
 
   /** Turns on, turns off or deletes several triggers, answering for each. */

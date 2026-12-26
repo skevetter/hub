@@ -26,6 +26,8 @@ export interface RunDetailSnapshot extends Omit<ActivityRunDetail, "steps"> {
   /** Runs started by running this one again, newest first. */
   reruns?: { runId: string; createdAt: string }[];
   stopDetails?: RunStopDetails;
+  /** The saved trigger version the run used. Managers only; absent once the trigger is deleted. */
+  triggerVersion?: { triggerId: string; version: number };
   /** For a test run with replies held: what it would have sent, oldest first. */
   held?: { kind: HeldReply["kind"]; destination: string; body: string; createdAt: string }[];
   daemonWait?: RunDaemonWait;

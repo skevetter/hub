@@ -17,6 +17,7 @@ import type {
   PublicOperations,
   ValidateConfigurationResult,
   ValidateTriggerResult,
+  ListTriggerRevisionsResult,
 } from "../public-operations/types.js";
 import {
   DispatchManualRunRequestSchema,
@@ -56,6 +57,8 @@ import {
   ListRunsQuerySchema,
   RunListSchema,
   RunDetailSchema,
+  TriggerRevisionsQuerySchema,
+  TriggerRevisionListSchema,
 } from "./contracts.js";
 import type { ListRunsResult, ReadRunResult } from "../public-operations/runs.js";
 import type { RerunResult } from "../reruns/rerun.js";
@@ -67,6 +70,7 @@ export type PublicOperationId =
   | "installTrigger"
   | "bulkTriggers"
   | "resumeTrigger"
+  | "listTriggerRevisions"
   | "listProjects"
   | "listConfigurationResources"
   | "listSetupResources"
@@ -93,7 +97,8 @@ export interface PublicOperationDefinition {
   querySchema?:
     | typeof GetRunQuerySchema
     | typeof ListRunsQuerySchema
-    | typeof ListTriggersQuerySchema;
+    | typeof ListTriggersQuerySchema
+    | typeof TriggerRevisionsQuerySchema;
   requestSchema?:
     | typeof InstallConfigurationRequestSchema
     | typeof DispatchManualRunRequestSchema
@@ -119,6 +124,7 @@ export interface PublicOperationDefinition {
     | typeof StoppedRunSchema
     | typeof RerunRunSchema
     | typeof ResumedTriggerSchema
+    | typeof TriggerRevisionListSchema
     | typeof RunListSchema
     | typeof RunDetailSchema
     | typeof StartedTriggerTestSchema
@@ -139,6 +145,7 @@ export interface PublicOperationDefinition {
     | "run-stop"
     | "step-decision"
     | "trigger-resume"
+    | "trigger-revisions"
     | "run-rerun"
     | "trigger-test-events"
     | "trigger-test"
@@ -172,6 +179,7 @@ export interface PublicOperationDefinition {
     | StopRunResult
     | DecideStepResult
     | ResumeTriggerResult
+    | ListTriggerRevisionsResult
     | ListRunsResult
     | RerunResult
     | ReadRunResult
@@ -299,6 +307,39 @@ export const publicOperationManifest: readonly PublicOperationDefinition[] = [
     invoke: (operations, authorization, input) =>
       operations.resumeTrigger?.(authorization, TriggerNamePathSchema.parse(input).name) ??
       Promise.resolve({ status: "infrastructure_unavailable" }),
+  },
+  {
+    id: "listTriggerRevisions",
+    method: "get",
+    path: "/api/v1/triggers/{name}/revisions",
+    pathSchema: TriggerNamePathSchema,
+    querySchema: TriggerRevisionsQuerySchema,
+    scope: "configuration:validate",
+    successSchema: TriggerRevisionListSchema,
+    successStatus: 200,
+    resultMapping: "trigger-revisions",
+    summary: "List a trigger's saved versions",
+    description:
+      "Every saved version of one trigger, newest first, with its YAML. To restore one, install its YAML again; `enabled` in it decides whether the trigger is then on.",
+    tag: "Triggers",
+    responses: {
+      200: "One page of versions.",
+      400: "A query parameter is invalid.",
+      401: "The bearer credential is missing, malformed, or revoked.",
+      403: "The bearer credential lacks configuration:validate.",
+      404: "The organization has no trigger of that name.",
+      500: "The operation failed unexpectedly.",
+      503: "Hub authentication or storage is unavailable.",
+    },
+    invoke: (operations, authorization, input) => {
+      const { name, ...query } = TriggerNamePathSchema.extend(
+        TriggerRevisionsQuerySchema.shape,
+      ).parse(input);
+      return (
+        operations.listTriggerRevisions?.(authorization, name, query) ??
+        Promise.resolve({ status: "infrastructure_unavailable" })
+      );
+    },
   },
   {
     id: "listProjects",
