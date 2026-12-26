@@ -38,8 +38,9 @@ export function Figure({
       <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
         <span
           className={cn(
-            "font-strong tabular-nums",
+            "font-strong",
             words ? "text-lg leading-12 md:leading-14" : "text-3xl",
+            "tabular-nums",
             tone && TONE[tone],
           )}
         >
