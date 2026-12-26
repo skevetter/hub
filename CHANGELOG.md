@@ -4,6 +4,7 @@
 
 ### Changed
 
+- The trigger editor is shorter and follows the rest of Hub: ruled, numbered sections in place of boxed cards, optional event filters under **Narrow which events**, one step's time limits under **Time limits**, and templates under **Start from a template**.
 - A failed run says why right under its status, and a failed script shows its last line next to the exit code.
 - The Alerts page shows the daily summary fields only once alerts are on, and the Settings tabs fit one line on a phone.
 - A new trigger shows four templates, with the rest one click away. The step options about finishing and visibility are folded under **When the agent finishes**.

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Card } from "../../components/app/card.js";
+import { EditorPart } from "../editor-part.js";
 import { Combobox, type ComboboxOption } from "../../components/app/combobox.js";
 import { CheckboxField } from "../../components/app/checkbox-field.js";
 import { WarningAlert } from "../../components/app/failure-alert.js";
@@ -101,7 +101,7 @@ export function TriggerEventCard({
     document.getElementById("trigger-event")?.focus();
   };
   return (
-    <Card title={EDITOR_STEPS.event.title}>
+    <EditorPart title={EDITOR_STEPS.event.title}>
       <TriggerEventSelector
         form={form}
         errors={errors}
@@ -127,7 +127,7 @@ export function TriggerEventCard({
         onChange={(progressMessage) => onChange({ ...form, progressMessage })}
       />
       <TriggerReplyField form={form} errors={errors} onChange={onChange} />
-    </Card>
+    </EditorPart>
   );
 }
 

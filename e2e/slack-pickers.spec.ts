@@ -8,6 +8,12 @@ async function openSlackDraft(page: Page) {
   await expect(page).toHaveURL(/\/triggers\/new\/edit$/u);
   await expect(page.getByRole("radio", { name: "Form", exact: true })).toBeChecked();
   await expect(page.getByRole("heading", { name: "The event" })).toBeVisible();
+  await openEventFilters(page);
+}
+
+/** The pickers are filters, and filters stay folded until one is set. */
+async function openEventFilters(page: Page) {
+  await page.getByRole("button", { name: /^Narrow which events/u }).click();
 }
 
 function isPickerRequest(url: URL): boolean {
@@ -286,6 +292,7 @@ test("does not open the editor or request Slack choices for a member", async ({ 
   await configureSlackTrigger(triggers, daemon);
   await triggers.save("slack-picker-trigger");
   await triggers.openTrigger("slack-picker-trigger");
+  await openEventFilters(page);
   await expect(page.getByRole("combobox", { name: "Add channel" })).toBeVisible();
   const editor = page.url();
 

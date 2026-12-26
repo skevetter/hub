@@ -49,10 +49,18 @@ async function capture(page: Page, name: string) {
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
     await page.setViewportSize({ width, height });
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: join(SHOTS, `${name}-${label}.png`), fullPage: true });
+    await page.screenshot({
+      path: join(SHOTS, `${name}-${label}.png`),
+      fullPage: true,
+    });
     await page.emulateMedia({ colorScheme: "dark" });
-    await page.screenshot({ path: join(SHOTS, `${name}-${label}-dark.png`), fullPage: true });
+    await page.screenshot({
+      path: join(SHOTS, `${name}-${label}-dark.png`),
+      fullPage: true,
+    });
     await page.emulateMedia({ colorScheme: "light" });
+    // The theme class follows the media query a frame later; a shot taken before it comes out faded.
+    await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
   }
   await page.setViewportSize({ width: 1280, height: 800 });
 }
@@ -98,7 +106,23 @@ test("captures the organization screens", async ({ hub, page }) => {
   await hub.seedTriggerRun("deploy", { minutesAgo: 3, status: "running" });
   await hub.seedTriggerRun("deploy", { minutesAgo: 42, status: "succeeded" });
   await hub.seedTriggerRun("deploy", { minutesAgo: 60 * 5, status: "failed" });
-  await hub.seedTriggerRun("deploy", { minutesAgo: 60 * 30, status: "succeeded" });
+  await hub.seedTriggerRun("deploy", {
+    minutesAgo: 60 * 30,
+    status: "succeeded",
+  });
+
+  await hub.primaryApplication().query(
+    `insert into workflow_step_runs
+       (trigger_run_id, step_id, ordinal, status, output, failure_reason, started_at, completed_at)
+     select trigger_runs.id, step.name, step.ordinal, step.status, step.output::jsonb, step.reason,
+            created_at, completed_at
+     from trigger_runs,
+          (values ('prepare', 0, 'succeeded', '{"exit_code":0,"truncated":false}', null),
+                  ('push-fix', 1, 'failed',
+                   '{"exit_code":1,"truncated":false,"output_tail":"refused: CI is still failing\\n"}',
+                   'script exited 1')) as step(name, ordinal, status, output, reason)
+     where trigger_runs.status = 'failed'`,
+  );
 
   await open("home", "Home");
   await capture(page, "home-populated");
@@ -108,19 +132,40 @@ test("captures the organization screens", async ({ hub, page }) => {
   await capture(page, "connections-populated");
   await open("triggers", "Triggers");
   await capture(page, "triggers");
+  await triggers.startNew();
+  await capture(page, "editor-new");
+  await page.getByRole("button", { name: /^Start from a template/ }).click();
+  await page
+    .getByRole("button", { name: /^Use template: / })
+    .first()
+    .click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await capture(page, "template-dialog");
+  await open("triggers", "Triggers");
   await page.getByRole("link", { name: "deploy" }).first().click();
   await expect(page.getByRole("button", { name: "Save alerts" })).toBeVisible();
   await capture(page, "trigger-alerts");
+  await page.getByRole("link", { name: "Edit" }).first().click();
+  await expect(page.getByRole("heading", { name: "Where it runs" })).toBeVisible();
+  await capture(page, "editor-edit");
   await open("activity", "Activity");
   await capture(page, "activity");
   await page.getByRole("link", { name: "deploy" }).first().click();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await capture(page, "run");
+  const [failed] = await hub
+    .primaryApplication()
+    .query("select id from trigger_runs where status = 'failed' limit 1");
+  await page.goto(`${base}/activity/${String(failed?.["id"])}`);
+  await expect(page.getByText("push-fix").first()).toBeVisible();
+  await capture(page, "run-steps");
   await open("sessions", "Sessions");
   await capture(page, "sessions");
   await page.goto(`${base}/settings`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await capture(page, "settings");
+  await open("settings/usage", "Usage");
+  await capture(page, "usage");
   await page.goto(`${base}/settings/alerts`);
   await expect(page.getByRole("button", { name: "Turn on" })).toBeVisible();
   await capture(page, "alerts");

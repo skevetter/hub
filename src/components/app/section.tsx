@@ -9,12 +9,15 @@ import { cn } from "../../lib/utils.js";
  */
 export function Section({
   title,
+  label,
   description,
   action,
   children,
   className,
 }: {
   title?: string;
+  /** Names the region when the heading alone does not say which one it is. */
+  label?: string;
   description?: string;
   /** A single trailing link or button, e.g. "View all". */
   action?: ReactNode;
@@ -25,7 +28,8 @@ export function Section({
   const titleId = useId();
   return (
     <section
-      aria-labelledby={title === undefined ? undefined : titleId}
+      aria-label={label}
+      aria-labelledby={title === undefined || label !== undefined ? undefined : titleId}
       className={cn("mb-10 grid min-w-0 gap-3 last:mb-0 md:mb-14", className)}
     >
       {title === undefined ? null : (
