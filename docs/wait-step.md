@@ -58,7 +58,8 @@ A wait takes exactly one of `approval`, `delay` or `github_checks`.
 ## Approval
 
 Answer on the run's page, or with the [public API](public-api.md#answering-an-approval). An owner or
-admin can answer any run. A member can answer a run they started. The first answer wins.
+admin can answer any run. A member can answer a run they started. The first answer wins. That answer
+cannot be changed.
 
 - **Approve.** The run continues. Later steps can read `steps.<id>.outputs.decision` (`approved`)
   and `steps.<id>.outputs.decided_by` (an email address, or the API key's actor).
