@@ -27,6 +27,7 @@ This guide covers repository operations for maintainers. Product usage belongs i
 npm run typecheck
 npm run lint
 npm run lint:ratchet
+npm run knip
 npm run format:check
 npm run test:parallel
 npm run db:check

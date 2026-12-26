@@ -70,6 +70,7 @@ jobs:
       - run: docker build --check .
       - run: npm run typecheck
       - run: npm run lint
+      - run: npm run knip
       - name: Lint ratchet
         env:
           BASE_SHA: ${{ inputs.base || github.event.pull_request.base.sha }}
