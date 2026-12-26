@@ -129,8 +129,14 @@ describe.each(PUSHING)("the %s push step", (id, branch) => {
 
     const result = push();
 
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.equal(result.stdout, "nothing to push");
+    // This push step only runs after the agent reports an update, so no commit is a failure.
+    if (id === "weekly-dependency-update") {
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stdout, /no new commit/u);
+    } else {
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(result.stdout, "nothing to push");
+    }
     assert.equal(branches(), "main");
   });
 

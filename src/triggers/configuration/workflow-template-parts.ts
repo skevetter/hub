@@ -168,9 +168,13 @@ export const FROM_BASE_BRANCH = `remote_git fetch -q --no-tags "$remote" {{BASE_
 from=$(git -C "$clean" merge-base FETCH_HEAD "$head") || refuse "the commit shares no history"
 [ -n "$(git -C "$clean" rev-list "FETCH_HEAD..$head")" ] || from=$head`;
 
-export function draftPullRequest(title: string, body: string): string {
+export function draftPullRequest(
+  title: string,
+  body: string,
+  condition = `steps.push.outputs.output_tail != '${NOTHING_PUSHED}'`,
+): string {
   return `- id: pull-request
-  if: "\${{ steps.push.outputs.output_tail != '${NOTHING_PUSHED}' }}"
+  if: "\${{ ${condition} }}"
   request:
     method: POST
     url: "https://api.github.com/repos/{{REPOSITORY}}/pulls"
