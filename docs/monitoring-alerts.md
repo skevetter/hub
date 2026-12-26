@@ -45,8 +45,7 @@ reads it, finishes with nothing to report, and no message is sent.
 
 One run works on an alert at a time: for Uptime Kuma one per monitor, for Beszel one per alert
 title. The same alert arriving again meanwhile is [skipped](concurrency.md#skipping-what-arrives-while-full)
-and costs nothing. Hub answers that delivery with `422` and `Skipped: down-service is busy`, so the
-monitor may log it as a failed notification. The template also allows 20 runs and $5 in 24 hours, shared by every service. A
+and costs nothing. Hub accepts that delivery and answers that it was skipped. The template also allows 20 runs and $5 in 24 hours, shared by every service. A
 service that keeps flapping can use them all, and alerts after that are rejected.
 
 The agent's sandbox reaches GitHub and the one service host you enter. For more services, add their

@@ -40,6 +40,7 @@ import type {
 } from "../public-operations/types.js";
 import {
   DispatchedManualRunSchema,
+  SkippedDispatchSchema,
   ReceivedWebhookSchema,
   EnrollmentTokenSchema,
   InstalledConfigurationSchema,
@@ -1349,6 +1350,7 @@ const webhookResultStatus: Record<
   invalid_configuration: false,
   invalid_cursor: false,
   invalid_input: true,
+  skipped: true,
   invalid_trigger: false,
   issued: false,
   key_actor_required: true,
@@ -1398,6 +1400,9 @@ function webhookResponse(
   signed = false,
 ): Response {
   const { status } = result;
+  if (status === "skipped") {
+    return success(requestId, result.duplicate ? 200 : 202, ReceivedWebhookSchema, result);
+  }
   if (status === "dispatched") {
     return success(requestId, result.duplicate ? 200 : 202, ReceivedWebhookSchema, {
       deliveryKey: result.deliveryKey,
@@ -1425,7 +1430,10 @@ function webhookResponse(
 
 function webhookProblem(
   requestId: string,
-  status: Exclude<ReceiveWebhookResult["status"], "dispatched" | "filtered" | "invalid_input">,
+  status: Exclude<
+    ReceiveWebhookResult["status"],
+    "dispatched" | "skipped" | "filtered" | "invalid_input"
+  >,
   result: ReceiveWebhookResult,
   signed: boolean,
 ): Response {
@@ -1572,7 +1580,12 @@ function rerunResponse(
 ): Response {
   switch (result.status) {
     case "rerun":
-      return success(requestId, 202, RerunRunSchema, { runId: result.runId });
+      return success(requestId, 202, RerunRunSchema, {
+        runId: result.runId,
+        ...(result.skipped === undefined
+          ? {}
+          : { status: "skipped" as const, reason: result.skipped }),
+      });
     case "refused":
       return problem(requestId, {
         status: 409,
@@ -1634,6 +1647,7 @@ const stopRunProblemStatus: Record<
   valid: null,
   refused: null,
   rerun: null,
+  skipped: null,
   events: null,
   schedule: null,
   started: null,
@@ -1790,13 +1804,14 @@ const manualRunProblems = {
 } satisfies Record<
   Exclude<
     DispatchManualRunResult["status"],
-    "dispatched" | "invalid_input" | "infrastructure_unavailable"
+    "dispatched" | "skipped" | "invalid_input" | "infrastructure_unavailable"
   >,
   OperationProblem
 >;
 
 function manualRunResponse(requestId: string, result: DispatchManualRunResult): Response {
   const { status } = result;
+  if (status === "skipped") return success(requestId, 200, SkippedDispatchSchema, result);
   if (status === "dispatched") {
     return success(requestId, 200, DispatchedManualRunSchema, {
       deliveryKey: result.deliveryKey,
@@ -1976,6 +1991,7 @@ function isValidationResult(result: PublicOperationResult): result is ValidateCo
 function isManualRunResult(result: PublicOperationResult): result is DispatchManualRunResult {
   return [
     "dispatched",
+    "skipped",
     "project_not_found",
     "actor_forbidden",
     "key_actor_required",

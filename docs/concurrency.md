@@ -59,6 +59,11 @@ run which was in the way. It costs nothing, sends no alert, and does not count a
 skipped like any other event, and answer `Skipped: <trigger> is busy`. A test run is not skipped; it
 waits its turn.
 
+A skip is not an error. A [webhook](webhooks.md) delivery answers `202`, or `200` when it is a
+redelivery, and `POST /api/v1/manual-runs` answers `200`, both with `"status": "skipped"`, the
+`reason` and the `triggerRunId` of the record. `POST /api/v1/runs/{id}/rerun` adds `status` and
+`reason` to the new `runId`.
+
 ## Per machine
 
 A trigger's limit counts that trigger's runs. To cap what one machine does, set **Agents at once**

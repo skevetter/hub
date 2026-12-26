@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { CompiledTrigger } from "../config/compiler.js";
 import { DaemonDispatchFailure } from "../daemons/index.js";
 import { isDatabaseUnavailableError } from "../db/errors.js";
-import type { ProviderEventReplayMetadata } from "../db/types.js";
+import type { ProviderEventReplayMetadata, TriggerRunRecord } from "../db/types.js";
 import { hasPostgresText, isPostgresJson } from "../http/json-storage.js";
 import { formatInvocationRejection, inputPath } from "../triggers/invocation.js";
 import {
@@ -11,6 +11,7 @@ import {
   resolveManualTrigger,
   type ManualRunPayload,
 } from "../triggers/manual/provider.js";
+import { isSkippedRun } from "../triggers/run-queue.js";
 import { authorizeMarkedManualReplay, type ManualDispatchIdentity } from "./manual-replay.js";
 import type {
   DispatchManualRunInput,
@@ -18,6 +19,8 @@ import type {
   PublicOperationCapabilities,
   PublicOperationRepository,
 } from "./types.js";
+
+type RejectedRun = Extract<TriggerRunRecord, { outcome: "rejected" }>;
 
 interface ManualRunDispatch {
   identity: ManualDispatchIdentity;
@@ -169,15 +172,7 @@ async function readDispatchedRun(
     run.configurationRevisionId !== receipt.manualReplayBinding?.configurationRevisionId
   )
     return { status: "dispatch_conflict" };
-  if (run.outcome === "rejected") {
-    return {
-      status: "invalid_input",
-      providerEventReceiptId: receiptId,
-      triggerRunId: run.id,
-      configuredTriggerName: run.configuredTriggerName,
-      issues: [{ path: ["input"], message: formatInvocationRejection(run.rejection) }],
-    };
-  }
+  if (run.outcome === "rejected") return rejectedDispatch(deliveryKey, receiptId, run);
   return {
     status: "dispatched",
     deliveryKey,
@@ -186,6 +181,21 @@ async function readDispatchedRun(
     configuredTriggerName: run.configuredTriggerName,
     workflowStatus: run.status,
   };
+}
+
+function rejectedDispatch(
+  deliveryKey: string,
+  providerEventReceiptId: string,
+  run: RejectedRun,
+): DispatchManualRunResult {
+  const record = {
+    providerEventReceiptId,
+    triggerRunId: run.id,
+    configuredTriggerName: run.configuredTriggerName,
+  };
+  const reason = formatInvocationRejection(run.rejection);
+  if (isSkippedRun(run)) return { status: "skipped", deliveryKey, reason, ...record };
+  return { status: "invalid_input", ...record, issues: [{ path: ["input"], message: reason }] };
 }
 
 function validateNewManualInvocation(payload: ManualRunPayload, trigger: CompiledTrigger) {

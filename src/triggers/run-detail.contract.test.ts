@@ -180,6 +180,34 @@ for (const backend of ["memory", "embedded"] as const)
       );
     });
 
+    it("has nothing more to read for a skipped run, which never gets a timeline", async () => {
+      const holder = await createRun();
+      const receipt = await database.persistManualEvent({
+        organizationId: "one",
+        projectId,
+        deliveryId: randomUUID(),
+        source: "manual.run",
+        payload: {},
+        receivedAt: NOW,
+      });
+      if (receipt.status !== "accepted") throw new Error("receipt rejected");
+      const { run } = await database.createRejectedTriggerRun({
+        organizationId: "one",
+        projectId,
+        configurationRevisionId: holder.configurationRevisionId,
+        providerEventReceiptId: receipt.event.providerEventReceiptId,
+        configuredTriggerName: "Review",
+        prompt: "",
+        inputs: {},
+        triggerContext: {},
+        outputContext: {},
+        rejection: { code: "already_running", trigger: "Review", limit: 1, runId: holder.id },
+      });
+      const page = await dashboard.runEvents(request, "one", run.id, 0);
+      assert.deepEqual(page?.events, []);
+      assert.equal(page.sealedSeq, 0);
+    });
+
     it("pages stored rows after the cursor without leaking ownership fields and preserves the seal and origin", async () => {
       const run = await createRun();
       for (let index = 0; index < 103; index += 1)
