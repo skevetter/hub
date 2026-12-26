@@ -13,7 +13,7 @@ export type LinearPilotConfigResult =
   | { readonly status: "enabled"; readonly config: LinearPilotConfig }
   | { readonly status: "invalid"; readonly reason: LinearPilotConfigIssue };
 
-export type LinearPilotConfigIssue =
+type LinearPilotConfigIssue =
   | "empty"
   | "too_large"
   | "escape_sequence"

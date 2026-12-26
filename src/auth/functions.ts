@@ -13,7 +13,6 @@ import {
 } from "./organization-contract.js";
 import { PASSWORD_MIN_LENGTH } from "./instance-policy.js";
 import {
-  API_KEY_SCOPES,
   apiKeyCreateResultSchema,
   apiKeySummarySchema,
   apiKeyCreateSchema,
@@ -914,5 +913,3 @@ function accountStateFailure<TState extends "sessionExpired" | "organizationRequ
   );
   return respondOk({ state });
 }
-
-export { API_KEY_SCOPES };

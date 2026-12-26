@@ -361,7 +361,7 @@ function removeWhenTheProcessExits(directory: string): void {
   });
 }
 
-export function sourceEnvironment(paseoHome: string): NodeJS.ProcessEnv {
+function sourceEnvironment(paseoHome: string): NodeJS.ProcessEnv {
   return {
     ...process.env,
     PASEO_AGENT_ID: undefined,

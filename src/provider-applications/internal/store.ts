@@ -88,7 +88,7 @@ interface ProviderConfigurationRow extends QueryRow {
 }
 
 /** @package */
-export class ProviderConfigurationConflictError extends Error {
+class ProviderConfigurationConflictError extends Error {
   constructor() {
     super("provider configuration changed");
     this.name = "ProviderConfigurationConflictError";

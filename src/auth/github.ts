@@ -20,17 +20,17 @@ interface InstallationTokenCacheEntry {
   token: string;
 }
 
-export interface GitHubAppBotIdentity {
+interface GitHubAppBotIdentity {
   id: number;
   login: string;
 }
 
-export interface GitHubInstallationAccessToken {
+interface GitHubInstallationAccessToken {
   token: string;
   expiresAt: number;
 }
 
-export type GitHubAppPermissionLevel = "read" | "write" | "admin";
+type GitHubAppPermissionLevel = "read" | "write" | "admin";
 
 const InstallationTokenResponseSchema = z
   .object({

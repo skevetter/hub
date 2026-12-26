@@ -6,7 +6,7 @@ import {
   type ServerResponse,
 } from "node:http";
 
-export interface RecordedRequest {
+interface RecordedRequest {
   method: string | undefined;
   url: string | undefined;
   headers: IncomingHttpHeaders;

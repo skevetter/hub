@@ -18,7 +18,7 @@ export interface PendingApproval {
 }
 
 /** The approval the run is waiting on, if it is waiting on one. */
-export function pendingApproval(steps: RunDetailSnapshot["steps"]): PendingApproval | undefined {
+function pendingApproval(steps: RunDetailSnapshot["steps"]): PendingApproval | undefined {
   for (const step of steps) {
     const waiting = step.status === "running" ? readWaitingStep(step.output) : undefined;
     if (waiting?.wait === "approval") return { stepId: step.stepId, message: waiting.message };
@@ -26,7 +26,7 @@ export function pendingApproval(steps: RunDetailSnapshot["steps"]): PendingAppro
   return undefined;
 }
 
-export function useStepDecision(organizationSlug: string, runId: string) {
+function useStepDecision(organizationSlug: string, runId: string) {
   const send = useServerFn(decideRunStep);
   const queryClient = useQueryClient();
   return useMutation({
@@ -38,7 +38,7 @@ export function useStepDecision(organizationSlug: string, runId: string) {
   });
 }
 
-export type Decide = (decision: ApprovalDecision) => void;
+type Decide = (decision: ApprovalDecision) => void;
 
 export interface ApprovalProps {
   approval: PendingApproval;

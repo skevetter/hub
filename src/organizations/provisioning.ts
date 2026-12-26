@@ -92,7 +92,7 @@ async function stampProvisioningEntitlements(
   );
 }
 
-export function organizationSlug(name: string, id: string): string {
+function organizationSlug(name: string, id: string): string {
   const stem = name
     .normalize("NFKD")
     .toLowerCase()

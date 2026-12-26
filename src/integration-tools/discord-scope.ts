@@ -20,7 +20,7 @@ export const Message = z.looseObject({
   flags: z.number().optional(),
 });
 export type Message = z.infer<typeof Message>;
-export const Messages = z.array(Message);
+const Messages = z.array(Message);
 export const Threads = z.object({ threads: z.array(Channel), has_more: z.boolean().optional() });
 const TEXT = 0;
 const ANNOUNCEMENT = 5;

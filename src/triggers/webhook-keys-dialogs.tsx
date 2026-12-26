@@ -188,7 +188,7 @@ export function WebhookKeySecretDialog({
   );
 }
 
-export function WebhookKeySecretContent({
+function WebhookKeySecretContent({
   reveal,
   triggerName,
   address,

@@ -10,7 +10,7 @@ import {
 
 extendZodWithOpenApi(z);
 
-export const FieldIssueSchema = z
+const FieldIssueSchema = z
   .object({
     path: z.array(z.union([z.string(), z.number().int()])),
     message: z.string(),
@@ -107,7 +107,7 @@ export const ProblemSchema = z
     },
   });
 
-export const ConfigurationFileSchema = z
+const ConfigurationFileSchema = z
   .object({
     path: z.string().min(1).max(MAX_PROMPT_PARTIAL_PATH_LENGTH),
     content: z.string().max(MAX_PROMPT_PARTIAL_CONTENT_BYTES),
@@ -196,7 +196,7 @@ export const ValidatedConfigurationSchema = z
     example: { projectSlug: "payments", valid: true, wouldCreateProject: true },
   });
 
-export const ProjectSchema = z
+const ProjectSchema = z
   .object({
     id: z.uuid(),
     name: z.string(),
@@ -220,7 +220,7 @@ export const ProjectListSchema = z
     },
   });
 
-export const TriggerExportSchema = z
+const TriggerExportSchema = z
   .object({
     id: z.uuid(),
     name: z.string(),
@@ -236,7 +236,7 @@ export const TriggerListSchema = z
   .strict()
   .openapi("TriggerList");
 
-export const TriggerSummarySchema = z
+const TriggerSummarySchema = z
   .object({
     id: z.uuid(),
     name: z.string(),
@@ -505,8 +505,6 @@ export const EnrollmentTokenSchema = z
     },
   });
 
-export type Problem = z.infer<typeof ProblemSchema>;
-
 const RunStatusSchema = z.enum([
   "running",
   "succeeded",
@@ -563,7 +561,7 @@ export const RunListSchema = z
   .strict()
   .openapi("RunList");
 
-export const RunStepSchema = z
+const RunStepSchema = z
   .object({
     id: z.string().describe("The step's id in the trigger document."),
     ordinal: z.number().int(),

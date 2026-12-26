@@ -23,7 +23,7 @@ const LinearIssuePreviousSchema = z.object({
   labelIds: z.array(LinearIdSchema).optional(),
 });
 
-export const NormalizedLinearIssueEventSchema = z.object({
+const NormalizedLinearIssueEventSchema = z.object({
   type: z.literal("issue"),
   action: z.enum(["create", "update", "remove"]),
   id: LinearIdSchema,
@@ -34,7 +34,7 @@ export const NormalizedLinearIssueEventSchema = z.object({
   occurredAt: z.iso.datetime().optional(),
 });
 
-export const NormalizedLinearCommentEventSchema = z.object({
+const NormalizedLinearCommentEventSchema = z.object({
   type: z.literal("comment"),
   action: z.enum(["create", "update", "remove"]),
   id: LinearIdSchema,

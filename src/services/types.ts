@@ -1,11 +1,11 @@
 /** A field the key form asks for when a service's credential is more than one pasted string. */
-export interface CredentialField {
+interface CredentialField {
   id: string;
   label: string;
   secret: boolean;
 }
 
-export interface ServiceRequest {
+interface ServiceRequest {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** May contain the ALL_CAPS placeholders listed in `placeholders.ts`. */
   url: string;
@@ -13,7 +13,7 @@ export interface ServiceRequest {
   body?: unknown;
 }
 
-export interface ServiceAction {
+interface ServiceAction {
   id: string;
   title: string;
   request: ServiceRequest;

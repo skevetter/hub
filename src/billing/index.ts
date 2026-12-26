@@ -30,17 +30,11 @@ export type SeatUsageReader = (organizationId: string) => Promise<number>;
 export { readBillingConfig } from "./config.js";
 export type { BillingConfig } from "./config.js";
 export { createStripeCatalogSource, createStripeBillingClient } from "./stripe-client.js";
-export type {
-  StripeCatalogSource,
-  StripeCatalogProduct,
-  StripeCatalogPrice,
-} from "./stripe-catalog-source.js";
+export type { StripeCatalogSource } from "./stripe-catalog-source.js";
 export type { StripeBillingClient, StripeSubscriptionState } from "./stripe-billing-client.js";
-export { selectActivePlanPrice, AmbiguousPlanPriceError } from "./plan-prices.js";
 export type {
   PublicBillingPlan,
   PublicBillingPlanFeature,
-  PublicBillingPlanIncluded,
   PublicBillingPlanPrice,
 } from "./public-catalog.js";
 
@@ -165,7 +159,7 @@ export interface CurrentSubscriptionView {
 }
 
 /** Thrown when a checkout is requested for a plan/interval that is not in the mirror. */
-export class BillingRequestError extends Error {
+class BillingRequestError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "BillingRequestError";

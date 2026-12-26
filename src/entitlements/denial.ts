@@ -8,7 +8,7 @@ import { z } from "zod";
  * This module imports nothing but zod, so both the server (producing the response) and the
  * browser bundle (parsing it) can share it without pulling server-only code into the client.
  */
-export const entitlementDenialSchema = z
+const entitlementDenialSchema = z
   .object({
     error: z.literal("entitlement_denied"),
     entitlement: z.string(),

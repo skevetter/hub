@@ -8,7 +8,7 @@ import {
   type ThemeChoice,
 } from "./preference.js";
 
-export { cycleTheme, parseThemeChoice, type ThemeChoice } from "./preference.js";
+export { parseThemeChoice, type ThemeChoice } from "./preference.js";
 
 export const THEME_OPTIONS = [
   { value: "system", label: "System" },

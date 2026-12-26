@@ -1,5 +1,5 @@
 export type ResponseFinishCleanup = () => void | Promise<void>;
-export type ResponseAbortCleanup = () => void | Promise<void>;
+type ResponseAbortCleanup = () => void | Promise<void>;
 
 export interface ResponseLifecycle {
   onFinish: ResponseFinishCleanup;

@@ -123,7 +123,7 @@ export function requireWritableYaml(document: Document, path: YamlPath): void {
   if (sharedYamlPath(document, path, yamlAliases(document))) throw new Error(SHARED_YAML_FIELD);
 }
 
-export function restoreSequenceAliases(document: Document, aliases: Map<Alias, Node>): void {
+function restoreSequenceAliases(document: Document, aliases: Map<Alias, Node>): void {
   // Promote the first surviving alias if a list edit removed its anchor.
   visit(document, {
     Alias(_key, alias) {

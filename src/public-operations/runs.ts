@@ -12,8 +12,8 @@ import type { PublicAuthorization } from "./types.js";
 import { explainedRunDetail } from "./run-detail.js";
 
 export type ListRunsQuery = z.infer<typeof ListRunsQuerySchema>;
-export type PublicRunSummary = z.infer<typeof RunSummarySchema>;
-export type PublicRunDetail = z.infer<typeof RunDetailSchema>;
+type PublicRunSummary = z.infer<typeof RunSummarySchema>;
+type PublicRunDetail = z.infer<typeof RunDetailSchema>;
 
 export type ListRunsResult =
   | { status: "listed"; runs: PublicRunSummary[]; nextCursor: string | null }

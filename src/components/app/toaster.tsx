@@ -5,7 +5,7 @@ import { Button } from "../ui/button.js";
 import { dismissToast, useToasts, visibleToasts, type ToastItem } from "./toast-store.js";
 
 /** Long enough to read a sentence and reach a View link; hover and focus hold it open. */
-export const TOAST_DURATION_MS = 8000;
+const TOAST_DURATION_MS = 8000;
 
 /** Keyed on the item, so a replacement under the same id gets a fresh timeout. */
 function useDismissAfterDelay(item: ToastItem, held: boolean): void {

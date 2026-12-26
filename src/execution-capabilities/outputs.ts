@@ -10,7 +10,7 @@ export interface AllowedOutput {
   required?: boolean;
 }
 
-export interface OutputToolSchemaNode {
+interface OutputToolSchemaNode {
   readonly [key: string]: JsonValue;
 }
 
@@ -75,7 +75,7 @@ export function outputContextProvider(provider: string): (outputContext: unknown
     Reflect.get(outputContext, "provider") === provider;
 }
 
-export class OutputCapabilityValidationError extends Error {
+class OutputCapabilityValidationError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "OutputCapabilityValidationError";

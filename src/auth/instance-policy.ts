@@ -1,11 +1,11 @@
 import { z } from "zod";
 
 export const REGISTRATION_MODES = ["open", "invite_only", "disabled"] as const;
-export const ORGANIZATION_CREATION_MODES = ["open", "disabled"] as const;
+const ORGANIZATION_CREATION_MODES = ["open", "disabled"] as const;
 export const PASSWORD_MIN_LENGTH = 12;
 
-export type RegistrationMode = (typeof REGISTRATION_MODES)[number];
-export type OrganizationCreationMode = (typeof ORGANIZATION_CREATION_MODES)[number];
+type RegistrationMode = (typeof REGISTRATION_MODES)[number];
+type OrganizationCreationMode = (typeof ORGANIZATION_CREATION_MODES)[number];
 
 export interface BootstrapSettings {
   organizationName: string;

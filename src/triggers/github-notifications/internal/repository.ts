@@ -21,7 +21,7 @@ import type {
 
 const SOURCE = "notifications";
 const LOCK_KEY = "github-notifications:poll";
-export const NOTIFICATION_EVENT = "github.notification";
+const NOTIFICATION_EVENT = "github.notification";
 
 interface CursorRow extends QueryRow {
   last_modified: string | null;

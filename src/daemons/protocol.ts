@@ -29,7 +29,7 @@ export interface DaemonCreateAgentOptions {
   worktree?: WorktreeTarget;
 }
 
-export interface McpToolRef {
+interface McpToolRef {
   kind: "mcp";
   server: string;
   tool: string;
@@ -39,7 +39,7 @@ export interface ToolPolicy {
   preapproved: readonly McpToolRef[];
 }
 
-export interface McpHttpServerConfig {
+interface McpHttpServerConfig {
   type: "http";
   url: string;
   headers?: Record<string, string>;
@@ -50,14 +50,9 @@ export type McpServerConfig =
   | { type: "sse"; url: string; headers?: Record<string, string> }
   | { type: "stdio"; command: string; args?: string[]; env?: Record<string, string> };
 
-export type DaemonTimelineItem = Extract<
-  HubExecutionAgentStreamEvent,
-  { type: "timeline" }
->["item"];
-
 export type DaemonAgentStreamEvent = HubExecutionAgentStreamEvent;
 
-export interface DaemonAgentStreamDaemonEvent {
+interface DaemonAgentStreamDaemonEvent {
   type: "agent_stream";
   executionId: string;
   agentId: string;
@@ -65,7 +60,7 @@ export interface DaemonAgentStreamDaemonEvent {
   timestamp: string;
 }
 
-export interface DaemonAgentUpdateEvent {
+interface DaemonAgentUpdateEvent {
   type: "agent_update";
   executionId: string;
   agentId: string;
@@ -75,12 +70,12 @@ export interface DaemonAgentUpdateEvent {
 
 export type DaemonEvent = DaemonAgentStreamDaemonEvent | DaemonAgentUpdateEvent;
 
-export interface AgentValidationIssue {
+interface AgentValidationIssue {
   path: readonly (string | number)[];
   message: string;
 }
 
-export type AgentValidationVerdict =
+type AgentValidationVerdict =
   | { valid: true }
   | { valid: false; issues: readonly AgentValidationIssue[] };
 

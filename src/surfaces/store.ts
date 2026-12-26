@@ -1,4 +1,3 @@
-import type { LinearConnectionRecord } from "../db/types.js";
 import type { StoredSessionProfile, SessionRecord } from "../interactive-sessions/types.js";
 
 export interface SurfaceWorkspace {
@@ -110,7 +109,7 @@ export function surfaceRevision(value: number) {
   return Number.isInteger(value) && value > 0 && value <= 2_147_483_647;
 }
 
-export function validWorkspace(key: SurfaceWorkspace) {
+function validWorkspace(key: SurfaceWorkspace) {
   return identifier(key.organizationId) && identifier(key.workspaceId);
 }
 
@@ -137,19 +136,6 @@ export function validSurfaceMember(member: SurfaceMember) {
 
 export function validInstallation(key: LinearInstallation) {
   return validWorkspace(key) && identifier(key.applicationId) && identifier(key.appUserId);
-}
-
-export function matchesInstallation(
-  connection: LinearConnectionRecord | undefined,
-  key: LinearInstallation,
-): connection is LinearConnectionRecord {
-  return (
-    connection !== undefined &&
-    connection.organizationId === key.organizationId &&
-    connection.linearOrganizationId === key.workspaceId &&
-    connection.providerApplicationId === key.applicationId &&
-    connection.appUserId === key.appUserId
-  );
 }
 
 export function validPolicy(input: PolicyInput) {

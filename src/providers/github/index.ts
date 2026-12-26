@@ -57,7 +57,7 @@ import {
   type GitHubCommentClient,
 } from "../../triggers/github/reply.js";
 
-export interface GitHubRegistrationConfiguration {
+interface GitHubRegistrationConfiguration {
   appId: string;
   appSlug: string;
   clientId: string;

@@ -8,7 +8,7 @@ const CUT_MARKER = "… (cut)";
 export const NO_NOTIFY_DESTINATION =
   "no alert destination is set for this trigger. Choose one under Settings, Alerts.";
 
-export interface RunNotification {
+interface RunNotification {
   organizationId: string;
   projectId: string;
   runId: string;
@@ -41,7 +41,7 @@ export function createRunNotifier(input: {
   };
 }
 
-export function cutNotification(text: string): string {
+function cutNotification(text: string): string {
   if (text.length <= MAX_NOTIFICATION_LENGTH) return text;
   return `${text.slice(0, MAX_NOTIFICATION_LENGTH - CUT_MARKER.length)}${CUT_MARKER}`;
 }

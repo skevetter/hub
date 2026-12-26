@@ -7,13 +7,11 @@ export {
   type TriggerDocumentErrorOptions,
   type TriggerDocumentIssue,
 } from "./document.js";
-export { TriggerDocumentSchema, type TriggerDocument } from "./schema.js";
+export { type TriggerDocument } from "./schema.js";
 export {
   compileTriggerDocument,
   migrateLegacyBundle,
   serializeTriggerDocument,
-  type MigratedLegacyTrigger,
-  type SelfContainedLegacyTrigger,
 } from "./legacy-migration.js";
 
 export interface CompiledTriggerDocument {

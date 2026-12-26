@@ -25,7 +25,7 @@ import {
 } from "./match.js";
 import { matchesInputFilters, parseInvocation } from "../invocation.js";
 
-export interface SlackAttachmentLocator {
+interface SlackAttachmentLocator {
   id: string;
   filename: string;
   content_type: string | null;
@@ -39,7 +39,7 @@ interface SlackThreadContextLocator {
   before: { ts: string };
 }
 
-export interface SlackMergeData {
+interface SlackMergeData {
   slack: {
     event_type: "app_mention";
     event_id: string;
@@ -91,20 +91,20 @@ interface SlackMaterializedTriggerMessage {
   attachments: AttachmentDescriptor[];
 }
 
-export interface SlackMaterializedContext {
+interface SlackMaterializedContext {
   slack: {
     trigger_message: SlackMaterializedTriggerMessage;
     thread: SlackContextPayload;
   };
 }
 
-export interface SlackTriggerContext {
+interface SlackTriggerContext {
   provider: "slack";
   target: SlackOutputContext;
   event: SlackMergeData;
 }
 
-export interface SlackOutputContext {
+interface SlackOutputContext {
   provider: "slack";
   organizationId: string;
   teamId: string;

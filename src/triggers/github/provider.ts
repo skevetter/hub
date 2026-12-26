@@ -72,16 +72,9 @@ export interface GitHubCreatedReaction {
   id: number;
 }
 
-export type GitHubReactionContent =
-  | "+1"
-  | "-1"
-  | "laugh"
-  | "confused"
-  | "heart"
-  | "hooray"
-  | "eyes";
+type GitHubReactionContent = "+1" | "-1" | "laugh" | "confused" | "heart" | "hooray" | "eyes";
 
-export interface GitHubMergeData {
+interface GitHubMergeData {
   github: {
     delivery_id: string;
     event_name: string;
@@ -241,7 +234,7 @@ function rateLimitResetDelay(value: unknown, nowMs: number): number | undefined 
   return Number.isFinite(waitMs) && waitMs > 0 ? waitMs : undefined;
 }
 
-export type GitHubReactionSubject =
+type GitHubReactionSubject =
   | { kind: "item"; issueNumber: number }
   | { kind: "issue_comment"; commentId: number }
   | { kind: "pull_request_review_comment"; commentId: number };

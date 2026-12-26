@@ -33,7 +33,6 @@ import type { SlackDeliveryHealth } from "../triggers/slack/source/health.js";
 export type {
   PublicBillingPlan,
   PublicBillingPlanFeature,
-  PublicBillingPlanIncluded,
   PublicBillingPlanPrice,
 } from "../billing/index.js";
 
@@ -263,12 +262,6 @@ const CONNECTION_ACTIONS = {
   linearDisconnect: { provider: "linear", name: "disconnect" },
   linearCallback: { provider: "linear", name: "callback" },
 } as const;
-
-export async function resolveOrganizationResources(
-  request: Request,
-): Promise<OrganizationResourceReader> {
-  return (await getApplication()).organizationResources(request);
-}
 
 export async function areTestTriggerRoutesEnabled(): Promise<boolean> {
   return (await getApplication()).testTriggerRoutes;

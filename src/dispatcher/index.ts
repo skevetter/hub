@@ -39,12 +39,6 @@ export interface DispatcherOptions {
   timelineReconciler?: DurableWorkflowEngineOptions["timelineReconciler"];
 }
 
-export function createDispatcher(options: DispatcherOptions): TriggerHandler {
-  const { handler, engine } = createDispatcherWithEngine(options);
-  engine.start();
-  return handler;
-}
-
 export function createDispatcherWithEngine(options: DispatcherOptions): {
   handler: TriggerHandler;
   engine: DurableWorkflowEngine;

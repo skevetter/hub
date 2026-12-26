@@ -6,7 +6,7 @@ import { SENTRY } from "./definitions/sentry.js";
 import { TRELLO } from "./definitions/trello.js";
 import type { ServiceDefinition } from "./types.js";
 
-export type { ServiceAction, ServiceDefinition, ServiceRequest } from "./types.js";
+export type { ServiceDefinition } from "./types.js";
 
 export const SERVICES: readonly ServiceDefinition[] = [
   GITLAB,
@@ -27,10 +27,7 @@ interface SavedKey {
 }
 
 /** The customer's own host among a key's, for a service which has one. */
-export function ownHostOf(
-  service: ServiceDefinition,
-  hosts: readonly string[],
-): string | undefined {
+function ownHostOf(service: ServiceDefinition, hosts: readonly string[]): string | undefined {
   const suffix = service.ownHost?.suffix;
   return suffix === undefined ? undefined : hosts.find((host) => host.endsWith(suffix));
 }

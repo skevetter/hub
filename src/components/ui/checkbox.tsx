@@ -2,7 +2,7 @@ import { Check } from "lucide-react";
 import * as React from "react";
 import { cn } from "../../lib/utils.js";
 
-export function Checkbox({ className }: { className?: string }) {
+function Checkbox({ className }: { className?: string }) {
   return (
     <span
       aria-hidden="true"

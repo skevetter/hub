@@ -64,7 +64,7 @@ export interface LinearTriggerContext {
   };
 }
 
-export interface LinearIssueContextMessage {
+interface LinearIssueContextMessage {
   id: string;
   content: string;
   author: { id: string; name?: string } | null;

@@ -60,7 +60,7 @@ export function isOrdinary(kind: TimelineKind): boolean {
   return kind !== "step_finished" && kind !== "run_finished" && kind !== "truncated";
 }
 
-export function timelineRowLimit(kind: TimelineKind): number {
+function timelineRowLimit(kind: TimelineKind): number {
   if (kind === "truncated") return 128;
   return isOrdinary(kind) ? 1024 : 512;
 }

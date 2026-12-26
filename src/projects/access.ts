@@ -1,7 +1,7 @@
 import type { AuthServer } from "../auth/server.js";
 import type { Database, TenantRouteAccess } from "../db/types.js";
 
-export class ProjectTenantResolver {
+class ProjectTenantResolver {
   constructor(private readonly database: Database) {}
 
   async resolve(input: {

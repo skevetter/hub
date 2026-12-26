@@ -10,7 +10,7 @@ import {
 import type { AlertConnection } from "./dashboard.js";
 import type { AlertDestination } from "./destination.js";
 
-export type DestinationType = AlertDestination["type"];
+type DestinationType = AlertDestination["type"];
 
 /** What the form holds while it is being filled in; only a complete draft is a destination. */
 export interface DestinationDraft {

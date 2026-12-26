@@ -9,7 +9,7 @@ import { Skeleton } from "../ui/skeleton.js";
 
 import type { DeliveryStatus, ToolStatus, TranscriptItem } from "./transcript-types.js";
 
-export type { DeliveryStatus, ToolStatus, TranscriptItem } from "./transcript-types.js";
+export type { TranscriptItem } from "./transcript-types.js";
 
 const DELIVERY: Record<DeliveryStatus, { tone: StatusTone; label: string }> = {
   sending: { tone: "neutral", label: "Sending" },

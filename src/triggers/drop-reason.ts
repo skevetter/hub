@@ -36,7 +36,7 @@ export function providerEventDropReasonSummary(value: string): string | null {
 }
 
 export const ROUTING_DROP_REASONS = ["no_project_route", "no_trigger_for_source"] as const;
-export const DROP_REASON_GROUPS = [
+const DROP_REASON_GROUPS = [
   "routing",
   "trigger_filters_rejected",
   "configuration_unavailable",

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { validateConnectionTemplate } from "./connection-template.js";
 import { expressionPathsInTemplate, type ExpressionPath } from "../workflows/expression.js";
 
-export const REQUEST_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+const REQUEST_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 export const DEFAULT_REQUEST_MAX_RUNTIME = "30s";
 export const MAX_REQUEST_RUNTIME_MS = 5 * 60_000;
 const MAX_HEADERS = 30;
@@ -22,7 +22,7 @@ const RESERVED_HEADERS = new Set([
 ]);
 
 export type RequestBody = string | number | boolean | null | RequestBody[] | RequestBodyObject;
-export interface RequestBodyObject {
+interface RequestBodyObject {
   [key: string]: RequestBody;
 }
 

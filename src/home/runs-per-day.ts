@@ -44,7 +44,7 @@ export function chartWindow(now: Date): { since: Date; until: Date } {
   return { since: new Date(today - (CHART_DAYS - 1) * DAY_MS), until: new Date(today + DAY_MS) };
 }
 
-export function chartDayKey(at: Date): string {
+function chartDayKey(at: Date): string {
   return at.toISOString().slice(0, 10);
 }
 

@@ -21,7 +21,7 @@ const WaitingChecksSchema = z.object({
 export type WaitingChecks = z.infer<typeof WaitingChecksSchema>;
 
 /** What a finished CI wait stores as its output and later steps can read. */
-export const GitHubChecksResultSchema = z
+const GitHubChecksResultSchema = z
   .object({
     conclusion: z.enum(["success", "failure", "none"]),
     sha: z.string(),
@@ -35,7 +35,7 @@ export type GitHubChecksResult = z.infer<typeof GitHubChecksResultSchema>;
 export const CHECKS_UNAVAILABLE_REASON = "github_checks_unavailable";
 
 /** What a running wait step stores, which tells it apart from a running script or request. */
-export const WaitingStepSchema = z.discriminatedUnion("wait", [
+const WaitingStepSchema = z.discriminatedUnion("wait", [
   z.object({ wait: z.literal("approval"), message: z.string() }),
   z.object({ wait: z.literal("delay"), until: z.string() }),
   WaitingChecksSchema,
@@ -43,7 +43,7 @@ export const WaitingStepSchema = z.discriminatedUnion("wait", [
 export type WaitingStep = z.infer<typeof WaitingStepSchema>;
 
 /** What an answered approval stores as its output. */
-export const ApprovalAnswerSchema = z.object({
+const ApprovalAnswerSchema = z.object({
   decision: z.enum(["approved", "rejected"]),
   decided_by: z.string(),
   decisionId: z.string(),

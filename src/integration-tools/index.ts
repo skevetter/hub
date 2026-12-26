@@ -4,11 +4,7 @@ import { IntegrationToolError, type IntegrationToolHandler } from "./http.js";
 
 export { createDiscordIntegrationTools } from "./discord.js";
 export { createSlackIntegrationTools } from "./slack.js";
-export {
-  IntegrationToolError,
-  type IntegrationToolCall,
-  type IntegrationToolHandler,
-} from "./http.js";
+export { IntegrationToolError, type IntegrationToolCall } from "./http.js";
 
 export type IntegrationToolHandlers = Partial<Record<IntegrationProvider, IntegrationToolHandler>>;
 

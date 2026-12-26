@@ -25,7 +25,7 @@ const activity = z.object({
   ]),
 });
 
-export const PILOT_HISTORY_PAGE_LIMIT = 24;
+const PILOT_HISTORY_PAGE_LIMIT = 24;
 
 function sessionPage(limit: number) {
   return z.object({

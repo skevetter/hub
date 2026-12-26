@@ -22,7 +22,7 @@ const BotInfoSchema = z.object({
     .optional(),
 });
 
-export interface VerifiedSlackSocketInstallation {
+interface VerifiedSlackSocketInstallation {
   appId: string;
   teamId: string;
   teamName: string;

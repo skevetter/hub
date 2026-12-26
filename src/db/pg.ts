@@ -6188,7 +6188,7 @@ function insertRejectedTriggerRun(client: QueryHandle, input: CreateRejectedTrig
   );
 }
 
-export function toTriggerRunRecord(row: TriggerRunRow): TriggerRunRecord {
+function toTriggerRunRecord(row: TriggerRunRow): TriggerRunRecord {
   const expired = row.payload_expiry_state != null;
   const evidence = toRunEvidence(row, expired);
   if (row.outcome === "rejected") return toRejectedTriggerRunRecord(row, evidence, expired);
@@ -6460,7 +6460,7 @@ function toCliAuthorization(row: CliAuthorizationRow): CliAuthorizationRecord {
   };
 }
 
-export interface OrganizationEntitlementsRow extends QueryRow {
+interface OrganizationEntitlementsRow extends QueryRow {
   organization_id: string;
   granted: unknown;
   overrides: unknown;
@@ -6566,7 +6566,7 @@ function toOperatorOrganizationRecord(row: OperatorOrganizationRow): OperatorOrg
   return { id: row.id, name: row.name, slug: row.slug };
 }
 
-export interface EntitlementChangeRow extends QueryRow {
+interface EntitlementChangeRow extends QueryRow {
   id: string;
   organization_id: string;
   actor: string | null;
@@ -6592,7 +6592,7 @@ function toEntitlementChangeRecord(row: EntitlementChangeRow): EntitlementChange
   };
 }
 
-export interface OrganizationUsageRow extends QueryRow {
+interface OrganizationUsageRow extends QueryRow {
   organization_id: string;
   meter: string;
   period_start: Date;
@@ -6608,7 +6608,7 @@ function toOrganizationUsageRecord(row: OrganizationUsageRow): OrganizationUsage
   };
 }
 
-export interface BillingPlanRow extends QueryRow {
+interface BillingPlanRow extends QueryRow {
   id: string;
   slug: string;
   name: string;
@@ -6619,7 +6619,7 @@ export interface BillingPlanRow extends QueryRow {
   synced_at: Date;
 }
 
-export interface BillingPlanPriceRow extends QueryRow {
+interface BillingPlanPriceRow extends QueryRow {
   id: string;
   plan_id: string;
   lookup_key: string;
@@ -6654,7 +6654,7 @@ function toBillingPlanRecord(
   };
 }
 
-export interface OrganizationBillingCustomerRow extends QueryRow {
+interface OrganizationBillingCustomerRow extends QueryRow {
   organization_id: string;
   stripe_customer_id: string;
   updated_at: Date;

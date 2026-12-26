@@ -96,21 +96,15 @@ export function isAcceptedTriggerProviderMatch<TriggerContext, OutputContext>(
   return typeof match === "object" && match.invocation.status === "accepted";
 }
 
-export function isRejectedTriggerProviderMatch<TriggerContext, OutputContext>(
-  match: TriggerProviderMatch<TriggerContext, OutputContext> | string | undefined,
-): match is RejectedTriggerProviderMatch<TriggerContext, OutputContext> {
-  return typeof match === "object" && match.invocation.status === "rejected";
-}
-
 export interface TriggerProviderLifecycleResult {
   status: "succeeded" | "failed";
   summary?: string;
 }
 
 export type TriggerProviderReactionState = JsonValue | null;
-export type TriggerProviderReactionResult = void | TriggerProviderReactionState;
+type TriggerProviderReactionResult = void | TriggerProviderReactionState;
 
-export interface TriggerLaunchMaterialization<TriggerContext = unknown> {
+interface TriggerLaunchMaterialization<TriggerContext = unknown> {
   executionId: string;
   organizationId: string;
   projectId: string;
@@ -119,7 +113,7 @@ export interface TriggerLaunchMaterialization<TriggerContext = unknown> {
   triggerContext: TriggerContext;
 }
 
-export interface MaterializedTriggerLaunch {
+interface MaterializedTriggerLaunch {
   environmentEnv?: Record<string, string>;
   environmentWorktree?: WorktreeTarget;
 }

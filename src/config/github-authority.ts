@@ -70,9 +70,9 @@ export const GITHUB_APP_PERMISSION_VOCABULARY = {
   } as const satisfies Readonly<Record<string, readonly GitHubPermissionLevel[]>>,
 } as const;
 
-export const GITHUB_PERMISSION_LEVELS = GITHUB_APP_PERMISSION_VOCABULARY.permissions;
+const GITHUB_PERMISSION_LEVELS = GITHUB_APP_PERMISSION_VOCABULARY.permissions;
 
-export const DEFAULT_GITHUB_PERMISSIONS = { contents: "read" } as const;
+const DEFAULT_GITHUB_PERMISSIONS = { contents: "read" } as const;
 
 const CONNECTION_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 const REPOSITORY_FULL_NAME = /^[^/\s]+\/[^/\s]+$/u;
@@ -153,7 +153,7 @@ export function validateGitHubAuthority(value: CompiledGitHubAuthority, path: st
   }
 }
 
-export function validateGitHubPermissions(
+function validateGitHubPermissions(
   permissions: Readonly<Record<string, string>>,
   path: string,
 ): asserts permissions is Readonly<Record<string, GitHubPermissionLevel>> {
@@ -172,10 +172,6 @@ export function validateGitHubPermissions(
       );
     }
   }
-}
-
-export function isGitHubAuthority(value: unknown): value is CompiledGitHubAuthority {
-  return CompiledGitHubAuthoritySchema.safeParse(value).success;
 }
 
 export function isGitHubAuthorityEnvironmentKey(key: string): boolean {

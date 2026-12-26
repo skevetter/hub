@@ -25,13 +25,7 @@ import { executionLinkPath } from "../agent-executions/link.js";
 import type { UsageFigures } from "../usage/format.js";
 import { summarizeTrigger, type TriggerSummary } from "./activity-summary.js";
 
-export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 export interface ActivityRunDetail {
   run: {
@@ -271,12 +265,12 @@ function executionCompletion(execution: AgentExecutionRecord | undefined, expire
   return expired ? (execution.payloadCompletion ?? null) : payloadCompletion(execution);
 }
 
-export function displayFailureReason(reason: string | null): string | null {
+function displayFailureReason(reason: string | null): string | null {
   const denial = decodeEntitlementDenialFailureReason(reason);
   return denial === undefined ? reason : entitlementDenialSummary(denial);
 }
 
-export function jsonValue(value: unknown): JsonValue {
+function jsonValue(value: unknown): JsonValue {
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (Array.isArray(value)) return value.map(jsonValue);

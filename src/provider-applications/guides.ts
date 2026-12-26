@@ -41,7 +41,7 @@ export interface GuideStep {
   events?: readonly string[];
 }
 
-export interface GuideUrl {
+interface GuideUrl {
   key: string;
   label: string;
   /** Appended to the callback origin. An empty path is the origin itself. */
@@ -113,7 +113,7 @@ export interface ProviderGuide {
   receivesEvents: boolean;
 }
 
-export const GITHUB_GUIDE: ProviderGuide = {
+const GITHUB_GUIDE: ProviderGuide = {
   provider: "github",
   name: "GitHub",
   summary: "Reads issues and pull requests, and lets agents push.",
@@ -413,7 +413,7 @@ const slackStep = (value: string, manifest = false): GuideStep => ({
   ...(manifest ? { manifest: true } : {}),
 });
 
-export const SLACK_GUIDE: ProviderGuide = {
+const SLACK_GUIDE: ProviderGuide = {
   provider: "slack",
   transport: "socket",
   name: "Slack",
@@ -473,7 +473,7 @@ export const SLACK_GUIDE: ProviderGuide = {
   receivesEvents: true,
 };
 
-export const DISCORD_GUIDE: ProviderGuide = {
+const DISCORD_GUIDE: ProviderGuide = {
   provider: "discord",
   name: "Discord",
   summary: "Reads mentions in your server and replies in the thread.",
@@ -581,7 +581,7 @@ export const DISCORD_GUIDE: ProviderGuide = {
   receivesEvents: false,
 };
 
-export const LINEAR_GUIDE: ProviderGuide = {
+const LINEAR_GUIDE: ProviderGuide = {
   provider: "linear",
   name: "Linear",
   summary: "Starts project-scoped workflows from issues and posts outcomes back to Linear.",

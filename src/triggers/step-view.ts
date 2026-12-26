@@ -35,8 +35,8 @@ export type TriggerStepsView =
     }
   | { status: "unavailable" };
 
-export const SHARED_DAEMON_LABEL = "Configured daemon";
-export const SHARED_DIRECTORY_LABEL = "Configured directory";
+const SHARED_DAEMON_LABEL = "Configured daemon";
+const SHARED_DIRECTORY_LABEL = "Configured directory";
 const SHARED_AGENT_LABEL = "Configured agent";
 const SHARED_STEP_LABEL = "Configured step";
 

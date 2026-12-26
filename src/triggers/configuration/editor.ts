@@ -95,12 +95,11 @@ export {
   newStepFormValue,
   remapStepErrors,
   removeStep,
-  SHARED_YAML_FIELD,
   stepListEditError,
 };
 export type { TriggerAction, TriggerStepField, TriggerStepFormValue };
 export type { ConcurrencyFormValue } from "./editor-concurrency.js";
-export { joinAgentId, parseProviderOptions, splitAgentId } from "./editor-text.js";
+export { splitAgentId } from "./editor-text.js";
 
 export interface TriggerFormValue extends StepOrderMetadata {
   name: string;

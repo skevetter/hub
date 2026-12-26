@@ -7,7 +7,7 @@ export interface UsageFigures {
   costUsd: number | null;
 }
 
-export const COST_NOT_REPORTED = "Not reported";
+const COST_NOT_REPORTED = "Not reported";
 
 /** Claude Code, for one, prices a model name it does not know as its large model. */
 export const COST_ESTIMATE_NOTE =

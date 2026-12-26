@@ -24,7 +24,7 @@ const ANSI_SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gu");
  * a test asserts what the boundary reported and never how the runtime chose to print it — the
  * key quoting is a logging-library detail and pinning it down catches nothing worth catching.
  */
-export function failureRecords(logs: string): readonly FailureRecord[] {
+function failureRecords(logs: string): readonly FailureRecord[] {
   const lines = stripAnsi(logs).split("\n");
   const records: FailureRecord[] = [];
   for (let index = 0; index < lines.length; index += 1) {

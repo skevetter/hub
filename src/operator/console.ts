@@ -49,14 +49,14 @@ export class OperatorForbiddenError extends Error {
 }
 
 /** The operator named an organization slug that does not exist. */
-export class OperatorOrganizationNotFoundError extends Error {
+class OperatorOrganizationNotFoundError extends Error {
   constructor() {
     super("organization not found");
     this.name = "OperatorOrganizationNotFoundError";
   }
 }
 
-export interface OperatorEntitlementsView {
+interface OperatorEntitlementsView {
   granted: Entitlements;
   overrides: EntitlementOverrides;
   effective: Entitlements;
@@ -65,7 +65,7 @@ export interface OperatorEntitlementsView {
   updatedAt: string;
 }
 
-export interface OperatorHistoryEntry {
+interface OperatorHistoryEntry {
   id: string;
   actor: string | null;
   actorName: string | null;

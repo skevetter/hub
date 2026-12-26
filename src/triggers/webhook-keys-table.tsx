@@ -14,7 +14,7 @@ import {
 } from "./webhook-keys-model.js";
 import { useWebhookKeyStatus } from "./use-webhook-key-status.js";
 
-export const WEBHOOK_KEY_COLUMNS = [
+const WEBHOOK_KEY_COLUMNS = [
   { header: "Status", lead: true },
   { header: "Name", fill: true },
   { header: "Actor" },

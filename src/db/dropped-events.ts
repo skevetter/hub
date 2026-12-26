@@ -16,13 +16,13 @@ import type {
   ProviderEventReceiptRecord,
 } from "./types.js";
 
-export const RECENT_DROP_COUNT_LIMIT = 2_500;
-export const DROPPED_EVENT_CANDIDATE_LIMIT = 200;
+const RECENT_DROP_COUNT_LIMIT = 2_500;
+const DROPPED_EVENT_CANDIDATE_LIMIT = 200;
 
 type Provider = ProviderEventReceiptRecord["provider"];
 type ReceiptIdentity = Pick<ProviderEventReceiptRecord, "provider" | "source">;
 
-export function droppedEventProvider({ provider, source }: ReceiptIdentity): ListProvider {
+function droppedEventProvider({ provider, source }: ReceiptIdentity): ListProvider {
   return provider === "manual" && source === "webhook.received" ? "webhook" : provider;
 }
 
@@ -209,7 +209,7 @@ export async function readDroppedEventPresence(
   return rows[0]?.presence ?? "unknown";
 }
 
-export function groupDropCounts(
+function groupDropCounts(
   rows: Iterable<{ provider: Provider; reason: string; count: number }>,
 ): DroppedProviderEventCount[] {
   const groups = new Map<string, DroppedProviderEventCount>();

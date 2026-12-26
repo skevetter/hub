@@ -93,7 +93,7 @@ function throwForHttpStatus(response: Response): void {
 const SLACK_THREAD_REPLIES_MAX_PAGES = 10;
 const SLACK_THREAD_CONTEXT_LIMIT = 50;
 
-export interface SlackAttachmentMetadata {
+interface SlackAttachmentMetadata {
   id: string;
   filename: string;
   contentType: string | null;

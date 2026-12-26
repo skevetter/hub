@@ -26,7 +26,7 @@ export interface PublicBillingPlan {
   prices: readonly PublicBillingPlanPrice[];
 }
 
-export interface PublicBillingPlanIncluded {
+interface PublicBillingPlanIncluded {
   seats: number | null;
   executionsPerMonth: number | null;
 }

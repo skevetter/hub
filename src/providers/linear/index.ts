@@ -46,7 +46,7 @@ import {
   type LinearInstallation,
 } from "./client.js";
 
-export interface LinearRegistrationConfiguration {
+interface LinearRegistrationConfiguration {
   clientId: string;
   clientSecret: string;
   webhookSecret: string;

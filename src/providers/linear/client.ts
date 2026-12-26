@@ -11,7 +11,7 @@ export const LINEAR_REQUIRED_SCOPES = [
 const LINEAR_REQUESTED_SCOPES = [...LINEAR_REQUIRED_SCOPES, "write"] as const;
 
 /** Keep an issue description plus its preceding discussion within one bounded context window. */
-export const LINEAR_ISSUE_CONTEXT_LIMIT = 50;
+const LINEAR_ISSUE_CONTEXT_LIMIT = 50;
 export const LINEAR_ISSUE_COMMENT_CONTEXT_LIMIT = LINEAR_ISSUE_CONTEXT_LIMIT - 1;
 const LINEAR_ACCESS_TOKEN_REFRESH_SKEW_MS = 60_000;
 const LINEAR_RESPONSE_BODY_LIMIT_BYTES = 1024 * 1024;
@@ -200,7 +200,7 @@ export interface LinearInstallation {
   scopes: string[];
 }
 
-export interface LinearTokenRefresh {
+interface LinearTokenRefresh {
   accessToken: string;
   refreshToken?: string | null;
   accessTokenExpiresAt?: Date | null;

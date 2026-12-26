@@ -39,7 +39,7 @@ export function memberStepOutput(output: unknown) {
 }
 
 /** The exit code of a finished script and nothing it printed. Null for anything else. */
-export function memberScriptOutput(output: unknown) {
+function memberScriptOutput(output: unknown) {
   const result = readScriptStepResult(output);
   if (result === undefined) return null;
   return {

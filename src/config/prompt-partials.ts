@@ -8,7 +8,6 @@ import {
 } from "./prompt-partial-limits.js";
 
 export {
-  MAX_PROMPT_PARTIAL_BUNDLE_BYTES,
   MAX_PROMPT_PARTIAL_CONTENT_BYTES,
   MAX_PROMPT_PARTIAL_COUNT,
   MAX_PROMPT_PARTIAL_PATH_LENGTH,
@@ -39,7 +38,7 @@ export type PromptPartialReadResult =
   | { kind: "symlink" }
   | { kind: "submodule" };
 
-export class PromptPartialResolutionError extends Error {
+class PromptPartialResolutionError extends Error {
   constructor(message: string) {
     super(`invalid prompt partial: ${message}`);
     this.name = "PromptPartialResolutionError";
@@ -84,15 +83,6 @@ export function validateResolvedPromptPartialPath(value: string): string {
     throw new PromptPartialResolutionError(`resolved path is not canonical: ${value}`);
   }
   return validated;
-}
-
-/**
- * The `include:` form of a stored partial path — the inverse of
- * {@link validatePromptPartialPath}. Bundles and YAML name partials relative to
- * {@link PROMPT_PARTIAL_ROOT}; only stored paths carry the root.
- */
-export function promptPartialIncludePath(repositoryPath: string): string {
-  return validateResolvedPromptPartialPath(repositoryPath).slice(`${PROMPT_PARTIAL_ROOT}/`.length);
 }
 
 export function hashPromptPartialContent(content: string): string {
@@ -263,14 +253,6 @@ function checkBundleReferences(
       });
     }
   }
-}
-
-export function resolvedPromptPartialsEvidence(
-  partials: ResolvedPromptPartials,
-): readonly { path: string; content: string; contentHash: string }[] {
-  return [...partials.values()]
-    .sort((left, right) => left.path.localeCompare(right.path))
-    .map(({ path, content, contentHash }) => ({ path, content, contentHash }));
 }
 
 function decodePromptPartialPath(value: string): string {

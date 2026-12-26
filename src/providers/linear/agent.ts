@@ -16,8 +16,6 @@ import {
   type LinearConnectionBinding,
 } from "./client.js";
 
-export const LINEAR_AGENT_FALLBACK_TITLE = "Linear agent session";
-
 const requestTimeoutMs = 8_000;
 const pageSize = 50;
 const displayNameLimit = 256;

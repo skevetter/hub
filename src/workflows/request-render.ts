@@ -7,7 +7,7 @@ import {
   type ExpressionContext,
 } from "./expression.js";
 
-export const MAX_REQUEST_BODY_BYTES = 256 * 1024;
+const MAX_REQUEST_BODY_BYTES = 256 * 1024;
 
 const EXPRESSION = /\$\{\{.*?\}\}/gsu;
 const WHOLE_EXPRESSION = /^\$\{\{((?:(?!\}\}).)*)\}\}$/su;

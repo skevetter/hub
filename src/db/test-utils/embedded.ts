@@ -16,7 +16,7 @@ import { pool, type Instance } from "./embedded-pool.js";
 import type { ScheduleStore } from "../../triggers/schedule/index.js";
 import type { GitHubNotificationStore } from "../../triggers/github-notifications/index.js";
 
-export interface TestMembership {
+interface TestMembership {
   userId: string;
   organizationId: string;
   organizationName: string;
@@ -64,25 +64,8 @@ export async function createTestDatabase(options: TestDatabaseOptions = {}): Pro
   return database;
 }
 
-/**
- * One database per worker, never emptied, for support services that any number of tests can share.
- * Nothing a test asserts on may live here.
- */
-export function sharedTestDatabase(): Promise<Database> {
-  return (pool.shared ??= openInstance().then(({ client }) => {
-    const bundle = embeddedClientRuntime(client);
-    const database = createDatabase(bundle.runtime, bundle.locks);
-    databaseRuntimes.set(database, bundle);
-    return database;
-  }));
-}
-
 export function testDatabaseRuntime(database: Database) {
   return bundleFor(database).runtime;
-}
-
-export function testDatabaseLocks(database: Database) {
-  return bundleFor(database).locks;
 }
 
 function bundleFor(database: Database): DatabaseRuntimeBundle {

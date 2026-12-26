@@ -7,15 +7,7 @@ import { getApplication, type ApplicationRuntime } from "../server/runtime.js";
 import { sessionRefusal, type InteractiveSessionService, type SessionRefusal } from "./service.js";
 import type { InteractiveSessionStream } from "./stream.js";
 
-export type {
-  CommandOutcome,
-  HistoryPage,
-  ParticipantOutcome,
-  ProfileSaveOutcome,
-  ProfileView,
-  SessionListPage,
-  SessionSnapshot,
-} from "./service.js";
+export type { HistoryPage, ProfileView, SessionListPage, SessionSnapshot } from "./service.js";
 
 const slug = z.string().trim().min(1).max(100);
 const id = z.uuid().transform((value) => value.toLowerCase());

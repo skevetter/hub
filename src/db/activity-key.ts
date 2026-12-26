@@ -38,14 +38,3 @@ export function activityTimestampMicros(text: string): bigint | undefined {
   const seconds = BigInt(Date.UTC(y, mo - 1, d, h, mi, s) / 1000) - BigInt(offset * 60);
   return seconds * 1_000_000n + BigInt(fraction.padEnd(6, "0"));
 }
-
-export function compareRunsNewestFirst(
-  left: { micros: bigint; id: string },
-  right: { micros: bigint; id: string },
-): number {
-  if (left.micros !== right.micros) return left.micros > right.micros ? -1 : 1;
-  const a = left.id.toLowerCase();
-  const b = right.id.toLowerCase();
-  if (a === b) return 0;
-  return a > b ? -1 : 1;
-}

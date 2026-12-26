@@ -4,12 +4,11 @@ import { hasTriggerEvent, triggerProviderEvent } from "../db/trigger-list.js";
 import type { TriggerMatchActivity, TriggerMatchWindow } from "../db/types.js";
 
 export const PROVIDERS = ["github", "slack", "discord", "linear", "github_notification"] as const;
-export const TRIGGER_MATCH_PROVIDERS: ReadonlySet<string> = new Set(PROVIDERS);
 
 /** Receipts the filters turned away still reached the trigger's event, so they count as matches. */
-export const FILTER_DROP_CODE = "trigger_filters_rejected";
+const FILTER_DROP_CODE = "trigger_filters_rejected";
 
-export function triggerMatchProviders(configuration: unknown) {
+function triggerMatchProviders(configuration: unknown) {
   const notification = triggerProviderEvent("github_notification");
   return PROVIDERS.filter((provider) => {
     const event = triggerProviderEvent(provider);
@@ -26,7 +25,7 @@ interface Trigger {
   configuration: unknown;
 }
 
-export function triggerMatchActivity(
+function triggerMatchActivity(
   trigger: Trigger,
   counts: MatchCounts,
   receipts: ReadonlyMap<string, number>,
@@ -44,7 +43,7 @@ export function triggerMatchActivity(
  * Matched events in the previous week, none in the last, while an app the trigger listens to
  * still sent events. A quiet app is not the trigger's fault, so it is not flagged.
  */
-export function stoppedMatching(activity: TriggerMatchActivity): boolean {
+function stoppedMatching(activity: TriggerMatchActivity): boolean {
   return (
     activity.previousMatches > 0 &&
     activity.recentMatches === 0 &&
@@ -58,43 +57,6 @@ export function stoppedTriggers(activity: readonly TriggerMatchActivity[]) {
     .filter(stoppedMatching)
     .sort((a, b) => b.previousMatches - a.previousMatches || a.name.localeCompare(b.name))
     .map(({ id, name, previousMatches }) => ({ id, name, previousMatches }));
-}
-
-export interface MatchEvidence {
-  provider: string;
-  receivedAt: Date;
-  droppedReason: string | null;
-  /** Projects of the runs this receipt started. */
-  runProjects: readonly string[];
-  /** Projects the receipt was routed to before any filter looked at it. */
-  routedProjects: readonly string[];
-}
-
-/** One receipt matches a trigger's project when it started a run there or its filters dropped it. */
-export function matchedProjects(receipt: MatchEvidence): ReadonlySet<string> {
-  return new Set([
-    ...receipt.runProjects,
-    ...(receipt.droppedReason === FILTER_DROP_CODE ? receipt.routedProjects : []),
-  ]);
-}
-
-export function countMatchesByProject(
-  receipts: Iterable<MatchEvidence>,
-  { previousStart, recentStart, now }: TriggerMatchWindow,
-): Map<string, MatchCounts> {
-  const counts = new Map<string, MatchCounts>();
-  for (const receipt of receipts) {
-    const { provider, receivedAt } = receipt;
-    if (!TRIGGER_MATCH_PROVIDERS.has(provider) || receivedAt < previousStart || receivedAt > now)
-      continue;
-    for (const project of matchedProjects(receipt)) {
-      const entry = counts.get(project) ?? { previousMatches: 0, recentMatches: 0 };
-      if (receivedAt < recentStart) entry.previousMatches += 1;
-      else entry.recentMatches += 1;
-      counts.set(project, entry);
-    }
-  }
-  return counts;
 }
 
 // A trigger keeps its dedicated runtime project across revisions and renames. A receipt matches

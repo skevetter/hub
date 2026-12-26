@@ -11,7 +11,7 @@ export const REQUEST_UNREACHABLE_PREFIX = "request failed (network)";
  * Reasons which end a run whatever `retry` says: a person's answer, a limit, or a verdict on the
  * run rather than on one attempt of one step.
  */
-export const NEVER_RETRIED_REASONS: ReadonlySet<string> = new Set([
+const NEVER_RETRIED_REASONS: ReadonlySet<string> = new Set([
   "approval_rejected",
   "run_cost_limit",
   "repeat_exhausted",

@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { DiscordSnowflakeSchema } from "../../discord/snowflake.js";
 
-export const DiscordMessageAuthorSchema = z.object({
+const DiscordMessageAuthorSchema = z.object({
   id: DiscordSnowflakeSchema,
   username: z.string(),
   bot: z.boolean().optional(),
 });
 
-export const DiscordMessageAttachmentSchema = z.object({
+const DiscordMessageAttachmentSchema = z.object({
   id: DiscordSnowflakeSchema,
   filename: z.string(),
   url: z.url(),
@@ -15,7 +15,7 @@ export const DiscordMessageAttachmentSchema = z.object({
   size: z.number().int().nonnegative(),
 });
 
-export const DiscordMessageEmbedSchema = z.object({
+const DiscordMessageEmbedSchema = z.object({
   title: z.string().optional(),
   description: z.string().optional(),
   url: z.string().optional(),
@@ -24,7 +24,7 @@ export const DiscordMessageEmbedSchema = z.object({
   footer: z.string().optional(),
 });
 
-export const DiscordReferencedMessageSchema = z.object({
+const DiscordReferencedMessageSchema = z.object({
   id: DiscordSnowflakeSchema,
   channelId: DiscordSnowflakeSchema,
   guildId: DiscordSnowflakeSchema.nullable(),
@@ -58,7 +58,6 @@ export const NormalizedDiscordMessageEventSchema = z.object({
   referencedMessage: DiscordReferencedMessageSchema.nullable(),
 });
 
-export type DiscordMessageAuthor = z.infer<typeof DiscordMessageAuthorSchema>;
 export type DiscordMessageEmbed = z.infer<typeof DiscordMessageEmbedSchema>;
 export type NormalizedDiscordContextMessage = z.infer<typeof NormalizedDiscordContextMessageSchema>;
 export type NormalizedDiscordMessageEvent = z.infer<typeof NormalizedDiscordMessageEventSchema>;

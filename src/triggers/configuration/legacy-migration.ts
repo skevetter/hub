@@ -58,7 +58,7 @@ export type MigratedLegacyTrigger =
       legacyStepIds: readonly string[];
     };
 
-export interface SelfContainedLegacyTrigger {
+interface SelfContainedLegacyTrigger {
   trigger: CompiledTrigger;
   environments: readonly CompiledEnvironment[];
 }

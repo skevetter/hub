@@ -288,7 +288,7 @@ async function finishProofBranch(
   }
 }
 
-export function githubBody(id: string, actor = "sender", type = "issues") {
+function githubBody(id: string, actor = "sender", type = "issues") {
   return {
     id,
     type,

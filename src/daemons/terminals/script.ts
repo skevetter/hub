@@ -73,7 +73,7 @@ export interface ScriptRunResult {
 }
 
 /** Counts and ages only: nothing the script printed, and no token. */
-export interface TerminalHistory {
+interface TerminalHistory {
   secondsRunning: number;
   captures: number;
   failedCaptures: number;
@@ -100,7 +100,7 @@ export interface ScriptRunnerClock {
   random(): string;
 }
 
-export const systemScriptRunnerClock: ScriptRunnerClock = {
+const systemScriptRunnerClock: ScriptRunnerClock = {
   now: () => Date.now(),
   sleep: async (milliseconds, signal) => {
     try {
@@ -292,7 +292,7 @@ function finishRun(
 }
 
 /** Stops what a previous run left on the host, found by the id when known and else by name. */
-export async function killScriptTerminal(
+async function killScriptTerminal(
   terminals: TerminalConnection,
   target: ScriptCleanupTarget,
   clock: ScriptRunnerClock = systemScriptRunnerClock,
@@ -666,7 +666,7 @@ function refusedFields(
   return { status: "failed", exitCode: null, failureReason: refusalMessage(error, cwd) };
 }
 
-export function refusalMessage(error: unknown, cwd: string): string {
+function refusalMessage(error: unknown, cwd: string): string {
   if (error instanceof Error && error.message === WORKTREE_MISSING_REASON) return error.message;
   if (error instanceof DaemonTerminalError) {
     if (error.code === "permission_denied") return SCRIPT_PERMISSION_MESSAGE;
@@ -739,9 +739,7 @@ export interface ScriptStepRunner {
  * The daemon's terminal channel, looked up again on every call: a daemon that reconnects during
  * a run replaces its connection, and a handle captured at the start would talk to a dead one.
  */
-export function resolvingTerminals(
-  resolve: () => TerminalConnection | undefined,
-): TerminalConnection {
+function resolvingTerminals(resolve: () => TerminalConnection | undefined): TerminalConnection {
   const current = (): TerminalConnection => {
     const terminals = resolve();
     if (terminals === undefined) {

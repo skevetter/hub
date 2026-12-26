@@ -37,33 +37,6 @@ export const GitHubInstallationSchema = z
   })
   .loose();
 
-export const GitHubRepositorySchema = z
-  .object({
-    id: z.number(),
-    name: z.string(),
-    full_name: z.string(),
-    owner: z
-      .object({
-        login: z.string(),
-      })
-      .loose(),
-  })
-  .loose();
-
-export const GitHubEventSchema = z
-  .object({
-    id: z.string(),
-    type: z.string(),
-    repo: z
-      .object({
-        name: z.string(),
-      })
-      .loose(),
-    payload: z.record(z.string(), z.unknown()),
-    created_at: z.string(),
-  })
-  .loose();
-
 export function readGitHubTriggerUrl(payload: unknown): string | undefined {
   return (
     readNestedString(payload, "comment", "html_url") ??
@@ -197,14 +170,6 @@ export const PullRequestReviewCommentPayloadSchema = PullRequestPayloadSchema.ex
     .catch(undefined),
 });
 
-export const PullRequestResponseSchema = z
-  .object({
-    head: z.object({
-      ref: z.string(),
-    }),
-  })
-  .loose();
-
 export const PushPayloadSchema = WebhookPayloadSchema.extend({
   after: z.string(),
   ref: z.string(),
@@ -225,6 +190,3 @@ export const PushPayloadSchema = WebhookPayloadSchema.extend({
 export type WebhookPayload = z.infer<typeof WebhookPayloadSchema>;
 export type NormalizedGitHubEvent = z.infer<typeof NormalizedGitHubEventSchema>;
 export type GitHubInstallation = z.infer<typeof GitHubInstallationSchema>;
-export type GitHubRepository = z.infer<typeof GitHubRepositorySchema>;
-export type GitHubEvent = z.infer<typeof GitHubEventSchema>;
-export type PushPayload = z.infer<typeof PushPayloadSchema>;

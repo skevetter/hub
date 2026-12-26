@@ -9,7 +9,7 @@ import type { ProgressMessageState, ProgressProviderName } from "../run-timeline
 import type { RunReplyRecord } from "../run-replies/store.js";
 import type { HeldReply } from "../held-replies/store.js";
 
-export interface RunDaemonChoice {
+interface RunDaemonChoice {
   daemon: string;
   listed: readonly string[];
   unavailable: readonly string[];

@@ -3,9 +3,9 @@ import type { CapacityStore, FullDaemon } from "../daemons/capacity-store.js";
 import type { WorkflowStepRunRecord, WorkflowWakeupRecord } from "../db/types.js";
 
 /** The next run in line for a daemon is looked at again after this long. */
-export const DAEMON_FULL_RETRY_MS = 5_000;
+const DAEMON_FULL_RETRY_MS = 5_000;
 /** A run further back cannot start before the one ahead of it, so it waits longer. */
-export const DAEMON_FULL_BEHIND_RETRY_MS = 30_000;
+const DAEMON_FULL_BEHIND_RETRY_MS = 30_000;
 
 export interface DaemonCapacityOptions {
   store: CapacityStore;

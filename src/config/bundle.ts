@@ -30,12 +30,7 @@ import {
   type HubBundleFile,
 } from "./bundle-contract.js";
 
-export {
-  HUB_RESOURCE_PATH,
-  WORKFLOW_DIRECTORY,
-  WORKFLOW_PARTIAL_DIRECTORY,
-  type HubBundleFile,
-} from "./bundle-contract.js";
+export { HUB_RESOURCE_PATH, type HubBundleFile } from "./bundle-contract.js";
 
 export interface HubBundleIssue {
   path: readonly (string | number)[];

@@ -8,7 +8,7 @@ import { NO_WORKTREE_PREFIX } from "./reasons.js";
 import type { RunWorkspace } from "./store.js";
 
 /** How long a run waits, from asking for its worktree, for the setup commands to finish. */
-export const SETUP_LIMIT_MS = 15 * 60_000;
+const SETUP_LIMIT_MS = 15 * 60_000;
 /** A run held for its worktree is looked at again after this long. */
 const RETRY_MS = 2_000;
 const SWEEP_INTERVAL_MS = 60_000;

@@ -32,7 +32,7 @@ export interface ExpressionContext {
   executionId?: string;
 }
 
-export class ExpressionSyntaxError extends Error {
+class ExpressionSyntaxError extends Error {
   constructor(message: string) {
     super(`invalid workflow expression: ${message}`);
     this.name = "ExpressionSyntaxError";

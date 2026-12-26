@@ -47,7 +47,7 @@ import type {
   ProviderApplicationView,
 } from "./index.js";
 
-export interface SectionReturn {
+interface SectionReturn {
   tone: "success" | "error";
   message: string;
 }

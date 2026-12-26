@@ -5,7 +5,7 @@ import { Separator } from "../components/ui/separator.js";
 import { SidebarTrigger } from "../components/ui/sidebar.js";
 import { SiteHeaderActionsTarget } from "./site-header-actions.js";
 
-export const CRUMB_LINK =
+const CRUMB_LINK =
   "truncate leading-6 underline-offset-4 hover:text-foreground hover:underline focus-visible:-outline-offset-2 focus-visible:underline";
 
 /**

@@ -5,7 +5,7 @@ export const TRIGGER_BULK_LIMIT = 100;
 export type TriggerBulkAction = (typeof TRIGGER_BULK_ACTIONS)[number];
 
 /** `unchanged` means the trigger was already on or off, as asked. */
-export type TriggerBulkStatus = "done" | "unchanged" | "not_found" | "failed";
+type TriggerBulkStatus = "done" | "unchanged" | "not_found" | "failed";
 
 export interface TriggerBulkResult {
   id: string | null;

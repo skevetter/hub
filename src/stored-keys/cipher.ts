@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
-export const MIN_SECRETS_KEY_LENGTH = 32;
+const MIN_SECRETS_KEY_LENGTH = 32;
 const ALGORITHM = "aes-256-gcm";
 const IV_BYTES = 12;
 const TAG_BYTES = 16;

@@ -23,7 +23,7 @@ export interface UsageLimitsView {
   executionsMonthly: UsageMeasure;
 }
 
-export interface UsageHistoryEntry {
+interface UsageHistoryEntry {
   id: string;
   source: EntitlementChangeSource;
   reason: string | null;

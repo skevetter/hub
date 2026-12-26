@@ -4,7 +4,7 @@ import type { JsonPrimitive } from "../config/schema.js";
 
 export type InvocationInputType = "string" | "number" | "boolean";
 
-export interface InvocationInputDefinition {
+interface InvocationInputDefinition {
   type: InvocationInputType;
   required?: boolean | undefined;
   default?: JsonPrimitive | undefined;
@@ -61,7 +61,7 @@ export interface LimitRejection {
 
 const JsonPrimitiveSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
-export const InvocationRejectionSchema = z.discriminatedUnion("code", [
+const InvocationRejectionSchema = z.discriminatedUnion("code", [
   z
     .object({
       code: z.literal("invalid_choice"),

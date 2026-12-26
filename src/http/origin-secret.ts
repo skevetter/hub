@@ -4,7 +4,7 @@ import type { Logger } from "pino";
 import { createOriginRejectionLog } from "./origin-rejection-log.js";
 
 /** The header a CDN or proxy in front of Hub adds to every request it forwards. */
-export const ORIGIN_SECRET_HEADER = "x-paseo-origin-secret";
+const ORIGIN_SECRET_HEADER = "x-paseo-origin-secret";
 
 /** The platform's own health probe never passes through the proxy, so it carries no secret. */
 const HEALTH_PATH = "/health";

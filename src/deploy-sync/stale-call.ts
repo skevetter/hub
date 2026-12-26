@@ -52,7 +52,7 @@ export function withBuildHeader<T>(result: T): T {
   return named === result.response ? result : { ...result, response: named };
 }
 
-export interface StaleCallFields {
+interface StaleCallFields {
   staleFunctionId: string;
   clientBuild: string;
   serverBuild: string;

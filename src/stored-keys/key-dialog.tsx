@@ -33,7 +33,7 @@ function textOf(form: FormData, field: string): string {
 }
 
 /** What the form holds, as a stored key. A service may build the value from several fields. */
-export function storedKeyFromForm(form: FormData, editing: Editing) {
+function storedKeyFromForm(form: FormData, editing: Editing) {
   const { service } = editing;
   const hosts = `${textOf(form, "hosts")} ${textOf(form, "ownHost")}`
     .split(/[\s,]+/u)
