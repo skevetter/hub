@@ -86,7 +86,7 @@ export function describeTrigger(
     : "the configured daemon";
   const action = describeSteps(steps, literal, shorthand);
   const excluded = blocked.length === 0 ? "" : `, while ${lowerFirst(joinClauses(blocked))}`;
-  return `${joinClauses(eligible)}, run ${action} on ${daemon}${excluded}.${replyClause(document, literal)}${limitsClause(document, literal)}`;
+  return `${joinClauses(eligible)}, run ${action} on ${daemon}${excluded}.${runSettingsClause(document, literal)}${replyClause(document, literal)}${limitsClause(document, literal)}`;
 }
 
 function replyClause(document: TriggerDocument, literal: Literal): string {
@@ -251,14 +251,21 @@ function describeFilters(event: string, filters: Filters, hasPattern: boolean): 
   const definition = eventDefinition(event);
   const prefixCommand = definition.provider === "slack" || definition.provider === "discord";
   const names = filters.from_users ?? [];
-  const clauses = [];
+  const clauses: string[] = [];
   const audience = describeAudience(definition, names);
   if (audience !== undefined) clauses.push(audience);
   for (const qualifier of definition.qualifiers) {
     const clause = describeFilter(qualifier, filters, prefixCommand, hasPattern);
     if (clause !== undefined) clauses.push(clause);
   }
-  return clauses.length === 0 ? "" : ` ${clauses.join(" ")}`;
+  // One "with" after another runs together unless a comma sets them apart.
+  return clauses
+    .map((clause, index) =>
+      clause.startsWith("with") && clauses[index - 1]?.startsWith("with")
+        ? `, ${clause}`
+        : ` ${clause}`,
+    )
+    .join("");
 }
 
 function describeFilter(
@@ -282,24 +289,41 @@ function describeAudience(
     : undefined;
 }
 
-const FLAG_DESCRIPTIONS: Readonly<Partial<Record<string, string>>> = {
-  include_failed_logs: "with failed job logs",
-  report_on_failure: "posting findings from unfinished runs",
-};
+/** Filter keys which change what a run does, not which events start one. */
+const RUN_SETTINGS: ReadonlySet<string> = new Set([
+  "max_consecutive_failures",
+  "include_failed_logs",
+  "report_on_failure",
+]);
+
+/** Said as a sentence of its own, so they do not run on from the filters. */
+function runSettingsClause({ on }: TriggerDocument, literal: Literal): string {
+  const parts: string[] = [];
+  for (const [event, { filters }] of Object.entries(on)) {
+    if (filters === undefined) continue;
+    const written = (key: string) => literal(["on", event, "filters", key]);
+    const { max_consecutive_failures: failures } = filters;
+    if (failures !== undefined && written("max_consecutive_failures")) {
+      parts.push(`stops after ${String(failures)} failures in a row on a branch`);
+    }
+    if (filters.include_failed_logs === true && written("include_failed_logs")) {
+      parts.push("reads the failed job logs");
+    }
+    if (filters.report_on_failure === true && written("report_on_failure")) {
+      parts.push("posts findings from an unfinished run");
+    }
+  }
+  return parts.length === 0 ? "" : ` It ${together.format(parts)}.`;
+}
 
 function describeQualifier(
   { key, label }: QualifierDefinition,
   value: NonNullable<Filters>[QualifierDefinition["key"]],
   prefixCommand: boolean,
 ): string | undefined {
-  if (value === undefined || value === "") return undefined;
+  if (value === undefined || value === "" || RUN_SETTINGS.has(key)) return undefined;
   const name = label.toLowerCase();
   if (key === "number") return `for number ${JSON.stringify(value)}`;
-  const flag = FLAG_DESCRIPTIONS[key];
-  if (flag !== undefined) return value === true ? flag : undefined;
-  if (key === "max_consecutive_failures") {
-    return `up to ${JSON.stringify(value)} failures in a row per branch`;
-  }
   if (typeof value === "string") {
     return describeTextQualifier({ key, name, value, prefixCommand });
   }

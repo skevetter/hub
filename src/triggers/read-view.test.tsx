@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
     provider: "manual",
     updatedAt: "2026-01-01T00:00:00Z",
     blockers: [] as string[],
+    concurrency: null as null | { limit: number; whenFull: "queue" | "skip"; group?: string },
     target: null as null | { daemon: string; cwd: string },
     runNow: null as
       | null
@@ -106,6 +107,7 @@ describe("trigger read run action", () => {
       manual: true,
       manualOnly: true,
       noCallers: false,
+      concurrency: null,
       runsScript: false,
       description: "Description",
       target: null,

@@ -304,7 +304,7 @@ function TriggerReadHeader({
       <TriggerPauseAlert {...scope} canManage={canManage} />
       <ToggleTriggerFailure enabled={enabled} runner={toggler} />
       <DeleteFailure error={remover.failure} />
-      <div className="max-md:hidden">
+      <div className="mb-6 max-md:hidden">
         <RunFailure scope={scope} run={runner.run} page />
         <RunStatus scope={scope} run={runner.run} reason={reason} id="run-reason-desktop" />
       </div>
@@ -520,6 +520,12 @@ function TriggerFacts({ trigger }: { trigger: Trigger }) {
   );
 }
 
+const WHEN_FULL = {
+  queue: "newer runs wait",
+  cancel_running: "the newest cancels the running one",
+  skip: "events are skipped while full",
+} as const;
+
 function triggerFactsRows(trigger: Trigger) {
   const rows = [
     { label: "Trigger ID", value: <span className="font-mono">{trigger.id}</span> },
@@ -534,6 +540,16 @@ function triggerFactsRows(trigger: Trigger) {
         value: <span className="font-mono">{trigger.target.cwd}</span>,
       },
     );
+  }
+  if (trigger.concurrency !== null) {
+    const { limit, whenFull, group } = trigger.concurrency;
+    rows.push({
+      label: "Runs at once",
+      value: <span>{`${String(limit)}, ${WHEN_FULL[whenFull]}`}</span>,
+    });
+    if (group !== undefined) {
+      rows.push({ label: "Counted per", value: <span className="font-mono">{group}</span> });
+    }
   }
   if (trigger.blockers.length > 0) {
     rows.push({

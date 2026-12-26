@@ -1,5 +1,6 @@
 import { loadYaml } from "../config/yaml.js";
 import { z } from "zod";
+import { literalPathReader } from "./configuration/describe.js";
 import { parseTriggerDocument } from "./configuration/document.js";
 import { triggerStepsView } from "./step-view.js";
 
@@ -65,5 +66,21 @@ function singleRunFacts(yaml: string): TriggerRunFacts {
     };
   } catch {
     return { ...NO_FACTS, runsScript };
+  }
+}
+
+/**
+ * How many runs go at once, or null for any number. A member sees it only when written out where it
+ * stands, and never the group, whose expression is part of the document's working.
+ */
+export function triggerConcurrency(yaml: string, canManage: boolean) {
+  try {
+    const { concurrency } = parseTriggerDocument(yaml);
+    if (concurrency === undefined) return null;
+    if (!canManage && literalPathReader(yaml)?.(["concurrency", "limit"]) !== true) return null;
+    const { limit, group, when_full: whenFull = "queue" } = concurrency;
+    return { limit, whenFull, ...(canManage && group !== undefined ? { group } : {}) };
+  } catch {
+    return null;
   }
 }

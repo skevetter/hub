@@ -81,7 +81,8 @@ run with `permission required:` and the tool, plus the command prefix when the p
 one. Someone watching the agent in the Paseo app can still answer within that time.
 
 Choose what the agent may do ahead of time with the step's `mode` and `options`. Under
-**Execution mode**, **Limit to the checkout** fills them in; nothing changes until you press it.
+**Execution mode**, **Limit to the checkout** fills them in; nothing changes until you press it,
+and it asks first when it would replace options you wrote.
 For Claude it writes:
 
 ```yaml

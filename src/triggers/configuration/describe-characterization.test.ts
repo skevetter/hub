@@ -97,7 +97,7 @@ test("formats list, text and object qualifiers and omits empty and unknown filte
   });
   assert.equal(
     describeTrigger(input),
-    'When a Linear issue enters the configured scope from alice or bob in project ops with workflow states open or active with required labels required and urgent without labels quiet or done with matching inputs, when a GitHub issue event arrives with added label "triage", or when a custom.signal event arrives, run codex/example on daemon office.',
+    'When a Linear issue enters the configured scope from alice or bob in project ops with workflow states open or active, with required labels required and urgent, without labels quiet or done, with matching inputs, when a GitHub issue event arrives with added label "triage", or when a custom.signal event arrives, run codex/example on daemon office.',
   );
 });
 

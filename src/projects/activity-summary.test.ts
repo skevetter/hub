@@ -199,6 +199,10 @@ describe("summarizeTrigger", () => {
     );
   });
 
+  it("has no message for a webhook whose input is blank", () => {
+    assert.equal("prompt" in summarizeTrigger("webhook.received", { input: "  " }), false);
+  });
+
   it("limits a webhook prompt preview to 120 characters", () => {
     const summary = summarizeTrigger("webhook.received", {
       trigger: "build-finished",

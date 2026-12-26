@@ -41,7 +41,7 @@ import { runTriggerBulkAction } from "./bulk.js";
 import type { TriggerBulkAction } from "./bulk-contract.js";
 import { OrganizationTriggerStore } from "./store.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
-import { triggerRunFacts } from "./run-facts.js";
+import { triggerConcurrency, triggerRunFacts } from "./run-facts.js";
 import { memberTimelineData } from "../run-timeline/member-redaction.js";
 import { triggerStepsView, type TriggerStepsView } from "./step-view.js";
 import { notificationStatusView, type NotificationStatusView } from "./notification-status.js";
@@ -1256,6 +1256,7 @@ async function triggerView({
       }) ?? null,
     eventSummary: eventSummaryView({ draft, event: formEvent, yaml: revision.yaml, canManage }),
     target: triggerTarget(source),
+    concurrency: triggerConcurrency(revision.yaml, canManage),
     action: triggerAction(source, trigger.format),
     ...managerFields({ revision, draft, legacy, canManage }),
   };
