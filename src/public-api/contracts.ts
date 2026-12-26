@@ -612,6 +612,34 @@ export const RunDetailSchema = z
 
 export const RunStopPathSchema = z.object({ id: z.uuid() });
 export const TriggerNamePathSchema = z.object({ name: z.string().min(1) });
+export const TriggerRevisionsQuerySchema = z
+  .object({
+    before: z.coerce
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe("nextBefore from the previous page."),
+    limit: z.coerce.number().int().min(1).max(50).default(10),
+  })
+  .strict()
+  .openapi("TriggerRevisionsQuery");
+export const TriggerRevisionListSchema = z
+  .object({
+    revisions: z.array(
+      z
+        .object({
+          version: z.number().int().positive(),
+          createdAt: z.iso.datetime(),
+          savedBy: z.string().describe("A member's name, or what saved it."),
+          current: z.boolean(),
+          yaml: z.string(),
+        })
+        .strict(),
+    ),
+    nextBefore: z.number().int().positive().nullable(),
+  })
+  .strict();
 export const ResumedTriggerSchema = z.object({ resumed: z.boolean() }).strict();
 export const RunStepPathSchema = z.object({
   runId: z.uuid(),

@@ -6,6 +6,7 @@ import type { AlertStore } from "../alerts/store.js";
 import type { CapacityStore, FullDaemon, RoomClaim } from "../daemons/capacity-store.js";
 import type { TimedOutReportStore } from "../daemons/report-store.js";
 import type { AgentUsageStore } from "../usage/store.js";
+import type { TriggerRevisionStore } from "../triggers/revision-store.js";
 import type { ConcurrencyStore } from "../workflows/concurrency-store.js";
 import type { LimitsStore } from "../limits/store.js";
 import type { RunWorkspaceStore } from "../worktrees/store.js";
@@ -1526,6 +1527,7 @@ export interface Database
   readonly alerts: AlertStore;
   readonly capacity: CapacityStore;
   readonly agentUsage: AgentUsageStore;
+  readonly triggerRevisions: TriggerRevisionStore;
   readonly storedKeys: StoredKeyStore;
   readonly heldReplies: HeldReplyStore;
   readonly testRuns: TestRunStore;

@@ -22,6 +22,7 @@ import {
   TRIGGER_BULK_LIMIT,
   type TriggerBulkResult,
 } from "./bulk-contract.js";
+import { TriggerChangedError, type TriggerHistoryPage } from "./history.js";
 const scopeSchema = z.object({ organizationSlug: z.string().trim().min(1).max(100) });
 const saveSchema = scopeSchema.extend({
   triggerId: z.uuid().optional(),
@@ -461,6 +462,52 @@ export const saveTrigger = createServerFn({ method: "POST" })
         forbidden: "You don't have permission to manage triggers.",
         validation: error instanceof Error ? error.message : "This trigger is invalid.",
         conflict: "A trigger with this name already exists.",
+      });
+    }
+  });
+
+const historyScopeSchema = scopeSchema.extend({ triggerId: z.uuid() });
+
+export const triggerHistory = createServerFn({ method: "GET" })
+  .validator(historyScopeSchema.extend({ before: z.number().int().positive().optional() }))
+  .handler(async ({ data }): Promise<Result<TriggerHistoryPage>> => {
+    setResponseHeader("cache-control", "private, no-store");
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      const { organizationSlug, triggerId, before } = data;
+      return respondOk(await dashboard.history(getRequest(), organizationSlug, triggerId, before));
+    } catch (error) {
+      return respondRefusing(error, triggerContext("trigger.history", data.organizationSlug), {
+        fallback: "Hub couldn't load this trigger's history.",
+        forbidden: "You don't have permission to manage triggers.",
+      });
+    }
+  });
+
+export const restoreTrigger = createServerFn({ method: "POST" })
+  .validator(
+    historyScopeSchema.extend({
+      version: z.number().int().positive(),
+      activeRevisionId: z.uuid(),
+    }),
+  )
+  .handler(async ({ data }): Promise<Result<{ state: "complete" }>> => {
+    try {
+      const dashboard = (await getApplication()).triggerDashboard;
+      if (dashboard == null) throw new Error("trigger dashboard unavailable");
+      await dashboard.restore(getRequest(), data.organizationSlug, data);
+      return respondOk({ state: "complete" });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : undefined;
+      return respondRefusing(error, triggerContext("trigger.restore", data.organizationSlug), {
+        fallback: message ?? "Hub couldn't restore this version.",
+        forbidden: "You don't have permission to manage triggers.",
+        validation: message ?? "This version is no longer valid.",
+        conflict:
+          error instanceof TriggerChangedError
+            ? error.message
+            : "A trigger with this name already exists.",
       });
     }
   });

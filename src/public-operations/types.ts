@@ -213,6 +213,27 @@ export interface PublicTriggerSummary extends Omit<PublicTrigger, "yaml"> {
   lastRunNote: string | null;
 }
 
+interface TriggerRevisionsQuery {
+  before?: number | undefined;
+  limit: number;
+}
+
+interface TriggerRevisionPage {
+  revisions: readonly {
+    version: number;
+    createdAt: string;
+    savedBy: string;
+    current: boolean;
+    yaml: string;
+  }[];
+  nextBefore: number | null;
+}
+
+export type ListTriggerRevisionsResult =
+  | ({ status: "revisions_listed" } & TriggerRevisionPage)
+  | { status: "trigger_not_found" }
+  | { status: "infrastructure_unavailable" };
+
 interface ListTriggersQuery {
   view?: "full" | "summary" | undefined;
   name?: string | undefined;
@@ -295,6 +316,11 @@ export interface PublicOperations {
     input: TriggerYamlInput,
   ): Promise<InstallTriggerResult>;
   resumeTrigger?(authorization: PublicAuthorization, name: string): Promise<ResumeTriggerResult>;
+  listTriggerRevisions?(
+    authorization: PublicAuthorization,
+    name: string,
+    query: TriggerRevisionsQuery,
+  ): Promise<ListTriggerRevisionsResult>;
   listProjects(authorization: PublicAuthorization): Promise<ListProjectsResult>;
   listConfigurationResources(
     authorization: PublicAuthorization,
@@ -374,6 +400,8 @@ export interface PublicOperationCapabilities {
     /** Undefined when no trigger has the name; false when it was not paused. */
     resume(name: string, resumedBy: string): Promise<boolean | undefined>;
     validate(yaml: string): Promise<{ name: string }>;
+    /** Undefined when no trigger has the name. */
+    revisions(name: string, page: TriggerRevisionsQuery): Promise<TriggerRevisionPage | undefined>;
     bulk(input: {
       action: TriggerBulkAction;
       names: readonly string[];

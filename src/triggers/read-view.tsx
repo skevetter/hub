@@ -37,6 +37,7 @@ import {
   type TriggerReadScope,
 } from "./read-runs.js";
 import { TriggerReadSteps } from "./read-steps.js";
+import { TriggerHistory } from "./read-history.js";
 import { TriggerInvocation } from "./read-invocation.js";
 import { manualAccess, runNowBlockedReason } from "./run-now-reason.js";
 
@@ -138,6 +139,9 @@ function TriggerReadView({
             })}
           />
           {canManage ? <TriggerAlerts {...scope} /> : null}
+          {canManage ? (
+            <TriggerHistory {...scope} name={trigger.name} enabled={trigger.enabled} />
+          ) : null}
         </div>
         <TriggerFacts trigger={trigger} />
       </div>
