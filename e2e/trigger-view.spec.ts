@@ -575,6 +575,8 @@ test("turns a trigger off and on from its page, and offers a member neither", as
   hub,
   page,
 }) => {
+  // Two widths, both themes and a second account do not fit the default 30 s on CI.
+  test.slow();
   await createManualTrigger(hub, page);
   const triggerUrl = page.url();
   const off = page.getByRole("button", { name: "Turn off", exact: true });
