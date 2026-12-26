@@ -198,7 +198,7 @@ describe("testing a trigger with a past event", () => {
     const [event, ...others] = await listed();
     assert.deepEqual(others, []);
     assert.equal(event?.receiptId, receiptId);
-    assert.equal(event.about, "acme/api#12: please review");
+    assert.equal(event.about, "Issue comment, acme/api#12: please review");
     assert.equal(event.filteredBecause, undefined);
 
     const run = await started("one");

@@ -86,7 +86,7 @@ function TurnedAwayEvent({ event }: { event: TestEvent }) {
   const detail = whenAndWhat(event);
   return (
     <RecordRow>
-      <TwoLine primary={reason} secondary={detail} />
+      <TwoLine primary={reason} secondary={detail} prose />
     </RecordRow>
   );
 }

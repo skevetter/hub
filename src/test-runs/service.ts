@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
 import { isAgentStep, isNotifyStep, isRequestStep, isScriptStep } from "../config/compiler.js";
 import {
   parseProjectConfiguration,
+  ProjectConfigurationStore,
   resolveTriggerConfigurationForOrganization,
   type CompiledProjectConfiguration,
 } from "../configuration/store.js";
@@ -18,6 +20,7 @@ import type {
 import { isAcceptedTriggerProviderMatch } from "../triggers/index.js";
 import { providerEventDropReasonSummary } from "../triggers/drop-reason.js";
 import { defaultInputs } from "../triggers/invocation.js";
+import { eventKind, eventSources } from "./event-kind.js";
 import type { TestRefusal } from "./refusal.js";
 import type { TestEventScope } from "./store.js";
 
@@ -186,6 +189,7 @@ async function findTarget(
     organizationId: actor.organizationId,
     projectId: trigger.runtimeProjectId,
     routes: await triggerRoutes(database, actor.organizationId, trigger),
+    sources: eventSources(configuration.triggers.map(({ on }) => on)),
   };
   return { trigger, revisionId: revision.id, configuration, scope };
 }
@@ -217,6 +221,11 @@ async function triggerRoutes(
 
 /** The trigger's stored events, newest first, as far back as the search goes. */
 async function* ownEvents(options: TestRunOptions, target: Target) {
+  // One copy of the revision serves every event: reading it for each is what made lists slow.
+  const stored = await new ProjectConfigurationStore(
+    options.database,
+    target.scope.projectId,
+  ).getRevision(target.revisionId);
   let before: string | undefined;
   for (let page = 0; page < SEARCH_PAGES; page += 1) {
     const candidates = await options.database.testRuns.listEvents(
@@ -225,7 +234,14 @@ async function* ownEvents(options: TestRunOptions, target: Target) {
       before,
     );
     for (const candidate of candidates) {
-      const judged = await judgeEvent(options, target, candidate);
+      // Matching is computation only now, so let other work in between events.
+      await setImmediate();
+      const judged = await judgeEvent(options, target, {
+        ...candidate,
+        configurationRevisionId: target.revisionId,
+        preview: true,
+        ...(stored === undefined ? {} : { stored }),
+      });
       if (judged !== undefined) yield judged;
     }
     if (candidates.length < SEARCH_PAGE) return;
@@ -257,30 +273,30 @@ async function listTurnedAway(options: TestRunOptions, target: Target): Promise<
 async function judgeEvent(
   options: TestRunOptions,
   target: Target,
-  candidate: DurableProviderEvent,
+  event: DurableProviderEvent & ExternalTrigger,
 ): Promise<{ event: TestEvent; turnedAway: boolean } | undefined> {
-  const event = {
-    ...candidate,
-    configurationRevisionId: target.revisionId,
-    preview: true as const,
-  };
-  const match = await decidedMatch(options, target, { ...event, unfiltered: true });
+  const { passed, filteredBecause, turnedAway } = await filterVerdict(options, event);
+  // An event which passes is already matched; only the others need matching without filters.
+  const match =
+    passed ?? (await decidedMatch(options, target, { ...event, unfiltered: true as const }));
   if (match === undefined) return undefined;
-  const { filteredBecause, turnedAway } = await filterVerdict(options, event);
   return {
     turnedAway,
     event: {
       receiptId: event.providerEventReceiptId,
       source: event.source,
       receivedAt: event.receivedAt.toISOString(),
-      about: describeEvent(match),
+      about: describeEvent(event, match),
       ...(filteredBecause === undefined ? {} : { filteredBecause }),
     },
   };
 }
 
-function describeEvent({ outputContext, invocation }: TriggerProviderMatch): string {
-  const place = sourceDestination(outputContext);
+function describeEvent(
+  { source, payload }: DurableProviderEvent,
+  { outputContext, invocation }: TriggerProviderMatch,
+): string {
+  const place = `${eventKind(source, payload)}, ${sourceDestination(outputContext)}`;
   const [line = ""] = invocation.prompt.trim().split("\n");
   if (line === "") return place;
   return `${place}: ${line.length > ABOUT_LENGTH ? `${line.slice(0, ABOUT_LENGTH)}…` : line}`;
@@ -289,8 +305,8 @@ function describeEvent({ outputContext, invocation }: TriggerProviderMatch): str
 /** Turned away means no run at all: an input the trigger rejects still makes a rejected run. */
 async function filterVerdict(
   options: TestRunOptions,
-  event: DurableProviderEvent,
-): Promise<{ filteredBecause?: string; turnedAway: boolean }> {
+  event: DurableProviderEvent & ExternalTrigger,
+): Promise<{ passed?: TriggerProviderMatch; filteredBecause?: string; turnedAway: boolean }> {
   if (UNFILTERED_SOURCES[event.source] !== undefined) return { turnedAway: false };
   const reasons: string[] = [];
   const { matches, dropReason } = await readMatches(options, {
@@ -307,7 +323,7 @@ async function filterVerdict(
   }
   return match.invocation.status === "rejected"
     ? { filteredBecause: match.invocation.reason, turnedAway: false }
-    : { turnedAway: false };
+    : { passed: match, turnedAway: false };
 }
 
 /** A stored event a provider cannot read matches nothing, so one bad event does not hide the rest. */
