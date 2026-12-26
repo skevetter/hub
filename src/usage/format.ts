@@ -8,6 +8,8 @@ export interface UsageFigures {
 }
 
 const COST_NOT_REPORTED = "Not reported";
+/** For runs of scripts and requests alone, which have nothing to report. */
+export const NO_AGENT = "No agent ran";
 
 /** Claude Code, for one, prices a model name it does not know as its large model. */
 export const COST_ESTIMATE_NOTE =
@@ -54,6 +56,7 @@ export function totalUsage(usages: readonly (UsageFigures | null)[]): UsageFigur
 export interface RunTotals {
   runs: number;
   didNotFinish: number;
+  agentRuns: number;
   runsWithoutCost: number;
   costUsd: number | null;
 }
@@ -64,15 +67,24 @@ export function totalRuns(rows: readonly RunTotals[]): RunTotals {
     (total, row) => ({
       runs: total.runs + row.runs,
       didNotFinish: total.didNotFinish + row.didNotFinish,
+      agentRuns: total.agentRuns + row.agentRuns,
       runsWithoutCost: total.runsWithoutCost + row.runsWithoutCost,
       costUsd: row.costUsd === null ? total.costUsd : (total.costUsd ?? 0) + row.costUsd,
     }),
-    { runs: 0, didNotFinish: 0, runsWithoutCost: 0, costUsd: null },
+    { runs: 0, didNotFinish: 0, agentRuns: 0, runsWithoutCost: 0, costUsd: null },
   );
 }
 
 /** A figure's numeral, which its unit already calls an estimate. */
-export function formatCostFigure(costUsd: number | null): string {
+export function formatCostFigure({ costUsd, agentRuns }: RunTotals): string {
+  if (agentRuns === 0) return NO_AGENT;
   if (costUsd === null) return COST_NOT_REPORTED;
   return costUsd < 0.01 && costUsd > 0 ? "<$0.01" : dollars.format(costUsd);
+}
+
+/** What a figure says about the cost it shows: the period, and what the cost leaves out. */
+export function costCaption(days: number, { costUsd, agentRuns, runsWithoutCost }: RunTotals) {
+  const period = `In ${String(days)} days.`;
+  if (costUsd === null || runsWithoutCost === 0) return period;
+  return `${period} ${String(runsWithoutCost)} of ${String(agentRuns)} agent runs not fully reported.`;
 }

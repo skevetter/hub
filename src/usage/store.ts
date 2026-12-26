@@ -10,12 +10,16 @@ export interface RunUsageRecord {
   runs: number;
   /** How many of those runs failed or timed out. */
   didNotFinish: number;
-  /** How many of those runs have an agent with no reported cost. */
+  /** How many of those runs started an agent. The others, script runs among them, have no cost. */
+  agentRuns: number;
+  /** How many of the agent runs have an agent with no reported cost. */
   runsWithoutCost: number;
   inputTokens: number | null;
   cachedInputTokens: number | null;
   outputTokens: number | null;
   costUsd: number | null;
+  /** When the newest of the runs was created, as an ISO timestamp. */
+  lastRunAt: string;
 }
 
 export interface AgentUsageStore {
@@ -28,6 +32,7 @@ export interface AgentUsageStore {
 /** A run counts once, and is missing a cost when any of its agents reported none. */
 const RUN_USAGE = `with per_run as (
     select run.id, run.project_id, run.configured_trigger_name as trigger_name, run.status,
+      run.created_at, bool_or(execution.id is not null) as has_agent,
       bool_or(execution.id is not null and (execution.usage->>'costUsd') is null) as without_cost,
       sum((execution.usage->>'inputTokens')::numeric) as input_tokens,
       sum((execution.usage->>'cachedInputTokens')::numeric) as cached_input_tokens,
@@ -41,7 +46,9 @@ const RUN_USAGE = `with per_run as (
   )
   select project_id, trigger_name, count(*) as runs,
     count(*) filter (where status = any($3::text[])) as did_not_finish,
+    count(*) filter (where has_agent) as agent_runs,
     count(*) filter (where without_cost) as runs_without_cost,
+    max(created_at) as last_run_at,
     sum(input_tokens) as input_tokens, sum(cached_input_tokens) as cached_input_tokens,
     sum(output_tokens) as output_tokens, sum(cost_usd) as cost_usd
   from per_run
@@ -52,7 +59,9 @@ interface RunUsageRow extends QueryRow {
   trigger_name: string;
   runs: string;
   did_not_finish: string;
+  agent_runs: string;
   runs_without_cost: string;
+  last_run_at: Date | string;
   input_tokens: string | null;
   cached_input_tokens: string | null;
   output_tokens: string | null;
@@ -66,11 +75,13 @@ function toRunUsageRecord(row: RunUsageRow): RunUsageRecord {
     triggerName: row.trigger_name,
     runs: Number(row.runs),
     didNotFinish: Number(row.did_not_finish),
+    agentRuns: Number(row.agent_runs),
     runsWithoutCost: Number(row.runs_without_cost),
     inputTokens: number(row.input_tokens),
     cachedInputTokens: number(row.cached_input_tokens),
     outputTokens: number(row.output_tokens),
     costUsd: number(row.cost_usd),
+    lastRunAt: new Date(row.last_run_at).toISOString(),
   };
 }
 

@@ -136,7 +136,7 @@ const ready: HomeSnapshot = {
     },
   ],
   runDays: runDays([[0, 0]]),
-  runCost: { runs: 0, didNotFinish: 0, runsWithoutCost: 0, costUsd: null },
+  runCost: { runs: 0, didNotFinish: 0, agentRuns: 0, runsWithoutCost: 0, costUsd: null },
   stoppedTriggers: [],
   approvals: [],
   triggerRuns: [

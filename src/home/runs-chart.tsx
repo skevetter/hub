@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { Figure, Figures } from "../components/app/figure.js";
 import { PHONE_LINK } from "../components/app/phone-link.js";
-import { formatCostFigure } from "../usage/format.js";
+import { costCaption, formatCostFigure } from "../usage/format.js";
 import { Section } from "../components/app/section.js";
 import type { HomeSnapshot } from "./dashboard.js";
 import { CHART_DAYS } from "./runs-per-day.js";
@@ -47,13 +47,11 @@ function RunsFigures({ days, cost, organizationSlug }: { days: readonly Day[] } 
       </Figure>
       {cost === null ? null : (
         <Figure
-          value={formatCostFigure(cost.costUsd)}
+          value={formatCostFigure(cost)}
           unit="estimated cost"
-          words={cost.costUsd === null}
+          words={cost.agentRuns === 0 || cost.costUsd === null}
         >
-          {cost.costUsd === null || cost.runsWithoutCost === 0
-            ? null
-            : `${String(cost.runsWithoutCost)} of ${String(cost.runs)} runs not fully reported. `}
+          {`${costCaption(CHART_DAYS, cost)} `}
           <Link
             to="/o/$organizationSlug/settings/usage"
             params={params}

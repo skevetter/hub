@@ -7,6 +7,8 @@ export interface TriggerUsage extends Omit<RunUsageRecord, "projectId" | "trigge
   /** Null for old project runs that no trigger owns, which have nothing to link to. */
   triggerId: string | null;
   triggerName: string;
+  /** The trigger is gone, so its name may be shared with other rows. */
+  deleted: boolean;
 }
 
 type TriggerReads = Pick<
@@ -19,6 +21,7 @@ type TriggerReads = Pick<
 interface Owner {
   id: string;
   name: string;
+  deleted: boolean;
 }
 
 /**
@@ -37,18 +40,7 @@ export async function usageByTrigger(
     const owner = owners(row);
     const key = owner?.id ?? `${projectId}:${triggerName}`;
     const sum = grouped.get(key);
-    grouped.set(
-      key,
-      sum === undefined
-        ? { ...usage, triggerId: owner?.id ?? null, triggerName: owner?.name ?? triggerName }
-        : {
-            ...sum,
-            ...totalUsage([sum, usage]),
-            runs: sum.runs + usage.runs,
-            didNotFinish: sum.didNotFinish + usage.didNotFinish,
-            runsWithoutCost: sum.runsWithoutCost + usage.runsWithoutCost,
-          },
-    );
+    grouped.set(key, sum === undefined ? firstRow(owner, triggerName, usage) : addRow(sum, usage));
   }
   return [...grouped.values()].toSorted(
     (a, b) =>
@@ -56,6 +48,30 @@ export async function usageByTrigger(
       b.runs - a.runs ||
       a.triggerName.localeCompare(b.triggerName),
   );
+}
+
+type Usage = Omit<RunUsageRecord, "projectId" | "triggerName">;
+
+function firstRow(owner: Owner | undefined, triggerName: string, usage: Usage): TriggerUsage {
+  return {
+    ...usage,
+    triggerId: owner?.id ?? null,
+    triggerName: owner?.name ?? triggerName,
+    // No trigger owns these runs, so whatever ran them is gone.
+    deleted: owner?.deleted ?? true,
+  };
+}
+
+function addRow(sum: TriggerUsage, usage: Usage): TriggerUsage {
+  return {
+    ...sum,
+    ...totalUsage([sum, usage]),
+    runs: sum.runs + usage.runs,
+    didNotFinish: sum.didNotFinish + usage.didNotFinish,
+    agentRuns: sum.agentRuns + usage.agentRuns,
+    runsWithoutCost: sum.runsWithoutCost + usage.runsWithoutCost,
+    lastRunAt: sum.lastRunAt > usage.lastRunAt ? sum.lastRunAt : usage.lastRunAt,
+  };
 }
 
 async function runOwners(
@@ -68,8 +84,18 @@ async function runOwners(
     database.listDeletedOrganizationTriggers(organizationId),
   ]);
   const triggers = [
-    ...existing,
-    ...deleted.map((trigger) => Object.assign({}, trigger, { name: `${trigger.name} (deleted)` })),
+    ...existing.map(({ id, name, runtimeProjectId }) => ({
+      id,
+      name,
+      runtimeProjectId,
+      deleted: false,
+    })),
+    ...deleted.map(({ id, name, runtimeProjectId }) => ({
+      id,
+      name,
+      runtimeProjectId,
+      deleted: true,
+    })),
   ];
   const current = new Map(triggers.map((trigger) => [trigger.runtimeProjectId, trigger]));
   const legacy = new Map<string, Owner>();
