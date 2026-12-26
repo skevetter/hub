@@ -3,7 +3,7 @@
  * They are ordinary `mode` and provider options, written into the form for the author to read and
  * change; nothing here applies unless the author chooses it.
  */
-interface CheckoutLimit {
+export interface CheckoutLimit {
   mode: string;
   options: Readonly<Record<string, unknown>>;
   /** What the agent may then do, and what it still may not. */
@@ -65,4 +65,25 @@ export function withCheckoutLimit(
   return current === undefined
     ? undefined
     : JSON.stringify({ ...current, ...limit.options }, null, 2);
+}
+
+/** Whether the options already hold everything the limit would set. */
+export function hasCheckoutOptions(limit: CheckoutLimit, providerOptions: string): boolean {
+  const current = parseOptions(providerOptions);
+  return (
+    current !== undefined &&
+    Object.entries(limit.options).every(([key, value]) => isDeepEqual(current[key], value))
+  );
+}
+
+/** The options the author wrote that the limit would overwrite with something else. */
+export function replacedOptions(limit: CheckoutLimit, providerOptions: string): string[] {
+  const current = parseOptions(providerOptions) ?? {};
+  return Object.entries(limit.options)
+    .filter(([key, value]) => Object.hasOwn(current, key) && !isDeepEqual(current[key], value))
+    .map(([key]) => key);
+}
+
+function isDeepEqual(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
 }

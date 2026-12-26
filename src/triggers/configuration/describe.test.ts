@@ -166,3 +166,26 @@ on:
 test("words the event a member is told is configured without printing its key", () => {
   expect(triggerEventClause("configured.event")).toBe("the configured event arrives");
 });
+
+test("says what a finished-workflow run does apart from which runs start one", () => {
+  const document = TriggerDocumentSchema.parse({
+    name: "fix-ci",
+    on: {
+      "github.workflow_run_completed": {
+        connection: "acme",
+        filters: {
+          from_users: ["*"],
+          conclusions: ["failure"],
+          branches: ["main"],
+          max_consecutive_failures: 2,
+          include_failed_logs: true,
+          report_on_failure: true,
+        },
+      },
+    },
+    run: agent,
+  });
+  expect(describeTrigger(document)).toBe(
+    "When a GitHub Actions workflow finishes with results failure, with branches main, run codex/example on daemon office. It stops after 2 failures in a row on a branch, reads the failed job logs, and posts findings from an unfinished run.",
+  );
+});

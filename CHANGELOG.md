@@ -11,6 +11,11 @@
 
 ### Fixed
 
+- A trigger's summary line separates its filters with commas and says what its runs do in a sentence of its own.
+- A trigger's page lists how many runs go at once, and what happens when it is full.
+- **Limit to the checkout** says what it would change, and asks before it replaces provider options you wrote.
+- A webhook run with no message no longer shows an empty **Message** row.
+
 - An embedded-mode Hub starts again after a crash, an OOM kill or a restore from backup, instead of refusing its own leftover lock. A second Hub on the same data directory is still refused. Stop the old Hub before starting the new one on the same directory.
 - Enrolling a daemon id that is already enrolled answers 409 and keeps the enrollment token.
 - A new trigger's YAML view opens before the form is filled in, with the missing values left blank.

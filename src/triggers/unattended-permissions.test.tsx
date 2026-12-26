@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it } from "vitest";
-import { checkoutLimit, withCheckoutLimit } from "./configuration/checkout-limit.js";
+import {
+  checkoutLimit,
+  hasCheckoutOptions,
+  replacedOptions,
+  withCheckoutLimit,
+} from "./configuration/checkout-limit.js";
 import { newStepFormValue, type TriggerFormValue } from "./configuration/editor.js";
 import { UnattendedPermissions } from "./unattended-permissions.js";
 
@@ -44,5 +49,23 @@ describe("limiting an unattended agent to its checkout", () => {
     const limit = checkoutLimit("claude");
     assert(limit !== undefined);
     assert.equal(withCheckoutLimit(limit, "{nope"), undefined);
+  });
+});
+
+describe("what the limit would replace", () => {
+  const claude = checkoutLimit("claude");
+  assert(claude !== undefined);
+
+  it("names only the options the author wrote differently", () => {
+    assert.deepEqual(replacedOptions(claude, '{"sandbox":{"enabled":false},"other":1}'), [
+      "sandbox",
+    ]);
+    assert.deepEqual(replacedOptions(claude, ""), []);
+    assert.deepEqual(replacedOptions(claude, "{nope"), []);
+  });
+
+  it("knows when the limit is already in place", () => {
+    assert.equal(hasCheckoutOptions(claude, withCheckoutLimit(claude, "") ?? ""), true);
+    assert.equal(hasCheckoutOptions(claude, ""), false);
   });
 });

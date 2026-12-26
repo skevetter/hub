@@ -287,7 +287,7 @@ function summarizeWebhook(payload: unknown): TriggerSummary {
     headline: actor === null ? "Webhook" : `Webhook from ${actor}`,
     actor,
     externalUrl: null,
-    ...(parsed.success && parsed.data.input !== undefined
+    ...(parsed.success && parsed.data.input !== undefined && parsed.data.input.trim() !== ""
       ? { prompt: truncate(parsed.data.input, 120) }
       : {}),
     ...(parsed.success && parsed.data.trigger !== undefined
