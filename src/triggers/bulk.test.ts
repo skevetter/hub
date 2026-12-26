@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
 import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
 import { runTriggerBulkAction } from "./bulk.js";
@@ -68,6 +68,57 @@ describe("changing several triggers", () => {
     assert.ok(saved);
     const revision = await store.activeRevision(saved);
     assert.equal(revision.yaml, yaml("on-one", false));
+  });
+
+  it("turns off a trigger whose connection was removed, and will not turn it back on", async () => {
+    const database = await createTestDatabase({
+      organizationIds: [ORGANIZATION],
+      githubConnections: [
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          organizationId: ORGANIZATION,
+          installationId: 1,
+          providerApplicationId: null,
+          slug: "gh",
+          accountId: "1",
+          accountLogin: "acme",
+          accountType: "Organization",
+          status: "active",
+        },
+      ],
+      githubRepositories: [
+        {
+          id: "00000000-0000-4000-8000-000000000002",
+          organizationId: ORGANIZATION,
+          connectionId: "00000000-0000-4000-8000-000000000001",
+          repositoryId: 5,
+          fullName: "acme/app",
+          defaultBranch: "main",
+        },
+      ],
+    });
+    await enrollTestDaemon(database, ORGANIZATION);
+    const store = new OrganizationTriggerStore(database, ORGANIZATION, acceptingAgentValidator());
+    const trigger = await store.save({
+      yaml: yaml("pushes", true).replace(
+        "  manual.run: {}",
+        `  manual.run: {}
+  github.push:
+    connection: gh
+    filters: { repo: acme/app, from_users: [alice] }`,
+      ),
+      userId: null,
+    });
+    await testDatabaseRuntime(database).query("delete from github_repositories");
+    await testDatabaseRuntime(database).query("delete from github_connections");
+    const targets = { ids: [trigger.id] };
+
+    const off = await runTriggerBulkAction(store, { action: "disable", targets, userId: null });
+    const on = await runTriggerBulkAction(store, { action: "enable", targets, userId: null });
+
+    assert.equal(off[0]?.status, "done");
+    assert.equal(on[0]?.status, "failed");
+    assert.deepEqual(await enabledByName(store), { pushes: false });
   });
 
   it("turns triggers back on by id", async () => {

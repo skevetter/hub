@@ -1,7 +1,7 @@
 import { parseDocument } from "yaml";
 
 import type { Database, OrganizationTriggerRecord } from "../db/types.js";
-import { withEnabled } from "./bulk.js";
+import { withEnabled } from "./enabled.js";
 import { lineDiff } from "./line-diff.js";
 import type { TriggerRevisionSummary } from "./revision-store.js";
 import type { OrganizationTriggerStore } from "./store.js";

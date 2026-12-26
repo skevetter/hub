@@ -1,10 +1,9 @@
-import { parseDocument } from "yaml";
-
 import { OrganizationTriggerNotFoundError } from "../db/errors.js";
 import type { OrganizationTriggerRecord } from "../db/types.js";
 import { reportFailure } from "../failures/index.js";
 import type { TriggerBulkAction, TriggerBulkResult } from "./bulk-contract.js";
 import { TriggerDocumentError } from "./configuration/index.js";
+import { withEnabled } from "./enabled.js";
 import type { OrganizationTriggerStore } from "./store.js";
 
 export interface TriggerBulkInput {
@@ -81,11 +80,4 @@ async function actOn(
     reportFailure(error, { operation: `trigger.bulk.${input.action}`, component: "triggers" });
     return answer("failed", "Hub couldn't change this trigger.");
   }
-}
-
-/** The same document with only `enabled` set, so comments and layout survive. */
-export function withEnabled(yaml: string, enabled: boolean): string {
-  const document = parseDocument(yaml, { compat: ["timestamp"] });
-  document.set("enabled", enabled);
-  return document.toString({ lineWidth: 0 });
 }
