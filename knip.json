@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/start-server.ts",
+    "src/e2e/harness/{browser-child,hub-child}.ts",
+    "src/e2e/harness/{acp-agent,completion-helper}.mjs",
+    "e2e/fixtures/*.tsx",
+    "scripts/**/*.{mjs,ts}"
+  ],
+  "project": ["src/**", "e2e/**", "scripts/**", "bin/**", "*.{ts,js,mjs}", "src/**/*.css"],
+  "include": ["files", "dependencies", "unlisted", "binaries", "unresolved"],
+  "ignoreBinaries": ["script"],
+  "ignoreDependencies": ["@types/chai", "pino-pretty"]
+}

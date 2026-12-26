@@ -17,9 +17,6 @@
       "eslint(max-lines)": 1,
       "typescript(no-non-null-assertion)": 1
     },
-    "e2e/helpers/projects/assertions.ts": {
-      "typescript(no-non-null-assertion)": 1
-    },
     "e2e/hx-overview.spec.ts": {
       "hub-ratchet(oxlint-disable)": 1
     },
