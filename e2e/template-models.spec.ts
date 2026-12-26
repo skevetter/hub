@@ -18,6 +18,7 @@ test("a template offers the daemon's models and writes only the one picked", asy
   const triggers = new OrganizationTriggers(page);
   await triggers.open();
   await triggers.startNew();
+  await page.getByRole("button", { name: /^Start from a template/u }).click();
   await page.getByRole("button", { name: /^Show all/u }).click();
   await page.getByRole("button", { name: "Use template: Plan, approve, apply" }).click();
   const dialog = page.getByRole("dialog");

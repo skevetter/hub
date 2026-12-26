@@ -53,7 +53,7 @@ export function StepToolFields(props: StepToolProps) {
       open={open}
       onOpenChange={setOpen}
       title="Slack and Discord access"
-      description="Let the agent read or post in only the channels you name."
+      description="Read or post in named channels."
     >
       <div className="grid items-start gap-6 sm:grid-cols-2">
         {integrationProviders.map((provider) => (

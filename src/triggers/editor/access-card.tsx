@@ -1,4 +1,4 @@
-import { Card } from "../../components/app/card.js";
+import { EditorPart } from "../editor-part.js";
 import { WarningAlert } from "../../components/app/failure-alert.js";
 import { FormField } from "../../components/app/form-field.js";
 import { SegmentedControl, type SegmentedOption } from "../../components/app/segmented-control.js";
@@ -21,14 +21,14 @@ export function AccessCard({ form, errors, onChange }: TriggerFieldProps) {
   else if (audience === "optional")
     description = "Restrict which Linear users can start the run, or leave the list empty.";
   return (
-    <Card title={EDITOR_STEPS.access.title} {...descriptionProp(description)}>
+    <EditorPart title={EDITOR_STEPS.access.title} {...descriptionProp(description)}>
       {noCallers ? (
         <WarningAlert title="Nobody can run this trigger">
           <p>The caller list is empty.</p>
         </WarningAlert>
       ) : null}
       <TriggerAudienceFields form={form} errors={errors} onChange={onChange} />
-    </Card>
+    </EditorPart>
   );
 }
 
@@ -93,7 +93,10 @@ function callerCopy(event: TriggerFormValue["event"]) {
       description: "Comma-separated usernames without @, spelled as on GitHub.",
     };
   }
-  return { label: "User IDs", description: "Comma-separated provider user IDs." };
+  return {
+    label: "User IDs",
+    description: "Comma-separated provider user IDs.",
+  };
 }
 
 const AUDIENCE_OPTIONS: readonly SegmentedOption[] = [

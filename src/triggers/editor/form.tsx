@@ -1,9 +1,10 @@
 import { LockKeyhole } from "lucide-react";
-import { useState } from "react";
-import { Card } from "../../components/app/card.js";
+import { useState, type ReactNode } from "react";
 import { CheckboxField } from "../../components/app/checkbox-field.js";
 import { FormField } from "../../components/app/form-field.js";
+import { Section } from "../../components/app/section.js";
 import { Steps } from "../../components/app/steps.js";
+import { EditorPart } from "../editor-part.js";
 import {
   sharedYamlField,
   needsActorFilter,
@@ -36,6 +37,8 @@ export type TriggerFormProps = TriggerFieldProps & {
   triggerId: string | undefined;
   snapshot: TriggerSnapshot;
   yaml: string;
+  /** Adds to the step list from the service catalog. */
+  addFromService?: ReactNode;
 };
 
 export function TriggerForm({
@@ -44,6 +47,7 @@ export function TriggerForm({
   triggerId,
   snapshot,
   yaml,
+  addFromService,
   onChange,
 }: TriggerFormProps) {
   const selectedDaemon = snapshot.daemons.find((daemon) => daemon.slug === form.daemon);
@@ -59,7 +63,12 @@ export function TriggerForm({
     startsAsList(form.steps, isShorthandSteps(form.steps) && !yamlListsSteps(yaml)),
   );
   const showList = listed || form.steps.length > 1;
-  const rows = useStepRows({ form, errors, onChange, onAdd: () => setListed(true) });
+  const rows = useStepRows({
+    form,
+    errors,
+    onChange,
+    onAdd: () => setListed(true),
+  });
   const fields = { form, errors, onChange };
   const step = {
     ...fields,
@@ -68,36 +77,64 @@ export function TriggerForm({
     hasDaemon: selectedDaemon !== undefined,
   };
   return (
-    <div className="grid gap-6">
-      <TriggerIdentityFields {...fields} triggerId={triggerId} />
+    <div className="grid">
+      <Section>
+        <TriggerIdentityFields {...fields} triggerId={triggerId} />
+      </Section>
+      <TriggerSteps
+        {...fields}
+        snapshot={snapshot}
+        selected={selectedDaemon !== undefined}
+        listed={showList}
+        rows={rows}
+        step={step}
+        addFromService={addFromService}
+      />
+      <Section>
+        <ConcurrencyFields {...fields} />
+        <LimitsFields {...fields} />
+        <TriggerExecutionNote steps={form.steps} />
+      </Section>
+    </div>
+  );
+}
+
+/** The numbered parts: what starts a run, who may, where it goes and what it does there. */
+function TriggerSteps({
+  form,
+  errors,
+  onChange,
+  snapshot,
+  selected,
+  listed,
+  rows,
+  step,
+  addFromService,
+}: TriggerFieldProps & {
+  snapshot: TriggerSnapshot;
+  selected: boolean;
+  listed: boolean;
+  rows: StepRows;
+  step: Omit<StepAgentProps, "index"> & { hasDaemon: boolean };
+  addFromService: ReactNode;
+}) {
+  const fields = { form, errors, onChange };
+  return (
+    <Section>
       <Steps>
         <TriggerEventCard
-          form={form}
-          errors={errors}
+          {...fields}
           connections={snapshot.connections}
           organizationSlug={snapshot.organization.slug}
           discoverChoices={snapshot.canManage}
           progressMessagesEnabled={snapshot.progressMessagesEnabled}
-          onChange={onChange}
         />
-
-        {needsActorFilter(form) ? (
-          <AccessCard form={form} errors={errors} onChange={onChange} />
-        ) : null}
-
-        <TriggerTargetCard
-          {...fields}
-          snapshot={snapshot}
-          selected={selectedDaemon !== undefined}
-          listed={showList}
-        />
-        {stepCards({ listed: showList, rows, step })}
+        {needsActorFilter(form) ? <AccessCard {...fields} /> : null}
+        <TriggerTargetCard {...fields} snapshot={snapshot} selected={selected} listed={listed} />
+        {stepCards({ listed, rows, step })}
       </Steps>
-      <StepListFooter rows={rows} count={form.steps.length} />
-      <ConcurrencyFields {...fields} />
-      <LimitsFields {...fields} />
-      <TriggerExecutionNote steps={form.steps} />
-    </div>
+      <StepListFooter rows={rows} count={form.steps.length} beside={addFromService} />
+    </Section>
   );
 }
 
@@ -117,14 +154,14 @@ function stepCards({
     ));
   }
   return (
-    <Card
+    <EditorPart
       title={EDITOR_STEPS.agent.title}
       {...descriptionProp(
         agentStepDescription(step.form.steps[0]?.action ?? "prompt", step.hasDaemon),
       )}
     >
       <StepBody {...step} index={0} />
-    </Card>
+    </EditorPart>
   );
 }
 
@@ -145,12 +182,10 @@ function executionNote(steps: TriggerFormValue["steps"]): string {
 
 function TriggerExecutionNote({ steps }: { steps: TriggerFormValue["steps"] }) {
   return (
-    <Card>
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <LockKeyhole aria-hidden="true" className="size-4 shrink-0 text-link" />
-        {executionNote(steps)}
-      </p>
-    </Card>
+    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+      <LockKeyhole aria-hidden="true" className="size-4 shrink-0" />
+      {executionNote(steps)}
+    </p>
   );
 }
 
@@ -163,7 +198,7 @@ function TriggerIdentityFields({
   const update = triggerFieldUpdate({ form, onChange });
   const text = triggerTextField({ form, onChange });
   return (
-    <Card>
+    <div className="grid gap-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <FormField
           id="trigger-name"
@@ -180,7 +215,9 @@ function TriggerIdentityFields({
         <FormField
           id="trigger-id"
           label="Trigger ID"
-          description="Immutable identifier within this organization."
+          {...(triggerId === undefined
+            ? {}
+            : { description: "Immutable identifier within this organization." })}
           kind="text"
           name="id"
           value={triggerId ?? "Assigned when saved"}
@@ -190,11 +227,11 @@ function TriggerIdentityFields({
       <CheckboxField
         id="trigger-enabled"
         label="Enabled"
-        description="A disabled trigger keeps its configuration and stops responding to events."
+        description="Off keeps the configuration and ignores events."
         checked={form.enabled}
         {...sharedYamlField(form, "enabled")}
         onChange={(checked) => update("enabled", checked)}
       />
-    </Card>
+    </div>
   );
 }

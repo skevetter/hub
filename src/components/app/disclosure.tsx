@@ -18,9 +18,10 @@ interface DisclosureProps {
 }
 
 /**
- * A bordered card whose header is the whole open/close target. Independent by construction —
- * each one owns its own `open`, so several can stand side by side without an accordion's
- * single-open rule closing the section someone is still typing into.
+ * A ruled row whose header is the whole open/close target. One with a brand mark is a provider on
+ * Connections and keeps its bordered box until that screen is rebuilt. Independent by
+ * construction: each one owns its own `open`, so several can stand side by side without an
+ * accordion's single-open rule closing the section someone is still typing into.
  *
  * The body is force-mounted: a half-filled form has to survive being collapsed, which a
  * conditionally rendered body cannot do. Radix hides it with `hidden`, so a collapsed section
@@ -29,11 +30,12 @@ interface DisclosureProps {
 export function Disclosure({ id, open, onOpenChange, children, ...heading }: DisclosureProps) {
   const headerId = `${id}-header`;
   const bodyId = `${id}-body`;
+  const boxed = heading.media !== undefined;
   return (
     <Collapsible
       open={open}
       onOpenChange={onOpenChange}
-      className="min-w-0 rounded-sm border bg-card"
+      className={cn("min-w-0", boxed ? "rounded-sm border bg-card" : "border-t")}
       data-provider={id}
     >
       <DisclosureTrigger {...heading} open={open} headerId={headerId} bodyId={bodyId} />
@@ -45,7 +47,10 @@ export function Disclosure({ id, open, onOpenChange, children, ...heading }: Dis
         id={bodyId}
         role="region"
         aria-labelledby={headerId}
-        className="min-w-0 overflow-hidden border-t px-4 py-4 data-[state=closed]:hidden"
+        className={cn(
+          "min-w-0 overflow-hidden data-[state=closed]:hidden",
+          boxed ? "border-t px-4 py-4" : "pt-2 pb-4",
+        )}
       >
         {children}
       </CollapsibleContent>
@@ -77,7 +82,8 @@ function DisclosureTrigger({
       id={headerId}
       aria-controls={bodyId}
       className={cn(
-        "grid w-full items-center gap-x-3 gap-y-1 rounded-sm px-4 py-3 text-left sm:flex sm:gap-3",
+        "grid w-full items-center gap-x-3 gap-y-1 rounded-sm text-left sm:flex sm:gap-3",
+        media === undefined ? "py-2" : "px-4 py-3",
         compact.columns,
         "hover:bg-accent",
       )}
@@ -101,11 +107,13 @@ function DisclosureTrigger({
         )}
       </span>
       <span className="contents sm:flex sm:shrink-0 sm:items-center sm:gap-2">
-        <span
-          className={cn("row-start-3 justify-self-start sm:col-auto sm:row-auto", compact.full)}
-        >
-          {status}
-        </span>
+        {status === undefined ? null : (
+          <span
+            className={cn("row-start-3 justify-self-start sm:col-auto sm:row-auto", compact.full)}
+          >
+            {status}
+          </span>
+        )}
         <ChevronDown
           aria-hidden="true"
           className={cn(

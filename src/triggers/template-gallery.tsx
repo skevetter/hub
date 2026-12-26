@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 
-import { Card } from "../components/app/card.js";
 import { RecordList, RecordRow } from "../components/app/record-list.js";
+import { Disclosure } from "../components/app/disclosure.js";
+import { Section } from "../components/app/section.js";
 import { TwoLine } from "../components/app/two-line.js";
 import { Button } from "../components/ui/button.js";
 import { findService } from "../services/catalog.js";
@@ -55,21 +56,14 @@ export function TemplateGallery({
   const close = useCallback(() => setAsking(undefined), []);
   const ready = serviceTemplateReady(form);
   return (
-    <Card
-      title="Start from a template"
-      description="A template is a starting point. Read what it wrote before you save."
-    >
-      <RecordList label="Trigger templates">
-        {TEMPLATE_GALLERY.slice(0, all ? undefined : SHOWN_FIRST).map((entry) => (
-          <TemplateRow
-            key={entry.template.id}
-            entry={entry}
-            description={describe(entry, { connections, storedKeys, ready })}
-            disabled={entry.kind === "service" && !ready}
-            onUse={use}
-          />
-        ))}
-      </RecordList>
+    <Folded>
+      <TemplateRows
+        shown={all}
+        connections={connections}
+        storedKeys={storedKeys}
+        ready={ready}
+        onUse={use}
+      />
       <ShowAll shown={all} onToggle={toggleAll} />
       {asking === undefined ? null : (
         <AskingDialog
@@ -81,7 +75,53 @@ export function TemplateGallery({
           onFilled={onYaml}
         />
       )}
-    </Card>
+    </Folded>
+  );
+}
+
+/** Closed until wanted, so a new trigger opens on the form. */
+function Folded({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Section>
+      <Disclosure
+        id="trigger-templates"
+        title="Start from a template"
+        description="Fix failing CI, review a pull request, and more."
+        open={open}
+        onOpenChange={setOpen}
+      >
+        {children}
+      </Disclosure>
+    </Section>
+  );
+}
+
+function TemplateRows({
+  shown,
+  connections,
+  storedKeys,
+  ready,
+  onUse,
+}: {
+  shown: boolean;
+  connections: TemplateContext["connections"];
+  storedKeys: TemplateContext["storedKeys"];
+  ready: boolean;
+  onUse: (entry: GalleryEntry) => void;
+}) {
+  return (
+    <RecordList label="Trigger templates">
+      {TEMPLATE_GALLERY.slice(0, shown ? undefined : SHOWN_FIRST).map((entry) => (
+        <TemplateRow
+          key={entry.template.id}
+          entry={entry}
+          description={describe(entry, { connections, storedKeys, ready })}
+          disabled={entry.kind === "service" && !ready}
+          onUse={onUse}
+        />
+      ))}
+    </RecordList>
   );
 }
 

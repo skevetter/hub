@@ -35,7 +35,7 @@ export function LimitsFields({ form, errors, onChange }: TriggerFieldProps) {
     <Disclosure
       id="trigger-limits"
       title="Limits"
-      description="Stop a trigger which spends too much or keeps failing."
+      description="Caps on spending and failures."
       open={open || errors.limits !== undefined}
       onOpenChange={setOpen}
     >
