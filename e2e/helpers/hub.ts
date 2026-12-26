@@ -5641,11 +5641,32 @@ function roleLabel(role: "owner" | "admin" | "member"): string {
   return role.slice(0, 1).toUpperCase() + role.slice(1);
 }
 
+const TerminalRequestSchema = z.object({
+  type: z.literal("session"),
+  message: z.discriminatedUnion("type", [
+    z.object({
+      type: z.literal("create_terminal_request"),
+      requestId: z.string(),
+      name: z.string(),
+      cwd: z.string(),
+      args: z.array(z.string()),
+    }),
+    z.object({
+      type: z.literal("capture_terminal_request"),
+      requestId: z.string(),
+      terminalId: z.string(),
+    }),
+    z.object({ type: z.literal("kill_terminal_request"), requestId: z.string() }),
+    z.object({ type: z.literal("list_terminals_request"), requestId: z.string() }),
+  ]),
+});
+
 class ContractDaemon {
   readonly daemonId = randomUUID();
   readonly slug: string;
   private readonly credential = randomUUID();
   private readonly executionCapabilities = new Map<string, ExecutionCapability>();
+  private readonly terminalMarkers = new Map<string, string>();
   private readonly executionCreateEvents = new Map<
     string,
     { promise: Promise<void>; resolve: () => void }
@@ -5748,6 +5769,7 @@ class ContractDaemon {
     ) {
       return;
     }
+    if (this.acceptTerminalRequest(value)) return;
     const envelope = ExecutionRequestSchema.safeParse(value);
     if (!envelope.success) {
       this.rejectUnknownRequest(value);
@@ -5779,6 +5801,40 @@ class ContractDaemon {
     this.sendAgentResponse(request.type.replace(/([._])request$/, "$1response"), {
       requestId: request.requestId,
     });
+  }
+
+  /** A terminal in which the script has already printed one line and exited 0. */
+  private acceptTerminalRequest(value: unknown): boolean {
+    const envelope = TerminalRequestSchema.safeParse(value);
+    if (!envelope.success) return false;
+    const request = envelope.data.message;
+    if (request.type === "create_terminal_request") {
+      const marker = /__HUB_EXIT_[\w-]+__:/u.exec(request.args.join("\n"))?.[0];
+      if (marker === undefined) throw new Error("Hub script wrapper has no exit marker");
+      this.terminalMarkers.set(request.requestId, marker);
+      this.sendAgentResponse("create_terminal_response", {
+        requestId: request.requestId,
+        terminal: { id: request.requestId, name: request.name, cwd: request.cwd },
+        error: null,
+      });
+    } else if (request.type === "capture_terminal_request") {
+      this.sendAgentResponse("capture_terminal_response", {
+        requestId: request.requestId,
+        lines: ["script ran", `${this.terminalMarkers.get(request.terminalId) ?? ""}0:`],
+        totalLines: 2,
+      });
+    } else if (request.type === "kill_terminal_request") {
+      this.sendAgentResponse("kill_terminal_response", {
+        requestId: request.requestId,
+        success: true,
+      });
+    } else {
+      this.sendAgentResponse("list_terminals_response", {
+        requestId: request.requestId,
+        terminals: [],
+      });
+    }
+    return true;
   }
 
   private acceptCreateAgent(requestId: string, capability: ExecutionCapability | undefined): void {

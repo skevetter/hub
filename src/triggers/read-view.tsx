@@ -39,11 +39,13 @@ import {
 import { TriggerReadSteps } from "./read-steps.js";
 import { TriggerHistory } from "./read-history.js";
 import { TriggerInvocation } from "./read-invocation.js";
-import { manualAccess, runNowBlockedReason } from "./run-now-reason.js";
+import { PHONE_LINK } from "../components/app/phone-link.js";
+import { ADD_EMAIL_REASON, manualAccess, runNowBlockedReason } from "./run-now-reason.js";
 
 type Trigger = TriggerSnapshot["triggers"][number];
 type TriggerState = NonNullable<Parameters<typeof PageHeader>[0]["status"]>;
 const NO_EDITOR_SEARCH = {};
+const NO_INPUTS = { inputs: [], prompt: false };
 
 export function TriggerReadPanel(scope: TriggerReadScope) {
   const { organizationSlug, triggerId } = scope;
@@ -205,7 +207,6 @@ function triggerRunReason(trigger: Trigger, canManage: boolean) {
   return runNowBlockedReason({
     enabled: trigger.enabled,
     manual: trigger.manual,
-    script: trigger.runsScript,
     noCallers: trigger.noCallers,
     legacy: trigger.format === "legacy_multistep",
     eligibility: trigger.runNow,
@@ -365,9 +366,20 @@ function RunStatus({
   id: string;
 }) {
   const result = run.data;
+  const search = useEditorSearch();
   return (
     <StatusLine>
       {reason !== null ? <span id={id}>{reason} </span> : null}
+      {reason === ADD_EMAIL_REASON ? (
+        <Link
+          to="/o/$organizationSlug/triggers/$triggerId/edit"
+          params={scope}
+          search={search}
+          className={`underline underline-offset-2 ${PHONE_LINK}`}
+        >
+          Edit{" "}
+        </Link>
+      ) : null}
       {result?.status === "ok" ? (
         <>
           Run started.{" "}
@@ -435,7 +447,7 @@ interface ManualStart {
   input?: RunNowPayload;
 }
 
-function useManualRun(scope: TriggerReadScope, { runNow }: Trigger) {
+function useManualRun(scope: TriggerReadScope, { runNow, runsScript }: Trigger) {
   const form = runNow?.eligible === true ? runNow.form : undefined;
   const start = useServerFn(runManualTrigger);
   const queryClient = useQueryClient();
@@ -474,24 +486,26 @@ function useManualRun(scope: TriggerReadScope, { runNow }: Trigger) {
     [mutateAsync],
   );
   const startRun = useCallback(() => {
-    if (form === undefined) void dispatch();
+    // A script runs on the daemon host, so it is always confirmed first.
+    if (form === undefined && !runsScript) void dispatch();
     else setAsking(true);
-  }, [form, dispatch]);
-  return { run, startRun, dispatch, form, asking, setAsking };
+  }, [form, runsScript, dispatch]);
+  return { run, startRun, dispatch, form, runsScript, asking, setAsking };
 }
 
 function RunNowPrompt({
   triggerId,
-  runner: { run, form, asking, setAsking, dispatch },
+  runner: { run, form, runsScript, asking, setAsking, dispatch },
 }: {
   triggerId: string;
   runner: ManualRun;
 }) {
-  if (form === undefined || !asking) return null;
+  if (!asking || (form === undefined && !runsScript)) return null;
   return (
     <RunNowDialog
       triggerId={triggerId}
-      form={form}
+      form={form ?? NO_INPUTS}
+      script={runsScript}
       open
       busy={run.isPending}
       onOpenChange={setAsking}

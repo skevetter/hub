@@ -35,21 +35,24 @@ export type RunNowOutcome =
 interface RunNowDialogProps {
   triggerId: string;
   form: RunNowForm;
+  /** The trigger runs a script, which the reader is told before starting it. */
+  script?: boolean;
   open: boolean;
   busy: boolean;
   onOpenChange: (open: boolean) => void;
-  run: (input: RunNowPayload) => Promise<RunNowOutcome>;
+  run: (input?: RunNowPayload) => Promise<RunNowOutcome>;
 }
 
 /** Mounted only while open, so each opening starts from the declared defaults. */
 export function RunNowDialog(props: RunNowDialogProps) {
-  const { form, open, busy, onOpenChange } = props;
+  const { form, script = false, open, busy, onOpenChange } = props;
   const dialog = useRunNowDialog(props);
   return (
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
       title="Run now"
+      {...(script ? { description: "This runs a script on the daemon host." } : {})}
       label="Run now"
       submitLabel="Start run"
       busy={busy}
@@ -103,7 +106,9 @@ function useRunNowDialog({ triggerId, form, onOpenChange, run }: RunNowDialogPro
       if (Object.keys(invalid).length > 0) return;
       const payload = inputPayload(form, values);
       const sent = prompt.trim() === "" ? payload : { ...payload, message: prompt };
-      void run(sent).then((outcome) => {
+      // With nothing to fill in, the run is the same one a click would have started.
+      const empty = form.inputs.length === 0 && !form.prompt;
+      void run(empty ? undefined : sent).then((outcome) => {
         if (outcome.status === "started") {
           keepLastValues(triggerId, payload);
           return onOpenChange(false);

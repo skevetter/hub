@@ -136,4 +136,58 @@ describe("manual run eligibility", () => {
       reason: "invalid_input",
     });
   });
+
+  const person = "member@example.test";
+  it.each([
+    ["a verified owner or admin it names", "browser-session", { operator: true }, true],
+    ["a member it names", "browser-session", {}, false],
+    [
+      "a CLI credential bound to the name",
+      "cli-credential",
+      { bound: person, operator: true },
+      false,
+    ],
+    ["a key bound to the name", "api-key", { bound: "deploy-bot", actor: "deploy-bot" }, true],
+    ["a key bound to another actor", "api-key", { bound: "someone-else", operator: true }, false],
+    ["an unbound key", "api-key", { operator: true }, false],
+  ] as const)("decides whether %s may start a script", (_label, kind, caller, allowed) => {
+    const {
+      actor = person,
+      bound = null,
+      operator = false,
+    }: { actor?: string; bound?: string | null; operator?: boolean } = caller;
+    const identity: ManualRunIdentity = {
+      actor,
+      authenticatedBy: {
+        kind,
+        credentialId: "credential",
+        boundActor: bound,
+        ...(operator ? { scriptOperator: true } : {}),
+      },
+    };
+    const compiled = triggers({ script: true, users: [actor] });
+    expect(eligibility(compiled, "deploy", identity)).toStrictEqual(
+      allowed ? { eligible: true } : { eligible: false, reason: "key_actor_required" },
+    );
+  });
+
+  it("does not let a wildcard name a signed-in script operator", () => {
+    // A saved script trigger cannot hold a wildcard; this is the check behind that one.
+    const compiled = triggers({ script: true }).map((trigger) =>
+      Object.assign({}, trigger, { filters: { from_users: ["*"] } }),
+    );
+    const operator: ManualRunIdentity = {
+      actor: person,
+      authenticatedBy: {
+        kind: "browser-session",
+        credentialId: "user-1",
+        boundActor: null,
+        scriptOperator: true,
+      },
+    };
+    expect(eligibility(compiled, "deploy", operator)).toStrictEqual({
+      eligible: false,
+      reason: "key_actor_required",
+    });
+  });
 });

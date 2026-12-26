@@ -2,7 +2,7 @@ import { isSkippedRun } from "../triggers/run-queue.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { JsonPrimitive } from "../config/schema.js";
-import type { CompiledTrigger } from "../config/compiler.js";
+import { isScriptStep, type CompiledTrigger } from "../config/compiler.js";
 import {
   parseProjectConfiguration,
   triggerDocumentName,
@@ -263,10 +263,23 @@ async function mayRerun(
 ): Promise<boolean> {
   const own = actor.userId !== undefined && actor.userId === run.startedByUserId;
   if (compiled.on !== "manual.run") return actor.manager || own;
-  // A person who manages the organization's triggers, or started the run, needs no audience check.
+  // A script runs on the daemon host: whoever asks must be allowed to start it, manager or not.
+  if (compiled.steps.some(isScriptStep)) return mayStart(actor, run, compiled);
+  // Otherwise a person who manages the organization's triggers, or started the run, needs no
+  // audience check.
   if (actor.userId !== undefined && (actor.manager || own)) return true;
+  return mayStart(actor, run, compiled, actor.manager);
+}
+
+/** Whether the trigger's own rules let this actor start it. */
+async function mayStart(
+  actor: RerunActor,
+  run: AcceptedTriggerRunRecord,
+  compiled: CompiledTrigger,
+  unidentified = false,
+): Promise<boolean> {
   const identity = await actor.manualIdentity(originalActor(run.triggerContext));
-  if (identity === undefined) return actor.manager;
+  if (identity === undefined) return unidentified;
   try {
     authorizeManualIdentity(compiled, identity);
     return true;

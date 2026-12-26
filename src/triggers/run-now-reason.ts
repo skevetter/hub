@@ -14,15 +14,18 @@ type RunNowEligibilityView =
         | "unverified_email";
     };
 
+/** Said to someone who can edit the trigger, so the page puts the way to Edit after it. */
+export const ADD_EMAIL_REASON = "Add your email to the allowed users to run it here.";
+
 const ELIGIBILITY_REASONS = {
   trigger_not_found:
     "Run now is unavailable because Hub cannot find this trigger's manual event in its active configuration.",
   actor_forbidden: "Run now is unavailable because this trigger doesn't allow your account.",
   key_actor_required:
-    "Run now is unavailable for a trigger that runs a script. Scripts run only for an API key bound to an allowed actor.",
+    "Run now is unavailable for a trigger that runs a script. Only an owner or admin it names by email can run it here.",
   invalid_input: "Run now sends no input, and this trigger has a required input with no default.",
   trigger_filters_rejected: "This trigger's input filters reject a run that sends no input.",
-  unverified_email: "Run now is unavailable until you verify your email.",
+  unverified_email: "Run now is unavailable because your email isn't verified.",
 } as const;
 
 const ELIGIBILITY_UNKNOWN =
@@ -31,7 +34,6 @@ const ELIGIBILITY_UNKNOWN =
 interface RunNowOptions {
   enabled: boolean;
   manual: boolean;
-  script: boolean;
   noCallers: boolean;
   /** A preserved multi-step workflow, which cannot be edited in the trigger editor. */
   legacy: boolean;
@@ -43,7 +45,6 @@ interface RunNowOptions {
 export function runNowBlockedReason({
   enabled,
   manual,
-  script,
   noCallers,
   legacy,
   eligibility,
@@ -57,12 +58,11 @@ export function runNowBlockedReason({
   if (!manual) {
     return "Run now is only for triggers with a manual event. This one starts when its configured event arrives.";
   }
-  if (script) {
-    return "Run now is unavailable for a trigger that runs a script. Scripts run only for an API key bound to an allowed actor.";
-  }
   if (noCallers) return noCallersReason(legacy, canManage);
   if (eligibility === null) return ELIGIBILITY_UNKNOWN;
-  return eligibility.eligible ? null : ELIGIBILITY_REASONS[eligibility.reason];
+  if (eligibility.eligible) return null;
+  if (eligibility.reason === "key_actor_required" && canManage) return ADD_EMAIL_REASON;
+  return ELIGIBILITY_REASONS[eligibility.reason];
 }
 
 function noCallersReason(legacy: boolean, canManage: boolean): string {

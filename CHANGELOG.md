@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Run now** starts a trigger which runs a script, for a verified owner or admin the trigger names by email, after a confirmation.
+
 ### Changed
 
 - The trigger editor is shorter and follows the rest of Hub: ruled, numbered sections in place of boxed cards, optional event filters under **Narrow which events**, one step's time limits under **Time limits**, and templates under **Start from a template**.
@@ -10,6 +14,8 @@
 - A new trigger shows four templates, with the rest one click away. The step options about finishing and visibility are folded under **When the agent finishes**.
 
 ### Fixed
+
+- **Run again** on a manual run of a script trigger now asks the same of whoever repeats it as starting it does.
 
 - A trigger's history shows each version's date and time, names the keys each change sits under, and says when a version brings an earlier one back.
 - A skipped step reads as skipped in a run's technical details and to members, not as a failed run.

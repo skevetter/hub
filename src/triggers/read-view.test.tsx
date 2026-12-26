@@ -143,8 +143,8 @@ describe("trigger read run action", () => {
       "Run now is only for triggers with a manual event. This one starts when its configured event arrives.",
     ],
     [
-      { enabled: true, runsScript: true },
-      "Run now is unavailable for a trigger that runs a script. Scripts run only for an API key bound to an allowed actor.",
+      { enabled: true, runNow: { eligible: false, reason: "key_actor_required" } },
+      "Add your email to the allowed users to run it here.",
     ],
     [
       { enabled: true, noCallers: true },
