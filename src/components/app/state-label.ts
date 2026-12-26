@@ -102,9 +102,13 @@ const DID_NOT_FINISH: StateView = {
 /** Accepted, and waiting for its trigger's concurrency limit to make room. */
 const QUEUED: StateView = { label: "Queued", tone: "off" };
 
+/** Turned away because its trigger was busy. Nothing is left for a person to do. */
+const SKIPPED: StateView = { label: "Skipped", tone: "off" };
+
 /** A run wherever it shows one status: failed and timed out read as Did not finish. */
-export function runListState(status: string, queued = false): StateView {
+export function runListState(status: string, queued = false, skipped = false): StateView {
   if (queued) return QUEUED;
+  if (skipped) return SKIPPED;
   return status === "failed" || status === "timed_out" ? DID_NOT_FINISH : runState(status);
 }
 

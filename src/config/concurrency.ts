@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const CONCURRENCY_MODES = ["queue", "cancel_running"] as const;
+export const CONCURRENCY_MODES = ["queue", "cancel_running", "skip"] as const;
 export type ConcurrencyMode = (typeof CONCURRENCY_MODES)[number];
 
 export const MAX_CONCURRENCY_LIMIT = 20;

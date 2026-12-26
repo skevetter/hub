@@ -9,11 +9,11 @@ export function LastTriggered({
   lastTriggered,
   recentRuns,
 }: {
-  lastTriggered: { status: string; queued?: true; receivedAt: string } | null;
+  lastTriggered: { status: string; queued?: true; skipped?: true; receivedAt: string } | null;
   recentRuns: RecentRuns;
 }) {
   if (lastTriggered === null) return <span className="text-muted-foreground">Never run</span>;
-  const state = runListState(lastTriggered.status, lastTriggered.queued);
+  const state = runListState(lastTriggered.status, lastTriggered.queued, lastTriggered.skipped);
   const summary = recentRunsLabel(recentRuns, state.label);
   return (
     <TwoLine

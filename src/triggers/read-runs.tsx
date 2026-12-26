@@ -106,7 +106,7 @@ function TriggerRun({ run, organizationSlug }: { run: RunRow; organizationSlug: 
 }
 
 function runBlock(run: RunRow) {
-  return <StateBlock state={runListState(run.status, run.queued)} />;
+  return <StateBlock state={runListState(run.status, run.queued, run.skipped)} />;
 }
 
 function durationLead(run: RunRow): string {

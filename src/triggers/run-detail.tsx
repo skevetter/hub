@@ -550,6 +550,7 @@ function RunStanding({
       <RunHeadline
         status={status}
         queued={isWaiting(notices.detail.concurrency, status)}
+        skipped={notices.detail.concurrency?.state === "skipped"}
         timing={timing}
         connection={connection}
       />
@@ -562,17 +563,20 @@ function RunStanding({
 function RunHeadline({
   status,
   queued,
+  skipped,
   timing,
   connection,
 }: {
   status: RunEventPage["status"];
   queued: boolean;
+  skipped: boolean;
   timing: ReturnType<typeof runTiming>;
   connection: RunConnection;
 }) {
-  const listed = runListState(status, queued);
+  const listed = runListState(status, queued, skipped);
   // A queued run's status is `running`, which would read against its own block.
-  const exact = queued ? listed.label : runState(status).label;
+  // So would a skipped run's `rejected`.
+  const exact = queued || skipped ? listed.label : runState(status).label;
   const elapsed = useMemo(
     () => <Duration {...timing} running={status === "running"} />,
     [status, timing],

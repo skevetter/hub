@@ -1,6 +1,6 @@
 import type { QueryHandle, QueryRow } from "../db/runtime/index.js";
 import type { RunsDay } from "../db/types.js";
-import { DID_NOT_FINISH_STATUSES } from "../triggers/run-status.js";
+import { DID_NOT_FINISH_STATUSES, notSkipped } from "../triggers/run-status.js";
 
 export const CHART_DAYS = 14;
 const DAY_MS = 86_400_000;
@@ -13,6 +13,7 @@ export const RUNS_PER_DAY_SQL = `select to_char(created_at at time zone 'UTC', '
     (count(*) filter (where status = any($4::text[])))::int as failed
   from trigger_runs
   where organization_id = $1 and created_at >= $2 and created_at < $3
+    and ${notSkipped("rejection")}
   group by 1
   order by 1`;
 

@@ -37,9 +37,26 @@ export function ConcurrencyNotice({
       </PageAlert>
     );
   }
-  if (status !== "canceled" || note === undefined) return children;
-  if (note.state === "canceled_by_trigger") return <CanceledByTrigger cause={note.cause} />;
-  if (note.state === "replaced") {
+  if (note?.state === "skipped") {
+    return <Skipped {...{ linkClassName, activityHref }} holderRunId={note.holderRunId} />;
+  }
+  if (status !== "canceled") return children;
+  return <CanceledNotice {...{ note, linkClassName, activityHref }}>{children}</CanceledNotice>;
+}
+
+function CanceledNotice({
+  note,
+  linkClassName,
+  activityHref,
+  children,
+}: {
+  note: RunConcurrencyNote | undefined;
+  linkClassName: string;
+  activityHref: string;
+  children: ReactNode;
+}) {
+  if (note?.state === "canceled_by_trigger") return <CanceledByTrigger cause={note.cause} />;
+  if (note?.state === "replaced") {
     return <Replaced {...{ linkClassName, activityHref }} byRunId={note.byRunId} />;
   }
   return children;
@@ -71,6 +88,25 @@ function Replaced({
     <PageAlert role="status" tone="neutral" title="Replaced by a newer run">
       <a className={linkClassName} href={`${activityHref}/${encodeURIComponent(byRunId)}`}>
         Open the run that replaced it
+      </a>
+    </PageAlert>
+  );
+}
+
+function Skipped({
+  holderRunId,
+  linkClassName,
+  activityHref,
+}: {
+  holderRunId: string;
+  linkClassName: string;
+  activityHref: string;
+}) {
+  return (
+    <PageAlert role="status" tone="neutral" title="Skipped because the trigger was busy">
+      Nothing ran.{" "}
+      <a className={linkClassName} href={`${activityHref}/${encodeURIComponent(holderRunId)}`}>
+        Open the run which was in the way
       </a>
     </PageAlert>
   );

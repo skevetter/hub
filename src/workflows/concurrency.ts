@@ -1,5 +1,6 @@
 import { MAX_CONCURRENCY_GROUP_LENGTH, type CompiledConcurrency } from "../config/concurrency.js";
 import type { AcceptedTriggerRunRecord, TriggerRunRecord } from "../db/types.js";
+import { SKIPPED_REJECTION_CODE, type SkipRejection } from "../triggers/invocation.js";
 import type { ConcurrencySlot, ConcurrencyStore } from "./concurrency-store.js";
 import { renderExpressionTemplate, type ExpressionContext } from "./expression.js";
 
@@ -35,9 +36,69 @@ export interface ConcurrencyCandidate {
   context: ExpressionContext;
 }
 
+export interface ConcurrencyArrival {
+  projectId: string;
+  concurrency: CompiledConcurrency;
+  context: ExpressionContext;
+}
+
+/** What an arriving event of a `skip` trigger gets: the slot it takes, or why it is skipped. */
+export type ArrivalVerdict = { slot?: ClaimedSlot } | { rejection: SkipRejection };
+
+/** A run which is created already holding a place in its group. */
+export interface ClaimedSlot {
+  group: string;
+  startedAt: Date;
+}
+
 /** Holds a run before its first step until its trigger has room for it. */
 export class ConcurrencyGate {
+  /** The arrivals in progress, by slot. Hub is one process, so this orders them all. */
+  private readonly arriving = new Map<string, Promise<unknown>>();
+
   constructor(private readonly options: ConcurrencyGateOptions) {}
+
+  /**
+   * Creates the run of a `skip` trigger, holding a slot, or the record of its being skipped. One
+   * slot's events are taken one at a time, so that two at once cannot both find it free.
+   */
+  async arrive<Result>(
+    { projectId, concurrency, context }: ConcurrencyArrival,
+    create: (verdict: ArrivalVerdict) => Promise<Result>,
+  ): Promise<Result> {
+    let group: string;
+    try {
+      group = groupKey(concurrency, context);
+    } catch {
+      // The run is accepted, and the gate fails it with the reason before its first step.
+      return create({});
+    }
+    const key = `${projectId}:${group}`;
+    const turn = (this.arriving.get(key) ?? Promise.resolve()).then(async () =>
+      create(await this.verdictFor(concurrency, { projectId, group })),
+    );
+    const settled = turn.catch(() => undefined);
+    this.arriving.set(key, settled);
+    try {
+      return await turn;
+    } finally {
+      if (this.arriving.get(key) === settled) this.arriving.delete(key);
+    }
+  }
+
+  private async verdictFor(
+    { scope, limit }: CompiledConcurrency,
+    slot: ConcurrencySlot,
+  ): Promise<ArrivalVerdict> {
+    const occupants = await this.options.store.occupants(slot);
+    const [holder] = occupants;
+    if (holder === undefined || occupants.length < limit) {
+      return { slot: { group: slot.group, startedAt: this.options.now() } };
+    }
+    return {
+      rejection: { code: SKIPPED_REJECTION_CODE, trigger: scope, limit, runId: holder },
+    };
+  }
 
   /** A run which already started a step holds its slot, or began without a limit. */
   async admit({
