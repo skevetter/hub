@@ -266,7 +266,8 @@ dependency update**, which write the steps on this page into a new trigger. **Re
 request** and **Do what a comment asks** write an agent with a read-only token.
 
 A **Weekly dependency update** whose checks fail does not finish, so it is not mistaken for a week
-with nothing to update.
+with nothing to update. While one of its pull requests is still open, from this week or an earlier one,
+the next run stops before the install step, does not finish and names the pull request.
 
 Their push steps ask for a token with contents write, and their `install` steps for one with
 contents read, which is gone from the environment before your install command runs.
