@@ -52,6 +52,14 @@ on that table. The migration is then retried on the next start.
 - Raise `PASEO_HUB_DATABASE_ACQUIRE_TIMEOUT_MS` when requests queue for a short time and then
   succeed on the next attempt. A longer wait does not help when the pool is stuck at its maximum.
 
+## Timeouts while the database is fine
+
+A query limit is a timer in the Hub process. When the process stops running for longer than the
+limit, queries report `database query timed out` although PostgreSQL answered in time. Hub logs
+`process.event_loop_stall` with `stalledMs` and `cpuMs` when a timer runs a second or more late.
+A `cpuMs` near `stalledMs` means Hub's own code held the process; a much smaller one points to the
+host, such as swapping.
+
 ## Retries
 
 A failed connection request does not fail a run. Hub retries the workflow wakeup and the agent
