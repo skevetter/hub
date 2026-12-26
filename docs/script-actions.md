@@ -6,7 +6,8 @@ runs the script there, and records the exit code and the end of the output in th
 
 Hub does not check that the script works on the host. You own that. Hub reports what happened.
 
-To start a script from your own service with a bound API key, see [authenticated webhook triggers](webhooks.md).
+To start a script from the app, see [Run it from the app](#run-it-from-the-app). To start one from your own
+service with a bound API key, see [authenticated webhook triggers](webhooks.md).
 
 ## Where to see a script's result
 
@@ -299,11 +300,25 @@ permission to run code there. Hub refuses to save a script trigger that is not s
   repositories.
 - **Schedules.** A `schedule.tick` script needs no audience. Only Hub starts it.
 - **Manual runs and webhooks.** A `manual.run` script must name its allowed actors in
-  `filters.from_users`; a wildcard or empty audience is refused. Both the hooks and manual-runs
+  `filters.from_users`; a wildcard or empty audience is refused. A signed-in owner or admin whom it
+  names can [run it from the app](#run-it-from-the-app). Both the hooks and manual-runs
   endpoints require an API key with a bound actor for script actions. Hooks returns
   `403 key_actor_required` without a bound actor and `404 trigger_not_found` for an actor the trigger does not allow. Manual-runs returns
   `403 key_actor_required` without a bound actor and `403 actor_forbidden` for a different body actor.
   Event data reaches the script only through `HUB_EVENT_JSON`, never through command templates.
+
+## Run it from the app
+
+**Run now** on the trigger page starts a `manual.run` script trigger when all of these hold:
+
+- You are an owner or admin of the organization.
+- Your email is verified. A Hub without [email delivery](../README.md) sends no
+  verification mail, so **Run now** stays unavailable to an account which is not already verified.
+- `filters.from_users` names your email address exactly, in lowercase. A wildcard does not count.
+
+Hub asks you to confirm before it starts, because the script runs on the daemon host. **Run again**
+on a past manual run of a script trigger follows the same rule, or uses an API key bound to an actor
+the trigger names. Members and CLI credentials cannot start or repeat one.
 
 The same event can still start an agent trigger for everyone. The checks apply to the script
 trigger alone.
@@ -314,19 +329,19 @@ every daemon that grants Hub the permissions above, so give that role carefully.
 
 ## Troubleshooting
 
-| Message                                                                                                                                                        | What to do                                                                                  |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| The daemon does not allow Hub to run scripts: run `paseo hub permissions grant workspace.write` and `paseo hub permissions grant workspace.read` on that host. | Run both commands on the host, then retry.                                                  |
-| Open `<cwd>` as a project in Paseo on that host, then retry.                                                                                                   | Open the working directory as a project in Paseo, or point `cwd` at a project that is open. |
-| terminal ended before reporting an exit code                                                                                                                   | Something closed the terminal, or the host restarted. The output shows what it printed.     |
-| script exited `<code>`                                                                                                                                         | The script failed. Read the output.                                                         |
-| script timed out after `<time>`                                                                                                                                | Raise `max_runtime`, or make the script faster. Hub stopped the terminal.                   |
-| script interrupted: Hub restarted while it was running                                                                                                         | Hub restarted during the run. Start it again if it is safe to repeat.                       |
-| The daemon is not connected to this Hub, so it cannot run the script.                                                                                          | Connect the daemon. A script runs only on a daemon connected to this Hub process.           |
-| trigger `<name>` runs a script, so `<event>` needs filters.from_users...                                                                                       | Name the people allowed to start it.                                                        |
-| trigger `<name>` runs a script on github.notification...                                                                                                       | Set both `filters.repo` and `filters.reason`, and use a reason that is not a mention.       |
-| key_actor_required on a manual script run                                                                                                                      | Use an API key with a bound actor named in filters.from_users, not a CLI credential.        |
-| script text is not templated...                                                                                                                                | Remove the `${{ }}` and read `HUB_EVENT_JSON` in the script.                                |
+| Message                                                                                                                                                        | What to do                                                                                                                                       |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The daemon does not allow Hub to run scripts: run `paseo hub permissions grant workspace.write` and `paseo hub permissions grant workspace.read` on that host. | Run both commands on the host, then retry.                                                                                                       |
+| Open `<cwd>` as a project in Paseo on that host, then retry.                                                                                                   | Open the working directory as a project in Paseo, or point `cwd` at a project that is open.                                                      |
+| terminal ended before reporting an exit code                                                                                                                   | Something closed the terminal, or the host restarted. The output shows what it printed.                                                          |
+| script exited `<code>`                                                                                                                                         | The script failed. Read the output.                                                                                                              |
+| script timed out after `<time>`                                                                                                                                | Raise `max_runtime`, or make the script faster. Hub stopped the terminal.                                                                        |
+| script interrupted: Hub restarted while it was running                                                                                                         | Hub restarted during the run. Start it again if it is safe to repeat.                                                                            |
+| The daemon is not connected to this Hub, so it cannot run the script.                                                                                          | Connect the daemon. A script runs only on a daemon connected to this Hub process.                                                                |
+| trigger `<name>` runs a script, so `<event>` needs filters.from_users...                                                                                       | Name the people allowed to start it.                                                                                                             |
+| trigger `<name>` runs a script on github.notification...                                                                                                       | Set both `filters.repo` and `filters.reason`, and use a reason that is not a mention.                                                            |
+| key_actor_required on a manual script run                                                                                                                      | Use an API key with a bound actor named in filters.from_users, not a CLI credential. In the app, sign in as an owner or admin it names by email. |
+| script text is not templated...                                                                                                                                | Remove the `${{ }}` and read `HUB_EVENT_JSON` in the script.                                                                                     |
 
 ## Ownership
 

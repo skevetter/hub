@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useQuery,
   type QueryFunctionContext,
   type QueryKey,
@@ -86,6 +87,11 @@ export function useSnapshotQuery<T>(options: {
   queryFn: (context: QueryFunctionContext) => Promise<Result<T>>;
   enabled?: boolean;
   refetchInterval?: number;
+  /**
+   * Keep showing the last answer while a new key is first read, as when a filter changes. Only
+   * for a caller which remounts when the key's owner changes, or one owner would see another's.
+   */
+  keepPrevious?: boolean;
   /** How long an unobserved answer stays cached; 0 makes every new reader ask again. */
   gcTime?: number;
   /** Whether to ask again after a failure. `message` is the server's, null when none arrived. */
@@ -102,10 +108,16 @@ export function useSnapshotQuery<T>(options: {
   /** Set when a background refresh failed and the data shown is the last good answer. */
   refreshFailure: { message: string | null } | null;
 } {
-  const { retry = defaultRetry, withholdAfterRefusal = false, ...queryOptions } = options;
+  const {
+    retry = defaultRetry,
+    withholdAfterRefusal = false,
+    keepPrevious = false,
+    ...queryOptions
+  } = options;
   const [refusal, setRefusal] = useState<string | null>(null);
   const query = useQuery({
     ...queryOptions,
+    ...(keepPrevious ? { placeholderData: keepPreviousData } : {}),
     queryFn: recordRefusals(options.queryFn, withholdAfterRefusal ? setRefusal : undefined),
     retry: (failureCount, error) =>
       retry(failureCount, error instanceof SnapshotFailure ? error.message : null),

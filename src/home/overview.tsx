@@ -9,7 +9,7 @@ export function HomeOverview({ data }: { data: HomeSnapshot }) {
     <>
       <HomeNeedsYou data={data} />
       <HomeLatestRuns runs={data.runs} organizationSlug={data.organization.slug} />
-      <HomeRuns days={data.runDays} />
+      <HomeRuns days={data.runDays} cost={data.runCost} organizationSlug={data.organization.slug} />
     </>
   );
 }

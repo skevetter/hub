@@ -26,6 +26,8 @@ export const ManualRunPayloadSchema = z.object({
       kind: z.enum(["api-key", "cli-credential", "browser-session"]),
       credentialId: z.string().min(1),
       boundActor: z.string().nullable().optional(),
+      /** Set by the dashboard alone, for a signed-in owner or admin with a verified email. */
+      scriptOperator: z.boolean().optional(),
     })
     .optional(),
 });
@@ -284,15 +286,25 @@ export function authorizeManualIdentity(
   trigger: CompiledTrigger,
   identity: ManualRunIdentity,
 ): void {
-  if (
-    trigger.steps.some(isScriptStep) &&
-    (identity.authenticatedBy?.kind !== "api-key" ||
-      identity.authenticatedBy.boundActor !== identity.actor)
-  ) {
+  if (trigger.steps.some(isScriptStep) && !mayStartScript(trigger, identity)) {
     throw new ManualRunRejected("key_actor_required");
   }
   requireManualActorIdentity(identity);
   requireAllowedManualActor(trigger, identity.actor);
+}
+
+/**
+ * A script runs on the daemon host, so two callers may start one: an API key bound to the actor,
+ * and a verified owner or admin whom the trigger names. A wildcard names nobody.
+ */
+function mayStartScript(trigger: CompiledTrigger, identity: ManualRunIdentity): boolean {
+  const { actor, authenticatedBy } = identity;
+  if (authenticatedBy?.kind === "api-key") return authenticatedBy.boundActor === actor;
+  return (
+    authenticatedBy?.kind === "browser-session" &&
+    authenticatedBy.scriptOperator === true &&
+    trigger.filters?.from_users?.includes(actor) === true
+  );
 }
 
 function requireAllowedManualActor(trigger: CompiledTrigger, actor: string): void {

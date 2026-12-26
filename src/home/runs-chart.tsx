@@ -1,20 +1,34 @@
+import { Link } from "@tanstack/react-router";
+import { useMemo } from "react";
 import { Figure, Figures } from "../components/app/figure.js";
+import { PHONE_LINK } from "../components/app/phone-link.js";
+import { formatCostFigure } from "../usage/format.js";
 import { Section } from "../components/app/section.js";
 import type { HomeSnapshot } from "./dashboard.js";
 import { CHART_DAYS } from "./runs-per-day.js";
 
 type Day = HomeSnapshot["runDays"][number];
 
-export function HomeRuns({ days }: { days: HomeSnapshot["runDays"] }) {
+interface Cost {
+  cost: HomeSnapshot["runCost"];
+  organizationSlug: string;
+}
+
+export function HomeRuns({
+  days,
+  cost,
+  organizationSlug,
+}: { days: HomeSnapshot["runDays"] } & Cost) {
   return (
     <Section title={`Runs, last ${String(CHART_DAYS)} days`}>
-      <RunsFigures days={days} />
+      <RunsFigures days={days} cost={cost} organizationSlug={organizationSlug} />
       <RunsChart days={days} />
     </Section>
   );
 }
 
-function RunsFigures({ days }: { days: readonly Day[] }) {
+function RunsFigures({ days, cost, organizationSlug }: { days: readonly Day[] } & Cost) {
+  const params = useMemo(() => ({ organizationSlug }), [organizationSlug]);
   const total = days.reduce((sum, day) => sum + day.total, 0);
   const failed = days.reduce((sum, day) => sum + day.failed, 0);
   const share =
@@ -31,6 +45,24 @@ function RunsFigures({ days }: { days: readonly Day[] }) {
       >
         {share}
       </Figure>
+      {cost === null ? null : (
+        <Figure
+          value={formatCostFigure(cost.costUsd)}
+          unit="estimated cost"
+          words={cost.costUsd === null}
+        >
+          {cost.costUsd === null || cost.runsWithoutCost === 0
+            ? null
+            : `${String(cost.runsWithoutCost)} of ${String(cost.runs)} runs not fully reported. `}
+          <Link
+            to="/o/$organizationSlug/settings/usage"
+            params={params}
+            className={`text-link underline underline-offset-4 ${PHONE_LINK}`}
+          >
+            See usage
+          </Link>
+        </Figure>
+      )}
     </Figures>
   );
 }

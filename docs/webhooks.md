@@ -96,7 +96,9 @@ set up by the operator and does not verify ownership.
 The manual runs API uses the CLI credential's lowercase account email or the bound API key's
 configured actor. Omit `actor` or send the exact value for either credential. An unbound API key
 must supply a slug actor. API keys cannot claim an actor containing `@`. Triggers with script
-steps still require a bound API key. Webhook requests also require a bound API key.
+steps still require a bound API key on these endpoints; in the app, an owner or admin the trigger
+names by email can [run one](script-actions.md#run-it-from-the-app). Webhook requests also require a
+bound API key.
 
 ## Send an event
 
@@ -492,8 +494,8 @@ of them. Keep agent authority low, and restrict any declared input that selects 
 agent or permission with narrow choices. Declaring an input does not make its value trusted.
 Use a dedicated least privilege key per sender and narrow both allowed triggers and from_users.
 
-Script actions on manual.run are supported only with a bound API key actor and an explicitly
-named from_users audience, never a wildcard or empty list. On manual-runs an unbound key is also
+Through these endpoints, script actions on manual.run are supported only with a bound API key actor
+and an explicitly named from_users audience, never a wildcard or empty list. On manual-runs an unbound key is also
 refused for a script trigger; a bound key cannot override its actor. Webhook data reaches a script
 only through HUB_EVENT_JSON, never by interpolation into command text. Parse it as data, never as
 shell code. See [script actions](script-actions.md) for host permissions and inherited environment.

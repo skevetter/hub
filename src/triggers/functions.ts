@@ -246,7 +246,7 @@ export const runManualTrigger = createServerFn({ method: "POST" })
         return manualRunError(
           "actor_forbidden",
           undefined,
-          "Verify your email to run this trigger.",
+          "Your email isn't verified, so Hub can't start this run.",
         );
       logger.info(
         { operation: "run.manual", triggerId: data.triggerId, refusal: result.status },
@@ -274,7 +274,10 @@ const manualRunErrors = {
   unauthenticated: [401, "Sign in to start this trigger."],
   forbidden: [403, "This request cannot start a run."],
   actor_forbidden: [403, "This trigger doesn't allow your account."],
-  key_actor_required: [403, "This trigger requires an API key with a bound actor."],
+  key_actor_required: [
+    403,
+    "This trigger runs a script. Only an owner or admin it names by email can run it here.",
+  ],
   invalid_input: [422, "Check the trigger inputs and try again."],
   expected_configuration_not_current: [409, "This trigger changed. Refresh and try again."],
   skipped: [409, "This trigger is busy, so Hub recorded the run as skipped."],
