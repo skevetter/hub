@@ -12,6 +12,7 @@ import {
 } from "./workflow-templates.js";
 
 const VALUES: TemplateValues = {
+  UPDATE_BOT: "renovate[bot]",
   DAEMON: "devbox",
   CWD: "/srv/checkouts/webapp",
   REPOSITORY: "acme/webapp",
@@ -156,6 +157,6 @@ describe("workflow templates", () => {
       "comment-request",
       "plan-approve-apply",
     ]);
-    assert.equal(TEMPLATE_GALLERY.length, 15);
+    assert.equal(TEMPLATE_GALLERY.length, 16);
   });
 });
