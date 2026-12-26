@@ -4,7 +4,12 @@ import type { CompiledRetry } from "../config/retry.js";
 import { PERMISSION_REQUIRED_PREFIX } from "../daemons/permission-wait.js";
 import { RUN_COST_LIMIT_REASON } from "../limits/gate.js";
 import { readScriptStepResult } from "../workflows/script-output.js";
-import { APPROVAL_REJECTED_REASON, readApprovalAnswer } from "../workflows/wait-output.js";
+import { TERMINAL_ENDED_MESSAGE } from "../daemons/terminals/script.js";
+import {
+  APPROVAL_REJECTED_REASON,
+  CHECKS_UNAVAILABLE_REASON,
+  readApprovalAnswer,
+} from "../workflows/wait-output.js";
 import { REPEAT_EXHAUSTED_REASON } from "../workflows/repeat.js";
 
 /*
@@ -49,6 +54,13 @@ const LINE_LIMIT = 200;
 /** Lines a command prints to say why it failed. Git prints hints after them. */
 const CAUSE_LINE = /^(error:|fatal:|! \[rejected\])/u;
 const EXIT_REASON = /^script exited [0-9]+$/u;
+/** Hub's own templates say why they stop on a line of its own, and may list things under it. */
+const TEMPLATE_LINE = /^(refused|waiting): /u;
+const BARE_URL = /^https?:\/\/\S+$/u;
+/** Git's words for a push which lost to commits already on the remote. */
+const BEHIND_REMOTE = /\(fetch first\)|\(non-fast-forward\)/u;
+const REQUEST_ANSWER = /^request returned HTTP ([1-5][0-9]{2})$/u;
+const CONNECTION_GONE = /connection capability is unavailable: (\S+)$/u;
 
 function named(context: FailureContext): string {
   return context.stepId === undefined ? "the step" : `step “${context.stepId}”`;
@@ -58,9 +70,10 @@ function sentence(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** ", 30 minutes" when the limit is known, so that the sentence also reads without it. */
+/** " of 30m" when the limit is known, so that the sentence also reads without it. */
 function limit(ms: number | undefined): string {
-  return ms === undefined ? "" : ` of ${formatDuration(ms)}`;
+  // A limit is written in round units, so "45m" rather than "45m 0s".
+  return ms === undefined ? "" : ` of ${formatDuration(ms).replace(/( 0[ms])+$/u, "")}`;
 }
 
 function idleTimeout(_: string, context: FailureContext): FailureExplanation {
@@ -158,17 +171,84 @@ export function causeLine(tail: string): string | undefined {
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "");
-  const last = lines.at(-1);
-  // Hub's own templates print "refused: <why>" before they exit.
-  if (last?.startsWith("refused: ") === true) return last.slice("refused: ".length);
-  return lines.findLast((line) => CAUSE_LINE.test(line)) ?? last;
+  const said = lines.findLastIndex((line) => TEMPLATE_LINE.test(line));
+  // Only addresses may follow it; anything else printed later is the newer news.
+  if (said !== -1 && lines.slice(said + 1).every((line) => BARE_URL.test(line))) {
+    return lines.slice(said).join(" ").replace(TEMPLATE_LINE, "");
+  }
+  const cause = lines.findLast((line) => CAUSE_LINE.test(line));
+  if (cause !== undefined) return cause;
+  // An address on its own says nothing without the line it came under.
+  const words = lines.findLastIndex((line) => !BARE_URL.test(line));
+  return words === -1 ? lines.at(-1) : lines.slice(words).join(" ");
+}
+
+function pushAdvice(tail: string): string | undefined {
+  if (!tail.includes("failed to push some refs")) return undefined;
+  return BEHIND_REMOTE.test(tail)
+    ? "The branch on the remote has commits this one lacks. Bring the checkout up to date, or remove the old branch, then run it again."
+    : "Hub cannot tell why the remote refused it. Read what it said in the step's output under Steps.";
 }
 
 function scriptExit(reason: string, context: FailureContext): FailureExplanation | undefined {
   if (!EXIT_REASON.test(reason)) return undefined;
-  const line = causeLine(readScriptStepResult(context.output)?.output_tail ?? "");
+  const tail = readScriptStepResult(context.output)?.output_tail ?? "";
+  const line = causeLine(tail);
   if (line === undefined) return undefined;
-  return { message: line.length > LINE_LIMIT ? `${line.slice(0, LINE_LIMIT)}…` : line };
+  const message = line.length > LINE_LIMIT ? `${line.slice(0, LINE_LIMIT)}…` : line;
+  const next = pushAdvice(tail);
+  return next === undefined ? { message } : { message, next };
+}
+
+function requestAdvice(status: number, context: FailureContext): string {
+  if (status === 401 || status === 403) return "Check the key or token the step sends.";
+  if (status === 404) return "Check the step's URL, and that what it names still exists.";
+  if (status === 408 || status === 429 || status >= 500) {
+    return context.step?.retry === undefined
+      ? "The service may recover. Run it again, or set retry on the step."
+      : "The step's retry setting did not get past it. Run it again once the service recovers.";
+  }
+  return "Check what the step sends against what the service expects.";
+}
+
+function requestAnswer(reason: string, context: FailureContext): FailureExplanation | undefined {
+  const status = REQUEST_ANSWER.exec(reason)?.[1];
+  if (status === undefined) return undefined;
+  return {
+    message: `The service answered ${named(context)} with HTTP ${status}.`,
+    next: requestAdvice(Number(status), context),
+  };
+}
+
+function checksUnavailable(reason: string): FailureExplanation {
+  const detail = reason.slice(CHECKS_UNAVAILABLE_REASON.length).replace(/^: /u, "");
+  const connection = CONNECTION_GONE.exec(detail)?.[1];
+  const message = `The CI checks could not be read${detail === "" ? "" : `: ${detail}`}.`;
+  return connection === undefined
+    ? { message }
+    : { message, next: `Check the connection “${connection}” under Connections.` };
+}
+
+function unrecorded(): FailureExplanation {
+  return {
+    message: "Hub hit an error of its own, and the run does not record what it was.",
+    next: "Run it again. The Hub's server log may say more.",
+  };
+}
+
+function noEventContext(): FailureExplanation {
+  return { message: "Hub could not build the event's details for this kind of trigger." };
+}
+
+function terminalEnded(_: string, context: FailureContext): FailureExplanation {
+  return {
+    message: `The terminal running ${named(context)} closed before the script reported how it ended. The cause was not recorded.`,
+    next: "Check what the script had already changed before running it again.",
+  };
+}
+
+function skipped(): FailureExplanation {
+  return { message: "Skipped: its if condition was false." };
 }
 
 const WHOLE: Readonly<Record<string, Explain>> = {
@@ -180,12 +260,17 @@ const WHOLE: Readonly<Record<string, Explain>> = {
   [RUN_COST_LIMIT_REASON]: costLimit,
   [REPEAT_EXHAUSTED_REASON]: exhausted,
   [APPROVAL_REJECTED_REASON]: rejected,
+  [TERMINAL_ENDED_MESSAGE]: terminalEnded,
+  internal: unrecorded,
+  trigger_context_materializer_unavailable: noEventContext,
+  condition_false: skipped,
 };
 
 const PREFIXED: readonly (readonly [string, Explain])[] = [
   [PERMISSION_REQUIRED_PREFIX, permission],
   ["script timed out", stepTimeout],
   ["request timed out", stepTimeout],
+  [CHECKS_UNAVAILABLE_REASON, checksUnavailable],
 ];
 
 /** Undefined for a reason which already says what happened, or which Hub has no words for. */
@@ -194,7 +279,7 @@ export function explainFailure(
   context: FailureContext,
 ): FailureExplanation | undefined {
   const whole = Object.hasOwn(WHOLE, reason) ? WHOLE[reason] : undefined;
-  const explain =
-    whole ?? PREFIXED.find(([prefix]) => reason.startsWith(prefix))?.[1] ?? scriptExit;
-  return explain(reason, context);
+  const explain = whole ?? PREFIXED.find(([prefix]) => reason.startsWith(prefix))?.[1];
+  if (explain !== undefined) return explain(reason, context);
+  return requestAnswer(reason, context) ?? scriptExit(reason, context);
 }

@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- More failed runs read plainly: a script which stopped to wait says why and lists what it waits on, a refused push, an HTTP error status, a closed terminal and unreadable CI checks say what is known and what to check, and limits read "45m" rather than "45m 0s".
 - A failed run says what happened and what to do: which time or cost limit it reached and its value, how to allow a tool the agent was not permitted to use, who rejected an approval, and what an interrupted agent means. The stored reason stays underneath in small type, and the API is unchanged.
 - A failed script's reason is the line that says why, such as git's `error:`, rather than the hint printed after it.
 - A refused continuation names the settings which differ.
