@@ -23,7 +23,13 @@ import type { EntitlementChangeSource } from "../db/types.js";
 import { useRouteTenant } from "../projects/context.js";
 import type { UsageDashboard, UsageMeasure } from "./dashboard.js";
 import { formatCost, formatCostFigure, formatTokens } from "./format.js";
-import { DEFAULT_USAGE_RANGE, USAGE_RANGE_DAYS, USAGE_RANGES, type UsageRange } from "./range.js";
+import {
+  DEFAULT_USAGE_RANGE,
+  USAGE_RANGE_DAYS,
+  USAGE_RANGES,
+  usageQueryKey,
+  type UsageRange,
+} from "./range.js";
 import { usageSnapshot } from "./functions.js";
 import { overLimit } from "./limits.js";
 
@@ -90,7 +96,7 @@ function UsagePanel({ range = DEFAULT_USAGE_RANGE, onRangeChange }: UsagePanelPr
   const tenant = useRouteTenant();
   const load = useServerFn(usageSnapshot);
   const query = useSnapshotQuery({
-    queryKey: ["usage", tenant.account.id, tenant.organization.id, range],
+    queryKey: usageQueryKey(tenant.account.id, tenant.organization.id, range),
     queryFn: () => load({ data: { organizationSlug: tenant.organization.slug, range } }),
     // Another range of the same organization stays on screen while the new one is read.
     keepPrevious: true,
