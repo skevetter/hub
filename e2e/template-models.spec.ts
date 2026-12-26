@@ -23,6 +23,15 @@ test("a template offers the daemon's models and writes only the one picked", asy
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Daemon", { exact: true }).fill(daemon);
   await dialog.getByLabel("Working directory", { exact: true }).fill("/workspace/acme");
+  for (const [label, value] of [
+    ["Who may run it", owner.email],
+    ["Base branch", "main"],
+    ["Repository", "acme/webapp"],
+    ["GitHub connection", "acme-github"],
+    ["Install command", "true"],
+  ] as const) {
+    await dialog.getByLabel(label, { exact: true }).fill(value);
+  }
 
   await dialog.getByRole("combobox", { name: "Model for the plan step" }).click();
   await page.getByRole("option", { name: /Haiku 4\.5/u }).click();
