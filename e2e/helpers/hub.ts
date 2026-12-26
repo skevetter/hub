@@ -1585,6 +1585,18 @@ export class PaseoHub {
     );
   }
 
+  /** A repository a seeded GitHub connection can see, so a trigger naming it saves. */
+  async seedGitHubRepository(connectionSlug: string, fullName: string): Promise<void> {
+    await this.queryDatabase(
+      this.primary,
+      `insert into github_repositories
+         (organization_id, connection_id, repository_id, full_name, default_branch)
+       select organization_id, id, hashtext($2), $2, 'main'
+       from github_connections where slug = $1`,
+      [connectionSlug, fullName],
+    );
+  }
+
   /** A Discord guild the trigger editor can name, without the OAuth journey. */
   async seedDiscordConnection(organizationName: string, slug: string): Promise<void> {
     await this.queryDatabase(

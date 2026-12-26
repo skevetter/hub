@@ -1321,7 +1321,9 @@ async function triggerView({
   const legacy = trigger.format === "legacy_multistep";
   const draft = legacy ? null : editableDraft(revision.yaml);
   // The draft projects the event from the resolved document, so only a manager may rely on it.
-  const formEvent = canManage ? (draft?.event ?? event) : event;
+  // A trigger with several events is named by the one that last ran it.
+  const oneEvent = singleEventDraft(draft);
+  const formEvent = canManage ? (oneEvent?.event ?? event) : event;
   const source: ExecutionSource = {
     draft,
     readable: canManage ? undefined : triggerStepsView(revision.yaml, { detail: false }),
@@ -1342,7 +1344,12 @@ async function triggerView({
         namedCallers: canManage,
         hideSharedEventKeys: !canManage,
       }) ?? null,
-    eventSummary: eventSummaryView({ draft, event: formEvent, yaml: revision.yaml, canManage }),
+    eventSummary: eventSummaryView({
+      draft: oneEvent,
+      event: formEvent,
+      yaml: revision.yaml,
+      canManage,
+    }),
     target: triggerTarget(source),
     concurrency: triggerConcurrency(revision.yaml, canManage),
     action: triggerAction(source, trigger.format),
@@ -1368,6 +1375,10 @@ function eventSummaryView(options: {
   const field = draft?.event === "schedule.tick" ? "recurrence" : "connection";
   const literal = literalPathReader(yaml)?.(["on", event, field]) === true;
   return literal ? summary : { kind: summary.kind };
+}
+
+function singleEventDraft(draft: TriggerFormValue | null): TriggerFormValue | null {
+  return draft?.otherEvents === undefined ? draft : null;
 }
 
 function editableDraft(yaml: string): TriggerFormValue | null {

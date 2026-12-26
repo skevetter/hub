@@ -1,4 +1,4 @@
-import { FailureAlert, WarningAlert } from "../../components/app/failure-alert.js";
+import { FailureAlert, NoticeAlert, WarningAlert } from "../../components/app/failure-alert.js";
 import type { TriggerFieldErrors } from "../configuration/editor.js";
 
 /**
@@ -53,27 +53,31 @@ export function TriggerCompatibilityAlert({
   advanced: boolean;
   reason: string | undefined;
 }) {
-  if (!legacy && !advanced && reason === undefined) return null;
+  if (!legacy && advanced) return <YamlOnlyNotice reason={reason} />;
+  if (!legacy && reason === undefined) return null;
   return (
-    <WarningAlert title={compatibilityTitle(legacy, advanced)}>
+    <WarningAlert title={legacy ? "Legacy multi-step workflow" : "Form editing unavailable"}>
       {legacy ? (
         <p>
           This workflow remains runnable. Copy this YAML and use the migration guide to replace it
           with one self-contained trigger per event. Form editing is disabled.
         </p>
       ) : (
-        <p>
-          {advanced
-            ? "This YAML uses features the form cannot represent. Edit it directly; Hub will preserve every advanced field."
-            : "This YAML cannot be edited as a form until it parses against the trigger schema."}
-        </p>
+        <>
+          <p>This YAML cannot be edited as a form until it parses against the trigger schema.</p>
+          <p>{reason}</p>
+        </>
       )}
-      {legacy || reason === undefined ? null : <p>{reason}</p>}
     </WarningAlert>
   );
 }
 
-function compatibilityTitle(legacy: boolean, advanced: boolean): string {
-  if (legacy) return "Legacy multi-step workflow";
-  return advanced ? "Advanced trigger" : "Form editing unavailable";
+/** A valid document the form cannot show is nothing to warn about. */
+function YamlOnlyNotice({ reason }: { reason: string | undefined }) {
+  return (
+    <NoticeAlert tone="neutral" title="Edited as YAML">
+      <p>The form cannot show everything here. Hub keeps every field as written.</p>
+      {reason === undefined ? null : <p>{reason}</p>}
+    </NoticeAlert>
+  );
 }

@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { EditorPart } from "../editor-part.js";
 import { WarningAlert } from "../../components/app/failure-alert.js";
 import { FormField } from "../../components/app/form-field.js";
@@ -8,11 +9,29 @@ import {
   type TriggerFormValue,
 } from "../configuration/editor.js";
 import { hasScriptStep } from "../configuration/editor-steps.js";
+import {
+  audienceViews,
+  eventErrors,
+  withSharedAudience,
+} from "../configuration/editor-event-list.js";
 import { fieldError, type TriggerFieldProps } from "../step-form-model.js";
 import { eventDefinition } from "../configuration/events.js";
 import { EDITOR_STEPS } from "./event-card.js";
 
-export function AccessCard({ form, errors, onChange }: TriggerFieldProps) {
+/** One audience for every event which has one. Events whose audiences differ hold their own. */
+export function SharedAccessCard({ form, errors, onChange }: TriggerFieldProps) {
+  const share = useCallback(
+    (view: TriggerFormValue) => onChange(withSharedAudience(form, view)),
+    [form, onChange],
+  );
+  const [first] = audienceViews(form);
+  if (first === undefined) return null;
+  return (
+    <AccessCard form={first.view} errors={eventErrors(errors, first.index)} onChange={share} />
+  );
+}
+
+function AccessCard({ form, errors, onChange }: TriggerFieldProps) {
   const script = hasScriptStep(form);
   const { audience } = eventDefinition(form.event);
   const noCallers = isManualNoCallers(form);
@@ -32,7 +51,12 @@ export function AccessCard({ form, errors, onChange }: TriggerFieldProps) {
   );
 }
 
-function TriggerAudienceFields({ form, errors, onChange }: TriggerFieldProps) {
+export function TriggerAudienceFields({
+  form,
+  errors,
+  onChange,
+  idPrefix = "trigger",
+}: TriggerFieldProps & { idPrefix?: string }) {
   const script = hasScriptStep(form);
   const { audience } = eventDefinition(form.event);
   const chooseAudience = !script && audience === "wildcard";
@@ -43,7 +67,11 @@ function TriggerAudienceFields({ form, errors, onChange }: TriggerFieldProps) {
   return (
     <div className="grid min-w-0 gap-4 sm:grid-cols-2 [&>*]:min-w-0">
       {chooseAudience ? (
-        <FormField id="trigger-audience" label="Audience" {...(everyone ? sharedAudience : {})}>
+        <FormField
+          id={`${idPrefix}-audience`}
+          label="Audience"
+          {...(everyone ? sharedAudience : {})}
+        >
           {() => (
             <SegmentedControl
               label="Audience"
@@ -62,7 +90,7 @@ function TriggerAudienceFields({ form, errors, onChange }: TriggerFieldProps) {
       ) : null}
       {everyone ? null : (
         <FormField
-          id="trigger-allowed-users"
+          id={`${idPrefix}-allowed-users`}
           label={caller.label}
           description={caller.description}
           kind="text"

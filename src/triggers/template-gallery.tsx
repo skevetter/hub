@@ -55,16 +55,10 @@ export function TemplateGallery({
   );
   const close = useCallback(() => setAsking(undefined), []);
   // The editor may stay in the form, which keeps this gallery mounted, so close the dialog here.
-  const fill = useCallback(
-    (yaml: string) => {
-      close();
-      onFilled(yaml);
-    },
-    [close, onFilled],
-  );
+  const { open, setOpen, fill } = useFoldAfterFilling(close, onFilled);
   const ready = serviceTemplateReady(form);
   return (
-    <Folded>
+    <Folded open={open} onOpenChange={setOpen}>
       <TemplateRows
         shown={all}
         connections={connections}
@@ -87,9 +81,30 @@ export function TemplateGallery({
   );
 }
 
-/** Closed until wanted, so a new trigger opens on the form. */
-function Folded({ children }: { children: ReactNode }) {
+/** A filled template folds the list away, so the reader lands on the form it filled. */
+function useFoldAfterFilling(close: () => void, onFilled: (yaml: string) => void) {
   const [open, setOpen] = useState(false);
+  const fill = useCallback(
+    (yaml: string) => {
+      close();
+      setOpen(false);
+      onFilled(yaml);
+    },
+    [close, onFilled],
+  );
+  return { open, setOpen, fill };
+}
+
+/** Closed until wanted, so a new trigger opens on the form. */
+function Folded({
+  open,
+  onOpenChange: setOpen,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}) {
   return (
     <Section>
       <Disclosure
