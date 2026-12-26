@@ -12,7 +12,7 @@ export const WORKFLOW_CONCLUSIONS = [
 ] as const;
 
 /** The conclusions that mean the code did not pass, which the loop guard counts. */
-export const FAILED_WORKFLOW_CONCLUSIONS = ["failure", "timed_out", "startup_failure"] as const;
+const FAILED_WORKFLOW_CONCLUSIONS = ["failure", "timed_out", "startup_failure"] as const;
 
 export function isFailedConclusion(conclusion: string | null): conclusion is string {
   return FAILED_WORKFLOW_CONCLUSIONS.some((failed) => failed === conclusion);

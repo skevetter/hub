@@ -74,7 +74,7 @@ export interface PilotAdmitInput extends PilotNativeOrigin {
   now: Date;
 }
 
-export interface PilotAdvanceExpected {
+interface PilotAdvanceExpected {
   bindingId: string;
   generation: number;
   sessionId: string;
@@ -91,9 +91,7 @@ export interface PilotAdvanceInput extends PilotNativeOrigin {
   now: Date;
 }
 
-export type PilotIdentityResult =
-  | { status: "mapped" | "existing"; identity: SurfaceIdentity }
-  | Refused;
+type PilotIdentityResult = { status: "mapped" | "existing"; identity: SurfaceIdentity } | Refused;
 export type PilotFindResult =
   | { status: "none" }
   | { status: "bound"; binding: SurfaceBinding }
@@ -102,7 +100,7 @@ export type PilotAdmitResult =
   | { status: "created" | "replayed"; binding: SurfaceBinding }
   | Refused;
 
-export type PilotAdvanceResult =
+type PilotAdvanceResult =
   | { status: "advanced"; binding: SurfaceBinding }
   | { status: "replayed"; binding: SurfaceBinding }
   | Refused;
@@ -116,7 +114,7 @@ export interface PilotConnection {
   appUserId: string;
 }
 
-export type PilotConnectionResult = { status: "resolved"; connection: PilotConnection } | Refused;
+type PilotConnectionResult = { status: "resolved"; connection: PilotConnection } | Refused;
 
 export interface PilotBindingStore {
   resolveConnection(authority: PilotAuthority): Promise<PilotConnectionResult>;

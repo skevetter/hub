@@ -1,6 +1,6 @@
 import { useIsMutating } from "@tanstack/react-query";
 
-export const TENANT_CONTEXT_MUTATION_KEY = ["tenant-context"] as const;
+const TENANT_CONTEXT_MUTATION_KEY = ["tenant-context"] as const;
 export const ACCOUNT_MUTATION_KEY = [...TENANT_CONTEXT_MUTATION_KEY, "account"] as const;
 /**
  * Sending an invitation is an account mutation, but it is not one of *these*: a failure belongs

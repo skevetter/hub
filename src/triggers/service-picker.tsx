@@ -18,7 +18,7 @@ interface Choice extends ComboboxOption {
 }
 
 /** Everything the catalog can add to this document: services with a saved key come first. */
-export function serviceChoices(yaml: string, storedKeys: readonly SavedKey[]): Choice[] {
+function serviceChoices(yaml: string, storedKeys: readonly SavedKey[]): Choice[] {
   const places = agentPlaces(yaml);
   const keyed = SERVICES.map(
     (service) => [service, storedKeys.find(({ name }) => name === service.keyName)] as const,

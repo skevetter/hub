@@ -1,5 +1,4 @@
 import type { ReceiptPayloadStore } from "./receipt-store.js";
-import type { RunProgressMessage } from "../run-timeline/store.js";
 
 export type RunPayloadDisposition =
   | "eligible"
@@ -58,19 +57,6 @@ export interface RunPayloadRetentionStore extends ReceiptPayloadStore {
     cutoff: Date,
     now: Date,
   ): Promise<"expiring" | "expired" | "skipped">;
-}
-
-export function isProgressUnsettled(message: RunProgressMessage): boolean {
-  return (
-    message.leaseOwner !== null ||
-    message.leaseExpiresAt !== null ||
-    message.state === "pending" ||
-    message.state === "creating" ||
-    message.state === "active" ||
-    message.settleAt !== null ||
-    message.repeatFinal ||
-    message.compensationRequestedGen > message.compensationDoneGen
-  );
 }
 
 export const PROGRESS_UNSETTLED_SQL = `(

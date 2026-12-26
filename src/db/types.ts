@@ -164,7 +164,7 @@ export interface RunsDay {
   failed: number;
 }
 
-export type TriggerMatchProvider = Extract<
+type TriggerMatchProvider = Extract<
   ListProvider,
   "github" | "slack" | "discord" | "linear" | "github_notification"
 >;
@@ -279,7 +279,7 @@ export interface AgentExecutionRecord {
   hubActionAcknowledgements: AgentExecutionHubAcknowledgements;
 }
 
-export type AgentExecutionOutputAttemptStatus = "pending" | "succeeded" | "failed";
+type AgentExecutionOutputAttemptStatus = "pending" | "succeeded" | "failed";
 
 export interface AgentExecutionOutputAttempt {
   id: string;
@@ -298,7 +298,7 @@ export type AgentExecutionHubFinishExecutionStatus =
   | "failed"
   | "canceled";
 
-export interface AgentExecutionHubFinishExecutionAcknowledgement {
+interface AgentExecutionHubFinishExecutionAcknowledgement {
   callId: string | null;
   status: AgentExecutionHubFinishExecutionStatus;
   observedAt: Date;
@@ -354,14 +354,14 @@ export interface DaemonSlugConflict {
   slug: string;
 }
 
-export type DaemonWriteResult = DaemonRecord | DaemonSlugConflict | undefined;
+type DaemonWriteResult = DaemonRecord | DaemonSlugConflict | undefined;
 
 /** The enrolling daemon's id already belongs to a daemon this enrollment is not a replay of. */
 export interface DaemonIdConflict {
   status: "daemon_id_conflict";
 }
 
-export type EnrollDaemonResult = DaemonWriteResult | DaemonIdConflict;
+type EnrollDaemonResult = DaemonWriteResult | DaemonIdConflict;
 
 export interface EnrollmentTokenRecord {
   id: string;
@@ -399,7 +399,7 @@ export type CliAuthorizationPollResult =
   | { status: "authorized"; intervalSeconds: number; organizationId: string }
   | { status: "denied" | "expired" | "disclosed"; intervalSeconds: number };
 
-export interface DeviceDecisionAccess {
+interface DeviceDecisionAccess {
   sessionId: string;
   userId: string;
   membershipId: string;
@@ -592,7 +592,7 @@ export interface ConnectionAttemptRecord {
   consumedAt: Date | null;
 }
 
-export interface ConnectionAttemptConfigurationSnapshot {
+interface ConnectionAttemptConfigurationSnapshot {
   configurationVersion: number;
   callbackOrigin: string;
   configurationSnapshot: unknown;
@@ -750,7 +750,7 @@ export interface LinearConnectionRefreshOperation<T> {
   requireReadCommitted?: true;
 }
 
-export type DisconnectConnectionResult =
+type DisconnectConnectionResult =
   | { provider: "github" }
   | { provider: "discord"; guildId: string | undefined }
   | {
@@ -764,12 +764,12 @@ export type DisconnectConnectionResult =
       accessToken: string | undefined;
     };
 
-export type GitHubLifecycleIdentity = Omit<
+type GitHubLifecycleIdentity = Omit<
   GitHubConnectionRecord,
   "id" | "organizationId" | "installationId" | "slug" | "providerApplicationId"
 >;
 
-export interface InsertProviderEventInput {
+interface InsertProviderEventInput {
   organizationId: string;
   projectId: string | null;
   configurationRevisionId?: string | null;
@@ -784,11 +784,6 @@ export interface InsertProviderEventInput {
   receivedAt: Date;
   matchedTriggerName?: string | null;
   droppedReason?: string | null;
-}
-
-export interface InsertProviderEventResult {
-  inserted: boolean;
-  receipt: ProviderEventReceiptRecord;
 }
 
 export interface DurableProviderEvent {
@@ -1294,7 +1289,7 @@ export interface ConsumeOrganizationUsageInput {
 
 export type BillingPlanPriceInterval = "monthly" | "annual";
 
-export interface BillingPlanMarketingFeature {
+interface BillingPlanMarketingFeature {
   key: string;
   label: string;
   tooltip: string | null;
@@ -1306,12 +1301,12 @@ export interface BillingPlanMarketingFeature {
  * plan includes without the template document itself ever reaching the projection. null is
  * unlimited, matching the catalog's convention everywhere else.
  */
-export interface BillingPlanIncluded {
+interface BillingPlanIncluded {
   seats: number | null;
   executionsPerMonth: number | null;
 }
 
-export interface BillingPlanMarketing {
+interface BillingPlanMarketing {
   included: BillingPlanIncluded;
   features: readonly BillingPlanMarketingFeature[];
   priceTooltips: Record<BillingPlanPriceInterval, string | null>;
@@ -1501,7 +1496,7 @@ export interface TransitionAgentExecutionResult {
   terminalRun?: TriggerRunRecord;
 }
 
-export interface TransitionTriggerRunResult {
+interface TransitionTriggerRunResult {
   run: TriggerRunRecord;
   transitioned: boolean;
 }

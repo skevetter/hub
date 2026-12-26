@@ -157,7 +157,7 @@ function SegmentIcon({ icon }: { icon: SegmentedOption["icon"] }): ReactNode {
   return icon;
 }
 
-export function isIconComponent(icon: NonNullable<SegmentedOption["icon"]>): icon is LucideIcon {
+function isIconComponent(icon: NonNullable<SegmentedOption["icon"]>): icon is LucideIcon {
   if (typeof icon === "function") return true;
   if (typeof icon !== "object" || isValidElement(icon)) return false;
   const candidate: object = icon;

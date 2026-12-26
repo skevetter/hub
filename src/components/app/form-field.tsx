@@ -10,7 +10,7 @@ import { Textarea } from "../ui/textarea.js";
  * provider credential: write-only, so the server never returns it and the input arrives empty
  * rather than prefilled with a mask that could be submitted back as if it were the real value.
  */
-export type FormFieldKind = "text" | "email" | "password" | "secret" | "multiline" | "number";
+type FormFieldKind = "text" | "email" | "password" | "secret" | "multiline" | "number";
 
 /** The attributes a control needs to be part of its field. Never assembled by a caller. */
 export interface FieldControl {

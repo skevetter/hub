@@ -89,7 +89,7 @@ export const TriggerFilterSchema = z
   })
   .strict();
 
-export const TriggerEventSchema = z
+const TriggerEventSchema = z
   .object({
     recurrence: RecurrenceSchema.optional(),
     connection: z.string().regex(CONNECTION_SLUG).optional(),
@@ -97,7 +97,7 @@ export const TriggerEventSchema = z
   })
   .strict();
 
-export const TriggerAgentSchema = z
+const TriggerAgentSchema = z
   .object({
     provider: z.string().min(1),
     model: z.string().min(1).optional(),
@@ -112,7 +112,7 @@ export const TriggerAgentSchema = z
   })
   .strict();
 
-export const TriggerAgentSelectionSchema = z.union(
+const TriggerAgentSelectionSchema = z.union(
   [
     TriggerAgentSchema,
     z
@@ -139,7 +139,7 @@ const TargetDaemonSchema = z
     error: "A daemon can be listed only once.",
   });
 
-export const TriggerTargetSchema = z
+const TriggerTargetSchema = z
   .object({
     daemon: TargetDaemonSchema,
     cwd: z.string().min(1),
@@ -147,14 +147,14 @@ export const TriggerTargetSchema = z
   })
   .strict();
 
-export const TriggerOutputSchema = z
+const TriggerOutputSchema = z
   .object({
     max: z.number().int().positive().optional(),
     required: z.boolean().optional(),
   })
   .strict();
 
-export const TriggerAgentRunSchema = z
+const TriggerAgentRunSchema = z
   .object({
     target: TriggerTargetSchema,
     agent: TriggerAgentSelectionSchema,
@@ -184,7 +184,7 @@ export const TriggerAgentRunSchema = z
 
 export const DEFAULT_SCRIPT_MAX_RUNTIME = "10m";
 
-export const TriggerScriptRunSchema = z
+const TriggerScriptRunSchema = z
   .object({
     target: z.object({ daemon: TargetDaemonSchema, cwd: z.string().min(1) }).strict(),
     /** The script text `/bin/sh -c` runs. It is literal: event data arrives in HUB_EVENT_JSON. */
@@ -211,7 +211,7 @@ const StepRetrySchema = {
   retry: AuthoredRetrySchema.optional(),
 };
 
-export const TriggerAgentStepSchema = TriggerAgentRunSchema.omit({
+const TriggerAgentStepSchema = TriggerAgentRunSchema.omit({
   target: true,
 }).extend({
   ...StepIdentitySchema,
@@ -219,11 +219,11 @@ export const TriggerAgentStepSchema = TriggerAgentRunSchema.omit({
   continuation: ContinuationSchema.optional(),
 });
 
-export const TriggerScriptStepSchema = TriggerScriptRunSchema.omit({
+const TriggerScriptStepSchema = TriggerScriptRunSchema.omit({
   target: true,
 }).extend({ ...StepIdentitySchema, ...StepRetrySchema });
 
-export const TriggerRequestStepSchema = z
+const TriggerRequestStepSchema = z
   .object({
     ...StepIdentitySchema,
     ...StepRetrySchema,
@@ -233,14 +233,12 @@ export const TriggerRequestStepSchema = z
   .strict();
 
 /** Sends a message to the trigger's alert destination. Nothing about it is retried or timed. */
-export const TriggerNotifyStepSchema = z
-  .object({ ...StepIdentitySchema, notify: NotifySchema })
-  .strict();
+const TriggerNotifyStepSchema = z.object({ ...StepIdentitySchema, notify: NotifySchema }).strict();
 
 export const DEFAULT_APPROVAL_MAX_RUNTIME = "24h";
 export const DEFAULT_CHECKS_MAX_RUNTIME = "1h";
 
-export const TriggerGitHubChecksSchema = z
+const TriggerGitHubChecksSchema = z
   .object({
     connection: z.string().min(1),
     repo: z.string().min(1),
@@ -267,7 +265,7 @@ const TriggerWaitSchema = z
   });
 
 /** A step that holds the run for a person, for a time, or for CI. It runs nothing. */
-export const TriggerWaitStepSchema = z
+const TriggerWaitStepSchema = z
   .object({
     ...StepIdentitySchema,
     wait: TriggerWaitSchema,
@@ -369,7 +367,7 @@ const SCRIPT_REJECTED_OPTIONS: Readonly<Record<string, string>> = {
  * `run` is one of two shapes, chosen by the `script` key, so each reports its own field errors
  * instead of a union's "Invalid input".
  */
-export const TriggerRunSchema = z.unknown().transform((value, context): TriggerRun => {
+const TriggerRunSchema = z.unknown().transform((value, context): TriggerRun => {
   const issue = (path: (string | number)[], message: string) =>
     context.addIssue({ code: "custom", path, message });
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -428,7 +426,7 @@ const STEP_TARGET_MESSAGE =
  * A step is an agent step or a script step, chosen by the `script` key like `run`, but it never
  * carries a target: every step shares the document's.
  */
-export const TriggerStepSchema = z.unknown().transform((value, context): TriggerStep => {
+const TriggerStepSchema = z.unknown().transform((value, context): TriggerStep => {
   const issue: RunIssue = (path, message) => context.addIssue({ code: "custom", path, message });
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     issue([], "A step must be an object with an id and an action: agent and prompt, or script.");

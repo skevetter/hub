@@ -117,7 +117,7 @@ export function ProductMark({ className }: { className?: string }) {
   );
 }
 
-export function PaseoGlyph() {
+function PaseoGlyph() {
   return (
     <svg viewBox="0 0 16 16" className="size-4" fill="none" aria-hidden="true">
       <path

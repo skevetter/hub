@@ -5,9 +5,7 @@ import type { TriggerProvider } from "../triggers/index.js";
 import type { ExecutionAuthority } from "../execution-authority/index.js";
 import {
   createDaemonDispatchLifecycle,
-  AgentExecutionCompletionFailure,
   DaemonDispatchFailure,
-  DaemonSpawnAckTimeoutError,
   type DaemonDispatchLifecycle,
   type DaemonDispatchResult,
   type ExecutionDeadlineClock,
@@ -17,14 +15,8 @@ import type { Logger } from "pino";
 import type { OutputExecutorRegistry } from "../execution-capabilities/outputs.js";
 import type { OnRunReplyAnswer } from "./reply-capture.js";
 
-export type {
-  DaemonAgentStreamEvent,
-  DaemonConnection,
-  DaemonConnections,
-  DaemonCreateAgentOptions,
-} from "./protocol.js";
-export { DaemonDispatchFailure, DaemonSpawnAckTimeoutError };
-export { AgentExecutionCompletionFailure };
+export type { DaemonConnection, DaemonConnections } from "./protocol.js";
+export { DaemonDispatchFailure };
 export { ActiveDaemonRegistry, createDaemonUpgradeHandler, type DaemonClock } from "./registry.js";
 export { enrollDaemon, revokeDaemon, updateDaemonPermissions } from "./registration.js";
 

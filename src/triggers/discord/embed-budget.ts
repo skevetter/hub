@@ -4,7 +4,7 @@ import type { DiscordMessageEmbed } from "./events.js";
  * Script steps reject event JSON over 100000 bytes. The context may use this much of it, which
  * leaves room for the trigger message and the rest of the event.
  */
-export const DISCORD_CONTEXT_JSON_BYTES = 60_000;
+const DISCORD_CONTEXT_JSON_BYTES = 60_000;
 
 const EMBEDS_KEY_BYTES = Buffer.byteLength(',"embeds":');
 

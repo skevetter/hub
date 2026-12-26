@@ -25,7 +25,7 @@ import {
   type HubBundleAgentValidationTarget,
   type HubBundleFile,
 } from "../config/bundle.js";
-import type { PromptPartialBundleFile } from "../config/prompt-partials.js";
+
 import type {
   ConnectionProvider,
   Database,
@@ -70,10 +70,6 @@ export type CompiledProjectConfiguration = Omit<CompiledHubConfig, "environments
   triggers: readonly CompiledTrigger[];
 };
 
-const storedPromptPartialsSchema = z.object({
-  partials: z.array(z.object({ path: z.string(), content: z.string() })),
-});
-
 const storedBundleSchema = z.object({
   bundle: z.object({
     authoredHash: z.string(),
@@ -96,18 +92,6 @@ function addBundleEvidence(sourceEvidence: unknown, bundle: CompiledHubBundle): 
   return typeof sourceEvidence === "object" && sourceEvidence !== null
     ? { ...sourceEvidence, bundle: evidence }
     : { sourceEvidence, bundle: evidence };
-}
-
-/**
- * The partial files a revision was built from, read back out of the evidence this
- * module writes. Revisions are immutable, so this is the authored source the
- * dashboard editor reopens — the compiled configuration inlines the same content.
- */
-export function revisionPromptPartials(
-  revision: Pick<ProjectConfigurationRevisionRecord, "sourceEvidence">,
-): readonly PromptPartialBundleFile[] {
-  const parsed = storedPromptPartialsSchema.safeParse(revision.sourceEvidence);
-  return parsed.success ? parsed.data.partials : [];
 }
 
 export class ProjectConfigurationStore {

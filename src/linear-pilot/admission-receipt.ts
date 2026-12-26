@@ -31,15 +31,6 @@ function receiptId(receipt: LinearPilotReceipt): string {
   return `linear-pilot:${digest}`;
 }
 
-export async function hasLinearPilotReceipt(database: QueryHandle, receipt: LinearPilotReceipt) {
-  const result = await database.query(
-    `select 1 from provider_event_receipts
-     where organization_id = $1 and provider = 'linear' and delivery_id = $2`,
-    [receipt.organizationId, receiptId(receipt)],
-  );
-  return result.rows.length !== 0;
-}
-
 export async function recordLinearPilotAdmission(
   database: QueryHandle,
   receipt: LinearPilotReceipt,

@@ -18,11 +18,7 @@ import type { GitHubAuthorityRegistration } from "../providers/registration.js";
 import { reportFailure } from "../failures/index.js";
 import type { ExecutionCredentialLease } from "./internal/store.js";
 export { ExecutionAuthorityRepository } from "./internal/store.js";
-export type {
-  ExecutionAuthorityStore,
-  ExecutionAuthorityRecord,
-  ExecutionCredentialLease,
-} from "./internal/store.js";
+export type { ExecutionAuthorityStore } from "./internal/store.js";
 
 const REVOCATION_RETRY_BASE_DELAY_MS = 1_000;
 
@@ -45,17 +41,17 @@ export interface ExecutionAuthorityMaterialization {
   env?: Readonly<Record<string, string>> | undefined;
   github?: CompiledGitHubAuthority | undefined;
 }
-export interface MaterializedExecutionAuthority {
+interface MaterializedExecutionAuthority {
   env: Record<string, string>;
 }
-export interface ExecutionSecretMaterialization {
+interface ExecutionSecretMaterialization {
   executionId: string;
   projectId: string;
   triggerContext: unknown;
   secrets: readonly McpSecretTemplate[];
 }
 /** A token for a script step, leased under the step run's id. */
-export interface StepTokenMaterialization {
+interface StepTokenMaterialization {
   stepRunId: string;
   projectId: string;
   triggerContext: unknown;
@@ -76,7 +72,7 @@ export interface ExecutionAuthority {
   resourceCounts(): ExecutionAuthorityResourceCounts;
   stop(): Promise<void>;
 }
-export interface ExecutionAuthorityResourceCounts {
+interface ExecutionAuthorityResourceCounts {
   executionStates: number;
   leases: number;
   pendingMaterializations: number;

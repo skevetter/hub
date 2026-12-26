@@ -1,9 +1,9 @@
 import type { DiscordMessageEmbed } from "./events.js";
 
 /** Discord allows at most 10 embeds and 6000 characters of text per message. */
-export const DISCORD_EMBED_MAX_EMBEDS = 10;
-export const DISCORD_EMBED_MAX_FIELDS = 25;
-export const DISCORD_EMBED_TEXT_LIMIT = 6000;
+const DISCORD_EMBED_MAX_EMBEDS = 10;
+const DISCORD_EMBED_MAX_FIELDS = 25;
+const DISCORD_EMBED_TEXT_LIMIT = 6000;
 
 export interface DiscordEmbedSource {
   title: string | null;

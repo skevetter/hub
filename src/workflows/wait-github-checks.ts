@@ -87,7 +87,7 @@ export function waitingChecks(
   };
 }
 
-export function isRepository(repo: string): boolean {
+function isRepository(repo: string): boolean {
   return REPOSITORY.test(repo) && repo.split("/").every((part) => part !== "." && part !== "..");
 }
 
@@ -97,7 +97,7 @@ function isRef(ref: string): boolean {
 }
 
 /** How long until the next read, doubling while reads keep failing. */
-export function nextReadMs(pollMs: number, errorCount = 0): number {
+function nextReadMs(pollMs: number, errorCount = 0): number {
   return Math.max(pollMs, Math.min(MAX_BACKOFF_MS, pollMs * 2 ** errorCount));
 }
 

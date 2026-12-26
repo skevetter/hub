@@ -15,7 +15,7 @@ const stopInterruptStateSchema = z.object({
 });
 
 export type StopInterruptState = z.infer<typeof stopInterruptStateSchema>;
-export type StopInterruptOutcome = z.infer<typeof outcomes>;
+type StopInterruptOutcome = z.infer<typeof outcomes>;
 export type StopInterruptCoverage = "coalesced" | "delivery_unconfirmed";
 
 export function stopInterruptMayHaveSent(state: StopInterruptState | null | undefined): boolean {
@@ -38,8 +38,6 @@ export interface StopInterruptStore {
   revoke(daemonId: string): Promise<void>;
 }
 
-export const STOP_INTERRUPT_LEASE_MS = 120_000;
-export const STOP_INTERRUPT_MAX_AGE_MS = 86_400_000;
 export const STOP_RECOVERY_BATCH_SIZE = 100;
 
 const acknowledgements = "coalesce(hub_action_acknowledgements, '{}'::jsonb)";

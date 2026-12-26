@@ -9,7 +9,7 @@ import type {
 } from "./capture-types.js";
 import type { TimelineData } from "./store.js";
 
-export const TOOL_NAME = /^[A-Za-z0-9_.:/ -]{1,64}(?![\s\S])/u;
+const TOOL_NAME = /^[A-Za-z0-9_.:/ -]{1,64}(?![\s\S])/u;
 const IDENTIFIER = /^[A-Za-z0-9_.:-]{1,64}(?![\s\S])/u;
 const STEP_STATUSES: Readonly<Record<string, true>> = {
   succeeded: true,

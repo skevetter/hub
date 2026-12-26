@@ -86,25 +86,6 @@ export function toProviderEventReceiptSummary(
   };
 }
 
-export function toProviderEventReceiptRecordSummary(
-  receipt: ProviderEventReceiptRecord,
-): ProviderEventReceiptSummary {
-  return {
-    id: receipt.id,
-    organizationId: receipt.organizationId,
-    provider: receipt.provider,
-    connectionId: receipt.connectionId,
-    resourceId: receipt.resourceId,
-    deliveryId: receipt.deliveryId,
-    signatureHash: receipt.signatureHash,
-    source: receipt.source,
-    repo: receipt.repo,
-    receivedAt: receipt.receivedAt,
-    droppedReason: receipt.droppedReason,
-    payloadExpiryState: receipt.payloadExpiryState ?? null,
-  };
-}
-
 export function toProviderEventReceiptRecord(
   row: ProviderEventReceiptRow,
 ): ProviderEventReceiptRecord {

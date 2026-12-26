@@ -110,7 +110,7 @@ export function createEngineTestRuns(
       });
 }
 
-export function createTestRuns(options: TestRunOptions): TestRuns {
+function createTestRuns(options: TestRunOptions): TestRuns {
   return {
     async events(actor, triggerName) {
       const target = await findTarget(options.database, actor, triggerName);

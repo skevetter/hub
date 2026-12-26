@@ -13,7 +13,7 @@ import { withReference } from "../failures/reference.js";
 export const CONNECTION_PROVIDERS = ["github", "discord", "slack", "linear"] as const;
 export type ConnectionProvider = (typeof CONNECTION_PROVIDERS)[number];
 
-export const connectionResultSchema = z.enum([
+const connectionResultSchema = z.enum([
   "github_connected",
   "discord_connected",
   "slack_connected",

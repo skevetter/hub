@@ -38,7 +38,7 @@ interface TruncatedManualValue {
   truncated: true;
   bytes: number;
 }
-export interface ManualMergeData {
+interface ManualMergeData {
   manual: {
     actor: string;
     input: string | TruncatedManualValue;
@@ -73,7 +73,7 @@ export class ManualRunRejected extends Error {
   }
 }
 
-export type ManualRunUnavailableReason =
+type ManualRunUnavailableReason =
   | "trigger_not_found"
   | "actor_forbidden"
   | "key_actor_required"

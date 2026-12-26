@@ -11,7 +11,7 @@ export const sessionId = "agent-session-a";
 export const activityId = "b8bcd579-cad0-454e-9d1f-39a854e4914c";
 export const hubUrl = "https://hub.example.test/o/example/sessions/hub-session-a";
 export const completePage = { hasNextPage: false, hasPreviousPage: false };
-export const pilotScopes = [...LINEAR_REQUIRED_SCOPES, "write"];
+const pilotScopes = [...LINEAR_REQUIRED_SCOPES, "write"];
 
 export function linearAgentConnection(suffix: string): LinearConnectionRecord {
   return {

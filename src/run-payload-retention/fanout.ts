@@ -43,7 +43,7 @@ export interface AdmittedBranch extends RouteKey {
   configuredTriggerName: string;
 }
 
-export function usesPinnedFanout(provider: FanoutReceipt["provider"]): boolean {
+function usesPinnedFanout(provider: FanoutReceipt["provider"]): boolean {
   return (
     provider === "github" || provider === "linear" || provider === "slack" || provider === "discord"
   );

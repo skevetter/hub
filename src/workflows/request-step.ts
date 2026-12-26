@@ -30,7 +30,7 @@ const ACTIVE_RETRY_MS = 1_000;
 const FINISH_BACKOFF: BackoffPolicy = { baseMs: 500, factor: 2, capMs: 15_000, maxAttempts: 8 };
 
 /** What a finished request step stores as its output and later steps can read. */
-export interface RequestStepResult {
+interface RequestStepResult {
   status: number;
   body: JsonValue;
   truncated: boolean;

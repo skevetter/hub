@@ -10,7 +10,7 @@ export interface GitHubInstallationIdentity {
   status: "active" | "suspended";
 }
 
-export type GitHubInstallationEvidence =
+type GitHubInstallationEvidence =
   | { status: "present"; identity: GitHubInstallationIdentity }
   | { status: "absent" };
 

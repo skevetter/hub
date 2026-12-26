@@ -46,7 +46,7 @@ export type ReceiptDisposition =
   | "push_sync_unproven"
   | "lifecycle_pending";
 
-export type ReceiptWorkBlocker = "live_execution" | "reporter_pending" | "notification_pending";
+type ReceiptWorkBlocker = "live_execution" | "reporter_pending" | "notification_pending";
 
 export interface ReceiptProofBranch extends AdmittedBranch {
   organizationId: string;

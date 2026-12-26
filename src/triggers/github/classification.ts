@@ -52,7 +52,7 @@ export interface GitHubClassifiedEvent {
   readonly item: GitHubClassifiedItem | null;
 }
 
-export interface GitHubClassifiedItem {
+interface GitHubClassifiedItem {
   readonly type: "issue" | "pull_request";
   readonly number: number | null;
   readonly title: string | null;

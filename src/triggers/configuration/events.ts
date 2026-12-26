@@ -1,11 +1,10 @@
 export const NOTIFICATION_FROM_USERS_MESSAGE =
   "github.notification has no commenter or author, so it does not accept from_users.";
 
-export const REPLY_DESTINATION_REQUIRED = "reply_message requires a Linear event.";
-export const REPLY_AUDIENCE_REQUIRED =
-  "reply_message requires named Linear users in filters.from_users.";
+const REPLY_DESTINATION_REQUIRED = "reply_message requires a Linear event.";
+const REPLY_AUDIENCE_REQUIRED = "reply_message requires named Linear users in filters.from_users.";
 
-export const LINEAR_WILDCARD_UNSUPPORTED =
+const LINEAR_WILDCARD_UNSUPPORTED =
   'Linear events match named users, so filters.from_users cannot contain "*". Enter specific Linear user IDs.';
 
 function isLinearEvent(eventName: string): boolean {

@@ -8,10 +8,10 @@ import { parseProviderApplicationConfiguration } from "./internal/store.js";
 import { reportFailure } from "../failures/index.js";
 import { ProviderVerificationError } from "./internal/verification-error.js";
 
-export const PROVIDERS = ["github", "slack", "discord", "linear"] as const;
+const PROVIDERS = ["github", "slack", "discord", "linear"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
-export interface GitHubProviderApplicationConfiguration {
+interface GitHubProviderApplicationConfiguration {
   provider: "github";
   appId: string;
   appSlug: string;
@@ -41,7 +41,7 @@ export type SlackProviderApplicationConfiguration =
       expectedVersion?: number;
     };
 
-export interface DiscordProviderApplicationConfiguration {
+interface DiscordProviderApplicationConfiguration {
   provider: "discord";
   applicationId: string;
   clientSecret: string;
@@ -49,7 +49,7 @@ export interface DiscordProviderApplicationConfiguration {
   expectedVersion?: number;
 }
 
-export interface LinearProviderApplicationConfiguration {
+interface LinearProviderApplicationConfiguration {
   provider: "linear";
   clientId: string;
   clientSecret: string;
@@ -169,7 +169,7 @@ export interface ProviderApplicationVerifier {
   ): Promise<ProviderApplicationIdentity>;
 }
 
-export interface ConnectedProviderIdentity {
+interface ConnectedProviderIdentity {
   id: string;
   name: string;
   applicationId: string | null;
@@ -221,14 +221,14 @@ export interface ProviderApplicationOverview {
   providers: Record<Provider, ProviderApplicationView>;
 }
 
-export interface ProviderApplicationResult {
+interface ProviderApplicationResult {
   status: "verified";
   provider: Provider;
   identity: ProviderApplicationIdentity;
   configurationVersion: number;
 }
 
-export interface ProviderApplicationContinuation {
+interface ProviderApplicationContinuation {
   status: "continuing";
   provider: "slack" | "linear";
   url: string;
@@ -238,7 +238,7 @@ export type ProviderApplicationSaveResult =
   | ProviderApplicationResult
   | ProviderApplicationContinuation;
 
-export interface VerifiedSlackInstallation {
+interface VerifiedSlackInstallation {
   appId: string;
   teamId: string;
   teamName: string;
@@ -275,10 +275,7 @@ export class ProviderApplicationError extends Error {
   }
 }
 
-export {
-  ProviderVerificationError,
-  type ProviderVerificationSubject,
-} from "./internal/verification-error.js";
+export { ProviderVerificationError } from "./internal/verification-error.js";
 
 /**
  * Which Hub surface an OAuth or install round trip has to come back to. An enum rather than a
@@ -287,9 +284,10 @@ export {
  */
 export type ProviderApplicationSurface = "appSetup" | "apps";
 
-export const PROVIDER_APPLICATION_RETURN_ROUTES: Readonly<
-  Record<ProviderApplicationSurface, string>
-> = { appSetup: "/", apps: "/apps" };
+const PROVIDER_APPLICATION_RETURN_ROUTES: Readonly<Record<ProviderApplicationSurface, string>> = {
+  appSetup: "/",
+  apps: "/apps",
+};
 
 export function providerApplicationReturnRoute(
   surface: ProviderApplicationSurface | undefined,
@@ -868,8 +866,6 @@ function isIdentityConflict(error: unknown): boolean {
   );
 }
 
-export { TRUSTED_REQUEST_ORIGIN_HEADER } from "../http/request-origin.js";
-
 export function resolveCallbackOrigin(request: Request, explicitAppUrl?: string): string {
   const browserValue = request.headers.get("origin") ?? request.headers.get("referer");
   if (browserValue === null || browserValue === "null") throw new Error("invalid browser origin");
@@ -885,7 +881,6 @@ export function resolveCallbackOrigin(request: Request, explicitAppUrl?: string)
 }
 
 export { createProviderApplicationStore } from "./internal/store.js";
-export { parseProviderApplicationConfiguration } from "./internal/store.js";
 export { readProviderApplicationEnvironment } from "./internal/environment.js";
 export { createProviderApplicationVerifier } from "./internal/verifier.js";
 export { DynamicProviderRuntime } from "./internal/runtime-owner.js";

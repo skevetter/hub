@@ -8,7 +8,7 @@ export interface DiscordGuildIdentity {
   guildName: string;
 }
 
-export type DiscordGuildMembership = "present" | "absent" | "unknown";
+type DiscordGuildMembership = "present" | "absent" | "unknown";
 
 export interface DiscordConnectionClient {
   authorizationUrl(state: string): string;

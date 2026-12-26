@@ -49,7 +49,7 @@ export type SaveProfileForm = Omit<SessionProfileSettings, "providerOptions"> & 
   version: number | null;
 };
 
-export interface StartCommand {
+interface StartCommand {
   profileId: string;
   profileVersion: number;
   message: string;
@@ -57,13 +57,13 @@ export interface StartCommand {
   idempotencyKey: string;
 }
 
-export interface ControlCommand {
+interface ControlCommand {
   sessionId: string;
   generation: number;
   idempotencyKey: string;
 }
 
-export interface SendCommand extends ControlCommand {
+interface SendCommand extends ControlCommand {
   message: string;
   delivery: Delivery;
 }

@@ -6,7 +6,7 @@ export const RUN_COST_LIMIT_REASON = "run_cost_limit";
 /** "In 24 hours" is the last 24 hours, whenever it is asked. */
 export const LIMIT_WINDOW_MS = 24 * 60 * 60_000;
 /** How long a run with its own cost limit waits for a finished agent to report what it cost. */
-export const COST_REPORT_WAIT_MS = 2 * 60_000;
+const COST_REPORT_WAIT_MS = 2 * 60_000;
 
 export interface LimitedAdmission {
   projectId: string;

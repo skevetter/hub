@@ -39,9 +39,9 @@ export interface RunReplyReservation extends RunReplyScope {
   perHour: number;
 }
 
-export type RunReplyAdmission = "reserved" | "already_handled" | "run_unavailable" | "rate_limited";
+type RunReplyAdmission = "reserved" | "already_handled" | "run_unavailable" | "rate_limited";
 
-export type FinishRunReply = RunReplyScope &
+type FinishRunReply = RunReplyScope &
   ({ from: "pending" | "sending"; failure: RunReplyFailure } | { from: "sending"; failure: null });
 
 export interface RunReplyStore {

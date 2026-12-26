@@ -2,7 +2,7 @@ import { WebSocket } from "ws";
 
 // A real daemon answers the hello within a second or two. The ping heartbeat cannot catch a
 // socket that answers pings but never sends its server info.
-export const DAEMON_HANDSHAKE_DEADLINE_MS = 30_000;
+const DAEMON_HANDSHAKE_DEADLINE_MS = 30_000;
 export const HANDSHAKE_CLOSE_CAUSE = "handshake timeout";
 
 export function startHandshakeDeadline(socket: WebSocket, onExpired: () => void): () => void {

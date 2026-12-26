@@ -99,7 +99,7 @@ export interface AccountAccessValue {
   isInstanceOperator: boolean;
 }
 
-export interface AccountSessionReader {
+interface AccountSessionReader {
   read(headers: Headers): Promise<AccountSession | undefined>;
 }
 

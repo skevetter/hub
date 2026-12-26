@@ -1,7 +1,7 @@
 import type { QueryHandle, QueryRow } from "./runtime/index.js";
 
 export const DEFAULT_UNSUPPORTED_LINEAR_RECEIPTS_PER_HOUR = 600;
-export const UNSUPPORTED_LINEAR_RECEIPT_LIMIT = 5_000;
+const UNSUPPORTED_LINEAR_RECEIPT_LIMIT = 5_000;
 export const UNSUPPORTED_LINEAR_RATE_LIMITED = "unsupported_event_rate_limited";
 
 const RATE_SETTING = "PASEO_HUB_LINEAR_UNSUPPORTED_RECEIPTS_PER_HOUR";

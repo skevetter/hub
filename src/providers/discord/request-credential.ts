@@ -10,7 +10,7 @@ const GUILD_PATH = /^\/api\/v10\/guilds\/([0-9]{1,20})(?:\/channels|\/threads\/a
 const ChannelSchema = z.object({ guild_id: z.string().optional() });
 const BodySchema = z.record(z.string(), z.json());
 
-export const DISCORD_REQUEST_PATHS_MESSAGE =
+const DISCORD_REQUEST_PATHS_MESSAGE =
   "a Discord connection reaches only /api/v10/channels/{id}, its messages and threads, and /api/v10/guilds/{id}, its channels and active threads";
 
 /**

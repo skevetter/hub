@@ -5,14 +5,14 @@ import type { ConcurrencySlot, ConcurrencyStore } from "./concurrency-store.js";
 import { renderExpressionTemplate, type ExpressionContext } from "./expression.js";
 
 /** The next run in line is looked at again after this long, whether or not anything woke it. */
-export const CONCURRENCY_RETRY_MS = 5_000;
+const CONCURRENCY_RETRY_MS = 5_000;
 /**
  * A run further back cannot start before the one ahead of it, so it waits far longer: a deep queue
  * looked at as often as its head would take the worker from every other run.
  */
-export const CONCURRENCY_BEHIND_RETRY_MS = 60_000;
+const CONCURRENCY_BEHIND_RETRY_MS = 60_000;
 /** Runs told to make way are given this long to finish doing so. */
-export const CONCURRENCY_SUPERSEDE_RETRY_MS = 1_000;
+const CONCURRENCY_SUPERSEDE_RETRY_MS = 1_000;
 
 export const CONCURRENCY_GROUP_INVALID_REASON = "concurrency_group_invalid";
 

@@ -1,5 +1,5 @@
 /** Why a past run cannot run again, in the words the dialog and the API use. Safe for the browser. */
-export const rerunRefusals = [
+const rerunRefusals = [
   "run_active",
   "test_run",
   "run_rejected",

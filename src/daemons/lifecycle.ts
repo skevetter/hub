@@ -199,14 +199,14 @@ export class DaemonDispatchFailure extends Error {
   }
 }
 
-export class DaemonSpawnAckTimeoutError extends Error {
+class DaemonSpawnAckTimeoutError extends Error {
   constructor(readonly timeoutMs: number) {
     super("timed out waiting for daemon spawn ack");
     this.name = "DaemonSpawnAckTimeoutError";
   }
 }
 
-export class AgentExecutionCompletionFailure extends Error {
+class AgentExecutionCompletionFailure extends Error {
   constructor(readonly reason: "not_found" | "unauthorized" | "expired") {
     super(`agent execution completion failed: ${reason}`);
     this.name = "AgentExecutionCompletionFailure";
@@ -2845,7 +2845,7 @@ async function buildCreateAgentOptions(
  * runs of one trigger apart. A continuation session keeps the titles from the execution that
  * created it. The daemon rejects titles over its limit, so clamp instead of failing.
  */
-export const EXECUTION_AGENT_TITLE = "Hub agent";
+const EXECUTION_AGENT_TITLE = "Hub agent";
 
 export function executionWorkspaceTitle(
   intent: Pick<LaunchMachineIntent, "title" | "triggerName">,

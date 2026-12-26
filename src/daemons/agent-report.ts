@@ -1,7 +1,7 @@
 import type { AgentEvent } from "./agents/index.js";
 
 /** How much of what the agent said is kept, counted from the end. */
-export const MAX_REPORT_CHARS = 8_000;
+const MAX_REPORT_CHARS = 8_000;
 
 interface Said {
   text: string;

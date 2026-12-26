@@ -20,7 +20,7 @@ import {
 import type { NotificationPayload } from "./notification.js";
 
 export { GitHubNotificationRepository } from "./internal/repository.js";
-export type { GitHubNotificationStore, NotificationPollStatus } from "./poller.js";
+export type { GitHubNotificationStore } from "./poller.js";
 
 const ERROR_MESSAGE_LIMIT = 200;
 

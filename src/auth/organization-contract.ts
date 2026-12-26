@@ -38,7 +38,7 @@ const managerInvitationSchema = z.object({
   link: z.url(),
 });
 
-export const organizationCapabilitiesSchema = z.object({
+const organizationCapabilitiesSchema = z.object({
   view: z.literal(true),
   manageMembers: z.boolean(),
   manageOwners: z.boolean(),

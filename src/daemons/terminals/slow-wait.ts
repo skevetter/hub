@@ -1,5 +1,5 @@
 /** Reads take milliseconds and pauses a second at most, so this long means something is stuck. */
-export const SLOW_WAIT_MS = 5_000;
+const SLOW_WAIT_MS = 5_000;
 
 /** One wait of the poll loop which took far longer than it should have. */
 export interface SlowWait {

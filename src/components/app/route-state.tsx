@@ -11,7 +11,7 @@ interface RouteStateProps {
   retry?: () => void;
 }
 
-export function RouteState({ title, description, home, retry }: RouteStateProps) {
+function RouteState({ title, description, home, retry }: RouteStateProps) {
   return (
     <div>
       <PageHeader title={title} description={description} />
@@ -48,7 +48,7 @@ export function NotFoundPage({ home = "/" }: { home?: string }) {
   );
 }
 
-export function routeErrorMessage(error: unknown): string {
+function routeErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
   return publicRouteMessage(message, referenceIn(message));
 }
@@ -76,7 +76,7 @@ export function homeFor(organizationSlug: string | undefined): string {
   return organizationSlug === undefined ? "/" : `/o/${encodeURIComponent(organizationSlug)}/home`;
 }
 
-export function useRouteHome(): string {
+function useRouteHome(): string {
   const params: { organizationSlug?: string } = useParams({ strict: false });
   return homeFor(params.organizationSlug);
 }

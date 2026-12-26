@@ -12,7 +12,7 @@ export interface TryExample {
 }
 
 /** A page under the organization. */
-export type SurfacePath =
+type SurfacePath =
   | "connections"
   | "sessions/new"
   | "sessions/profiles"

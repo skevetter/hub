@@ -55,7 +55,7 @@ export type TriggerWaitKind = "approval" | "delay" | "github_checks";
 
 const DEFAULT_DELAY = "10m";
 
-export const DEFAULT_AGENT_MAX_RUNTIME = "2h";
+const DEFAULT_AGENT_MAX_RUNTIME = "2h";
 const DEFAULT_REPEAT_MAX = "3";
 
 export type TriggerStepField =
@@ -752,7 +752,7 @@ function conditionText(text: string): string | undefined {
   return text.trim() === "" ? undefined : text;
 }
 
-export function parseOutputSchema(text: string): Record<string, unknown> | undefined {
+function parseOutputSchema(text: string): Record<string, unknown> | undefined {
   if (text.trim().length === 0) return undefined;
   let parsed: unknown;
   try {
@@ -806,7 +806,7 @@ function agentErrors(step: TriggerStepFormValue): Partial<Record<TriggerStepFiel
   return errors;
 }
 
-export function formContinuation(
+function formContinuation(
   step: Pick<TriggerStepFormValue, "continuationMode" | "continuationKey">,
 ) {
   return ContinuationSchema.parse(
@@ -1115,7 +1115,7 @@ function patchStepList(
 /**
  * Match by source identity so moves and renames retain nodes and new steps start fresh.
  */
-export function matchSteps(
+function matchSteps(
   previous: readonly TriggerStepFormValue[],
   next: readonly TriggerStepFormValue[],
 ): (number | undefined)[] {

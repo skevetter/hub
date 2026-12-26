@@ -71,19 +71,19 @@ export interface ProviderConnectionRegistration {
   actions: Readonly<Record<string, (request: Request) => Promise<Response>>>;
 }
 
-export interface ProviderOutputRegistration {
+interface ProviderOutputRegistration {
   type: string;
   tool: OutputToolDefinition;
   available?: (outputContext: unknown) => boolean;
   execute: OutputExecutor;
 }
 
-export interface ProviderRequestRegistration {
+interface ProviderRequestRegistration {
   name: string;
   handle(request: Request): Promise<Response>;
 }
 
-export interface ProviderAttachmentRegistration {
+interface ProviderAttachmentRegistration {
   provider: AttachmentProvider;
   resolve: AttachmentResolver;
 }

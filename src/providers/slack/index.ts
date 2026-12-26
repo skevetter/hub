@@ -40,7 +40,7 @@ import {
   SlackBotVerificationError,
 } from "./client.js";
 
-export type SlackRegistrationConfiguration =
+type SlackRegistrationConfiguration =
   | {
       transport: "socket";
       appId: string;

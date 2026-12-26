@@ -26,7 +26,7 @@ export interface InstallConfigurationInput {
   files: readonly HubBundleFile[];
 }
 
-export type ValidateConfigurationInput = InstallConfigurationInput;
+type ValidateConfigurationInput = InstallConfigurationInput;
 
 export type ValidateConfigurationResult =
   | { status: "valid"; projectSlug: string; valid: true; wouldCreateProject?: true }
@@ -35,7 +35,7 @@ export type ValidateConfigurationResult =
   | { status: "invalid_configuration"; issues: readonly DomainIssue[] }
   | InfrastructureUnavailable;
 
-export interface PublicProject {
+interface PublicProject {
   id: string;
   name: string;
   slug: string;
@@ -45,7 +45,7 @@ export type ListProjectsResult =
   | { status: "listed"; projects: readonly PublicProject[] }
   | InfrastructureUnavailable;
 
-export interface ConfigurationResources {
+interface ConfigurationResources {
   daemons: readonly { id: string; slug: string }[];
   github: readonly {
     slug: string;
@@ -62,7 +62,7 @@ export type ListConfigurationResourcesResult =
   | ({ status: "listed" } & ConfigurationResources)
   | InfrastructureUnavailable;
 
-export interface SetupResources {
+interface SetupResources {
   github: readonly {
     slug: string;
     accountLogin: string;
@@ -104,7 +104,7 @@ export interface DispatchManualRunInput {
 }
 
 /** The event arrived while the trigger was busy, so `when_full: skip` recorded it and started nothing. */
-export interface SkippedDispatch {
+interface SkippedDispatch {
   status: "skipped";
   deliveryKey: string;
   providerEventReceiptId: string;
@@ -178,7 +178,7 @@ export interface InfrastructureUnavailable {
   status: "infrastructure_unavailable";
 }
 
-export interface TriggerYamlInput {
+interface TriggerYamlInput {
   yaml: string;
 }
 
@@ -213,7 +213,7 @@ export interface PublicTriggerSummary extends Omit<PublicTrigger, "yaml"> {
   lastRunNote: string | null;
 }
 
-export interface ListTriggersQuery {
+interface ListTriggersQuery {
   view?: "full" | "summary" | undefined;
   name?: string | undefined;
 }
@@ -223,7 +223,7 @@ export type ListTriggersResult =
   | { status: "summarized"; triggers: readonly PublicTriggerSummary[] }
   | InfrastructureUnavailable;
 
-export interface BulkTriggersInput {
+interface BulkTriggersInput {
   action: TriggerBulkAction;
   names: readonly string[];
 }
@@ -233,7 +233,7 @@ export type BulkTriggersResult =
   | { status: "forbidden" }
   | InfrastructureUnavailable;
 
-export interface DecideStepInput {
+interface DecideStepInput {
   runId: string;
   stepId: string;
   decision: ApprovalDecision;

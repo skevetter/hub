@@ -2211,7 +2211,7 @@ function redactProcessDescription(description: string): string {
   );
 }
 
-export async function availablePort(): Promise<number> {
+async function availablePort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((done, reject) => {
     server.once("error", reject);

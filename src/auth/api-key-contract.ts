@@ -13,11 +13,11 @@ export const API_KEY_SCOPES = [
 /** Why Hub, not a person, revoked a key. A key a person revokes has no reason. */
 export const API_KEY_REVOKED_REASONS = ["creator_lost_manager_access"] as const;
 
-export const apiKeyRevokedReasonSchema = z.enum(API_KEY_REVOKED_REASONS);
+const apiKeyRevokedReasonSchema = z.enum(API_KEY_REVOKED_REASONS);
 
 export type ApiKeyRevokedReason = (typeof API_KEY_REVOKED_REASONS)[number];
 
-export const apiKeyScopeSchema = z.enum(API_KEY_SCOPES);
+const apiKeyScopeSchema = z.enum(API_KEY_SCOPES);
 export const apiKeyScopesSchema = z.array(apiKeyScopeSchema).min(1).max(API_KEY_SCOPES.length);
 
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
@@ -31,7 +31,7 @@ export const apiKeyAllowedTriggersSchema = z
     message: "Allowed trigger names must be unique",
   });
 
-export const apiKeyIdentitySchema = z.object({
+const apiKeyIdentitySchema = z.object({
   actor: apiKeyActorSchema.nullable().optional(),
   allowedTriggers: apiKeyAllowedTriggersSchema.nullable().optional(),
 });
@@ -57,7 +57,7 @@ export const signatureProfileSchema = z.enum(SIGNATURE_PROFILES);
 export type SignatureProfile = z.infer<typeof signatureProfileSchema>;
 
 /** `generated`: Hub made the secret. `provided`: the sender did, and a person pasted it here. */
-export const secretSourceSchema = z.enum(["generated", "provided"]);
+const secretSourceSchema = z.enum(["generated", "provided"]);
 export type SecretSource = z.infer<typeof secretSourceSchema>;
 
 export function profileSecretSources(profile: SignatureProfile): readonly SecretSource[] {
@@ -78,17 +78,17 @@ const RESERVED_HEADERS = new Set([
   "x-paseo-signature",
 ]);
 
-export const signatureHeaderSchema = z
+const signatureHeaderSchema = z
   .string()
   .regex(/^[A-Za-z0-9-]{1,64}$/u, "Use 1 to 64 letters, digits or hyphens")
   .refine((name) => !RESERVED_HEADERS.has(name.toLowerCase()), "This header name is reserved");
 
-export const signaturePrefixSchema = z
+const signaturePrefixSchema = z
   .string()
   .regex(/^[\x21-\x7e]{1,32}$/u, "Use up to 32 printable characters without spaces");
 
 /** A secret a sender made. No spaces, because a header value loses the ones at its ends. */
-export const providedSecretSchema = z
+const providedSecretSchema = z
   .string()
   .regex(/^[\x21-\x7e]{8,512}$/u, "Use 8 to 512 printable characters without spaces");
 
@@ -100,7 +100,7 @@ export function standardWebhooksKey(secret: string): Uint8Array | undefined {
   return bytes.length >= 16 ? bytes : undefined;
 }
 
-export const webhookSigningAuthenticationSchema = z
+const webhookSigningAuthenticationSchema = z
   .object({
     mode: z.literal("hmac"),
     profile: signatureProfileSchema,

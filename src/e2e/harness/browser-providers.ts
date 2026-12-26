@@ -43,7 +43,7 @@ const DISCORD_GUILDS: readonly DiscordGuildIdentity[] = [
  * How the fixture providers behave for one journey. One list, so adding a scenario is one edit
  * rather than an edit and a matching branch in the child process that reads it back.
  */
-export const BROWSER_PROVIDER_SCENARIOS = [
+const BROWSER_PROVIDER_SCENARIOS = [
   "connected",
   "approval",
   "conflict",

@@ -10,7 +10,7 @@ const MAX_PAGES = 40;
 
 export type NotificationFetch = (input: string, init: RequestInit) => Promise<Response>;
 
-export interface ListNotificationsInput {
+interface ListNotificationsInput {
   since: Date;
   /** The Last-Modified of the previous successful poll. */
   lastModified: string | null;

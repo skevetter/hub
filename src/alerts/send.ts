@@ -7,7 +7,7 @@ import type { AlertMessage, AlertSubject } from "./message.js";
 const SEND_TIMEOUT_MS = 15_000;
 
 /** A notify step's message, which the trigger's author wrote. */
-export interface NotifySubject {
+interface NotifySubject {
   kind: "notify";
   /** The run. */
   subjectId: string;

@@ -62,7 +62,7 @@ function keySecondaryLine(record: ApiKeyRecord): string {
     : SIGNATURE_PROFILE_LABELS[record.authentication.profile];
 }
 
-export const SCOPE_OPTIONS = [
+const SCOPE_OPTIONS = [
   {
     value: "projects:read",
     label: "List projects",
@@ -441,7 +441,7 @@ export interface ApiKeyAuthentication {
   overlapActive: boolean;
 }
 
-export function ApiKeyDetails({
+function ApiKeyDetails({
   record,
   authentication,
   open,

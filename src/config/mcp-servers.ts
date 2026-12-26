@@ -44,13 +44,10 @@ const StdioMcpServerSchema = z
   })
   .strict();
 
-export const McpServerSchema = z.discriminatedUnion("type", [
-  RemoteMcpServerSchema,
-  StdioMcpServerSchema,
-]);
+const McpServerSchema = z.discriminatedUnion("type", [RemoteMcpServerSchema, StdioMcpServerSchema]);
 export const McpServersSchema = z.record(z.string(), McpServerSchema);
 
-export type AuthoredMcpServer = z.infer<typeof McpServerSchema>;
+type AuthoredMcpServer = z.infer<typeof McpServerSchema>;
 export type AuthoredMcpServers = z.infer<typeof McpServersSchema>;
 
 /** Refuses servers that could not be launched safely, before the trigger is saved. */

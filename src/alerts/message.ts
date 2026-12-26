@@ -11,7 +11,7 @@ export type EventKind =
 
 export type AlertKind = EventKind | "daily_summary";
 
-export interface EventSubject {
+interface EventSubject {
   kind: EventKind;
   /** The run for a run alert, the daemon for a daemon alert, else the trigger. */
   subjectId: string;
@@ -23,7 +23,7 @@ export interface EventSubject {
   detail?: string;
 }
 
-export interface SummarySubject {
+interface SummarySubject {
   kind: "daily_summary";
   organizationSlug: string;
   organizationName: string;

@@ -4,7 +4,7 @@ import type { OrganizationConnectionUsage } from "./types.js";
 
 // One statement for the four providers. Each branch numbers its own rows in the order the
 // provider's list has always had, so the ordering uses the columns' own collation and types.
-export const CONNECTION_USAGE_SQL = `select provider, data from (
+const CONNECTION_USAGE_SQL = `select provider, data from (
     select 'github' as provider, to_jsonb(connection) as data,
       row_number() over (order by connection.account_login, connection.id) as position
     from (

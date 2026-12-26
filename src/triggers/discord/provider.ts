@@ -30,14 +30,14 @@ import type {
   NormalizedDiscordMessageEvent,
 } from "./events.js";
 
-export interface DiscordAttachmentLocator {
+interface DiscordAttachmentLocator {
   id: string;
   filename: string;
   contentType: string | null;
   size: number;
 }
 
-export interface DiscordMergeMessage {
+interface DiscordMergeMessage {
   id: string;
   content: string;
   author: { id: string; username: string; bot?: boolean };
@@ -47,7 +47,7 @@ export interface DiscordMergeMessage {
   referenced_message: { id: string; channel_id: string; guild_id: string | null } | null;
 }
 
-export interface DiscordMaterializedMessage {
+interface DiscordMaterializedMessage {
   id: string;
   content: string;
   author: { id: string; username: string; bot?: boolean };
@@ -70,7 +70,7 @@ export interface DiscordMaterializedContext {
   };
 }
 
-export interface DiscordMergeData {
+interface DiscordMergeData {
   discord: {
     event_type: "mention";
     connection_id: string | null;
@@ -84,14 +84,14 @@ export interface DiscordMergeData {
   };
 }
 
-export interface DiscordTriggerContext {
+interface DiscordTriggerContext {
   provider: "discord";
   organizationId: string;
   target: DiscordOutputContext;
   event: DiscordMergeData;
 }
 
-export interface DiscordOutputContext {
+interface DiscordOutputContext {
   provider: "discord";
   guildId: string;
   channelId: string;

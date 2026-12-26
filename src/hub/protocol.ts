@@ -234,7 +234,7 @@ export const RefreshProvidersSnapshotResponseSchema = z.object({
   }),
 });
 
-export const HubExecutionControlActionSchema = z.enum(["interrupt", "archive"]);
+const HubExecutionControlActionSchema = z.enum(["interrupt", "archive"]);
 
 const RpcErrorSchema = z.object({
   type: z.literal("rpc_error"),

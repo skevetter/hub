@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /** What a finished script step stores as its output, and what the run history shows. */
 /** A terminal the daemon never confirmed stopped, left for the sweep to find. */
-export const ScriptStepCleanupSchema = z.object({
+const ScriptStepCleanupSchema = z.object({
   daemon_id: z.string().min(1),
   cwd: z.string().min(1),
   name: z.string().min(1),
@@ -12,7 +12,7 @@ export const ScriptStepCleanupSchema = z.object({
 });
 export type ScriptStepCleanup = z.infer<typeof ScriptStepCleanupSchema>;
 
-export const ScriptStepResultSchema = z.object({
+const ScriptStepResultSchema = z.object({
   /** Null when the script never reported one: a timeout, a lost terminal, a refusal. */
   exit_code: z.number().int().nullable(),
   output_tail: z.string(),
@@ -27,7 +27,7 @@ export const ScriptStepResultSchema = z.object({
 export type ScriptStepResult = z.infer<typeof ScriptStepResultSchema>;
 
 /** What a running script step stores, so a restarted Hub can find and stop its terminal. */
-export const ScriptStepHandleSchema = z.object({
+const ScriptStepHandleSchema = z.object({
   daemon_id: z.string().min(1),
   cwd: z.string().min(1),
   /** Absent between the step starting and the terminal existing. */

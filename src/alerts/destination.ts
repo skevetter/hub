@@ -24,7 +24,6 @@ export const alertDestinationSchema = z.discriminatedUnion("type", [
 ]);
 
 export type AlertDestination = z.infer<typeof alertDestinationSchema>;
-export type ChannelDestination = Extract<AlertDestination, { type: "slack" | "discord" }>;
 
 /** A trigger follows the organization setting, sends nothing, or sends somewhere else. */
 export const triggerAlertSettingSchema = z.discriminatedUnion("mode", [

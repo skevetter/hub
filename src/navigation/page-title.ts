@@ -1,4 +1,4 @@
-export const PRODUCT_TITLE = "Paseo Hub";
+const PRODUCT_TITLE = "Paseo Hub";
 export const NOT_FOUND_TITLE = `Page not found - ${PRODUCT_TITLE}`;
 
 interface TitledMatch {

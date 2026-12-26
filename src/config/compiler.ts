@@ -204,7 +204,7 @@ const CompiledTriggerFilterSchema = AuthoredTriggerFilterSchema.extend({
   }
 });
 
-export const WorktreeTargetSchema = z.discriminatedUnion("mode", [
+const WorktreeTargetSchema = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("branch-off"),
     newBranch: z.string().min(1),
@@ -408,17 +408,15 @@ const AuthoredSchema = z
   })
   .strict();
 
-export const HubConfigSchema = AuthoredSchema;
-
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonValue[] | { readonly [key: string]: JsonValue };
 
 export type AuthoredEnvironment = z.infer<typeof EnvironmentSchema>;
 export type AuthoredAgentStep = z.infer<typeof AgentStepSchema>;
-export type AuthoredScriptStep = z.infer<typeof ScriptStepSchema>;
-export type AuthoredRequestStep = z.infer<typeof RequestStepSchema>;
-export type AuthoredWaitStep = z.infer<typeof WaitStepSchema>;
-export type AuthoredNotifyStep = z.infer<typeof NotifyStepSchema>;
+type AuthoredScriptStep = z.infer<typeof ScriptStepSchema>;
+type AuthoredRequestStep = z.infer<typeof RequestStepSchema>;
+type AuthoredWaitStep = z.infer<typeof WaitStepSchema>;
+type AuthoredNotifyStep = z.infer<typeof NotifyStepSchema>;
 export type AuthoredStep =
   | AuthoredAgentStep
   | AuthoredScriptStep
@@ -426,12 +424,12 @@ export type AuthoredStep =
   | AuthoredNotifyStep
   | AuthoredWaitStep;
 export type AuthoredTrigger = z.infer<typeof AuthoredTriggerSchema>;
-export type AuthoredTriggerFilter = z.infer<typeof AuthoredTriggerFilterSchema>;
-export type AuthoredHubConfig = z.infer<typeof AuthoredSchema>;
+type AuthoredTriggerFilter = z.infer<typeof AuthoredTriggerFilterSchema>;
+type AuthoredHubConfig = z.infer<typeof AuthoredSchema>;
 
-export type AuthoredInput = z.infer<typeof AuthoredInputSchema>;
+type AuthoredInput = z.infer<typeof AuthoredInputSchema>;
 
-export type CompiledPromptBlock =
+type CompiledPromptBlock =
   | { kind: "text"; value: string }
   | { kind: "partial"; path: string; content: string; contentHash: string };
 
@@ -443,7 +441,7 @@ export interface CompiledAgent {
   options?: Readonly<Record<string, JsonValue>> | undefined;
 }
 
-export interface CompiledNamedAgentSelection {
+interface CompiledNamedAgentSelection {
   selector: string;
   choices: Readonly<Record<string, CompiledAgent>>;
 }
@@ -528,7 +526,7 @@ export interface CompiledNotifyStep {
   retry?: undefined;
 }
 
-export type CompiledWait =
+type CompiledWait =
   | { type: "approval"; message?: string | undefined }
   | { type: "delay"; delayMs: number }
   | {
@@ -590,7 +588,7 @@ export function agentStep(step: CompiledStep | undefined): CompiledAgentStep {
   return step;
 }
 
-export type CompiledSteps = readonly CompiledStep[];
+type CompiledSteps = readonly CompiledStep[];
 
 export type CompiledTriggerFilter = Readonly<
   Omit<

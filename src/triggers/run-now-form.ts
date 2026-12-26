@@ -1,6 +1,6 @@
 import type { InvocationInputType } from "./invocation.js";
 
-export type InputValue = string | number | boolean;
+type InputValue = string | number | boolean;
 
 export interface RunNowInput {
   name: string;

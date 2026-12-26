@@ -17,7 +17,7 @@ export interface NotificationStatusView {
 /** A poll more than this far past its due time means the loop is not running. */
 const STALLED_AFTER_MS = 5 * 60_000;
 
-export function notificationState(input: {
+function notificationState(input: {
   enabled: boolean;
   status: NotificationPollStatus;
   now: Date;

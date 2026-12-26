@@ -6,7 +6,7 @@ import type { StoredKeyInput } from "./input.js";
 const NOT_CONFIGURED = "stored keys are off: set PASEO_HUB_SECRETS_KEY and restart Hub";
 
 /** Why a run could not have its key. The message names the key and host, never the value. */
-export class StoredKeyError extends Error {
+class StoredKeyError extends Error {
   readonly code = "stored_key_unavailable";
 }
 

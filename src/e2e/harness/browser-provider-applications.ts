@@ -32,7 +32,7 @@ import {
  * verification succeed and anything else to make it fail, so the failure path exercises a real
  * server answer rather than a client-side guess about what the provider would have said.
  */
-export const FIXTURE_APP_CREDENTIALS = {
+const FIXTURE_APP_CREDENTIALS = {
   github: {
     appId: "42",
     appSlug: "paseo",
@@ -57,7 +57,7 @@ export const FIXTURE_APP_CREDENTIALS = {
   },
 } as const;
 
-export const FIXTURE_SLACK_SOCKET_CREDENTIALS = {
+const FIXTURE_SLACK_SOCKET_CREDENTIALS = {
   appToken: "xapp-browser-fixture",
   botToken: "xoxb-browser-fixture",
 } as const;
@@ -131,7 +131,7 @@ export class BrowserSlackSocketFixture {
   }
 }
 
-export const FIXTURE_APP_IDENTITIES: Readonly<Record<Provider, ProviderApplicationIdentity>> = {
+const FIXTURE_APP_IDENTITIES: Readonly<Record<Provider, ProviderApplicationIdentity>> = {
   github: {
     provider: "github",
     id: "42",
@@ -142,11 +142,6 @@ export const FIXTURE_APP_IDENTITIES: Readonly<Record<Provider, ProviderApplicati
   slack: { provider: "slack", id: "browser-slack-app", name: "Paseo" },
   linear: { provider: "linear", id: "browser-linear-client", name: "Paseo" },
 };
-
-/** The identity an environment-configured provider activates with at boot. */
-export function fixtureEnvironmentIdentity(provider: Provider): ProviderApplicationIdentity {
-  return FIXTURE_APP_IDENTITIES[provider];
-}
 
 /**
  * Stands in for authenticating as the App at GitHub and for `users/@me` at Discord. It answers

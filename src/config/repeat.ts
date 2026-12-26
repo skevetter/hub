@@ -17,8 +17,6 @@ export const AuthoredRepeatSchema = z
   })
   .strict();
 
-export type AuthoredRepeat = z.infer<typeof AuthoredRepeatSchema>;
-
 export interface CompiledRepeat {
   from: string;
   while: Expression;

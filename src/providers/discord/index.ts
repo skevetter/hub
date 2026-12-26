@@ -33,7 +33,7 @@ import {
 import { discordRequestCredential } from "./request-credential.js";
 import { discordAlertSender } from "./alert-sender.js";
 
-export interface DiscordRegistrationConfiguration {
+interface DiscordRegistrationConfiguration {
   botToken: string;
   clientId: string;
   clientSecret: string;

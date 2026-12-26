@@ -14,7 +14,7 @@ const DEFAULT_LIFETIME_SECONDS = 15 * 60;
 const MAX_FILENAME_LENGTH = 255;
 const MAX_SOURCE_ID_LENGTH = 255;
 
-export interface AttachmentReference {
+interface AttachmentReference {
   id: string;
   filename: string;
   content_type: string | null;

@@ -20,7 +20,7 @@ export function readGitHubInvocationMessage(event: NormalizedGitHubEvent): strin
   return classifyGitHubEvent(event).text;
 }
 
-export function readGitHubInvocationParserMessage(
+function readGitHubInvocationParserMessage(
   event: NormalizedGitHubEvent,
   filter: TriggerFilter | undefined,
 ): string {
@@ -32,7 +32,7 @@ export function readGitHubInvocationParserMessage(
   return index === -1 ? message : message.slice(index);
 }
 
-export function readGitHubMention(
+function readGitHubMention(
   event: NormalizedGitHubEvent,
   filter: TriggerFilter | undefined,
 ): string | undefined {

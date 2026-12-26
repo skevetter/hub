@@ -9,7 +9,7 @@ import type { InvocationRejection } from "../triggers/invocation.js";
 import { readScriptStepResult } from "../workflows/script-output.js";
 
 export type PayloadCompletion = "explicit_finish" | "inferred_from_turn_end";
-export type PayloadFailureCode = "run_failed" | "step_failed" | "timed_out" | "step_skipped";
+type PayloadFailureCode = "run_failed" | "step_failed" | "timed_out" | "step_skipped";
 
 export interface RunPayloadSummary {
   version: 1;

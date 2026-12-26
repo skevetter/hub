@@ -65,7 +65,7 @@ export const FIXTURE_BILLING_PRODUCTS: readonly FixtureBillingProduct[] = [
   },
 ];
 
-export const FIXTURE_BILLING_PRICES: readonly FixtureBillingPrice[] = [
+const FIXTURE_BILLING_PRICES: readonly FixtureBillingPrice[] = [
   {
     id: "price_fixture_free_monthly",
     productId: "prod_fixture_free",

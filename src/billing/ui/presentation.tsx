@@ -120,7 +120,7 @@ export function planPrice(
 }
 
 /** A plan a customer pays for, as opposed to Free. */
-export function isPaidPrice(price: PublicBillingPlanPrice | null): boolean {
+function isPaidPrice(price: PublicBillingPlanPrice | null): boolean {
   return price !== null && price.unitAmount > 0;
 }
 

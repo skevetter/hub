@@ -8,7 +8,7 @@
     "scripts/**/*.{mjs,ts}"
   ],
   "project": ["src/**", "e2e/**", "scripts/**", "bin/**", "*.{ts,js,mjs}", "src/**/*.css"],
-  "include": ["files", "dependencies", "unlisted", "binaries", "unresolved"],
+  "include": ["files", "dependencies", "unlisted", "binaries", "unresolved", "exports", "types"],
   "ignoreBinaries": ["script"],
   "ignoreDependencies": ["@types/chai", "pino-pretty"]
 }

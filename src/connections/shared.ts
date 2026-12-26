@@ -245,11 +245,3 @@ export function requiredConnectionId(request: Request): string {
   }
   return value;
 }
-
-export function readNonEmptyEnvironmentVariable(
-  environment: NodeJS.ProcessEnv,
-  name: string,
-): string | undefined {
-  const value = environment[name];
-  return value === undefined || value.length === 0 ? undefined : value;
-}

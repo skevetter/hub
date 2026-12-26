@@ -7,7 +7,7 @@ import type { TerminalCapture } from "./index.js";
  */
 
 /** How long the wrapper waits for the line before it says the token never came. */
-export const TOKEN_WAIT_SECONDS = 30;
+const TOKEN_WAIT_SECONDS = 30;
 export const TOKEN_NOT_RECEIVED_REASON = "The GitHub token did not reach the script.";
 /** A shorter piece of a token at the edge of a capture is left alone. */
 const SHORTEST_MASKED_PIECE = 8;

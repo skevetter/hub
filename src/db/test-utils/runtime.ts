@@ -19,7 +19,7 @@ export async function createPostgresTestRuntime(
   }
 }
 
-export async function createPostgresTestDatabase(
+async function createPostgresTestDatabase(
   connectionString: string,
   poolOptions?: PostgresPoolOptions,
 ) {
