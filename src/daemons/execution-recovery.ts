@@ -237,12 +237,18 @@ export class ExecutionRecovery {
         direction: "tail",
         limit: MISSED_TURN_TIMELINE_LIMIT,
       });
-      for (const { item, timestamp } of toolCallsSincePrompt(page, executionId)) {
-        if (item.type !== "tool_call") continue;
-        // The capture reads only the item; a history entry names no provider.
-        const event = { type: "timeline" as const, provider: "", item: { ...item } };
-        timeline.observeAgentEvent(executionId, event, new Date(timestamp));
-      }
+      const calls = toolCallsSincePrompt(page, executionId).flatMap(({ item, timestamp }) =>
+        item.type === "tool_call"
+          ? // The capture reads only the item; a history entry names no provider.
+            [
+              {
+                event: { type: "timeline" as const, provider: "", item: { ...item } },
+                at: new Date(timestamp),
+              },
+            ]
+          : [],
+      );
+      timeline.restoreAgentEvents(executionId, calls);
     } catch (error) {
       this.host.report(error, "daemon.execution.missed-tool-calls", { executionId });
     }

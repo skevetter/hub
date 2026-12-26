@@ -293,4 +293,42 @@ describe("the run timeline after a restart", () => {
     await timeline.stop();
     await database.close();
   });
+
+  it("records the newest call of a turn with more calls than the timeline queues", async () => {
+    const organizationId = "org-restore-many";
+    const database = await createTestDatabase({ organizationIds: [organizationId] });
+    const timeline = new RunTimeline(database, {
+      bus: new RunTimelineBus(),
+      scrub: createTimelineScrubber(),
+      maxEvents: 500,
+      retentionDays: 30,
+    });
+    const fixture = await turnEndFixture({ database, organizationId, timeline, workflow: true });
+    const { execution } = await fixture.dispatch();
+    const calls = Array.from({ length: 150 }, (_, index) => ({
+      ...tool,
+      callId: `call-${String(index)}`,
+    }));
+    fixture.state.timeline = page(execution.id, calls);
+
+    await fixture.restart();
+    await timeline.flush(30_000);
+
+    const runId = (await fixture.execution(execution.id)).launchIntent?.triggerRunId;
+    assert.ok(runId);
+    const rows = await database.listRunTimelineEvents(organizationId, runId, {
+      afterSeq: 0,
+      limit: 1_000,
+    });
+    const finished = rows.filter((row) => row.kind === "tool_finished");
+    assert.equal(finished.length, calls.length);
+    assert.equal(finished.at(-1)?.data["callId"], "call-149");
+    assert.equal(
+      rows.some((row) => row.kind === "truncated"),
+      false,
+    );
+    await fixture.lifecycle.stop();
+    await timeline.stop();
+    await database.close();
+  });
 });

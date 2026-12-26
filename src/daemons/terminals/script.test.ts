@@ -135,6 +135,24 @@ test("a terminal that vanishes before the marker fails with a clear reason", asy
   expect(daemon.killed).toEqual(["terminal-1"]);
 });
 
+test("reads the exit code of a script that ended while the daemon was slow to answer", async () => {
+  const { daemon, clock, run } = setup();
+  daemon.onCreate = () => {
+    const wrapper = daemon.created[0]?.args?.[1] ?? "";
+    const lingerMs = Number(/sleep (\d+)$/u.exec(wrapper)?.[1]) * 1_000;
+    clock.at(250, () => {
+      daemon.print("pushed");
+      daemon.exit(0);
+    });
+    clock.at(250 + lingerMs, () => daemon.remove());
+  };
+  const sleep = clock.sleep.bind(clock);
+  // Nothing comes back for a minute.
+  clock.sleep = async () => sleep(60_000);
+  const result = await run();
+  expect(result).toMatchObject({ status: "succeeded", exitCode: 0, outputTail: "pushed" });
+});
+
 test("a silent script is not mistaken for a vanished terminal", async () => {
   const { daemon, clock, run } = setup();
   clock.at(30_000, () => daemon.exit(0));
@@ -225,7 +243,7 @@ test("the script and event are separate argv elements and never in the shell str
   expect(args[4]).toBe(eventJson);
   const wrapper = args[1] ?? "";
   expect(wrapper).toContain('HUB_EVENT_JSON="$2" /bin/sh -c -- "$1"');
-  expect(wrapper).toContain("sleep 30");
+  expect(wrapper).toContain("sleep 600");
   expect(wrapper).toContain(`__HUB_EXIT_${daemon.markerId()}__:%s:`);
   expect(wrapper).not.toContain("rm -rf");
   expect(wrapper).not.toContain("pwned");
