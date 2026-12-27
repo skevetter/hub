@@ -83,7 +83,7 @@ skills or subagents.`;
 export const COMMIT = `Commit, staging the files you changed by name, with
 \`git -c commit.gpgsign=false -c user.name="Paseo Hub" -c user.email=paseo-hub@localhost commit\`.
 Write a subject that says what changed, using type(scope): subject when the repository's history
-uses Conventional Commits. Do not include tracker IDs. Do not push: a later step does that.`;
+uses Conventional Commits. Put all your changes in one commit. Do not include tracker IDs. Do not push: a later step does that.`;
 
 export const FETCH = `git -c credential.helper='!gh auth git-credential' fetch`;
 
@@ -205,7 +205,7 @@ trap 'rm -rf "$clean"' EXIT
 git init -q --bare "$clean"
 git -C "$clean" fetch -q --no-tags "$PWD" HEAD
 subject=$(git -C "$clean" log -1 --format=%s FETCH_HEAD)
-node -e 'process.stdout.write(Array.from(process.argv[1]).slice(0, 200).join(""))' -- "$subject"
+node -e 'process.stdout.write(Array.from(process.argv[1]).slice(0, 120).join(""))' -- "$subject"
 `),
     "max_runtime: 1m",
   ].join("\n"),

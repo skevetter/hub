@@ -126,13 +126,13 @@ describe.each(["implement-issue", "plan-approve-apply", "weekly-dependency-updat
       assert.equal(existsSync(marker), false);
     });
 
-    it("limits a long subject to 200 characters", () => {
+    it("limits a long subject to 120 characters", () => {
       const repo = scene(id);
-      const subject = "fix: " + "é".repeat(210);
+      const subject = "fix: " + "é".repeat(130);
       git(repo.checkout, "commit", "-q", "--allow-empty", "-m", subject);
       const result = runScript(id, "title", repo);
       assert.equal(result.status, 0, result.stdout + result.stderr);
-      assert.equal(result.stdout, Array.from(subject).slice(0, 200).join(""));
+      assert.equal(result.stdout, Array.from(subject).slice(0, 120).join(""));
     });
   },
 );
