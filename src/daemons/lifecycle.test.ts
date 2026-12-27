@@ -112,6 +112,7 @@ describe("model calls", () => {
       workflow: true,
     });
     try {
+      await database.setDaemonPresence(TEST_DAEMON_ID, "connected");
       const { execution, step } = await fixture.dispatch();
       assert.ok(step);
       await fixture.deliver(fixture.events.status("running"));
@@ -125,6 +126,65 @@ describe("model calls", () => {
       assert.ok(run?.outcome === "accepted");
       assert.equal(run.status, "timed_out");
       assert.equal(run.failureReason, reason);
+    } finally {
+      await fixture.lifecycle.stop();
+    }
+  });
+
+  it.each(["reasoning", "daemon-lost", "hub-restarted"] as const)(
+    "does not say the model never answered: %s",
+    async (scenario) => {
+      const database = await createTestDatabase();
+      const fixture = await turnEndFixture({
+        database,
+        organizationId: "org-model-unwatched",
+        workflow: true,
+      });
+      try {
+        await database.setDaemonPresence(TEST_DAEMON_ID, "connected");
+        const { step } = await fixture.dispatch();
+        assert.ok(step);
+        await fixture.deliver(fixture.events.status("running"));
+        if (scenario === "reasoning")
+          await fixture.deliver(
+            fixture.stream({
+              type: "timeline",
+              provider: "claude",
+              item: { type: "reasoning", text: "Reading the failure first." },
+            }),
+          );
+        if (scenario === "daemon-lost") await database.setDaemonPresence(TEST_DAEMON_ID, "offline");
+        if (scenario === "hub-restarted") {
+          await fixture.lifecycle.stop();
+          await fixture.lifecycle.recoverAgentExecutionDeadlines();
+        }
+        await database.recoverWorkflowDeadlines(new Date(fixture.clock.now() + 61 * 60_000));
+        const run = await database.findTriggerRunById(step.triggerRunId);
+        assert.ok(run?.outcome === "accepted");
+        assert.equal(run.status, "timed_out");
+        assert.doesNotMatch(run.failureReason ?? "", /^model_/u);
+      } finally {
+        await fixture.lifecycle.stop();
+      }
+    },
+  );
+
+  it("marks no watch gap at startup for a run which has no agent yet", async () => {
+    const database = await createTestDatabase();
+    const fixture = await turnEndFixture({
+      database,
+      organizationId: "org-model-unattached",
+      workflow: true,
+    });
+    try {
+      const { execution } = await fixture.dispatch();
+      await testDatabaseRuntime(database).query(
+        "update agent_executions set daemon_agent_id = null, result = null where id = $1",
+        [execution.id],
+      );
+      await fixture.lifecycle.stop();
+      await fixture.lifecycle.recoverAgentExecutionDeadlines();
+      assert.equal((await fixture.execution(execution.id)).result, null);
     } finally {
       await fixture.lifecycle.stop();
     }
@@ -202,6 +262,7 @@ describe("model calls", () => {
       laterStepIds: ["later"],
     });
     try {
+      await database.setDaemonPresence(TEST_DAEMON_ID, "connected");
       const { execution, step } = await fixture.dispatch();
       assert.ok(step);
       const runtime = testDatabaseRuntime(database);

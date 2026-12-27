@@ -59,7 +59,7 @@ import { lockEnabledTriggerProject, lockUnstartedRunIds } from "./unstarted-runs
 import { GitHubNotificationRepository } from "../triggers/github-notifications/index.js";
 import { AlertRepository } from "../alerts/store.js";
 import { TimedOutReportRepository } from "../daemons/report-store.js";
-import { ModelCallRepository } from "../daemons/model-call-store.js";
+import { isHeard, ModelCallRepository } from "../daemons/model-call-store.js";
 import { modelFailureReason, readModelCall } from "../daemons/model-call.js";
 import { AgentUsageRepository } from "../usage/store.js";
 import { TriggerRevisionRepository } from "../triggers/revision-store.js";
@@ -7361,7 +7361,8 @@ async function timeoutWorkflowStepOnClient(
 ): Promise<AgentExecutionRow> {
   const { client, execution, step, run, deadlineKind, observedAt } = options;
   const timeout = deadlineKind === "step_idle" ? "step_idle_timeout" : "step_hard_timeout";
-  const reason = modelFailureReason(readModelCall(execution.result), true) ?? timeout;
+  const heard = await isHeard(client, execution.daemon_id);
+  const reason = modelFailureReason(readModelCall(execution.result), heard) ?? timeout;
   const updatedExecution = await client.query<AgentExecutionRow>(
     `update agent_executions
      set status = 'failed', completed_at = $2,
@@ -7400,12 +7401,27 @@ async function timeoutWorkflowStepOnClient(
   return updated;
 }
 
+interface ExpiredExecution extends QueryRow {
+  id: string;
+  result: unknown;
+  daemon_id: string | null;
+}
+
+async function readModelReason(client: QueryHandle, executions: readonly ExpiredExecution[]) {
+  for (const { result, daemon_id } of executions) {
+    const heard = await isHeard(client, daemon_id);
+    const reason = modelFailureReason(readModelCall(result), heard);
+    if (reason !== undefined) return reason;
+  }
+  return undefined;
+}
+
 async function timeoutWorkflowRunOnClient(
   client: QueryHandle,
   run: TriggerRunRow,
   observedAt: Date,
 ): Promise<WorkflowDeadlineRecovery> {
-  const executionRows = await client.query<{ id: string; result: unknown }>(
+  const executionRows = await client.query<ExpiredExecution>(
     `update agent_executions
      set status = 'failed', completed_at = $2,
          result = coalesce(result, '{}') || jsonb_build_object('status', 'failed', 'reason', 'whole_run_timeout'),
@@ -7420,15 +7436,13 @@ async function timeoutWorkflowRunOnClient(
        select id from workflow_step_runs where trigger_run_id = $1
      )
        and status in ('spawning', 'running')
-     returning id, result`,
+     returning id, result, daemon_id`,
     [run.id, observedAt],
   );
   const reason =
     (await readOfflineReason(client, run.id)) ??
     (await readNoRoomReason(client, run.id)) ??
-    executionRows.rows
-      .map(({ result }) => modelFailureReason(readModelCall(result), true))
-      .find((candidate) => candidate !== undefined) ??
+    (await readModelReason(client, executionRows.rows)) ??
     "whole_run_timeout";
   await client.query(
     `update workflow_step_runs

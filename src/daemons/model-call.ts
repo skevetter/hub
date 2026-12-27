@@ -71,11 +71,12 @@ function diagnosticReason({ turnFailed, agentError }: ModelCallEvidence) {
   );
 }
 
-export function modelFailureReason(evidence: ModelCallEvidence | undefined, deadline = false) {
+/** `silenceCounts`: a deadline passed while Hub could have heard the agent's answer. */
+export function modelFailureReason(evidence: ModelCallEvidence | undefined, silenceCounts = false) {
   if (evidence === undefined) return undefined;
   return (
     diagnosticReason(evidence) ??
-    (deadline &&
+    (silenceCounts &&
     evidence.watching === true &&
     evidence.answered !== true &&
     evidence.watchGap !== true
