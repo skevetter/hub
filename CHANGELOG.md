@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- A run that timed out no longer says the model never answered when the agent was thinking, or when Hub could not hear it because its daemon was offline or Hub had restarted.
 - Telegram webhook alerts and summaries keep `<`, `>` and `&` as written.
 - Run pages, failure alerts and failed-run comments explain when the model could not be called or never answered.
 - Saving a change to a trigger, or turning it on or off, keeps the spacing of lists and maps you did not change. It rewrote `[a]` as `[ a ]` throughout the document.
