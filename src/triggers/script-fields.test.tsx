@@ -6,6 +6,7 @@ import { ProgressMessageField } from "./editor/event-card.js";
 import { describeUnprojectedEditor } from "./editor/state.js";
 import { StepActionField, StepScriptFields } from "./step-fields.js";
 import { triggerSecondaryLine } from "./script-fields.js";
+import { StepBody } from "./steps-section.js";
 
 const form: TriggerFormValue = {
   name: "deploy",
@@ -137,6 +138,42 @@ describe("script fields", () => {
   it("uses no weight, uppercase, or tracking utilities", () => {
     const markup = render() + renderToStaticMarkup(<StepActionField form={form} {...place} />);
     assert.doesNotMatch(markup, /font-(medium|semibold|bold)|uppercase|tracking-/u);
+  });
+});
+
+const requestFields = {
+  ...place,
+  form: {
+    ...form,
+    steps: [
+      newStepFormValue({
+        action: "request",
+        githubConnection: "acme",
+        githubRepositories: "acme/app",
+        githubDuration: "30s",
+      }),
+    ],
+  },
+  connections: [{ id: "c1", slug: "acme", provider: "github" as const, label: "Acme" }],
+  providerCatalog: {
+    entries: [],
+    error: undefined,
+    loading: false,
+    refresh: () => {
+      throw new Error("unused");
+    },
+  },
+};
+
+describe("request fields", () => {
+  it("shows the GitHub scope and explains when the request token ends", () => {
+    const markup = renderToStaticMarkup(<StepBody {...requestFields} hasDaemon />);
+    assert.match(markup, /GitHub access/u);
+    assert.match(markup, /named in the request headers/u);
+    assert.match(markup, /value="acme\/app"/u);
+    assert.match(markup, /name="githubDuration"[^>]*value="30s"/u);
+    assert.match(markup, /revokes the token after the request/u);
+    assert.doesNotMatch(markup, /GH_TOKEN/u);
   });
 });
 

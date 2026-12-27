@@ -230,6 +230,7 @@ function projectStep(step: TriggerStep, origin: number): TriggerStepFormValue | 
       ...common,
       ...projectRetry(step.retry),
       ...projectRequestFields(step.request),
+      ...projectGithub(step.github),
       action: "request",
       maxRuntime: step.max_runtime,
     });
@@ -423,7 +424,7 @@ function oneStepErrors(
 function actionErrors(step: TriggerStepFormValue): Partial<Record<TriggerStepField, string>> {
   if (step.action === "script") return scriptErrors(step);
   if (step.action === "prompt") return agentErrors(step);
-  if (step.action === "request") return requestErrors(step);
+  if (step.action === "request") return { ...requestErrors(step), ...githubErrors(step) };
   if (step.action === "notify") return notifyErrors(step);
   if (step.waitKind === "github_checks") return checksErrors(step);
   if (step.waitKind !== "delay" || step.waitDelay.trim().length > 0) return {};

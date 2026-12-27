@@ -101,6 +101,45 @@ export interface CompiledGitHubAuthority {
   durationMs: number;
 }
 
+export interface GitHubInstallationScope {
+  repositories: readonly string[];
+  permissions: CompiledGitHubAuthority["permissions"];
+}
+
+export function gitHubInstallationScope(
+  { repositories, permissions }: CompiledGitHubAuthority,
+  triggerContext: unknown,
+): GitHubInstallationScope {
+  if (repositories !== undefined) return { repositories, permissions };
+  const repository = gitHubEventRepository(triggerContext);
+  if (repository !== undefined) return { repositories: [repository], permissions };
+  throw Object.assign(
+    new Error(
+      "github.repositories is required for this trigger source; Hub cannot safely expand authority to all installation repositories",
+    ),
+    { code: "github_authority_scope_invalid" },
+  );
+}
+
+function gitHubEventRepository(context: unknown): string | undefined {
+  if (
+    typeof context !== "object" ||
+    context === null ||
+    !("provider" in context) ||
+    context.provider !== "github" ||
+    !("target" in context)
+  ) {
+    return undefined;
+  }
+  const { target } = context;
+  return typeof target === "object" &&
+    target !== null &&
+    "repository" in target &&
+    typeof target.repository === "string"
+    ? target.repository
+    : undefined;
+}
+
 const GitHubPermissionSchema = z.enum(["read", "write", "admin"]);
 
 export const AuthoredGitHubAuthoritySchema = z

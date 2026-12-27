@@ -53,13 +53,12 @@ fail configuration activation with a path to the offending field. Hub forwards o
 the authored repository and permission restrictions to GitHub.
 
 `duration` defaults to `1h`, matching GitHub's fixed installation-token lifetime.
-Positive shorter durations are supported; Hub revokes the token at the lease
-deadline and always revokes it when the execution reaches a terminal state.
-Durations above `1h` are rejected.
+Durations above `1h` are rejected. For agents and scripts, a shorter duration sets
+the lease deadline. Hub revokes the token at that deadline or when the execution
+ends, whichever comes first.
 
-If the block is absent, Hub does not mint a GitHub token and does not add
-`GH_TOKEN` or Git environment variables, regardless of the trigger provider.
-When present, the selected step receives only ordinary environment variables:
+For agent steps, Hub does not mint a GitHub token or add Git environment variables
+when the block is absent. When present, the step receives:
 
 - `GH_TOKEN` with the fresh restricted installation token;
 - indexed `GIT_CONFIG_*` entries for the bot identity, HTTPS rewriting of both
@@ -79,6 +78,14 @@ not receive it, and no Git-specific RPC field is sent to Paseo.
 A [script step](script-actions.md#github-token) takes the same `github` block. It gets `GH_TOKEN`
 and nothing else from this list: no Git configuration and no bot identity. The token is leased to
 the step run and revoked when the step ends.
+
+An [HTTP request step](http-request-step.md#credentials) can use the same block. Hub places the
+scoped token in headers that reference the selected GitHub connection. Without the block, those
+headers use the GitHub App installation's permissions. Hub validates `duration` but does not use
+it for requests: it revokes the token when the request finishes.
+
+**Rolling back:** An older release refuses triggers that use `github` on request steps. Restore a
+compatible trigger revision before rolling back.
 
 Hub persists materialized authority and credential leases before delivering credentials to
 an agent. A Hub restart preserves active executions and their original credentials; recovery

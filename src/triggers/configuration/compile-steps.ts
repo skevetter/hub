@@ -62,6 +62,7 @@ function requestStep(step: TriggerRequestStep): AuthoredStep {
     id: step.id,
     max_runtime: step.max_runtime,
     request: step.request,
+    ...(step.github === undefined ? {} : { github: step.github }),
     ...(step.if === undefined ? {} : { if: step.if }),
     ...repeatOf(step),
     ...retryOf(step),

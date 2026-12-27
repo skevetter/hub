@@ -2,12 +2,14 @@ import {
   parseConnectionTemplate,
   resolveConnectionTemplate,
 } from "../config/connection-template.js";
+import type { GitHubInstallationScope } from "../config/github-authority.js";
 
 /** The request a connection's token is about to be put on. */
 export interface RequestTarget {
   method: string;
   url: URL;
   body: string | undefined;
+  github?: GitHubInstallationScope | undefined;
 }
 
 export interface RequestToken {

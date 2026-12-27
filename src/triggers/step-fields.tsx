@@ -610,13 +610,17 @@ export function StepGitHubFields(
 ) {
   const { form, index, connections } = props;
   const step = stepAt(form, index);
+  const request = step.action === "request";
   const [expanded, setExpanded] = useFlaggedOpen(
     stepHasError(props, GITHUB_FIELDS),
     step.githubConnection !== "",
   );
   const update = stepUpdate(props);
   const options = [
-    { value: "", label: "Do not inject a GitHub token" },
+    {
+      value: "",
+      label: request ? "Use the connection's default access" : "Do not inject a GitHub token",
+    },
     ...connections
       .filter((connection) => connection.provider === "github")
       .map((connection) => ({
@@ -636,8 +640,12 @@ export function StepGitHubFields(
         <FormField
           id={stepFieldId("trigger-github-connection", index)}
           label="GitHub connection"
-          description="Mints a short-lived, restricted GH_TOKEN for this run."
-          {...sharedYamlField(form, stepFieldKey(index, "githubConnection"))}
+          description={
+            request
+              ? "Restricts the token of the GitHub connection named in the request headers."
+              : "Mints a short-lived, restricted GH_TOKEN for this run."
+          }
+          {...stepFieldState(props, "githubConnection")}
         >
           {(control) => (
             <Combobox
@@ -659,29 +667,38 @@ export function StepGitHubFields(
 function StepGitHubScope(props: StepFieldProps) {
   const step = stepAt(props.form, props.index);
   const update = stepUpdate(props);
+  const usesEventRepo = step.action === "request" && props.form.event.startsWith("github.");
   return (
     <>
       <FormField
         id={stepFieldId("trigger-github-repositories", props.index)}
         label="GitHub repositories"
-        description="Comma-separated owner/repository names."
+        description={
+          usesEventRepo
+            ? "Comma-separated owner/repository names. Leave empty to use the event's repository."
+            : "Comma-separated owner/repository names."
+        }
         kind="text"
         name="githubRepositories"
         value={step.githubRepositories}
         onChange={(value) => update("githubRepositories", value)}
         {...stepFieldState(props, "githubRepositories")}
-        required
+        required={!usesEventRepo}
       />
       <FormField
         id={stepFieldId("trigger-github-duration", props.index)}
         label="GitHub token lifetime"
-        description="At most 1h."
+        description={
+          step.action === "request"
+            ? "At most 1h. Hub revokes the token after the request, regardless of this value."
+            : "At most 1h."
+        }
         kind="text"
         name="githubDuration"
         value={step.githubDuration}
         onChange={(value) => update("githubDuration", value)}
         {...stepFieldState(props, "githubDuration")}
-        required
+        required={step.action !== "request"}
       />
       <FormField
         id={stepFieldId("trigger-github-permissions", props.index)}

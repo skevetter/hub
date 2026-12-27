@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Logger } from "pino";
 import { TOKEN_REVOKE_WATCHDOG_MS } from "../auth/revocation-budget.js";
-import type { CompiledGitHubAuthority } from "../config/github-authority.js";
+import {
+  gitHubInstallationScope,
+  type CompiledGitHubAuthority,
+} from "../config/github-authority.js";
 import type { McpSecretTemplate } from "../config/mcp-servers.js";
 import {
   parseConnectionTemplate,
@@ -442,8 +445,7 @@ function mintGitHubAuthority(
   return options.githubAuthority.mint({
     projectId: input.projectId,
     connectionSlug: input.github.connection,
-    repositories: repositoriesForAuthority(input.github, input.triggerContext),
-    permissions: input.github.permissions,
+    ...gitHubInstallationScope(input.github, input.triggerContext),
   });
 }
 
@@ -658,36 +660,6 @@ function resourceCounts({ pending, timers }: AuthorityState): ExecutionAuthority
     leases: timers.size,
     pendingMaterializations: [...pending.values()].reduce((count, state) => count + state.count, 0),
   };
-}
-
-function repositoriesForAuthority(
-  github: CompiledGitHubAuthority,
-  triggerContext: unknown,
-): readonly string[] {
-  if (github.repositories !== undefined) return github.repositories;
-  if (
-    hasGitHubTarget(triggerContext) &&
-    typeof triggerContext.target === "object" &&
-    triggerContext.target !== null &&
-    "repository" in triggerContext.target &&
-    typeof triggerContext.target.repository === "string"
-  ) {
-    return [triggerContext.target.repository];
-  }
-  throw authorityError(
-    "github_authority_scope_invalid",
-    "github.repositories is required for this trigger source; Hub cannot safely expand authority to all installation repositories",
-  );
-}
-
-function hasGitHubTarget(context: unknown): context is { target: unknown } {
-  return (
-    typeof context === "object" &&
-    context !== null &&
-    "provider" in context &&
-    context.provider === "github" &&
-    "target" in context
-  );
 }
 
 function githubEnvironment(

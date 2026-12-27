@@ -296,6 +296,7 @@ node -e 'process.stdout.write(Array.from(process.argv[1]).slice(0, 120).join("")
 )}
 - id: pull-request
   if: "\${{ ${condition} }}"
+${indent(githubToken("contents: read\npull_requests: write"), 2)}
   request:
     method: POST
     url: "https://api.github.com/repos/{{REPOSITORY}}/pulls"
@@ -318,6 +319,8 @@ export const NEEDS = {
   gh: "git and the GitHub CLI (gh) on the daemon host",
   scripts: "The daemon's permission for Hub to run scripts (workspace.read and workspace.write)",
   push: "A GitHub connection with Contents write. Only the push steps get it, for this repository",
+  pullRequest:
+    "Contents read and Pull requests write on the GitHub connection, for the draft pull request",
   workflows:
     "A check of which workflows run on any new branch: they run with their secrets on the agent's code",
 } as const;

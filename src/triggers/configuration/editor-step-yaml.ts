@@ -41,6 +41,11 @@ export function isShorthandSteps(steps: readonly TriggerStepFormValue[]): boolea
   return staysShorthand(undefined, steps);
 }
 
+function githubEntry(step: TriggerStepFormValue) {
+  const github = githubAuthority(step);
+  return github === undefined ? {} : { github };
+}
+
 function githubAuthority(step: TriggerStepFormValue) {
   const connection = blankToUndefined(step.githubConnection);
   if (connection === undefined) return undefined;
@@ -71,17 +76,21 @@ export function stepDocument(
         ...retryEntry(step),
       };
   if (step.action === "script") {
-    const github = githubAuthority(step);
     return {
       ...head,
-      ...(github === undefined ? {} : { github }),
+      ...githubEntry(step),
       script: step.script,
       max_runtime: step.maxRuntime.trim(),
     };
   }
   if (step.action === "wait") return waitStepDocument(head, step);
   if (step.action === "request") {
-    return { ...head, request: requestDocument(step), max_runtime: step.maxRuntime.trim() };
+    return {
+      ...head,
+      ...githubEntry(step),
+      request: requestDocument(step),
+      max_runtime: step.maxRuntime.trim(),
+    };
   }
   if (step.action === "notify") return { ...head, notify: { message: step.notifyMessage } };
   return agentStepDocument(head, step, shorthand);
@@ -117,7 +126,6 @@ function agentStepDocument(
   step: TriggerStepFormValue,
   shorthand: boolean,
 ): Record<string, unknown> {
-  const github = githubAuthority(step);
   const tools = toolsDocument(step.tools);
   const outputSchema = parseOutputSchema(step.outputSchema);
   return {
@@ -130,7 +138,7 @@ function agentStepDocument(
     idle_timeout: step.idleTimeout.trim(),
     ...(step.completeOnTurnEnd ? { complete_on_turn_end: true } : {}),
     ...visibilityDocument(step),
-    ...(github === undefined ? {} : { github }),
+    ...githubEntry(step),
     ...(tools === undefined ? {} : { tools }),
     prompt: step.prompt,
     ...(outputSchema === undefined ? {} : { output: { schema: outputSchema } }),
@@ -381,6 +389,7 @@ export function patchStep(
   patchRepeat(document, base, previous, next);
   patchRetry(document, base, previous, next);
   patchOutputSchema(document, base, previous, next);
+  patchGitHubAuthority(document, base, previous, next);
   if (previous.action !== next.action) dropCalls(document, base, previous);
   if (patchCallStep(document, base, previous, next)) return;
   patchAction(document, planned, previous, next);
@@ -512,7 +521,6 @@ const AGENT_ONLY_KEYS = [
   "continuation",
   "idle_timeout",
   "startup_timeout",
-  "github",
   "env",
   "mcp_servers",
   "tools",
@@ -594,9 +602,6 @@ function patchAgentStep(
     setOptional(document, [...base, "complete_on_turn_end"], next.completeOnTurnEnd || undefined);
   }
   patchVisibility(document, base, before, next);
-  if (changed("githubConnection", "githubRepositories", "githubPermissions", "githubDuration")) {
-    patchGitHubAuthority(document, base, next);
-  }
   patchTools(document, base, before.tools, next.tools);
   if (changed("prompt")) setIfChanged(document, [...base, "prompt"], next.prompt);
 }
@@ -644,13 +649,31 @@ function patchAgentSettings(
   }
 }
 
+function hasGitHubFields({ action }: TriggerStepFormValue): boolean {
+  return action === "prompt" || action === "script" || action === "request";
+}
+
 function patchGitHubAuthority(
   document: Document,
   base: YamlPath,
-  step: TriggerStepFormValue,
+  previous: TriggerStepFormValue,
+  next: TriggerStepFormValue,
 ): void {
   const path = [...base, "github"];
-  const github = githubAuthority(step);
+  if (!hasGitHubFields(next)) {
+    if (hasGitHubFields(previous)) deleteIfPresent(document, path);
+    return;
+  }
+  if (
+    hasGitHubFields(previous) &&
+    previous.githubConnection === next.githubConnection &&
+    previous.githubRepositories === next.githubRepositories &&
+    previous.githubPermissions === next.githubPermissions &&
+    previous.githubDuration === next.githubDuration
+  ) {
+    return;
+  }
+  const github = githubAuthority(next);
   if (github === undefined || !isMap(document.getIn(path, true))) {
     setOptional(document, path, github);
     return;

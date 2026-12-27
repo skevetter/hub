@@ -1,6 +1,8 @@
 import { REQUEST_UNREACHABLE_PREFIX } from "./retry-reasons.js";
 import { z } from "zod";
 import type { CompiledNotifyStep, CompiledRequestStep, JsonValue } from "../config/compiler.js";
+import { gitHubInstallationScope } from "../config/github-authority.js";
+import { validateRequestGitHubConnection } from "../config/request-step.js";
 import type { NotifyRun } from "../alerts/notify.js";
 import { alertErrorMessage } from "../alerts/notifier.js";
 import { retryWithBackoff, type BackoffPolicy, type RetryRuntime } from "../db/retry.js";
@@ -238,19 +240,32 @@ export class RequestStepRuntime {
   ): Promise<Outcome> {
     const { run, step } = launch;
     const deadline = AbortSignal.timeout(timeoutMs);
+    const headers = step.request.headers ?? {};
+    let sending = false;
     try {
+      const target = { method: step.request.method, url: rendered.url, body: rendered.body };
+      const github = step.github;
+      if (github !== undefined) {
+        validateRequestGitHubConnection(target.url, Object.entries(headers), github.connection);
+      }
       const resolved = await resolveRequestHeaders({
         credentials: this.options.credentials,
         projectId: run.projectId,
-        target: { method: step.request.method, url: rendered.url, body: rendered.body },
-        headers: step.request.headers ?? {},
+        target:
+          github === undefined
+            ? target
+            : { ...target, github: gitHubInstallationScope(github, run.triggerContext) },
+        headers,
       });
       try {
+        const signal = AbortSignal.any([stopped, deadline]);
+        if (github !== undefined) signal.throwIfAborted();
+        sending = true;
         const response = await this.options.send({
-          method: step.request.method,
-          url: rendered.url,
+          method: target.method,
+          url: target.url,
           ...outboundContent(rendered, resolved),
-          signal: AbortSignal.any([stopped, deadline]),
+          signal,
         });
         return responseOutcome(response, resolved.secrets);
       } finally {
@@ -261,7 +276,7 @@ export class RequestStepRuntime {
           );
       }
     } catch (error) {
-      if (deadline.aborted) {
+      if (deadline.aborted && (sending || step.github === undefined)) {
         const seconds = String(Math.ceil(timeoutMs / 1_000));
         return {
           status: "timed_out",

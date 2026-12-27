@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
+import { isRequestStep } from "../../config/compiler.js";
 import { mergeTriggerForm, projectTriggerForm } from "./editor.js";
 import { compileTriggerDocument } from "./index.js";
 import { TEMPLATE_GALLERY } from "./templates.js";
@@ -81,6 +82,31 @@ describe("workflow templates", () => {
       assert.equal(yaml.split("\n").filter((line, at) => line !== after[at]).length, 1);
     }
   });
+
+  it.each(["dedicated", "worktree"] as const)(
+    "grants only what opening a pull request needs in %s templates",
+    (checkout) => {
+      const templates = new Set<string>();
+      for (const template of WORKFLOW_TEMPLATES) {
+        const { events } = compileTriggerDocument(filled(template, VALUES, checkout));
+        const requests = events
+          .flatMap(({ steps }) => steps.filter(isRequestStep))
+          .filter(({ request }) => new URL(request.url).host === "api.github.com");
+        for (const step of requests) {
+          templates.add(template.id);
+          assert.equal(step.request.method, "POST");
+          assert.equal(step.request.url, "https://api.github.com/repos/acme/webapp/pulls");
+          assert.deepEqual(step.github?.repositories, ["acme/webapp"]);
+          assert.deepEqual(step.github?.permissions, { contents: "read", pull_requests: "write" });
+          assert.equal(step.github?.connection, "acme-github");
+        }
+      }
+      assert.deepEqual(
+        templates,
+        new Set(["implement-issue", "plan-approve-apply", "weekly-dependency-update"]),
+      );
+    },
+  );
 
   it.each(WORKFLOW_TEMPLATES)("$id refuses every blank field", (template) => {
     const result = fillWorkflowTemplate(template, {});

@@ -32,6 +32,11 @@ steps:
           summary: { type: string }
         required: [summary]
   - id: comment
+    github:
+      connection: your-github
+      repositories: [acme/webapp]
+      permissions:
+        issues: write
     request:
       method: POST
       url: https://api.github.com/repos/acme/webapp/issues/${{ paseo.inputs.issue }}/comments
@@ -47,6 +52,7 @@ steps:
 | ------------- | ---------------------------------------------------------------------------- |
 | `id`, `if`    | As on any step.                                                              |
 | `max_runtime` | How long the request may take. Defaults to `30s`, at most `5m`.              |
+| `github`      | Optional repository and permission scope for a GitHub connection's token.    |
 | `method`      | `GET`, `POST`, `PUT`, `PATCH`, or `DELETE`. A `GET` has no body.             |
 | `url`         | An `https` URL. The host is literal. The path and query may use expressions. |
 | `headers`     | Literal values, a connection's token, or a [stored key](stored-keys.md).     |
@@ -87,9 +93,15 @@ sends each token only to its own service:
 | Linear     | `api.linear.app`                          | `Bearer <token>` |
 | Discord    | `discord.com`, limited as described below | `Bot <token>`    |
 
-A GitHub token is minted for the request and revoked afterward. It has the permissions of the GitHub
-App installation. A Slack or Linear token is the connection's own, with the scopes you granted when
-you connected it. Choose the URL and method accordingly.
+Hub mints a GitHub token for one request and revokes it afterward. Add a step-level `github` block
+to limit that token to the repositories and permissions the request needs. In the form, use
+**GitHub access**. The connection must match the token named in the headers, and the URL must use
+one of the GitHub hosts above. Hub sends nothing if it cannot mint the token. See
+[GitHub authority](workflow-authority.md#github-authority) for defaults and repository rules. Opening a
+pull request in a private repository needs `contents: read` as well as `pull_requests: write`.
+
+Without the block, the token has the permissions of the GitHub App installation. A Slack or Linear
+token is the connection's own, with the scopes you granted when you connected it.
 
 ### Post a Slack message
 

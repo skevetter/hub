@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { describe, it } from "vitest";
 import { z } from "zod";
-import { compiledConfigurationHash, type CompiledHubConfig } from "../config/compiler.js";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createGitHubAuth } from "../auth/github.js";
+import { createGitHubRegistration } from "../providers/github/index.js";
+import { createRequestCredentials } from "../providers/request-credentials.js";
+import {
+  compiledConfigurationHash,
+  parseCompiledHubConfig,
+  type CompiledHubConfig,
+} from "../config/compiler.js";
+import { createTestDatabase, type TestDatabaseOptions } from "../db/test-utils/embedded.js";
 import type { Database, DurableProviderEvent, TriggerRunRecord } from "../db/types.js";
 import { UNLIMITED_TEMPLATE } from "../entitlements/catalog.js";
 import { EntitlementsService } from "../entitlements/service.js";
@@ -51,6 +58,37 @@ const TWO_REQUESTS = stepsDocument(`  - id: lookup
         body: "Found: \${{ steps.lookup.outputs.body.title }}"
 `);
 
+const GITHUB_GRANT = `    github:
+      connection: acme
+      repositories: [ACME/app, acme/docs]
+      permissions: { pull_requests: write }
+      duration: 1ms
+`;
+
+const GITHUB_REQUEST = `  - id: post
+    request:
+      method: POST
+      url: https://api.github.com/repos/acme/app/pulls
+      headers:
+        authorization: Bearer \${{ paseo.connections.acme.token }}
+        x-token: \${{ paseo.connections.acme.token }}
+      body: { title: Draft, head: feature, base: main, draft: true }
+`;
+
+const SCOPED_REQUEST = stepsDocument(GITHUB_REQUEST + GITHUB_GRANT);
+
+const GITHUB_CONNECTION = {
+  id: randomUUID(),
+  organizationId: "org-1",
+  installationId: 42,
+  accountId: "7",
+  accountLogin: "acme",
+  accountType: "Organization",
+  slug: "acme",
+  status: "active",
+  providerApplicationId: "1",
+} as const;
+
 interface Fixture {
   database: Database;
   entitlements: EntitlementsService;
@@ -60,12 +98,8 @@ interface Fixture {
   receiptId: string;
 }
 
-async function fixture(
-  document: string,
-  startedByUserId?: string,
-  daemonId = "daemon-1",
-): Promise<Fixture> {
-  const database = await createTestDatabase({ organizationIds: ["org-1"] });
+async function fixture(document: string, options: TestDatabaseOptions = {}): Promise<Fixture> {
+  const database = await createTestDatabase({ ...options, organizationIds: ["org-1"] });
   const entitlements = new EntitlementsService(database, { seats: async () => 0 });
   await entitlements.stamp("org-1", UNLIMITED_TEMPLATE, { source: "provisioning", planId: null });
   const project = await database.createProject({
@@ -77,7 +111,7 @@ async function fixture(
   const compiled = compileTriggerDocument(document);
   if (compiled.environment.kind !== "daemon") throw new Error("expected a daemon target");
   const configuration: CompiledHubConfig = {
-    environments: [{ ...compiled.environment, daemonId }],
+    environments: [{ ...compiled.environment, daemonId: "daemon-1" }],
     triggers: compiled.events,
   };
   const revision = await database.insertProjectConfigurationRevision({
@@ -94,7 +128,6 @@ async function fixture(
     projectId: project.id,
     deliveryId: randomUUID(),
     source: "manual.run",
-    ...(startedByUserId === undefined ? {} : { startedByUserId }),
     payload: {},
     receivedAt: new Date(),
   });
@@ -177,6 +210,54 @@ function credentials() {
   return { revoked, value };
 }
 
+function gitHubCredentials(database: Database, mintStatus = 201) {
+  const privateKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
+    type: "pkcs8",
+    format: "pem",
+  });
+  const issued: unknown[] = [];
+  const revoked: (string | null)[] = [];
+  const appAuth = createGitHubAuth({
+    appId: "1",
+    privateKey,
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+      assert.equal(url.host, "api.github.com");
+      if (request.method === "DELETE") {
+        assert.equal(url.pathname, "/installation/token");
+        revoked.push(request.headers.get("authorization"));
+        return new Response(null, { status: 204 });
+      }
+      assert.equal(request.method, "POST");
+      assert.equal(url.pathname, "/app/installations/42/access_tokens");
+      const body = await request.text();
+      issued.push(body === "" ? {} : JSON.parse(body));
+      return mintStatus === 201
+        ? Response.json(
+            { token: "scoped-token", expires_at: "2099-01-01T00:00:00Z" },
+            { status: 201 },
+          )
+        : Response.json({ message: "Installation token refused" }, { status: mintStatus });
+    },
+  });
+  const registration = createGitHubRegistration({
+    database,
+    auth: null,
+    applicationBaseUrl: "https://hub.test",
+    publicBaseUrl: "https://hub.test",
+    configuration: {
+      appId: "1",
+      appSlug: "hub",
+      clientId: "client",
+      clientSecret: "secret",
+      privateKey,
+    },
+    appAuth,
+  });
+  return { value: createRequestCredentials(database, [registration], undefined), issued, revoked };
+}
+
 function engineFor(context: Fixture, send: SendRequest, requestCredentials?: RequestCredentials) {
   return createDurableWorkflowHandler({
     retry: { sleep: async () => undefined, random: () => 0 },
@@ -238,6 +319,111 @@ describe("request steps in the durable workflow engine", () => {
     assert.deepEqual(tokens.revoked, ["secret-token"]);
     const [, posted] = await stepsOf(context);
     assert.deepEqual(posted?.output, { status: 201, body: { echoed: "***" }, truncated: false });
+  });
+
+  it.each([
+    [201, "succeeded"],
+    [403, "failed"],
+  ])("sends a scoped token and revokes it after HTTP %i", async (status, expected) => {
+    const context = await fixture(SCOPED_REQUEST, { githubConnections: [GITHUB_CONNECTION] });
+    const http = sender(json(status, { token: "scoped-token" }));
+    const tokens = gitHubCredentials(context.database);
+    const { handler, engine } = engineFor(
+      context,
+      async (request) => {
+        assert.deepEqual(tokens.revoked, []);
+        return http.send(request);
+      },
+      tokens.value,
+    );
+    await handler(context.trigger);
+
+    assert.equal((await untilSettled(context, engine)).status, expected);
+    assert.deepEqual(tokens.issued, [
+      { repositories: ["app", "docs"], permissions: { pull_requests: "write" } },
+    ]);
+    assert.equal(http.sent.length, 1);
+    assert.equal(http.sent[0]?.headers["authorization"], "Bearer scoped-token");
+    assert.equal(http.sent[0]?.headers["x-token"], "scoped-token");
+    assert.deepEqual(tokens.revoked, ["token scoped-token"]);
+    const [posted] = await stepsOf(context);
+    assert.deepEqual(posted?.output, { status, body: { token: "***" }, truncated: false });
+  });
+
+  it("still sends and revokes the installation token when the step has no GitHub block", async () => {
+    const context = await fixture(stepsDocument(GITHUB_REQUEST), {
+      githubConnections: [GITHUB_CONNECTION],
+    });
+    const http = sender(json(201, {}));
+    const tokens = gitHubCredentials(context.database);
+    const { handler, engine } = engineFor(context, http.send, tokens.value);
+    await handler(context.trigger);
+
+    assert.equal((await untilSettled(context, engine)).status, "succeeded");
+    assert.deepEqual(tokens.issued, [{}]);
+    assert.equal(http.sent[0]?.headers["authorization"], "Bearer scoped-token");
+    assert.deepEqual(tokens.revoked, ["token scoped-token"]);
+  });
+
+  it.each([
+    {
+      name: "GitHub refuses to mint",
+      yaml: SCOPED_REQUEST,
+      mintStatus: 422,
+      reason: /Installation token refused/u,
+      attempts: 1,
+    },
+    {
+      name: "the repository owner differs",
+      yaml: SCOPED_REQUEST.replace("ACME/app", "other/app"),
+      mintStatus: 201,
+      reason: /repository owner other does not match/u,
+      attempts: 0,
+    },
+  ])("sends nothing when $name", async ({ yaml, mintStatus, reason, attempts }) => {
+    const context = await fixture(yaml, { githubConnections: [GITHUB_CONNECTION] });
+    const http = sender(json(201, {}));
+    const tokens = gitHubCredentials(context.database, mintStatus);
+    const { handler, engine } = engineFor(context, http.send, tokens.value);
+    await handler(context.trigger);
+
+    const settled = await untilSettled(context, engine);
+    assert.equal(settled.status, "failed");
+    assert.match(settled.outcome === "accepted" ? (settled.failureReason ?? "") : "", reason);
+    assert.deepEqual(http.sent, []);
+    assert.equal(tokens.issued.length, attempts);
+    assert.deepEqual(tokens.revoked, []);
+  });
+
+  it("sends nothing if the selected connection is not GitHub", async () => {
+    const context = await fixture(SCOPED_REQUEST, {
+      slackConnections: [
+        {
+          id: randomUUID(),
+          organizationId: "org-1",
+          providerApplicationId: "1",
+          slug: "acme",
+          teamId: "T1",
+          teamName: "Acme",
+          botUserId: "U1",
+          botAccessToken: "slack-token",
+          scopes: [],
+        },
+      ],
+    });
+    const http = sender(json(201, {}));
+    const tokens = gitHubCredentials(context.database);
+    const { handler, engine } = engineFor(context, http.send, tokens.value);
+    await handler(context.trigger);
+
+    const settled = await untilSettled(context, engine);
+    assert.equal(settled.status, "failed");
+    assert.equal(
+      settled.outcome === "accepted" && settled.failureReason,
+      "request failed: connection acme is not a GitHub connection",
+    );
+    assert.deepEqual(http.sent, []);
+    assert.deepEqual(tokens.issued, []);
   });
 
   it("fails the run on an error status and keeps the response", async () => {
@@ -357,6 +543,58 @@ ${request}
     ],
   ])("refuses %s", (_name, request, message) => {
     assert.throws(() => compileTriggerDocument(step(request)), message);
+  });
+
+  it.each([
+    [
+      "a different connection",
+      GITHUB_REQUEST.replaceAll("connections.acme.", "connections.other."),
+      /references connection other, but github.connection is acme/u,
+    ],
+    [
+      "two connections",
+      GITHUB_REQUEST.replace(
+        "x-token: ${{ paseo.connections.acme.token }}",
+        "x-token: ${{ paseo.connections.other.token }}",
+      ),
+      /references connection other/u,
+    ],
+    [
+      "no connection in the headers",
+      GITHUB_REQUEST.replaceAll("paseo.connections.acme.token", "paseo.keys.acme"),
+      /no request header references the token of connection acme/u,
+    ],
+    [
+      "a host outside GitHub",
+      GITHUB_REQUEST.replace("api.github.com", "api.github.com.example"),
+      /must use api.github.com or uploads.github.com/u,
+    ],
+  ])("refuses %s for a scoped request at compile time", (_name, request, reason) => {
+    assert.throws(() => compileTriggerDocument(stepsDocument(request + GITHUB_GRANT)), reason);
+  });
+
+  it.each([
+    ["      repositories: [ACME/app, acme/docs]\n", "", /repositories is required/u],
+    ["pull_requests: write", "pull_requests: admin", /level admin is not supported/u],
+    ["duration: 1ms", "duration: 2h", /duration must not exceed 1h/u],
+  ])("checks the same GitHub scope rules as a script for %s", (original, replacement, reason) => {
+    assert.throws(
+      () => compileTriggerDocument(SCOPED_REQUEST.replace(original, replacement)),
+      reason,
+    );
+  });
+
+  it("keeps a compiled scope and refuses a stored request that changes its destination", () => {
+    const compiled = compileTriggerDocument(
+      SCOPED_REQUEST.replace("api.github.com", "uploads.github.com"),
+    );
+    const config = { environments: [compiled.environment], triggers: compiled.events };
+    const stored = JSON.stringify(config);
+    assert.deepEqual(parseCompiledHubConfig(JSON.parse(stored)).triggers, config.triggers);
+    assert.throws(
+      () => parseCompiledHubConfig(JSON.parse(stored.replace("uploads.github.com", "example.com"))),
+      /invalid compiled workflow contract/u,
+    );
   });
 
   it("refuses a request under run", () => {
