@@ -1,5 +1,7 @@
 /** Text shared by the workflow templates. It is written into the document, for the reader to edit. */
 
+import type { WorkflowTemplate } from "./workflow-templates.js";
+
 export function indent(text: string, spaces: number): string {
   const margin = " ".repeat(spaces);
   return text
@@ -22,9 +24,15 @@ export const GITHUB_HOSTS = [
 export function claudeAgent({
   edits = true,
   hosts = GITHUB_HOSTS,
-}: { edits?: boolean; hosts?: readonly string[] } = {}): string {
+  worktree = false,
+}: { edits?: boolean; hosts?: readonly string[]; worktree?: boolean } = {}): string {
   const tools = edits ? "Bash,Read,Edit,Write,Glob,Grep" : "Bash,Read,Glob,Grep";
-  const readOnly = edits ? "" : '\n        denyWrite: ["{{CWD}}"]';
+  const read = worktree ? '"{{CWD}}/.git"' : '"{{CWD}}"';
+  let write = "";
+  if (!edits) write = `\n        denyWrite: [${worktree ? '"~/", "{{CWD}}/.git"' : '"{{CWD}}"'}]`;
+  else if (worktree) {
+    write = '\n        allowWrite: ["{{CWD}}/.git/objects", "{{CWD}}/.git/worktrees"]';
+  }
   return `agent:
   provider: claude
   mode: acceptEdits
@@ -42,7 +50,7 @@ export function claudeAgent({
       filesystem:
         # Nothing else under the home directory is readable. Add your toolchain if it lives there.
         denyRead: ["~/"]
-        allowRead: ["{{CWD}}"]${readOnly}
+        allowRead: [${read}]${write}
     allowedTools: [Bash]
     disallowedTools: [AskUserQuestion, WebFetch, WebSearch, Skill, Task, mcp__paseo]
     # A lean start, so a run costs less: no project settings, only the trigger's own MCP servers,
@@ -128,23 +136,26 @@ printf '%s' "$fix"`;
 /**
  * Puts the checkout on a branch the user trusts and installs its dependencies, outside the agent's
  * sandbox. It never runs on a commit an agent or an event chose: install scripts would then run
- * with the daemon user's access. \`git clean -x\` removes anything an earlier run left behind.
- * That also destroys work, so nothing runs until the checkout is marked as this trigger's own, by
- * a file inside its Git directory, where neither a commit nor a clean can put or remove it.
+ * with the daemon user's access. In a dedicated checkout, \`git clean -x\` removes anything an
+ * earlier run left behind, so the checkout must be marked as this trigger's own.
  *
  * The step needs \`github\` with contents read. The token is used only in a new repository, and is
  * gone from the environment before the install command runs.
  */
-export function installScript(ref: string): string {
-  return `set -eu
-g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
-marker=$(g rev-parse --absolute-git-dir)/paseo-hub-checkout
+function installScript(ref: string, worktree: boolean): string {
+  const guard = worktree
+    ? ""
+    : `marker=$(g rev-parse --absolute-git-dir)/paseo-hub-checkout
 [ -f "$marker" ] || {
   echo "refused: this checkout is not marked as the trigger's own. Runs delete its uncommitted"
   echo "changes and its untracked and ignored files. If that is safe, run: touch '$marker'"
   exit 1
 }
-[ "$(g rev-parse --is-shallow-repository)" = false ] ||
+`;
+  const checkout = worktree ? "g checkout -q --detach" : "g checkout -q --detach -f";
+  return `set -eu
+g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+${guard}[ "$(g rev-parse --is-shallow-repository)" = false ] ||
   { echo "${SHALLOW_REFUSAL}"; exit 1; }
 clean=$(mktemp -d)
 trap 'rm -rf "$clean"' EXIT
@@ -155,9 +166,8 @@ remote_git fetch -q --no-tags https://github.com/{{REPOSITORY}}.git ${ref}
 git -C "$clean" update-ref refs/heads/install FETCH_HEAD
 unset GH_TOKEN
 g fetch -q --no-tags "$clean" install
-g checkout -q --detach -f FETCH_HEAD
-g clean -qfdx
-# The repository's own install command. Its output is kept only if it fails.
+${checkout} FETCH_HEAD
+${worktree ? "" : "g clean -qfdx\n"}# The repository's own install command. Its output is kept only if it fails.
 log=$(mktemp)
 ( {{INSTALL_COMMAND}} ) >"$log" 2>&1 || { tail -n 40 "$log"; rm -f "$log"; exit 1; }
 rm -f "$log"`;
@@ -193,8 +203,6 @@ export function draftPullRequest(
 export const NEEDS = {
   claude: "A Claude agent on the daemon, and bubblewrap and socat on its host for the sandbox",
   checkout: "A checkout of the repository that only this trigger uses, with nothing uncommitted",
-  marked:
-    'A full (not shallow) clone only this trigger uses: runs delete uncommitted, untracked and ignored files. No run starts until you run touch "$(git rev-parse --git-dir)/paseo-hub-checkout" in it',
   install: "Node on the daemon host, and whatever your install command uses",
   gh: "git and the GitHub CLI (gh) on the daemon host",
   scripts: "The daemon's permission for Hub to run scripts (workspace.read and workspace.write)",
@@ -210,3 +218,52 @@ export const TARGET = `target:
   cwd: "{{CWD}}"`;
 
 export const step = (...parts: string[]) => indent(parts.join("\n"), 4);
+
+export const script = (text: string) => `script: |\n${indent(text, 2)}`;
+
+export const ONE_AT_A_TIME = `concurrency:
+  limit: 1
+  when_full: queue`;
+
+const BASE = '"{{BASE_BRANCH}}"';
+const WORKTREE_TARGET = `${TARGET}
+  worktree:
+    mode: branch-off
+    newBranch: "hub/\${{ paseo.execution.id }}"
+    base: ${BASE}`;
+
+export interface PushCheckout {
+  concurrency: string;
+  target: string;
+  install: string;
+  agent: typeof claudeAgent;
+  fetch: string;
+}
+
+export function pushTemplate(
+  template: Omit<WorkflowTemplate, "yaml" | "worktreeYaml"> & {
+    yaml: (checkout: PushCheckout) => string;
+  },
+  dedicatedRef = BASE,
+): WorkflowTemplate {
+  const { yaml, ...metadata } = template;
+  const install = (ref: string, worktree: boolean) => `- id: install
+${step(githubToken("contents: read"), script(installScript(ref, worktree)), "max_runtime: 10m")}`;
+  return {
+    ...metadata,
+    yaml: yaml({
+      concurrency: `${ONE_AT_A_TIME}\n`,
+      target: TARGET,
+      install: install(dedicatedRef, false),
+      agent: claudeAgent,
+      fetch: FETCH,
+    }),
+    worktreeYaml: yaml({
+      concurrency: "",
+      target: WORKTREE_TARGET,
+      install: install(BASE, true),
+      agent: (options) => claudeAgent({ ...options, worktree: true }),
+      fetch: `${FETCH} --no-tags --no-auto-maintenance --refmap=`,
+    }),
+  };
+}

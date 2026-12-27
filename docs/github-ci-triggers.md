@@ -170,8 +170,9 @@ A script step changes three things:
 - `from_users` must name the people whose runs may start it. `*` is refused.
 - The command runs as the daemon's user with no sandbox, and package install scripts come from
   whatever is checked out. Name only people you trust with that host.
-- The daemon must allow Hub to run scripts (`workspace.write` and `workspace.read`), and a
-  `worktree` under `target` is refused. See [script actions](script-actions.md).
+- The daemon must allow Hub to run scripts (`workspace.write` and `workspace.read`). With
+  `steps`, you can also give each run [its own worktree](multi-step-triggers.md#a-worktree-for-each-run).
+  See [script actions](script-actions.md).
 
 If the install fails, the run stops and no agent starts.
 
@@ -264,8 +265,9 @@ steps:
 
 ## Templates and lean runs
 
-The trigger editor offers **Fix failing CI**, **Implement a labelled issue** and **Weekly
-dependency update**, which write the steps on this page into a new trigger. **Review a pull
+The trigger editor offers **Fix failing CI**, **Implement a labelled issue**, **Weekly
+dependency update**, **Plan, approve, apply**, **Push, wait for CI, fix once**, and **Push and fix
+until CI passes**. These templates install dependencies and push changes. **Review a pull
 request** and **Do what a comment asks** write an agent with a read-only token.
 
 **Judge a dependency update** is for the pull requests an update bot such as Renovate opens. It also
@@ -286,22 +288,30 @@ contents read, which is gone from the environment before your install command ru
 trigger saved with it does not load there. Remove the block, and give the daemon host Git
 credentials, before you go back.
 
-The templates use a checkout made for them. A trigger of your own can instead give
-[each run its own worktree](multi-step-triggers.md#a-worktree-for-each-run) of an ordinary clone.
+When you fill in a template that pushes, choose where its runs work. Hub defaults to
+**A fresh worktree for each run** if the selected daemon has granted `workspace.manage`.
+Otherwise it defaults to **A dedicated checkout**. This choice only applies to new triggers.
 
-The templates that push start with an `install` step running the install command you give. It
-checks out the base branch (the default branch for **Fix failing CI**) and runs `git clean -fdx`,
-so install scripts never come from a commit an agent or an event chose.
+1. **A fresh worktree for each run** uses an ordinary clone on the daemon host. Name a trusted
+   base branch that exists in the clone. Hub creates the worktree from that branch and the
+   `install` step fetches the same branch from GitHub before running your install command. Runs
+   can overlap. There is no marker file or `git clean -fdx`. The agent can write the Git objects
+   and worktree records it shares with the clone. The plan step is kept read-only only while the
+   daemon keeps its worktrees under the home directory (the default, `~/.paseo/worktrees`). See
+   [the permission and cleanup rules](multi-step-triggers.md#a-worktree-for-each-run).
+2. **A dedicated checkout** uses a clone that only this trigger uses. One run goes at a time.
+   The `install` step checks out the base branch (the repository's default for **Fix failing CI**)
+   and runs `git clean -fdx` before running your install command. **That deletes uncommitted
+   changes and untracked and ignored files**, such as `.env` files and local databases. The step
+   refuses to run until you mark the checkout:
 
-**That deletes uncommitted changes and untracked and ignored files**, such as `.env` files and local
-databases. So the step refuses to run until you mark a checkout that only this trigger uses:
+   ```sh
+   touch "$(git rev-parse --git-dir)/paseo-hub-checkout"
+   ```
 
-```sh
-touch "$(git rev-parse --git-dir)/paseo-hub-checkout"
-```
-
-The checkout must be a full clone. Git cannot push from a shallow one, so the `install` and push
-steps refuse it. `git fetch --unshallow` makes it full.
+Either way, give the template a full clone. The `install` and push steps refuse a shallow one.
+`git fetch --unshallow` makes it full. Installation uses code from the trusted branch, never a
+commit chosen by the agent or the event.
 
 **Review a pull request** and **Do what a comment asks** force nothing: their agents are told to stop
 if the checkout has uncommitted changes. A change that adds a dependency cannot be installed during

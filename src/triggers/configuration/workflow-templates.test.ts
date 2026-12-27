@@ -8,6 +8,7 @@ import {
   fillWorkflowTemplate,
   templateAgents,
   templateFields,
+  type TemplateCheckout,
   type TemplateValues,
   type WorkflowTemplate,
 } from "./workflow-templates.js";
@@ -29,8 +30,12 @@ const VALUES: TemplateValues = {
   TIMEZONE: "America/Chicago",
 };
 
-function filled(template: WorkflowTemplate, values: TemplateValues = VALUES): string {
-  const result = fillWorkflowTemplate(template, values);
+function filled(
+  template: WorkflowTemplate,
+  values: TemplateValues = VALUES,
+  checkout: TemplateCheckout = "dedicated",
+): string {
+  const result = fillWorkflowTemplate(template, values, { checkout });
   assert.equal(result.status, "ok", JSON.stringify(result));
   return result.yaml;
 }
@@ -90,7 +95,34 @@ describe("workflow templates", () => {
     assert.ok(plan !== undefined);
 
     assert.match(filled(plan), /filesystem:\n(?: {12}.*\n)*? {12}denyWrite:/u);
+    const worktree = filled(plan, VALUES, "worktree");
+    assert.match(
+      worktree,
+      /allowRead: \[ "\/srv\/checkouts\/webapp\/\.git" \]\n\s+denyWrite: \[ "~\/", "\/srv\/checkouts\/webapp\/\.git" \]/u,
+    );
+    assert.match(
+      worktree,
+      /allowRead: \[ "\/srv\/checkouts\/webapp\/\.git" \]\n\s+allowWrite: \[ "\/srv\/checkouts\/webapp\/\.git\/objects", "\/srv\/checkouts\/webapp\/\.git\/worktrees" \]/u,
+    );
   });
+
+  it.each(WORKFLOW_TEMPLATES.filter((template) => template.worktreeYaml !== undefined))(
+    "$id uses only absolute sandbox paths in its worktree document",
+    (template) => {
+      const yaml = filled(template, VALUES, "worktree");
+      const paths = [
+        ...yaml.matchAll(/(?:denyRead|allowRead|denyWrite|allowWrite): \[([^\]]*)\]/gu),
+      ];
+      assert.ok(paths.length > 0);
+      for (const [, list] of paths) {
+        assert.ok(list !== undefined);
+        for (const [, path] of list.matchAll(/"([^"]+)"/gu)) {
+          assert.ok(path !== undefined);
+          assert.match(path, /^(?:\/|~\/)/u);
+        }
+      }
+    },
+  );
 
   it("names every person who may start it, and keeps the comments", () => {
     const [fixer] = WORKFLOW_TEMPLATES;
@@ -120,11 +152,72 @@ describe("workflow templates", () => {
     assert.doesNotMatch(yaml, /^enabled: false/mu);
   });
 
-  it.each(WORKFLOW_TEMPLATES)("$id forces the checkout only behind a marker check", (template) => {
-    const yaml = filled(template);
+  it.each(WORKFLOW_TEMPLATES)(
+    "$id offers a worktree only when it needs a marked checkout",
+    (template) => {
+      const yaml = filled(template);
+      const marked = yaml.includes("paseo-hub-checkout");
 
-    if (yaml.includes("paseo-hub-checkout")) return;
-    assert.doesNotMatch(yaml, /`git (?:checkout [^`]*-f\b|clean\b|reset\b|stash\b|restore\b)/u);
+      assert.equal(template.worktreeYaml !== undefined, marked);
+      if (!marked) {
+        assert.doesNotMatch(yaml, /`git (?:checkout [^`]*-f\b|clean\b|reset\b|stash\b|restore\b)/u);
+      }
+    },
+  );
+
+  it.each([
+    "fix-failing-ci",
+    "implement-issue",
+    "plan-approve-apply",
+    "push-wait-fix",
+    "fix-until-green",
+    "weekly-dependency-update",
+  ])("%s can use a dedicated checkout or an authored worktree", (id) => {
+    const template = WORKFLOW_TEMPLATES.find((candidate) => candidate.id === id);
+    assert.ok(template !== undefined);
+    const values = { ...VALUES, BASE_BRANCH: "release/stable" };
+    const dedicated = filled(template, values);
+    const { authored: original } = compileTriggerDocument(dedicated);
+    assert.deepEqual(original.concurrency, { limit: 1, when_full: "queue" });
+    assert.equal(original.target?.worktree, undefined);
+    assert.match(dedicated, /paseo-hub-checkout/u);
+    assert.match(dedicated, /g clean -qfdx/u);
+
+    const fresh = filled(template, values, "worktree");
+    assert.doesNotMatch(fresh, /paseo-hub-checkout|clean -[a-z]*x/u);
+    const { authored, environment } = compileTriggerDocument(fresh);
+    assert.equal(authored.concurrency, undefined);
+    assert.equal(environment.kind, "daemon");
+    assert.deepEqual(environment.worktree, {
+      mode: "branch-off",
+      newBranch: "hub/${{ paseo.execution.id }}",
+      base: "release/stable",
+    });
+    assert.deepEqual(
+      authored.steps?.map((step) => step.id),
+      original.steps?.map((step) => step.id),
+    );
+
+    const projected = projectTriggerForm(fresh);
+    assert.equal(projected.status, "editable", JSON.stringify(projected));
+    assert.deepEqual(mergeTriggerForm(fresh, projected.value), { status: "ok", yaml: fresh });
+  });
+
+  it("asks for an authored base for a CI fix only when using a worktree", () => {
+    const template = WORKFLOW_TEMPLATES.find(({ id }) => id === "fix-failing-ci");
+    assert.ok(template !== undefined);
+    const { BASE_BRANCH: _base, ...values } = VALUES;
+
+    assert.match(filled(template, values), /remote_git fetch .*\.git HEAD/u);
+    for (const base of ["", "${{ github.workflow_run.branch }}"]) {
+      const result = fillWorkflowTemplate(
+        template,
+        { ...values, BASE_BRANCH: base },
+        { checkout: "worktree" },
+      );
+      assert.equal(result.status, "invalid");
+      assert.ok(result.errors.BASE_BRANCH);
+    }
   });
 
   it.each(WORKFLOW_TEMPLATES)("$id starts every agent lean, under a cost cap", (template) => {
@@ -146,12 +239,15 @@ describe("workflow templates", () => {
       ["plan", "apply"],
     );
 
-    const planned = fillWorkflowTemplate(plan, VALUES, plan.id, { plan: "claude-haiku-4-5" });
+    const planned = fillWorkflowTemplate(plan, VALUES, {
+      models: { plan: "claude-haiku-4-5" },
+      checkout: "worktree",
+    });
     assert.equal(planned.status, "ok");
     assert.equal(planned.status === "ok" && planned.yaml.match(/model: /gu)?.length, 1);
     compileTriggerDocument(planned.status === "ok" ? planned.yaml : "");
 
-    const reviewed = fillWorkflowTemplate(review, VALUES, review.id, { run: "claude-haiku-4-5" });
+    const reviewed = fillWorkflowTemplate(review, VALUES, { models: { run: "claude-haiku-4-5" } });
     assert.match(reviewed.status === "ok" ? reviewed.yaml : "", /model: claude-haiku-4-5/u);
   });
 

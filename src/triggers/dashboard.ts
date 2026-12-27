@@ -16,7 +16,12 @@ import { SlackPickerService } from "./slack/picker-service.js";
 import type { AuthServer } from "../auth/server.js";
 import type { QueryResult } from "../db/runtime/index.js";
 import { capabilitiesFor } from "../auth/organization-policy.js";
-import type { Database, OrganizationTriggerRecord, TriggerRunRecord } from "../db/types.js";
+import type {
+  DaemonRecord,
+  Database,
+  OrganizationTriggerRecord,
+  TriggerRunRecord,
+} from "../db/types.js";
 import { readRunDaemonWait } from "./run-daemon-wait.js";
 import { readRunConcurrencyNote } from "./run-queue.js";
 import { canControlRun, type RunStopActor, type StopRun } from "./run-stop.js";
@@ -86,6 +91,18 @@ const DAY_MS = 24 * 60 * 60_000;
 const ACTIVITY_RANGE_DAYS = { "24h": 1, "7d": 7, "30d": 30, "90d": 90 } as const;
 const NOTIFICATION_EVENT = "github.notification";
 const triggerIdSchema = z.uuid();
+
+function daemonTargets(daemons: readonly DaemonRecord[]) {
+  // Only a daemon that can run agents is a target; Home says how to grant it.
+  return daemons
+    .filter(({ status, permissions }) => status === "active" && permissions.includes("hub.execute"))
+    .map(({ id, slug, presence, permissions }) => ({
+      id,
+      slug,
+      presence,
+      canManageWorkspaces: permissions.includes("workspace.manage"),
+    }));
+}
 
 type DashboardTenant = Awaited<ReturnType<typeof resolveRouteTenant>>["tenant"];
 type DashboardAccount = Awaited<ReturnType<typeof resolveRouteTenant>>["account"];
@@ -330,13 +347,7 @@ export class TriggerDashboard {
       progressMessagesEnabled: this.progressMessagesEnabled,
       triggers: triggerViews,
       ...(notifications === undefined ? {} : { notifications }),
-      // Only a daemon that can run agents is a target; one enrolled without `hub.execute` would
-      // be refused at save, and Home says how to grant it.
-      daemons: daemons
-        .filter(
-          ({ status, permissions }) => status === "active" && permissions.includes("hub.execute"),
-        )
-        .map(({ id, slug, presence }) => ({ id, slug, presence })),
+      daemons: daemonTargets(daemons),
       connections: connectionViews(connections),
       storedKeys: storedKeys.map(({ name, hosts }) => ({ name, hosts })),
     };

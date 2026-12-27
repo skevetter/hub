@@ -12,7 +12,7 @@ import { useDaemonProviderCatalog } from "./use-daemon-provider-catalog.js";
 /** Whose daemons the dialog can ask for their models. */
 export interface TemplateHost {
   organizationSlug: string;
-  daemons: readonly { id: string; slug: string }[];
+  daemons: readonly { id: string; slug: string; canManageWorkspaces: boolean }[];
 }
 
 const DEFAULT_MODEL: ComboboxOption = { value: "", label: "Daemon's default" };

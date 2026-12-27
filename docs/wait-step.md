@@ -40,11 +40,11 @@ steps:
 ```
 
 The **Plan, approve, apply** template in the trigger editor writes a trigger like this for Claude,
-with the task as an input. It starts from a clean copy of the base branch in a
-[marked checkout](github-ci-triggers.md#templates-and-lean-runs). After approval the agent commits,
-Hub pushes a `hub/task-*` branch and opens a draft pull request. If the agent commits nothing, such
-as after a failed check, neither is created and the run does not finish. A rejected approval pushes
-nothing.
+with the task as an input. It starts from a clean copy of the base branch in
+[a fresh worktree or a dedicated checkout](github-ci-triggers.md#templates-and-lean-runs).
+After approval, the agent commits and Hub pushes a `hub/task-*` branch and opens a draft pull
+request. If the agent commits nothing, such as after a failed check, neither is created and the
+run does not finish. A rejected approval pushes nothing.
 
 | Field                   | Meaning                                                                        |
 | ----------------------- | ------------------------------------------------------------------------------ |

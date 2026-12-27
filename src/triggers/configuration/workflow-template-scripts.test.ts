@@ -8,23 +8,27 @@ import { afterEach, describe, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
 import { WORKFLOW_TEMPLATES } from "./workflow-template-list.js";
-import { fillWorkflowTemplate } from "./workflow-templates.js";
+import { fillWorkflowTemplate, type TemplateCheckout } from "./workflow-templates.js";
 
 /** The templates' script steps, run as written against throwaway repositories. */
-function scriptOf(id: string, step = "push"): string {
+function scriptOf(id: string, step = "push", checkout: TemplateCheckout = "dedicated"): string {
   const template = WORKFLOW_TEMPLATES.find((candidate) => candidate.id === id);
   assert.ok(template !== undefined);
-  const filled = fillWorkflowTemplate(template, {
-    DAEMON: "devbox",
-    CWD: "/srv/webapp",
-    REPOSITORY: "acme/webapp",
-    BASE_BRANCH: "main",
-    CONNECTION: "github",
-    INSTALL_COMMAND: "cat deps.txt > installed.txt",
-    FROM_USERS: "alice",
-    ACTORS: "alice@example.com",
-    TIMEZONE: "UTC",
-  });
+  const filled = fillWorkflowTemplate(
+    template,
+    {
+      DAEMON: "devbox",
+      CWD: "/srv/webapp",
+      REPOSITORY: "acme/webapp",
+      BASE_BRANCH: checkout === "worktree" ? "trusted" : "main",
+      CONNECTION: "github",
+      INSTALL_COMMAND: 'test -z "${GH_TOKEN+x}" && cat deps.txt > installed.txt',
+      FROM_USERS: "alice",
+      ACTORS: "alice@example.com",
+      TIMEZONE: "UTC",
+    },
+    { checkout },
+  );
   assert.equal(filled.status, "ok");
   const { steps } = z
     .object({
@@ -88,8 +92,9 @@ function runScript(
   id: string,
   step: string,
   { checkout, remote }: Record<"checkout" | "remote", string>,
+  mode?: TemplateCheckout,
 ) {
-  const script = scriptOf(id, step).replace("https://github.com/acme/webapp.git", remote);
+  const script = scriptOf(id, step, mode).replace("https://github.com/acme/webapp.git", remote);
   return spawnSync("/bin/sh", ["-c", script], {
     cwd: checkout,
     encoding: "utf8",
@@ -220,13 +225,57 @@ describe("push, wait for CI, fix once", () => {
   });
 });
 
+it("pushes the worktree's commit without pushing the original checkout's commit", () => {
+  const { checkout, remote } = scene("plan-approve-apply");
+  git(checkout, "push", "-q", remote, "main:trusted");
+  const worktree = `${checkout}-worktree`;
+  git(checkout, "worktree", "add", "-q", "--detach", worktree, "main");
+  commit(checkout, "local.txt");
+  const head = commit(worktree, "work.txt");
+
+  const result = runScript(
+    "plan-approve-apply",
+    "push",
+    { checkout: worktree, remote },
+    "worktree",
+  );
+
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /^hub\/task-[0-9a-f]{12}$/u);
+  assert.equal(git(remote, "rev-parse", result.stdout), head);
+  assert.equal(git(remote, "log", "--format=%s", `main..${result.stdout}`), "work.txt");
+});
+
 describe.each([
   "fix-failing-ci",
   "implement-issue",
+  "plan-approve-apply",
   "push-wait-fix",
   "fix-until-green",
   "weekly-dependency-update",
 ])("the %s install step", (id) => {
+  it("installs in a fresh worktree from the authored base without cleaning either checkout", () => {
+    const { checkout, remote } = scene(id);
+    git(checkout, "checkout", "-q", "-b", "trusted");
+    commit(checkout, "deps.txt");
+    git(checkout, "push", "-q", remote, "trusted");
+    git(checkout, "checkout", "-q", "main");
+    const worktree = `${checkout}-worktree`;
+    git(checkout, "worktree", "add", "-q", "-b", "hub/run", worktree, "trusted");
+    writeFileSync(path.join(checkout, "app.txt"), "uncommitted");
+    writeFileSync(path.join(checkout, ".git/info/exclude"), "setup.txt\n");
+    writeFileSync(path.join(worktree, "setup.txt"), "created by setup");
+
+    const result = runScript(id, "install", { checkout: worktree, remote }, "worktree");
+
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(existsSync(path.join(worktree, "installed.txt")), true);
+    assert.equal(existsSync(path.join(worktree, "setup.txt")), true);
+    assert.equal(existsSync(path.join(checkout, "installed.txt")), false);
+    assert.match(git(checkout, "diff", "--", "app.txt"), /\+uncommitted/u);
+    assert.equal(git(checkout, "branch", "--show-current"), "main");
+  });
+
   it("installs from the base branch, removing what an earlier run left, without hooks", () => {
     const { checkout, remote } = scene(id);
     const other = `${checkout}-other`;
