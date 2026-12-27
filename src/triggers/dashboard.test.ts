@@ -6,7 +6,11 @@ import { describe, it, vi } from "vitest";
 import type { AuthServer } from "../auth/server.js";
 import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import { acceptingAgentValidator } from "../test-utils/agent-validator.js";
-import { enrollTestDaemon, TEST_DAEMON_SLUG } from "../test-utils/project-configuration.js";
+import {
+  enrollTestDaemon,
+  TEST_DAEMON_ID,
+  TEST_DAEMON_SLUG,
+} from "../test-utils/project-configuration.js";
 import type { GitHubNotificationStore } from "./github-notifications/index.js";
 import { readRunProgressSettings } from "../run-progress/settings.js";
 import { ProjectCommandError } from "../projects/command-error.js";
@@ -101,6 +105,23 @@ function slackConnection(id: string, organizationId: string, teamId: string) {
 }
 
 describe("trigger dashboard read model", () => {
+  it("reports whether the daemon has granted workspace management when opening a new trigger", async () => {
+    const database = await createTestDatabase({ memberships: [MEMBERSHIP] });
+    await enrollTestDaemon(database, "org-1");
+    const dashboard = new TriggerDashboard(database, accountAuth(), acceptingAgentValidator());
+
+    const before = await dashboard.editorSnapshot(request(), "acme", "new");
+    assert.equal(
+      before.daemons.find(({ id }) => id === TEST_DAEMON_ID)?.canManageWorkspaces,
+      false,
+    );
+
+    await database.setDaemonPermissions(TEST_DAEMON_ID, ["hub.execute", "workspace.manage"]);
+
+    const after = await dashboard.editorSnapshot(request(), "acme", "new");
+    assert.equal(after.daemons.find(({ id }) => id === TEST_DAEMON_ID)?.canManageWorkspaces, true);
+  });
+
   it.each([
     ["script", true],
     ["multi", true],

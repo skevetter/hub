@@ -4,6 +4,7 @@
 
 ### Added
 
+- Trigger templates that push code offer a fresh worktree for each run. It is the default when the selected daemon has granted `workspace.manage`.
 - A run waiting because its daemon is offline now says which daemon and since when. When the deadline ends it, the run, its alert and its failed-run comment say the daemon was offline, not that the time limit was too short.
 - The trigger form edits a trigger with several events from one service and connection. Add or remove an event there, and give each its own filters and, when they differ, its own audience.
 - **Run now** starts a trigger which runs a script, for a verified owner or admin the trigger names by email, after a confirmation.

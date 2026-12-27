@@ -13,7 +13,10 @@ export interface WorkflowTemplate {
   /** Everything the reader has to have in place. Hub checks none of it for them. */
   needs: readonly string[];
   yaml: string;
+  worktreeYaml?: string;
 }
+
+export type TemplateCheckout = "dedicated" | "worktree";
 
 export interface TemplateField {
   label: string;
@@ -102,9 +105,18 @@ const LISTS = ["FROM_USERS", "ACTORS"] as const;
 
 const PLACEHOLDER = /\{\{([A-Z_]+)\}\}/gu;
 
+function templateYaml(template: WorkflowTemplate, checkout: TemplateCheckout): string {
+  return checkout === "worktree" ? (template.worktreeYaml ?? template.yaml) : template.yaml;
+}
+
 /** The values the reader is asked for, in the order the document first uses them. */
-export function templateFields(template: WorkflowTemplate): TemplateFieldName[] {
-  const names = [...template.yaml.matchAll(PLACEHOLDER)].map((match) => match[1] ?? "");
+export function templateFields(
+  template: WorkflowTemplate,
+  checkout: TemplateCheckout = "dedicated",
+): TemplateFieldName[] {
+  const names = [...templateYaml(template, checkout).matchAll(PLACEHOLDER)].map(
+    (match) => match[1] ?? "",
+  );
   return [...new Set(names)].filter(isFieldName);
 }
 
@@ -113,11 +125,11 @@ export type FilledTemplate =
   | { status: "invalid"; errors: Partial<Record<TemplateFieldName, string>> };
 
 function fieldErrors(
-  template: WorkflowTemplate,
+  fields: readonly TemplateFieldName[],
   values: TemplateValues,
 ): Partial<Record<TemplateFieldName, string>> {
   const errors: Partial<Record<TemplateFieldName, string>> = {};
-  for (const name of templateFields(template)) {
+  for (const name of fields) {
     const value = values[name]?.trim() ?? "";
     const { label, pattern }: TemplateField = TEMPLATE_FIELDS[name];
     if (value === "") errors[name] = `${label} is required.`;
@@ -154,12 +166,16 @@ export type TemplateModels = Partial<Record<string, string>>;
 export function fillWorkflowTemplate(
   template: WorkflowTemplate,
   values: TemplateValues,
-  name: string = template.id,
-  models: TemplateModels = {},
+  {
+    name = template.id,
+    models = {},
+    checkout = "dedicated",
+  }: { name?: string; models?: TemplateModels; checkout?: TemplateCheckout } = {},
 ): FilledTemplate {
-  const errors = fieldErrors(template, values);
+  const errors = fieldErrors(templateFields(template, checkout), values);
   if (Object.keys(errors).length > 0) return { status: "invalid", errors };
-  const document = parseDocument(template.yaml);
+  const yaml = templateYaml(template, checkout);
+  const document = parseDocument(yaml);
   const fill = (text: string) =>
     text.replace(PLACEHOLDER, (found, key: string) => {
       const value = isFieldName(key) || key === "TIMEZONE" ? values[key] : undefined;
@@ -185,7 +201,7 @@ export function fillWorkflowTemplate(
     const model = models[step];
     if (model !== undefined) document.setIn([...path, "agent", "model"], model);
   }
-  return { status: "ok", yaml: writeKeepingSpacing(template.yaml, document) };
+  return { status: "ok", yaml: writeKeepingSpacing(yaml, document) };
 }
 
 /** A placeholder still in any string of a document, so a half filled template is never saved. */

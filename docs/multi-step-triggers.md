@@ -103,6 +103,11 @@ same agent options as a script `run`. See [script actions](script-actions.md). A
 With a `worktree` under `target` and at least one script step, each run gets one new git worktree
 of `cwd`, and every script and agent step of the run works in it. `cwd` stays an ordinary clone:
 runs never touch its files or the branch it has checked out, and two runs can work at the same time.
+Worktrees share Git metadata with the clone.
+
+When you start a trigger from a [template that pushes code](github-ci-triggers.md#templates-and-lean-runs),
+choose **A fresh worktree for each run** or **A dedicated checkout**. Hub defaults to the worktree
+if the selected daemon has granted `workspace.manage`. Saved triggers do not change.
 
 ```yaml
 target:
@@ -129,8 +134,10 @@ steps:
   create, open and remove workspaces and worktrees on that host. Hub grants nothing itself. A run
   without it fails before its first step and names the command:
   `paseo hub permissions grant workspace.manage`.
-- The worktree's setup commands (`paseo.json`) run first. The first step waits for them, up to 15
-  minutes. When they fail, the run fails with their message and no step runs.
+- The worktree starts without the clone's installed dependencies or ignored files. Set up what
+  the run needs there. The worktree's setup commands (`paseo.json`) run first. The first step
+  waits for them, up to 15 minutes. When they fail, the run fails with their message and no step runs.
+  Templates that push keep an `install` step for the command you give them.
 - When the run ends, however it ends, Hub removes the directory, **with anything uncommitted in
   it**. A removal that fails is tried again when the daemon reconnects, when Hub restarts, and about
   once a minute. Push what you want to keep in a step.
@@ -147,9 +154,10 @@ ended runs, run this in `cwd` on the host. Git skips any branch a worktree still
 git for-each-ref --format='%(refname:short)' 'refs/heads/hub/' | xargs -r git branch -D
 ```
 
-**Rolling back.** An older Hub refuses a `worktree` with a script step, so a trigger saved with one
-does not load there. Remove the `worktree` block before you go back, and remove any directories of
-runs that were in progress.
+**Rolling back.** Hub releases before shared worktree support refuse a `worktree` with a script step.
+Before rolling back that far, move such triggers to a dedicated checkout, restore checkout
+protection and a concurrency limit of one, and remove any worktree directories of runs that were
+in progress.
 
 ## When a step fails
 
