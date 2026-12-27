@@ -5,7 +5,6 @@ import type { PageSize } from "../../components/app/page-size.js";
 import type { RowSelection } from "../../components/app/selection.js";
 import { StateBlock } from "../../components/app/state-block.js";
 import { enabledState } from "../../components/app/state-label.js";
-import { statusLabel } from "../../components/app/status-pill.js";
 import { TwoLine } from "../../components/app/two-line.js";
 import { Button } from "../../components/ui/button.js";
 import { ProviderGlyph } from "../../connections/provider-glyph.js";
@@ -192,7 +191,7 @@ export function triggerListAnnouncement(
   return [
     summary,
     `Rows per page ${size}`,
-    state === undefined ? undefined : `State ${statusLabel(state)}`,
+    state === undefined ? undefined : `State ${enabledState(state === "enabled").label}`,
     provider === undefined ? undefined : `Provider ${LIST_PROVIDER_LABELS[provider]}`,
     q === undefined ? undefined : `Name contains ${q}`,
   ]
