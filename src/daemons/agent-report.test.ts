@@ -3,7 +3,7 @@ import { AgentReports } from "./agent-report.js";
 
 interface Chunk {
   text: string;
-  messageId: string;
+  messageId?: string;
 }
 
 function reportOf(...chunks: Chunk[]): string | undefined {
@@ -46,5 +46,25 @@ describe("agent reports and API error messages", () => {
       { text: "b".repeat(6_000), messageId: "two" },
     );
     expect(report).toBe(`${"a".repeat(1_998)}\n\n${"b".repeat(6_000)}`);
+  });
+
+  it("keeps a long message whose quoted error starts the kept tail", () => {
+    const quoted = "API Error: 500 from /orders\n";
+    const report = reportOf(
+      { text: `Intro\n${quoted}`, messageId: "one" },
+      { text: "y".repeat(8_000 - quoted.length), messageId: "one" },
+      { text: " Done.", messageId: "one" },
+    );
+    expect(report?.endsWith("y Done.")).toBe(true);
+  });
+
+  it("treats chunks without an ID as one message", () => {
+    expect(reportOf({ text: "API Error: 400 " }, { text: "(private details)" })).toBeUndefined();
+  });
+
+  it("leaves out an API error without an ID that follows other text", () => {
+    expect(
+      reportOf({ text: "Looking into it." }, { text: "API Error: 400 (private details)" }),
+    ).toBe("Looking into it.");
   });
 });

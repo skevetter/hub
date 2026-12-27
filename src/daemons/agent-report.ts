@@ -2,11 +2,13 @@ import type { AgentEvent } from "./agents/index.js";
 
 /** How much of what the agent said is kept, counted from the end. */
 const MAX_REPORT_CHARS = 8_000;
+const API_ERROR = "API Error:";
 
 interface Message {
   text: string;
   messageId: string | undefined;
-  isApiError: boolean;
+  opening: string;
+  crossedTool: boolean;
 }
 
 interface Said {
@@ -30,6 +32,7 @@ export class AgentReports {
   observe(executionId: string, event: AgentEvent): void {
     if (event.type !== "agent_stream" || event.event.type !== "timeline") return;
     const { type, text, messageId } = event.event.item;
+    if (type === "tool_call") this.crossTool(executionId);
     if (type !== "assistant_message" || text === undefined) return;
     this.add(executionId, { text, messageId, sequence: event.seq });
   }
@@ -45,9 +48,15 @@ export class AgentReports {
     if (this.said.has(executionId)) return;
     const prompted = items.findLastIndex((item) => item.type === "user_message");
     for (const { type, text, messageId } of items.slice(prompted + 1)) {
+      if (type === "tool_call") this.crossTool(executionId);
       if (type !== "assistant_message" || text === undefined) continue;
       this.add(executionId, { text, messageId, sequence: undefined });
     }
+  }
+
+  private crossTool(executionId: string): void {
+    const last = this.said.get(executionId)?.messages.at(-1);
+    if (last !== undefined) last.crossedTool = true;
   }
 
   private add(executionId: string, part: Part): void {
@@ -56,8 +65,7 @@ export class AgentReports {
     if (part.sequence !== undefined && part.sequence <= before.sequence) return;
     const last = before.messages.at(-1);
     // Parts of one message join as they are; separate messages get a blank line between them.
-    const joined =
-      part.messageId !== undefined && part.messageId === last?.messageId ? last : undefined;
+    const joined = last !== undefined && continues(last, part) ? last : undefined;
     const earlier = joined === undefined ? before.messages : before.messages.slice(0, -1);
     this.said.set(executionId, {
       messages: newest([...earlier, message(joined, part)]),
@@ -82,14 +90,22 @@ export class AgentReports {
   }
 }
 
+/** Chunks without an ID are one message until a tool call, as in reply capture. */
+function continues(last: Message, part: Part): boolean {
+  if (part.messageId !== last.messageId) return false;
+  if (part.messageId !== undefined) return true;
+  return !last.crossedTool && !part.text.trimStart().startsWith(API_ERROR);
+}
+
 /** The daemon's own error messages hold raw provider text, so nothing of them is kept. */
 function message(joined: Message | undefined, part: Part): Message {
-  const text = `${joined?.text ?? ""}${part.text}`;
-  const isApiError = joined?.isApiError === true || text.trimStart().startsWith("API Error:");
+  const opening = `${joined?.opening ?? ""}${part.text}`.trimStart().slice(0, API_ERROR.length);
+  const text = `${joined?.text ?? ""}${part.text}`.slice(-MAX_REPORT_CHARS);
   return {
-    text: isApiError ? "" : text.slice(-MAX_REPORT_CHARS),
+    text: opening === API_ERROR ? "" : text,
     messageId: part.messageId,
-    isApiError,
+    opening,
+    crossedTool: false,
   };
 }
 
@@ -101,7 +117,7 @@ function newest(messages: Message[]): Message[] {
 
 function assembled(messages: readonly Message[]): string {
   return messages
-    .filter((entry) => !entry.isApiError)
+    .filter((entry) => entry.opening !== API_ERROR)
     .map((entry) => entry.text)
     .join("\n\n")
     .slice(-MAX_REPORT_CHARS);
