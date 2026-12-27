@@ -36,3 +36,22 @@ export function connectionMiss(
     ? undefined
     : "The event came through another connection than this trigger's";
 }
+
+/** Whether the text begins with the word itself, and not with a longer word starting with it. */
+export function startsWithWord(text: string, word: string): boolean {
+  const next = text.at(word.length);
+  return text.startsWith(word) && (next === undefined || /\s/u.test(next));
+}
+
+/**
+ * A message as the invocation parser reads it: without the marker it opens with. A marker holding
+ * "=" is itself an input, so it stays.
+ */
+export function withoutMarker(body: string, marker: string | undefined): string {
+  return marker === undefined ||
+    marker.length === 0 ||
+    marker.includes("=") ||
+    !startsWithWord(body, marker)
+    ? body
+    : body.slice(marker.length).trimStart();
+}

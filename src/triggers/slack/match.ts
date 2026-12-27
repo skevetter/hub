@@ -3,7 +3,14 @@ import type {
   TriggerFilter,
 } from "../../config/index.js";
 import type { NormalizedSlackMentionEvent } from "./events.js";
-import { connectionMiss, either, firstMiss, senderMiss } from "../filter-miss.js";
+import {
+  connectionMiss,
+  either,
+  firstMiss,
+  senderMiss,
+  startsWithWord,
+  withoutMarker,
+} from "../filter-miss.js";
 
 type MatchedTriggerDefinition = Pick<CompiledTrigger, "name" | "on" | "filters">;
 
@@ -74,9 +81,7 @@ function patternMiss(
 ): string | undefined {
   const pattern = readPatternMarker(filters);
   if (pattern === undefined || pattern.length === 0) return undefined;
-  const body = readSlackPromptBody(event, botUserId);
-  const nextCharacter = body.at(pattern.length);
-  return body.startsWith(pattern) && (nextCharacter === undefined || /\s/u.test(nextCharacter))
+  return startsWithWord(readSlackPromptBody(event, botUserId), pattern)
     ? undefined
     : `Message does not start with ${pattern}`;
 }
@@ -94,17 +99,7 @@ export function readSlackInvocationParserMessage(
 ): string {
   const body = readSlackPromptBody(event, botUserId);
   const marker = filters === undefined ? undefined : readPatternMarker(filters);
-  if (
-    marker === undefined ||
-    marker.length === 0 ||
-    marker.includes("=") ||
-    !body.startsWith(marker)
-  )
-    return body;
-  const nextCharacter = body.at(marker.length);
-  return nextCharacter === undefined || /\s/u.test(nextCharacter)
-    ? body.slice(marker.length).trimStart()
-    : body;
+  return withoutMarker(body, marker);
 }
 
 function readPatternMarker(filters: TriggerFilter): string | undefined {

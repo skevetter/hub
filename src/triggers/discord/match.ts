@@ -3,7 +3,14 @@ import type {
   TriggerFilter,
 } from "../../config/index.js";
 import type { NormalizedDiscordMessageEvent } from "./events.js";
-import { connectionMiss, either, firstMiss, senderMiss } from "../filter-miss.js";
+import {
+  connectionMiss,
+  either,
+  firstMiss,
+  senderMiss,
+  startsWithWord,
+  withoutMarker,
+} from "../filter-miss.js";
 
 type MatchedTriggerDefinition = Pick<CompiledTrigger, "name" | "on" | "filters">;
 
@@ -89,17 +96,7 @@ export function readDiscordInvocationParserMessage(
 ): string {
   const body = readDiscordPromptBody(event, botClientId);
   const marker = filter === undefined ? undefined : readPatternFilter(filter);
-  if (
-    marker === undefined ||
-    marker.length === 0 ||
-    marker.includes("=") ||
-    !body.startsWith(marker)
-  )
-    return body;
-  const nextCharacter = body.at(marker.length);
-  return nextCharacter === undefined || /\s/u.test(nextCharacter)
-    ? body.slice(marker.length).trimStart()
-    : body;
+  return withoutMarker(body, marker);
 }
 
 function botMentionPatternMiss(
@@ -116,10 +113,7 @@ function botMentionPatternMiss(
 
   if (pattern === undefined || pattern.length === 0) return undefined;
 
-  const afterMention = readDiscordPromptBody(event, botClientId);
-  const nextCharacter = afterMention.at(pattern.length);
-  return afterMention.startsWith(pattern) &&
-    (nextCharacter === undefined || /\s/u.test(nextCharacter))
+  return startsWithWord(readDiscordPromptBody(event, botClientId), pattern)
     ? undefined
     : `Message does not start with ${pattern}`;
 }
