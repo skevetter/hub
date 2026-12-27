@@ -118,7 +118,7 @@ function durationLead(run: RunRow): string {
 
 /** How long it took where that is known, and why it was lost if an outage lost it. */
 function runOutcome(run: RunRow) {
-  const timed = run.status === "running" || run.completedAt !== null;
+  const timed = run.status !== "rejected" && (run.status === "running" || run.completedAt !== null);
   if (!timed && run.missed === undefined) return null;
   return (
     <>
