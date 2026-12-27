@@ -84,7 +84,7 @@ describe("workflow templates", () => {
   });
 
   it.each(["dedicated", "worktree"] as const)(
-    "grants only Pull requests write to GitHub requests in %s templates",
+    "grants only what opening a pull request needs in %s templates",
     (checkout) => {
       const templates = new Set<string>();
       for (const template of WORKFLOW_TEMPLATES) {
@@ -97,7 +97,7 @@ describe("workflow templates", () => {
           assert.equal(step.request.method, "POST");
           assert.equal(step.request.url, "https://api.github.com/repos/acme/webapp/pulls");
           assert.deepEqual(step.github?.repositories, ["acme/webapp"]);
-          assert.deepEqual(step.github?.permissions, { pull_requests: "write" });
+          assert.deepEqual(step.github?.permissions, { contents: "read", pull_requests: "write" });
           assert.equal(step.github?.connection, "acme-github");
         }
       }

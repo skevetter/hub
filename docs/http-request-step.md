@@ -97,7 +97,8 @@ Hub mints a GitHub token for one request and revokes it afterward. Add a step-le
 to limit that token to the repositories and permissions the request needs. In the form, use
 **GitHub access**. The connection must match the token named in the headers, and the URL must use
 one of the GitHub hosts above. Hub sends nothing if it cannot mint the token. See
-[GitHub authority](workflow-authority.md#github-authority) for defaults and repository rules.
+[GitHub authority](workflow-authority.md#github-authority) for defaults and repository rules. Opening a
+pull request in a private repository needs `contents: read` as well as `pull_requests: write`.
 
 Without the block, the token has the permissions of the GitHub App installation. A Slack or Linear
 token is the connection's own, with the scopes you granted when you connected it.
