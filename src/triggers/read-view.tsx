@@ -123,6 +123,7 @@ function TriggerReadView({
         canManage={canManage}
         runner={runner}
         testable={!trigger.manual}
+        manual={trigger.manual}
       />
       <div className="grid min-w-0 gap-6 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2">
@@ -149,7 +150,7 @@ function TriggerReadView({
         </div>
         <TriggerFacts trigger={trigger} />
       </div>
-      <PhoneRunBar scope={scope} reason={reason} runner={runner} />
+      {trigger.manual ? <PhoneRunBar scope={scope} reason={reason} runner={runner} /> : null}
       <RunNowPrompt triggerId={scope.triggerId} runner={runner} />
     </>
   );
@@ -279,6 +280,7 @@ function TriggerReadHeader({
   canManage,
   runner,
   testable,
+  manual,
 }: {
   scope: TriggerReadScope;
   title: string;
@@ -289,18 +291,22 @@ function TriggerReadHeader({
   canManage: boolean;
   runner: ManualRun;
   testable: boolean;
+  /** Only a manual event can be run by hand, so no other trigger offers to. */
+  manual: boolean;
 }) {
   const remover = useDeleteTrigger(scope);
   const toggler = useToggleTrigger(scope);
   return (
     <div>
       <PageHeader title={title} description={description} status={state}>
-        <RunNowButton
-          reason={reason}
-          reasonId="run-reason-desktop"
-          runner={runner}
-          className="max-md:hidden"
-        />
+        {manual ? (
+          <RunNowButton
+            reason={reason}
+            reasonId="run-reason-desktop"
+            runner={runner}
+            className="max-md:hidden"
+          />
+        ) : null}
         {canManage ? (
           <ManagerActions
             scope={scope}
@@ -316,10 +322,12 @@ function TriggerReadHeader({
       <TriggerPauseAlert {...scope} canManage={canManage} />
       <ToggleTriggerFailure enabled={enabled} runner={toggler} />
       <DeleteFailure error={remover.failure} />
-      <div className="mb-6 max-md:hidden">
-        <RunFailure scope={scope} run={runner.run} page />
-        <RunStatus scope={scope} run={runner.run} reason={reason} id="run-reason-desktop" />
-      </div>
+      {manual ? (
+        <div className="mb-6 max-md:hidden">
+          <RunFailure scope={scope} run={runner.run} page />
+          <RunStatus scope={scope} run={runner.run} reason={reason} id="run-reason-desktop" />
+        </div>
+      ) : null}
     </div>
   );
 }

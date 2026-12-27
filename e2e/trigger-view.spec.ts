@@ -311,7 +311,7 @@ async function saveEdit(page: Page): Promise<void> {
 async function openEditor(page: Page): Promise<Locator> {
   await page.getByRole("link", { name: "Edit", exact: true }).click();
   const form = page.locator("#trigger-editor-form");
-  await form.getByRole("checkbox", { name: "Enabled" }).uncheck();
+  await form.locator("#trigger-enabled").uncheck();
   return form;
 }
 

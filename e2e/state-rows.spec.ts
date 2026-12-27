@@ -58,7 +58,7 @@ test("a trigger, its runs and its state are blocks that lead their rows, in both
       await page.goto(list);
       await expectLeadingBlock(page, page.getByRole("table", { name: "Triggers" }), viewport.width);
       await expect(
-        page.getByRole("table", { name: "Triggers" }).getByText("Enabled"),
+        page.getByRole("table", { name: "Triggers" }).getByText("On", { exact: true }),
       ).toBeVisible();
       await shoot(page, `triggers-${viewport.width}-${colorScheme}`);
       await expectNoAxeViolations(page);

@@ -131,7 +131,7 @@ export function credentialState(revoked: boolean): StateView {
 
 /** A trigger or a session profile: on, or switched off. */
 export function enabledState(enabled: boolean): StateView {
-  return enabled ? { label: "Enabled", tone: "done" } : { label: "Disabled", tone: "off" };
+  return enabled ? { label: "On", tone: "done" } : { label: "Off", tone: "off" };
 }
 
 const PILL_TONE: Record<StateTone, StatusTone> = {

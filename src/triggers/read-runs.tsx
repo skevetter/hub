@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { EmptyState } from "../components/app/empty-state.js";
 import { FailureAlert } from "../components/app/failure-alert.js";
@@ -11,7 +12,8 @@ import { StateBlock } from "../components/app/state-block.js";
 import { runListState } from "../components/app/state-label.js";
 import { PHONE_LINK } from "../components/app/phone-link.js";
 import { TwoLine } from "../components/app/two-line.js";
-import { RunDuration } from "./activity-table.js";
+import { RunDuration, sentenceCase } from "./activity-table.js";
+import { runSourceLabel } from "./run-source-label.js";
 import { respondOk, type Result } from "../contract/respond.js";
 import { useSnapshotQuery } from "../queries/index.js";
 import { triggerActivityPage, type TriggerActivityPage } from "./functions.js";
@@ -96,11 +98,11 @@ function TriggerRunsContent({
 
 function TriggerRun({ run, organizationSlug }: { run: RunRow; organizationSlug: string }) {
   const lead = runBlock(run);
-  const link = recentRunLink(organizationSlug, run.id);
-  const time = runTimes(run);
+  const link = recentRunLink(organizationSlug, run);
+  const outcome = runOutcome(run);
   return (
     <RecordRow lead={lead}>
-      <TwoLine primary={link} secondary={time} />
+      <TwoLine primary={link} {...(outcome === null ? {} : { secondary: outcome })} />
     </RecordRow>
   );
 }
@@ -110,31 +112,34 @@ function runBlock(run: RunRow) {
 }
 
 function durationLead(run: RunRow): string {
-  if (run.queued) return ", waiting for ";
-  return run.status === "running" ? ", running for " : ", took ";
+  if (run.queued) return "Waiting for ";
+  return run.status === "running" ? "Running for " : "Took ";
 }
 
-/** When the run arrived, then how long it took where that is known. */
-function runTimes(run: RunRow) {
+/** How long it took where that is known, and why it was lost if an outage lost it. */
+function runOutcome(run: RunRow) {
   const timed = run.status === "running" || run.completedAt !== null;
+  if (!timed && run.missed === undefined) return null;
   return (
     <>
-      {run.test ? "Test, " : null}
-      <RelativeTime value={run.receivedAt} />
       {timed ? (
         <>
           {durationLead(run)}
           <RunDuration run={run} />
         </>
       ) : null}
+      {run.missed === undefined ? null : `. ${sentenceCase(run.missed)}`}
     </>
   );
 }
 
-function recentRunLink(organizationSlug: string, runId: string) {
+/** Named by what started it and when, so no two rows read the same. */
+function recentRunLink(organizationSlug: string, run: RunRow) {
   return (
-    <RunLink organizationSlug={organizationSlug} runId={runId}>
-      View run
+    <RunLink organizationSlug={organizationSlug} runId={run.id}>
+      <span>
+        {runSourceLabel(run.source, run.provider, run)}, <RelativeTime value={run.receivedAt} />
+      </span>
     </RunLink>
   );
 }
@@ -146,7 +151,7 @@ export function RunLink({
 }: {
   organizationSlug: string;
   runId: string;
-  children: string;
+  children: ReactNode;
 }) {
   const params = runLinkParams(organizationSlug, runId);
   return (

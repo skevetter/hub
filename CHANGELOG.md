@@ -11,6 +11,8 @@
 
 ### Changed
 
+- The trigger page offers **Run now** only for a trigger with a manual event, and each recent run is named by what started it and when.
+- Triggers and session profiles read **On** or **Off** everywhere, as the Turn on and Turn off buttons do.
 - A step with a `max_runtime` under 10 minutes and no `idle_timeout` now saves: its idle limit is the time limit. It was refused because the 10 minute default is longer.
 - **API:** `POST /api/v1/manual-runs` now answers `400 invalid_input` when the trigger's input filters turn the input away. It answered `409 dispatch_conflict` and asked for a retry, which could never work.
 - A run started with an API key or CLI login reads "Started with API" instead of "Run now".
