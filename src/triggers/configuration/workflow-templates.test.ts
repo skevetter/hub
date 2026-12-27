@@ -244,6 +244,7 @@ describe("workflow templates", () => {
     assert.match(yaml, /github\.pull_request_ready_for_review:/u);
     assert.match(yaml, /--json headRefOid,comments/u);
     assert.match(yaml, /viewerDidAuthor/u);
+    assert.match(yaml, /first line[\s\S]*Reviewed commit: <full SHA/u);
     assert.doesNotMatch(yaml, /author\.is_bot|isDraft/u);
   });
 
