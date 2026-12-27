@@ -33,7 +33,11 @@ Use a dedicated Telegram bot for Hub alerts.
 
 The address contains the bot token. Treat it as a secret, including the `getUpdates` address and
 response, and share it only with people allowed to control the bot. If you add `parse_mode=HTML` to
-the address, Hub escapes `<`, `>` and `&` in the message for Telegram's HTML parser.
+the address, Hub escapes `<`, `>` and `&` in the message for Telegram's HTML parser. With
+`parse_mode=Markdown` or `parse_mode=MarkdownV2`, Hub sends the message as written. Do not use
+`MarkdownV2`: Telegram refuses Hub's own alerts and daily summary, which contain unescaped `.`, `(`
+or `)`. With `Markdown`, it may refuse one with unbalanced marks, such as a trigger name with a
+single `_`.
 
 ## Discord
 
