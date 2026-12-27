@@ -105,6 +105,12 @@ describe("webhook text", () => {
     const body = await webhookBody(url);
     assert.equal(body.text, "<a> & b\nhttps://hub.example/?a=1&b=2");
   });
+  it("escapes Telegram text when parse_mode requests HTML", async () => {
+    const body = await webhookBody(
+      "https://api.telegram.org/bot123/sendMessage?chat_id=123&parse_mode=hTmL",
+    );
+    assert.equal(body.text, "&lt;a&gt; &amp; b\nhttps://hub.example/?a=1&amp;b=2");
+  });
 
   it.each([
     "https://api.telegram.org.evil.example/path",

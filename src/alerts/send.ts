@@ -71,7 +71,7 @@ async function postWebhook(
     url: target,
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      text: target.hostname === "api.telegram.org" ? text : escapeSlack(text),
+      text: webhookText(target, text),
       content: text,
       allowed_mentions: { parse: [] },
       event: subject.kind,
@@ -85,6 +85,12 @@ async function postWebhook(
   // A redirect is not followed, so it means the address is wrong.
   const kind = response.status < 400 ? "validation" : classifyFailure({ status: response.status });
   throw new UpstreamFailure(`The webhook answered HTTP ${String(response.status)}`, kind);
+}
+
+function webhookText(target: URL, text: string): string {
+  if (target.hostname !== "api.telegram.org") return escapeSlack(text);
+  if (target.searchParams.get("parse_mode")?.toLowerCase() === "html") return escapeSlack(text);
+  return text;
 }
 
 /** Slack reads `<...>` as a mention or link, and a trigger name is not one. */
