@@ -6,6 +6,7 @@ import {
 } from "../schedule/recurrence.js";
 import { hasProgressDestination, PROGRESS_DESTINATION_REQUIRED } from "../progress-events.js";
 import { parseDocument, stringify, type Document } from "yaml";
+import { writeKeepingSpacing } from "./yaml-spacing.js";
 import { parseTriggerDocument } from "./document.js";
 import { parseEditorDocument, type ParsedEditorDocument } from "./editor-parse.js";
 import {
@@ -314,7 +315,7 @@ function patchExistingTrigger(
   assertDocument(document);
   try {
     patchExistingDocument(document, previous, value, unchanged);
-    return { yaml: document.toString({ lineWidth: 0 }) };
+    return { yaml: writeKeepingSpacing(yaml, document) };
   } catch (cause) {
     if (isYamlAliasRefusal(cause)) return { yaml, refusal: BROKEN_YAML_ALIAS };
     throw cause;
