@@ -228,7 +228,7 @@ function TriggerIdentityFields({
       </div>
       <CheckboxField
         id="trigger-enabled"
-        label="Enabled"
+        label="On"
         description="Off keeps the configuration and ignores events."
         checked={form.enabled}
         {...sharedYamlField(form, "enabled")}

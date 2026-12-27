@@ -140,10 +140,6 @@ describe("trigger read run action", () => {
   it.each([
     [{ enabled: false }, "Run now is unavailable because this trigger is off. Turn it on first."],
     [
-      { enabled: true, manual: false },
-      "Run now is only for triggers with a manual event. This one starts when its configured event arrives.",
-    ],
-    [
       { enabled: true, runNow: { eligible: false, reason: "key_actor_required" } },
       "Add your email to the allowed users to run it here.",
     ],
@@ -182,6 +178,11 @@ describe("trigger read run action", () => {
     expect(
       html.match(/<button[^>]*disabled=""[^>]*aria-describedby="run-reason-(?:desktop|phone)"/gu),
     ).toHaveLength(2);
+  });
+
+  it("offers no Run now, and no excuse for one, when only an event starts the trigger", () => {
+    Object.assign(state.trigger, { enabled: true, manual: false, manualOnly: false });
+    expect(renderTrigger()).not.toContain("Run now");
   });
 
   it("labels a trigger whose event a member cannot see as configured, not manual", () => {

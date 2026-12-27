@@ -247,7 +247,7 @@ test("run links in Activity and the trigger view are 44 px tall at 320 px", asyn
 
   await test.step("the trigger view's View run link", async () => {
     await triggers.openReadView("tap-run");
-    const link = page.getByRole("link", { name: "View run", exact: true }).first();
+    const link = page.getByRole("link", { name: /^Run now, /u }).first();
     await expect(link).toBeVisible();
     await expectPhoneTarget(link, "View run");
     await expectNoSidewaysScroll(page);

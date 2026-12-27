@@ -307,7 +307,7 @@ test.describe("interactive sessions", () => {
       await acknowledge.check();
       await dialog.getByRole("button", { name: "Create profile" }).click();
       const profile = adminPage.getByRole("row").filter({ hasText: "Web on devbox" });
-      await expect(profile).toContainText("Enabled");
+      await expect(profile.getByText("On", { exact: true })).toBeVisible();
       for (const width of [390, 1280]) {
         await adminPage.setViewportSize({ width, height: 900 });
         await capture(adminPage, "profiles", width);
@@ -317,10 +317,10 @@ test.describe("interactive sessions", () => {
       const actions = adminPage.getByRole("button", { name: "Actions for Web on devbox" });
       await actions.click();
       await adminPage.getByRole("menuitem", { name: "Disable", exact: true }).click();
-      await expect(profile).toContainText("Disabled");
+      await expect(profile.getByText("Off", { exact: true })).toBeVisible();
       await actions.click();
       await adminPage.getByRole("menuitem", { name: "Enable", exact: true }).click();
-      await expect(profile).toContainText("Enabled");
+      await expect(profile.getByText("On", { exact: true })).toBeVisible();
       await actions.click();
       await adminPage.getByRole("menuitem", { name: "Edit", exact: true }).click();
       await expect(dialog.getByRole("textbox", { name: "Base branch" })).toHaveValue("main");

@@ -17,8 +17,8 @@ const PROVIDER_OPTIONS = LIST_PROVIDERS.map((value) => ({
 }));
 
 const STATE_OPTIONS = [
-  { value: "enabled", label: "Enabled" },
-  { value: "disabled", label: "Disabled" },
+  { value: "enabled", label: "On" },
+  { value: "disabled", label: "Off" },
 ];
 
 /** The name box follows the address bar, so a back step or a cleared filter changes what it shows. */

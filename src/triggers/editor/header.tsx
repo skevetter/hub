@@ -40,7 +40,7 @@ export function TriggerEditorHeading({
       <PageHeader
         title={title}
         status={{
-          label: editor.form.enabled ? "Enabled" : "Disabled",
+          label: editor.form.enabled ? "On" : "Off",
           tone: editor.form.enabled ? "success" : "neutral",
         }}
         {...descriptionProp(editor.description)}

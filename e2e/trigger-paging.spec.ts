@@ -83,16 +83,16 @@ test("Trigger filters and page survive opening and saving the editor", async ({ 
   );
 
   await app.openTrigger("sample-99");
-  await form.getByRole("checkbox", { name: "Enabled" }).uncheck();
+  await form.locator("#trigger-enabled").uncheck();
   await form.getByRole("button", { name: "Save changes" }).click();
-  await expect(created).toContainText("Disabled");
+  await expect(created.getByText("Off", { exact: true })).toBeVisible();
   expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual(
     Object.fromEntries(list.searchParams),
   );
   await app.openTrigger("sample-99");
-  await form.getByRole("checkbox", { name: "Enabled" }).check();
+  await form.locator("#trigger-enabled").check();
   await form.getByRole("button", { name: "Save changes" }).click();
-  await expect(created).toContainText("Enabled");
+  await expect(created.getByText("On", { exact: true })).toBeVisible();
   expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual(
     Object.fromEntries(list.searchParams),
   );

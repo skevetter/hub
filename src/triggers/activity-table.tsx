@@ -80,14 +80,15 @@ export function TriggerActivityTable({
   );
 }
 
-function sentenceCase(text: string): string {
+export function sentenceCase(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** A running run counts up. One that ended without a recorded time says nothing. */
+/** A running run counts up. A rejected one never ran, and one with no recorded end says nothing. */
 export function RunDuration({ run }: { run: TriggerActivityPage["activity"][number] }) {
   const running = run.status === "running";
-  if (!running && run.completedAt === null) return <span className="text-muted-foreground">-</span>;
+  if (run.status === "rejected" || (!running && run.completedAt === null))
+    return <span className="text-muted-foreground">-</span>;
   return (
     <Duration
       startedAt={run.startedAt}

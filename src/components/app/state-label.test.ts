@@ -66,8 +66,8 @@ describe("state labels", () => {
   });
 
   it("names triggers and profiles", () => {
-    assert.deepEqual(enabledState(true), { label: "Enabled", tone: "done" });
-    assert.deepEqual(enabledState(false), { label: "Disabled", tone: "off" });
+    assert.deepEqual(enabledState(true), { label: "On", tone: "done" });
+    assert.deepEqual(enabledState(false), { label: "Off", tone: "off" });
   });
 
   it("maps each state ink to one pill tone", () => {
