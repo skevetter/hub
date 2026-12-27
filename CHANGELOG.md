@@ -30,8 +30,9 @@
 - The pull request review template reviews drafts when they open, and again when marked ready only if the commits changed. Fill the template again to get this.
 - An agent from a template with a fresh worktree for each run can no longer move or delete the clone's own branches, or rewrite its index or `HEAD`. A trigger saved earlier keeps its old settings: fill the template again to get the new ones.
 - A run that timed out no longer says the model never answered when the agent was thinking, or when Hub could not hear it because its daemon was offline or Hub had restarted.
-- Telegram webhook alerts and summaries keep `<`, `>` and `&` as written.
+- Telegram webhook alerts and summaries keep `<`, `>` and `&` as written unless the address requests HTML parsing.
 - Run pages, failure alerts and failed-run comments explain when the model could not be called or never answered.
+- Agent reports that quote an API error on a later line remain visible, while raw daemon error text stays hidden.
 - Saving a change to a trigger, or turning it on or off, keeps the spacing of lists and maps you did not change. It rewrote `[a]` as `[ a ]` throughout the document.
 - **Run again** on a script run is off, with the reason and the way to fix it, when the trigger does not let you start it, and a run with no agent step no longer speaks of its agents.
 - **Run again** on a manual run of a script trigger now asks the same of whoever repeats it as starting it does.

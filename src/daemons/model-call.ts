@@ -89,12 +89,7 @@ export function safeAgentReport(
   report: string | undefined,
   evidence: ModelCallEvidence | undefined,
 ): string | undefined {
-  if (
-    report === undefined ||
-    modelFailureReason(evidence) !== undefined ||
-    /^API Error:/mu.test(report)
-  )
-    return undefined;
+  if (report === undefined || modelFailureReason(evidence) !== undefined) return undefined;
   if (evidence !== undefined && includesDiagnostic(report, evidence)) return undefined;
   return report;
 }

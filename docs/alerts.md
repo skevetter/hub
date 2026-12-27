@@ -32,7 +32,8 @@ Use a dedicated Telegram bot for Hub alerts.
    placeholders. Save it, then use **Send now** under **Daily summary** to check it.
 
 The address contains the bot token. Treat it as a secret, including the `getUpdates` address and
-response, and share it only with people allowed to control the bot.
+response, and share it only with people allowed to control the bot. If you add `parse_mode=HTML` to
+the address, Hub escapes `<`, `>` and `&` in the message for Telegram's HTML parser.
 
 ## Daily summary
 

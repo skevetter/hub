@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { explainFailure } from "../run-timeline/explain.js";
-import { modelFailureReason } from "./model-call.js";
+import { modelFailureReason, safeAgentReport } from "./model-call.js";
 
 describe("model call failures", () => {
+  it("does not show raw daemon error text", () => {
+    expect(
+      safeAgentReport("API Error: 401 (private details)", {
+        agentError: { error: "API Error: 401 (private details)" },
+      }),
+    ).toBeUndefined();
+  });
   it.each([
     [
       "authentication_failed",
