@@ -103,6 +103,31 @@ pull request in a private repository needs `contents: read` as well as `pull_req
 Without the block, the token has the permissions of the GitHub App installation. A Slack or Linear
 token is the connection's own, with the scopes you granted when you connected it.
 
+### Open a GitHub pull request
+
+This step asks for only what opening the pull request needs. The `head` branch must already exist on
+GitHub.
+
+```yaml
+- id: open-pull-request
+  github:
+    connection: your-github
+    repositories: [acme/webapp]
+    permissions:
+      contents: read
+      pull_requests: write
+  request:
+    method: POST
+    url: https://api.github.com/repos/acme/webapp/pulls
+    headers:
+      accept: application/vnd.github+json
+      authorization: Bearer ${{ paseo.connections.your-github.token }}
+    body:
+      title: ${{ steps.summarize.outputs.summary }}
+      head: your-branch
+      base: main
+```
+
 ### Post a Slack message
 
 ```yaml
