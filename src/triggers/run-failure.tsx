@@ -1,4 +1,5 @@
 import type { FailureExplanation } from "../run-timeline/explain.js";
+import { modelCallExplanation } from "../run-timeline/model-call-failure.js";
 
 /**
  * Why something failed: what happened, what to do, and the stored reason small underneath for
@@ -14,12 +15,16 @@ export function RunFailure({
   /** For a table cell, where the advice is left to the page above it. */
   brief?: boolean;
 }) {
-  if (failure === undefined) return <p className="max-w-prose break-words">{reason}</p>;
+  const model = modelCallExplanation(reason);
+  const words = model ?? failure;
+  if (words === undefined) return <p className="max-w-prose break-words">{reason}</p>;
   return (
     <div className="grid max-w-prose gap-1 break-words">
-      <p>{failure.message}</p>
-      {brief || failure.next === undefined ? null : <p>{failure.next}</p>}
-      <p className="font-mono text-xs text-muted-foreground">{reason}</p>
+      <p>{words.message}</p>
+      {brief || words.next === undefined ? null : <p>{words.next}</p>}
+      {model === undefined && reason !== words.message ? (
+        <p className="font-mono text-xs text-muted-foreground">{reason}</p>
+      ) : null}
     </div>
   );
 }

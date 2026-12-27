@@ -176,6 +176,45 @@ test("agent stream events keep the daemon seq and epoch", async () => {
   agents.close();
 });
 
+test("watchers receive the failure code and text from the daemon's turn and error state", async () => {
+  const agents = connect([]);
+  const listener = vi.fn<(event: AgentEvent) => void>();
+  const unwatch = await agents.watch("agent", listener);
+  try {
+    listener.mockClear();
+    const event = {
+      type: "turn_failed",
+      provider: "claude",
+      error: "synthetic turn error",
+      code: "authentication_failed",
+    };
+    const agent = {
+      id: "agent",
+      workspaceId: "workspace",
+      status: "error",
+      lastError: "synthetic state error",
+    };
+    agents.receive({
+      type: "session",
+      message: {
+        type: "agent_stream",
+        payload: { agentId: "agent", event, timestamp: "2026-11-20T12:00:00.000Z" },
+      },
+    });
+    agents.receive({
+      type: "session",
+      message: { type: "agent_update", payload: { kind: "upsert", agent } },
+    });
+    expect(listener.mock.calls.map(([observed]) => observed)).toMatchObject([
+      { type: "agent_stream", event },
+      { type: "agent_update", agent },
+    ]);
+  } finally {
+    unwatch();
+    agents.close();
+  }
+});
+
 test.each(["agent_request_key_conflict", "agent_request_outcome_unknown"])(
   "keeps rpc error code %s on DaemonAgentError",
   async (code) => {

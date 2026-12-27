@@ -174,11 +174,11 @@ export interface TriggerProvider<
     reactionState?: TriggerProviderReactionState,
   ): Promise<TriggerProviderReactionResult>;
   /**
-   * A failed run that left the agent's words. The source posts them only if the trigger asked.
+   * A failed run with a report or a known model failure. The source posts only if asked.
    */
   onFailedRunReport?(
     triggerContext: TriggerContext,
-    failed: { triggerRunId: string; reason: string; report: string },
+    failed: { triggerRunId: string; reason: string; report?: string },
   ): Promise<void>;
   onWorkflowRunCanceled?(
     triggerContext: TriggerContext,

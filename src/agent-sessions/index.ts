@@ -41,7 +41,18 @@ interface DispatchScope {
   findSession: () => Promise<AgentSessionRecord | undefined>;
 }
 
-export class AgentSessionError extends Error {}
+export class AgentSessionError extends Error {
+  readonly #lastError: string | undefined;
+
+  constructor(message: string, options?: ErrorOptions & { lastError?: string | undefined }) {
+    super(message, options);
+    this.#lastError = options?.lastError;
+  }
+
+  get lastError(): string | undefined {
+    return this.#lastError;
+  }
+}
 /** The session's agent was found closed: after a reconnect, that is how a daemon restart looks. */
 export class AgentClosedError extends AgentSessionError {}
 
@@ -234,8 +245,8 @@ export class AgentSessions {
       started: current.status === "running",
     };
     if (!agent.archivedAt && isInterrupted(agent.status, ownsState)) {
-      const Interrupted = agent.status === "closed" ? AgentClosedError : AgentSessionError;
-      throw new Interrupted("agent_interrupted");
+      if (agent.status === "closed") throw new AgentClosedError("agent_interrupted");
+      throw new AgentSessionError("agent_interrupted", { lastError: agent.lastError });
     }
     if (agent.archivedAt) {
       await input.connection.restore(session.workspaceId, startupTimeoutMs);

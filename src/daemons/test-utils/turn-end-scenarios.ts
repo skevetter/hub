@@ -82,11 +82,11 @@ function registerOptionAndCompletion(open: OpenFixture, workflow: boolean): void
 
       const failed = await fixture.execution(execution.id);
       assert.equal(failed.status, "failed");
-      assert.deepEqual(failed.result, {
-        status: "failed",
-        reason: workflow ? "step_idle_timeout" : "idle_timeout",
-        report: "ok",
-      });
+      assert.equal(
+        resultField(failed.result, "reason"),
+        workflow ? "step_idle_timeout" : "idle_timeout",
+      );
+      assert.equal(resultField(failed.result, "report"), "ok");
       if (step !== undefined) {
         const stepRun = await fixture.database.findWorkflowStepRunById(step.id);
         assert.equal(stepRun?.status, "timed_out");

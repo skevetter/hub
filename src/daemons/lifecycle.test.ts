@@ -6,7 +6,7 @@ import type { AgentConnection } from "./agents/index.js";
 import assert from "node:assert/strict";
 import { z } from "zod";
 import { describe, it, vi } from "vitest";
-import { createTestDatabase } from "../db/test-utils/embedded.js";
+import { createTestDatabase, testDatabaseRuntime } from "../db/test-utils/embedded.js";
 import { agentLaunchIntent } from "../test-utils/launch-intent.js";
 import { manualReceipt, seedProject, seedRun } from "../db/test-utils/seed-run.js";
 import type { DaemonEvent, DaemonConnection } from "./protocol.js";
@@ -41,6 +41,213 @@ const AGENT_ID = "agent-ack-test";
 const EXECUTION_ID = "00000000-0000-4000-8000-000000000001";
 const PEER_ID = "00000000-0000-4000-8000-000000000002";
 const ACKNOWLEDGED_AT = new Date("2026-01-01T00:00:01.000Z");
+
+describe("model calls", () => {
+  const raw = "synthetic private daemon explanation";
+  const turnFailed = { error: raw, code: "authentication_failed" };
+  const agentError = { error: "credit balance: synthetic private state" };
+
+  it.each([
+    { source: "turn", reason: "model_authentication_failed", turnFailed },
+    { source: "state", reason: "model_billing_failed", agentError },
+    { source: "both", reason: "model_authentication_failed", turnFailed, agentError },
+    {
+      source: "unknown",
+      reason: "agent_interrupted",
+      turnFailed: { error: raw, code: "opaque" },
+      agentError: { error: raw },
+    },
+  ])(
+    "uses $source diagnostics without exposing them in step output",
+    async ({ source: _source, reason, ...modelCall }) => {
+      const database = await createTestDatabase();
+      const fixture = await turnEndFixture({
+        database,
+        organizationId: "org-model-error",
+        workflow: true,
+      });
+      try {
+        const { execution, step } = await fixture.dispatch();
+        assert.ok(step);
+        await fixture.deliver(fixture.events.text(raw));
+        if (modelCall.turnFailed !== undefined)
+          await fixture.deliver(
+            fixture.stream({ type: "turn_failed", provider: "claude", ...modelCall.turnFailed }),
+          );
+        assert.equal((await fixture.execution(execution.id)).status, "running");
+        const status = fixture.events.status("error");
+        assert.ok(status.type === "agent_update");
+        await fixture.deliver({
+          ...status,
+          agent: { ...status.agent, lastError: modelCall.agentError?.error },
+        });
+
+        const failed = await fixture.execution(execution.id);
+        assert.deepEqual(failed.result, {
+          status: "failed",
+          reason: "agent_interrupted",
+          modelCall,
+        });
+        const updated = await database.findWorkflowStepRunById(step.id);
+        assert.equal(updated?.failureReason, reason);
+        assert.deepEqual(updated?.output, { status: "failed", reason: "agent_interrupted" });
+        const run = await database.findTriggerRunById(step.triggerRunId);
+        assert.ok(run?.outcome === "accepted");
+        assert.equal(run.failureReason, reason);
+      } finally {
+        await fixture.lifecycle.stop();
+      }
+    },
+  );
+
+  it.each([
+    ["silent", "model_never_answered"],
+    ["text", "step_hard_timeout"],
+    ["tool", "step_hard_timeout"],
+  ] as const)("explains a hard deadline with %s activity", async (activity, reason) => {
+    const database = await createTestDatabase();
+    const fixture = await turnEndFixture({
+      database,
+      organizationId: "org-model-deadline",
+      workflow: true,
+    });
+    try {
+      const { execution, step } = await fixture.dispatch();
+      assert.ok(step);
+      await fixture.deliver(fixture.events.status("running"));
+      if (activity === "silent") await fixture.deliver(fixture.events.text("  "));
+      if (activity === "text") await fixture.deliver(fixture.events.text("working"));
+      if (activity === "tool") await fixture.deliver(fixture.events.toolCall("Read", "running"));
+      await fixture.clock.advance(IDLE_TIMEOUT_MS + 1);
+      assert.equal((await fixture.execution(execution.id)).status, "running");
+      await fixture.clock.advance(60 * 60_000);
+      const run = await database.findTriggerRunById(step.triggerRunId);
+      assert.ok(run?.outcome === "accepted");
+      assert.equal(run.status, "timed_out");
+      assert.equal(run.failureReason, reason);
+    } finally {
+      await fixture.lifecycle.stop();
+    }
+  });
+
+  it.each([
+    { recovery: "restart", deadline: "step_hard", reason: "step_hard_timeout" },
+    { recovery: "reconnect", deadline: "whole_run", reason: "whole_run_timeout" },
+    { recovery: "restart", deadline: "whole_run", reason: "model_rate_limited" },
+  ] as const)(
+    "explains a $deadline deadline as $reason after $recovery",
+    async ({ recovery, deadline, reason }) => {
+      const database = await createTestDatabase();
+      const fixture = await turnEndFixture({
+        database,
+        organizationId: "org-model-watch-gap",
+        workflow: true,
+      });
+      try {
+        const { execution, step } = await fixture.dispatch();
+        assert.ok(step);
+        fixture.state.status = "running";
+        await fixture.deliver(fixture.events.status("running"));
+        if (reason === "model_rate_limited") {
+          await fixture.deliver(
+            fixture.stream({
+              type: "turn_failed",
+              provider: "claude",
+              error: "private details",
+              code: "rate_limit_error",
+            }),
+          );
+        }
+
+        if (recovery === "restart") {
+          await fixture.restart();
+        } else {
+          const daemon = await database.findDaemonById(TEST_DAEMON_ID);
+          assert.ok(daemon);
+          await fixture.lifecycle.recoverDaemon(daemon);
+          await fixture.flush();
+        }
+
+        if (deadline === "step_hard") {
+          await fixture.clock.advance(60 * 60_000 + 1);
+        } else {
+          await database.recoverWorkflowDeadlines(new Date(fixture.clock.now() + 2 * 60 * 60_000));
+        }
+        const run = await database.findTriggerRunById(step.triggerRunId);
+        assert.ok(run?.outcome === "accepted");
+        assert.equal(run.status, "timed_out");
+        assert.equal(run.deadlineKind, deadline);
+        assert.equal(run.failureReason, reason);
+        assert.match(
+          JSON.stringify((await fixture.execution(execution.id)).result),
+          /"watchGap":true/u,
+        );
+      } finally {
+        await fixture.lifecycle.stop();
+      }
+    },
+  );
+
+  it.each([
+    ["silent", "model_never_answered"],
+    ["rate-limited", "model_rate_limited"],
+    ["no-room", "No room on full before the deadline"],
+    ["offline", "daemon full was offline until the deadline"],
+  ] as const)("explains the whole run deadline after a sweep: %s", async (scenario, reason) => {
+    const database = await createTestDatabase();
+    const fixture = await turnEndFixture({
+      database,
+      organizationId: "org-model-sweep",
+      workflow: true,
+      laterStepIds: ["later"],
+    });
+    try {
+      const { execution, step } = await fixture.dispatch();
+      assert.ok(step);
+      const runtime = testDatabaseRuntime(database);
+      const rateLimit = { error: "private details", code: "rate_limit_error" };
+      if (scenario !== "silent")
+        await fixture.deliver(
+          fixture.stream({ type: "turn_failed", provider: "claude", ...rateLimit }),
+        );
+      if (scenario === "no-room" || scenario === "offline") {
+        await runtime.query(
+          "update daemons set slug = 'full', presence = 'offline' where id = $1",
+          [TEST_DAEMON_ID],
+        );
+        await runtime.query(
+          "update workflow_step_runs set output = $2 where trigger_run_id = $1 and step_id = 'later'",
+          [
+            step.triggerRunId,
+            {
+              daemon_wait: {
+                daemons: [TEST_DAEMON_ID],
+                agent_key: null,
+                daemon: "full",
+                agents: 1,
+                limit: 1,
+              },
+              ...(scenario === "offline" ? { daemon_offline: { daemons: [TEST_DAEMON_ID] } } : {}),
+            },
+          ],
+        );
+      }
+      await database.recoverWorkflowDeadlines(new Date(fixture.clock.now() + 2 * 60 * 60_000));
+      const run = await database.findTriggerRunById(step.triggerRunId);
+      assert.ok(run?.outcome === "accepted");
+      assert.equal(run.deadlineKind, "whole_run");
+      assert.equal(run.failureReason, reason);
+      if (scenario !== "silent")
+        assert.deepEqual((await fixture.execution(execution.id)).result, {
+          status: "failed",
+          reason: "whole_run_timeout",
+          modelCall: { watching: true, turnFailed: rateLimit },
+        });
+    } finally {
+      await fixture.lifecycle.stop();
+    }
+  });
+});
 
 describe("stop interrupt recovery", () => {
   it.each([
@@ -371,7 +578,8 @@ describe("durable Hub action acknowledgement state", () => {
         launchIntent: intent,
       });
       await database.transitionAgentExecution(EXECUTION_ID, "running");
-      const agent = { id: AGENT_ID, workspaceId: "workspace-restart", status: found };
+      const lastError = found === "error" ? "API Error: 401 (private details)" : undefined;
+      const agent = { id: AGENT_ID, workspaceId: "workspace-restart", status: found, lastError };
       const connection: DaemonConnection = {
         agents: {
           create: async () => agent,
@@ -396,7 +604,11 @@ describe("durable Hub action acknowledgement state", () => {
       try {
         await lifecycle.recoverDaemon(daemon);
         const execution = await database.findAgentExecutionById(EXECUTION_ID);
-        assert.deepEqual(execution?.result, { status: "failed", reason });
+        assert.deepEqual(execution?.result, {
+          status: "failed",
+          reason,
+          ...(lastError === undefined ? {} : { modelCall: { agentError: { error: lastError } } }),
+        });
       } finally {
         await lifecycle.stop();
       }

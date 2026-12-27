@@ -411,7 +411,7 @@ for (const backend of ["memory", "embedded", "pooled"] as const) {
       );
       const text = await reader.all();
       assert.equal(text.includes("synthetic-known-private-value"), false);
-      assert.ok(text.includes("[redacted]"));
+      assert.match(text, /"kind":"turn_failed".*"data":\{"error":"/u);
       assert.equal(text.includes('"organizationId"'), false);
       assert.equal(text.includes('"triggerRunId"'), false);
       assert.equal(text.includes("raw-private-payload"), false);

@@ -1210,7 +1210,7 @@ describe("daemon enrollment and execution", () => {
     assert.ok((await outcome) instanceof DaemonResponseLostError);
     const recovered = await hub.waitForRecoveredExecution(executionId, "running");
     assert.equal(recovered.daemonId, daemonId);
-    assert.equal(recovered.result, null);
+    assert.deepEqual(recovered.result, { modelCall: { watching: true } });
     assert.equal(hub.failureHookCount(), 0);
     assert.equal(hub.createdAgentRequestCount(), 1);
     assert.equal(hub.createdAgentCount(), 1);
@@ -1245,7 +1245,7 @@ describe("daemon enrollment and execution", () => {
 
       const recovered = await hub.waitForRecoveredExecution(pending.id, "running");
       assert.equal(recovered.daemonId, daemonId);
-      assert.equal(recovered.result, null);
+      assert.deepEqual(recovered.result, { modelCall: { watching: true } });
       assert.equal(hub.failureHookCount(), 0);
       assert.equal(hub.createdAgentRequestCount(), 1);
       assert.equal(hub.createdAgentCount(), 1);

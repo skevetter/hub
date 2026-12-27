@@ -135,6 +135,7 @@ export const HubExecutionAgentStreamEventSchema = z.discriminatedUnion("type", [
       type: z.literal("turn_failed"),
       provider: z.string(),
       error: z.string(),
+      code: z.string().optional(),
     })
     .loose(),
   z

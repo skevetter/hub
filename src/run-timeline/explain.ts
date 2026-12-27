@@ -1,4 +1,5 @@
 import { isOfflineReason } from "../daemons/offline-mark.js";
+import { modelCallExplanation } from "./model-call-failure.js";
 import { CONDITION_FALSE_MESSAGE, CONDITION_FALSE_REASON } from "./failures.js";
 import { formatDuration } from "../components/app/duration-format.js";
 import type { CompiledAgentSelection } from "../config/compiler.js";
@@ -291,5 +292,7 @@ export function explainFailure(
   const explain = whole ?? PREFIXED.find(([prefix]) => reason.startsWith(prefix))?.[1];
   if (explain !== undefined) return explain(reason, context);
   if (isOfflineReason(reason)) return daemonOffline(reason);
-  return requestAnswer(reason, context) ?? scriptExit(reason, context);
+  return (
+    modelCallExplanation(reason) ?? requestAnswer(reason, context) ?? scriptExit(reason, context)
+  );
 }

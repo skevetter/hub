@@ -21,6 +21,7 @@ import {
   entitlementDenialSummary,
 } from "../entitlements/denial.js";
 import type { FailureExplanation } from "../run-timeline/explain.js";
+import { modelCallExplanation } from "../run-timeline/model-call-failure.js";
 import { memberFailureText, memberStepOutput } from "../run-timeline/member-redaction.js";
 import { isScriptStepRun } from "../workflows/script-output.js";
 import { executionLinkPath } from "../agent-executions/link.js";
@@ -150,10 +151,7 @@ export function activityRunDetailView(
       outcome: run.outcome,
       status: run.status,
       ...listFlags(run),
-      failureReason:
-        run.outcome === "rejected"
-          ? formatInvocationRejection(run.rejection)
-          : runFailureReason(run.failureReason, forMember),
+      ...runFailureView(run, forMember),
     },
     steps: steps.map((step, index) =>
       activityStepDetailView(step, executions[index], { expired, forMember }),
@@ -168,8 +166,13 @@ export function activityRunDetailView(
   };
 }
 
-function runFailureReason(reason: string | null, forMember: boolean) {
-  return forMember ? memberFailureText(reason) : displayFailureReason(reason);
+function runFailureView(run: TriggerRunRecord, forMember: boolean) {
+  if (run.outcome === "rejected")
+    return { failureReason: formatInvocationRejection(run.rejection) };
+  const reason = run.failureReason;
+  const failure = modelCallExplanation(reason);
+  if (failure !== undefined) return { failureReason: reason, failure };
+  return { failureReason: forMember ? memberFailureText(reason) : displayFailureReason(reason) };
 }
 
 function activityStepDetailView(
@@ -177,6 +180,7 @@ function activityStepDetailView(
   execution: AgentExecutionRecord | undefined,
   { expired, forMember }: { expired: boolean; forMember: boolean },
 ): ActivityRunDetail["steps"][number] {
+  const failure = expired ? undefined : modelCallExplanation(step.failureReason);
   return {
     id: step.id,
     stepId: step.stepId,
@@ -189,7 +193,9 @@ function activityStepDetailView(
     output: expired ? null : stepOutput(step, forMember),
     payloadSummary: expired ? (step.payloadSummary ?? null) : null,
     outputExpired: expired && (step.payloadSummary?.hadOutput ?? step.startedAt !== null),
-    failureReason: stepFailureReason(step, { expired, forMember }),
+    failureReason:
+      failure === undefined ? stepFailureReason(step, { expired, forMember }) : step.failureReason,
+    ...(failure === undefined ? {} : { failure }),
     isAgent: step.agentExecutionId !== null,
     completion: executionCompletion(execution, expired),
     ...usageFigures(execution),

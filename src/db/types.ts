@@ -5,6 +5,7 @@ import type { RerunStore } from "../reruns/store.js";
 import type { AlertStore } from "../alerts/store.js";
 import type { CapacityStore, FullDaemon, RoomClaim } from "../daemons/capacity-store.js";
 import type { TimedOutReportStore } from "../daemons/report-store.js";
+import type { ModelCallRepository } from "../daemons/model-call-store.js";
 import type { AgentUsageStore } from "../usage/store.js";
 import type { TriggerRevisionStore } from "../triggers/revision-store.js";
 import type { ConcurrencyStore } from "../workflows/concurrency-store.js";
@@ -1538,6 +1539,7 @@ export interface Database
   readonly runWorkspaces: RunWorkspaceStore;
   readonly repeats: RepeatStore;
   readonly timedOutReports: TimedOutReportStore;
+  readonly modelCalls: ModelCallRepository;
   findAgentSessionByKey(projectId: string, key: string): Promise<AgentSessionRecord | undefined>;
   findAgentSession(id: string): Promise<AgentSessionRecord | undefined>;
   saveAgentSession(session: AgentSessionRecord): Promise<void>;

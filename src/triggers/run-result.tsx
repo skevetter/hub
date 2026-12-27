@@ -3,6 +3,7 @@ import { Section } from "../components/app/section.js";
 import type { RunDetailSnapshot } from "./run-events.js";
 import { RunFailure } from "./run-failure.js";
 import { unwrappedOutput } from "./run-steps.js";
+import { modelCallExplanation } from "../run-timeline/model-call-failure.js";
 
 const RESULT_LIMIT = 64 * 1024;
 
@@ -61,7 +62,11 @@ export function runResult(detail: RunDetailSnapshot): RunResultView {
   if (run.status === "running") return { kind: "running" };
   if (run.failureReason !== null) {
     const words = run.failure === undefined ? {} : { failure: run.failure };
-    return failedResult({ reason: run.failureReason, ...words }, step.output);
+    const model = modelCallExplanation(run.failureReason);
+    return failedResult(
+      { reason: run.failureReason, ...words },
+      model === undefined ? step.output : null,
+    );
   }
   if (step.outputExpired === true) return { kind: "expired" };
   if (step.status === "canceled") return { kind: "stopped" };
