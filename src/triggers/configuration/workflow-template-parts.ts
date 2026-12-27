@@ -152,6 +152,8 @@ function installScript(ref: string, worktree: boolean): string {
   const guard = worktree
     ? `[ "$(g config --get extensions.refstorage || true)" != reftable ] ||
   { echo "refused: a reftable clone keeps its branches where the agent can write. Use a dedicated checkout"; exit 1; }
+[ "$(cd "$(g rev-parse --absolute-git-dir)" && pwd -P)" != "$(cd "$(g rev-parse --git-common-dir)" && pwd -P)" ] ||
+  { echo "refused: this checkout is not a linked worktree"; exit 1; }
 # The agent's sandbox protects this file, and breaks Git there if it is missing.
 refs=$(g rev-parse --git-common-dir)/packed-refs
 [ -f "$refs" ] || : >"$refs"
@@ -163,7 +165,6 @@ refs=$(g rev-parse --git-common-dir)/packed-refs
   exit 1
 }
 `;
-  const checkout = worktree ? "g checkout -q --detach" : "g checkout -q --detach -f";
   return `set -eu
 g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
 ${guard}[ "$(g rev-parse --is-shallow-repository)" = false ] ||
@@ -177,7 +178,7 @@ remote_git fetch -q --no-tags https://github.com/{{REPOSITORY}}.git ${ref}
 git -C "$clean" update-ref refs/heads/install FETCH_HEAD
 unset GH_TOKEN
 g fetch -q --no-tags "$clean" install
-${checkout} FETCH_HEAD
+g checkout -q --detach -f FETCH_HEAD
 ${worktree ? "" : "g clean -qfdx\n"}# The repository's own install command. Its output is kept only if it fails.
 log=$(mktemp)
 ( {{INSTALL_COMMAND}} ) >"$log" 2>&1 || { tail -n 40 "$log"; rm -f "$log"; exit 1; }

@@ -277,6 +277,49 @@ describe.each([
     assert.equal(git(checkout, "branch", "--show-current"), "main");
   });
 
+  it("replaces setup changes to tracked files only in a linked worktree", () => {
+    const { checkout, remote } = scene(id);
+    git(checkout, "checkout", "-q", "-b", "trusted");
+    commit(checkout, "deps.txt");
+    const worktree = `${checkout}-worktree`;
+    git(checkout, "worktree", "add", "-q", "--detach", worktree, "trusted");
+    writeFileSync(path.join(worktree, "app.txt"), "setup change");
+    writeFileSync(path.join(checkout, "app.txt"), "new trusted version");
+    git(checkout, "add", "app.txt");
+    git(checkout, "commit", "-q", "-m", "update app");
+    git(checkout, "push", "-q", remote, "trusted");
+    writeFileSync(path.join(checkout, "app.txt"), "main clone change");
+
+    const result = runScript(id, "install", { checkout: worktree, remote }, "worktree");
+
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(git(worktree, "show", "HEAD:app.txt"), "new trusted version");
+    assert.equal(git(worktree, "status", "--porcelain", "--", "app.txt"), "");
+    assert.match(git(checkout, "diff", "--", "app.txt"), /\+main clone change/u);
+    assert.equal(git(checkout, "branch", "--show-current"), "trusted");
+  });
+
+  it("does not overwrite a main clone's tracked changes with the worktree script", () => {
+    const { checkout, remote } = scene(id);
+    git(checkout, "checkout", "-q", "-b", "trusted");
+    commit(checkout, "deps.txt");
+    git(checkout, "push", "-q", remote, "trusted");
+    const other = `${checkout}-other`;
+    git(path.dirname(checkout), "clone", "-q", remote, other);
+    git(other, "checkout", "-q", "trusted");
+    writeFileSync(path.join(other, "app.txt"), "remote change");
+    git(other, "add", "app.txt");
+    git(other, "commit", "-q", "-m", "update app");
+    git(other, "push", "-q", "origin", "trusted");
+    writeFileSync(path.join(checkout, "app.txt"), "local change");
+
+    const result = runScript(id, "install", { checkout, remote }, "worktree");
+
+    assert.notEqual(result.status, 0, result.stdout + result.stderr);
+    assert.match(git(checkout, "diff", "--", "app.txt"), /\+local change/u);
+    assert.equal(git(checkout, "branch", "--show-current"), "trusted");
+  });
+
   it("refuses a worktree of a reftable clone", () => {
     const { checkout, remote } = scene(id);
     // Read by `git config`, without the clone needing a Git new enough to make one.
