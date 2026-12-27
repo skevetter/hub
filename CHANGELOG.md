@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- Telegram webhook alerts and summaries keep `<`, `>` and `&` as written.
 - Saving a change to a trigger, or turning it on or off, keeps the spacing of lists and maps you did not change. It rewrote `[a]` as `[ a ]` throughout the document.
 - **Run again** on a script run is off, with the reason and the way to fix it, when the trigger does not let you start it, and a run with no agent step no longer speaks of its agents.
 - **Run again** on a manual run of a script trigger now asks the same of whoever repeats it as starting it does.

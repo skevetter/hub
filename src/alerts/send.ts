@@ -65,12 +65,13 @@ async function postWebhook(
   timeoutMs: number,
 ): Promise<void> {
   const text = message.url === undefined ? message.text : `${message.text}\n${message.url}`;
+  const target = new URL(url);
   const response = await sendRequest({
     method: "POST",
-    url: new URL(url),
+    url: target,
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      text: escapeSlack(text),
+      text: target.hostname === "api.telegram.org" ? text : escapeSlack(text),
       content: text,
       allowed_mentions: { parse: [] },
       event: subject.kind,
