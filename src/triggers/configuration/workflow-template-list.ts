@@ -211,7 +211,6 @@ ${FROM_BASE_BRANCH}`,
 )}
 ${indent(
   draftPullRequest(
-    "Implement issue #${{ steps.issue.outputs.output_tail }}",
     "Closes #${{ steps.issue.outputs.output_tail }}. Opened by Paseo Hub. Review it before merging.",
   ),
   2,
@@ -334,6 +333,8 @@ ${githubToken("contents: read\nissues: read\npull_requests: read\nactions: read"
       "can push: commit on a new branch `paseo/<number>-<two or three words>`, push only that",
       "branch, and on an issue open a draft pull request with `gh pr create --draft`. Never push an",
       "existing branch, force-push, merge or change .github. If it cannot push, show the diff.",
+      "Title the pull request with what changed, as type(scope): subject if the repository's",
+      "history uses that form, and with no tracker IDs.",
       "",
       "If the request is unclear or unsafe, say what you understood and ask one question.",
       "Reply once with hub.reply, under 200 words, leading with the result. No @ mentions.",
@@ -363,7 +364,6 @@ ${pushStep(
 )}
 ${indent(
   draftPullRequest(
-    "Apply an approved plan",
     "Opened by Paseo Hub after its plan was approved on the run page. Review it before merging.",
   ),
   2,
@@ -660,7 +660,6 @@ ${pushStep(
 )}
 ${indent(
   draftPullRequest(
-    "Update dependencies",
     "Opened by Paseo Hub's weekly dependency update. Review it before merging.",
     "steps.update.outputs.result == 'updated'",
   ),

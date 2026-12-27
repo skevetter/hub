@@ -12,6 +12,7 @@
 
 ### Changed
 
+- Pull requests from templates take a title that says what changed, from the commit. Fill the template again to get this.
 - The trigger page offers **Run now** only for a trigger with a manual event, and each recent run is named by what started it and when.
 - A rejected run shows no duration instead of "0s".
 - Triggers and session profiles read **On** or **Off** everywhere, as the Turn on and Turn off buttons do.
