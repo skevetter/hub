@@ -26,6 +26,8 @@
 
 ### Fixed
 
+- A worktree template no longer fails every run when the worktree's setup changes a tracked file. It refuses to install in your main clone.
+- The pull request review template reviews drafts when they open, and again when marked ready only if the commits changed. Fill the template again to get this.
 - An agent from a template with a fresh worktree for each run can no longer move or delete the clone's own branches, or rewrite its index or `HEAD`. A trigger saved earlier keeps its old settings: fill the template again to get the new ones.
 - A run that timed out no longer says the model never answered when the agent was thinking, or when Hub could not hear it because its daemon was offline or Hub had restarted.
 - Telegram webhook alerts and summaries keep `<`, `>` and `&` as written.

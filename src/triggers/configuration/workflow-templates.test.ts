@@ -235,6 +235,19 @@ describe("workflow templates", () => {
     assert.match(yaml, /^limits:\n(?: {2}.*\n)*? {2}(?:run|daily)_cost_usd: /mu);
   });
 
+  it("reviews a person's draft when it opens and checks its own comments for the commit", () => {
+    const review = WORKFLOW_TEMPLATES.find(({ id }) => id === "review-pull-request");
+    assert.ok(review !== undefined);
+    const yaml = filled(review);
+
+    assert.match(yaml, /github\.pull_request_created:/u);
+    assert.match(yaml, /github\.pull_request_ready_for_review:/u);
+    assert.match(yaml, /--json headRefOid,comments/u);
+    assert.match(yaml, /viewerDidAuthor/u);
+    assert.match(yaml, /first line[\s\S]*Reviewed commit: <full SHA/u);
+    assert.doesNotMatch(yaml, /author\.is_bot|isDraft/u);
+  });
+
   it("sets the model picked for a step, and no other", () => {
     const plan = WORKFLOW_TEMPLATES.find(({ id }) => id === "plan-approve-apply");
     const review = WORKFLOW_TEMPLATES.find(({ id }) => id === "review-pull-request");
