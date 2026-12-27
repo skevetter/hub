@@ -1,4 +1,5 @@
 import { isScalar, isSeq, parseDocument, visit } from "yaml";
+import { writeKeepingSpacing } from "./yaml-spacing.js";
 
 /**
  * Templates that are a whole trigger document: several steps, or an agent given a sandbox. The text
@@ -184,7 +185,7 @@ export function fillWorkflowTemplate(
     const model = models[step];
     if (model !== undefined) document.setIn([...path, "agent", "model"], model);
   }
-  return { status: "ok", yaml: document.toString({ lineWidth: 0 }) };
+  return { status: "ok", yaml: writeKeepingSpacing(template.yaml, document) };
 }
 
 /** A placeholder still in any string of a document, so a half filled template is never saved. */

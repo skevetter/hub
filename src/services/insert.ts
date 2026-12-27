@@ -1,5 +1,6 @@
 import { isMap, isSeq, parseDocument, type Document } from "yaml";
 import { convertRunToSteps } from "../triggers/configuration/editor-steps.js";
+import { writeKeepingSpacing } from "../triggers/configuration/yaml-spacing.js";
 import { actionRequest, authHeaders, type ServiceDefinition } from "./catalog.js";
 
 function parse(yaml: string): Document {
@@ -54,7 +55,7 @@ export function insertServiceAction(
   const steps = document.get("steps", true);
   if (isSeq(steps)) steps.add(node);
   else document.set("steps", document.createNode([node]));
-  return document.toString({ lineWidth: 0 });
+  return writeKeepingSpacing(yaml, document);
 }
 
 /** An agent an MCP server can be added to: the `run`, or one agent step. */
@@ -95,5 +96,5 @@ export function insertServiceServer(
     path,
     document.createNode({ ...service.mcp, headers: authHeaders(service, service.keyName) }),
   );
-  return document.toString({ lineWidth: 0 });
+  return writeKeepingSpacing(yaml, document);
 }

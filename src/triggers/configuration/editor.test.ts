@@ -197,11 +197,7 @@ run:
     const merged = mergeTriggerForm(ADVANCED, withStep(projection.value, { prompt: "Changed." }));
     if (merged.status !== "ok") throw new Error(merged.reason);
     expect(merged.yaml).toContain("# keep this heading");
-    expect(merged.yaml).toBe(
-      parseDocument(ADVANCED.replace("prompt: Handle it.", "prompt: Changed."), {
-        compat: ["timestamp"],
-      }).toString({ lineWidth: 0 }),
-    );
+    expect(merged.yaml).toBe(ADVANCED.replace("prompt: Handle it.", "prompt: Changed."));
     const value = TriggerDocumentSchema.parse(parseDocument(merged.yaml).toJS());
     expect(agentRun(documentRun(value)).prompt).toBe("Changed.");
     expect(agentRun(documentRun(value)).target.worktree).toBeDefined();
