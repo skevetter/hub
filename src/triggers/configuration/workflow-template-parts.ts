@@ -150,7 +150,9 @@ printf '%s' "$fix"`;
  */
 function installScript(ref: string, worktree: boolean): string {
   const guard = worktree
-    ? `# The agent's sandbox protects this file, and breaks Git there if it is missing.
+    ? `[ "$(g config --get extensions.refstorage || true)" != reftable ] ||
+  { echo "refused: a reftable clone keeps its branches where the agent can write. Use a dedicated checkout"; exit 1; }
+# The agent's sandbox protects this file, and breaks Git there if it is missing.
 refs=$(g rev-parse --git-common-dir)/packed-refs
 [ -f "$refs" ] || : >"$refs"
 `

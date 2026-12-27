@@ -297,7 +297,9 @@ Otherwise it defaults to **A dedicated checkout**. This choice only applies to n
    `install` step fetches the same branch from GitHub before running your install command. Runs
    can overlap. There is no marker file or `git clean -fdx`. The agent can write the clone's Git
    objects and its own worktree record, but not the clone's branches, index or `HEAD`. It could
-   still damage objects, so push any work in that clone you cannot lose. A trigger saved earlier
+   still damage objects, so push any work in that clone you cannot lose. It could also mark the
+   clone shallow, which later runs refuse: delete `.git/shallow` in a full clone to undo that. A
+   clone that stores refs as reftable is refused. A trigger saved earlier
    keeps its old settings. The plan step is kept read-only only while the
    daemon keeps its worktrees under the home directory (the default, `~/.paseo/worktrees`). See
    [the permission and cleanup rules](multi-step-triggers.md#a-worktree-for-each-run).
