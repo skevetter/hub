@@ -2,7 +2,7 @@ import { useState } from "react";
 import { parseDocument } from "yaml";
 
 import { stepFormErrors } from "./configuration/editor-steps.js";
-import type { StepListChange } from "./configuration/editor-steps.js";
+import type { StepListChange } from "./configuration/editor-step-list.js";
 import type {
   TriggerFieldErrors,
   TriggerFormField,
