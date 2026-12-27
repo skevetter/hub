@@ -1,4 +1,5 @@
 import { readDaemonWaitMark } from "../daemons/capacity-mark.js";
+import { readOfflineMark } from "../daemons/offline-mark.js";
 
 /** Why the run is not moving: its daemon is offline, or has all the agents it may run. */
 export type RunDaemonWait =
@@ -34,7 +35,27 @@ export async function readRunDaemonWait(
       return { daemonSlug: daemon.slug, since: daemon.disconnectedAt.toISOString() };
     }
   }
-  return readRoomWait(database, steps);
+  return (await readOfflineWait(database, steps)) ?? readRoomWait(database, steps);
+}
+
+/** A step which could not be sent: nothing to say once any of its daemons is back. */
+async function readOfflineWait(
+  database: DaemonWaitReader,
+  steps: readonly { status: string; output: unknown }[],
+): Promise<RunDaemonWait | undefined> {
+  const mark = steps
+    .filter(({ status }) => status === "pending")
+    .map(({ output }) => readOfflineMark(output))
+    .find((found) => found !== undefined);
+  if (mark === undefined) return undefined;
+  const daemons = await Promise.all(mark.daemons.map((id) => database.findDaemonById(id)));
+  if (daemons.some((daemon) => daemon?.presence === "connected")) return undefined;
+  return offlineSince(daemons[0]);
+}
+
+function offlineSince(daemon: WaitDaemon | undefined): RunDaemonWait | undefined {
+  if (daemon?.presence !== "offline" || daemon.disconnectedAt === null) return undefined;
+  return { daemonSlug: daemon.slug, since: daemon.disconnectedAt.toISOString() };
 }
 
 async function readRoomWait(

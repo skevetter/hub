@@ -203,6 +203,7 @@ function rejectedManualRunId(detail: string | undefined): string | undefined {
 }
 
 export class PaseoHub {
+  private readonly providerDaemons = new Map<string, ContractDaemon>();
   private readonly users = new Map<string, HubUser>();
   private readonly hubCredentials = new Map<string, string>();
   private sourcePaseo: SourcePaseo | undefined;
@@ -2068,7 +2069,15 @@ export class PaseoHub {
   /** A connected session-v1 daemon that serves the trigger editor's provider catalog. */
   async connectProviderDaemon(alias: string, organizationName: string): Promise<string> {
     const daemon = await this.connectBrowserDaemon(alias, organizationName, "devbox");
+    this.providerDaemons.set(daemon.slug, daemon);
     return daemon.slug;
+  }
+
+  /** The daemon goes away, as when its machine stops. */
+  disconnectProviderDaemon(slug: string): void {
+    const daemon = this.providerDaemons.get(slug);
+    if (daemon === undefined) throw new Error(`no connected daemon ${slug}`);
+    daemon.disconnect();
   }
 
   /**
@@ -5728,6 +5737,10 @@ class ContractDaemon {
       socket.once("open", resolve);
       socket.once("error", reject);
     });
+  }
+
+  disconnect(): void {
+    this.socket?.close();
   }
 
   async executionCapability(executionId: string): Promise<ExecutionCapability> {

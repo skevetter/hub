@@ -74,6 +74,7 @@ import {
   readNoRoomReason,
   type FullDaemon,
 } from "../daemons/capacity-store.js";
+import { readOfflineReason } from "../daemons/offline-store.js";
 import { StoredKeyRepository } from "../stored-keys/store.js";
 import {
   acceptWorkflowRun,
@@ -7403,7 +7404,10 @@ async function timeoutWorkflowRunOnClient(
      returning id`,
     [run.id, observedAt],
   );
-  const reason = (await readNoRoomReason(client, run.id)) ?? "whole_run_timeout";
+  const reason =
+    (await readOfflineReason(client, run.id)) ??
+    (await readNoRoomReason(client, run.id)) ??
+    "whole_run_timeout";
   await client.query(
     `update workflow_step_runs
      set status = 'timed_out', failure_reason = $3,

@@ -84,6 +84,8 @@ export interface ScriptStepLaunch {
   step: CompiledScriptStep;
   stepRun: WorkflowStepRunRecord;
   daemonId: string;
+  /** Every daemon the step could wait for, in order of preference. */
+  wanted?: readonly string[];
   /** The daemon was picked from a list, so the finished step records which. */
   chosenFromSeveral?: true;
   cwd: string;
@@ -182,7 +184,7 @@ export class ScriptStepRuntime {
       await this.options.failRun(run.id, SCRIPT_RUNNER_UNAVAILABLE_REASON, step.id);
       return undefined;
     }
-    if (await this.deferUnavailableDispatch(launch.daemonId, wakeup)) return "deferred";
+    if (await this.deferStart(launch, wakeup)) return "deferred";
     if (this.atCapacity(launch)) return this.holdStep(run.id, wakeup, CAP_RETRY_MS);
     // Taken before looking for archives, so one that becomes pending meanwhile waits for us.
     const release = this.directories.takeForScript(launch.daemonId, launch.cwd);
@@ -389,6 +391,14 @@ export class ScriptStepRuntime {
     void this.sweep().catch((error: unknown) =>
       this.options.report(error, "workflow.script.sweep"),
     );
+  }
+
+  /** A script which has not started, so the run can say it is the daemon it waits for. */
+  private async deferStart(launch: ScriptStepLaunch, wakeup: WorkflowWakeupRecord) {
+    if (!(await this.deferUnavailableDispatch(launch.daemonId, wakeup))) return false;
+    const { database } = this.options;
+    await database.capacity.markOffline(launch.stepRun.id, launch.wanted ?? [launch.daemonId]);
+    return true;
   }
 
   private async deferUnavailableDispatch(daemonId: string, wakeup: WorkflowWakeupRecord) {

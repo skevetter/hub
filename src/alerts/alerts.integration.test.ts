@@ -124,6 +124,22 @@ describe("alerts", () => {
     });
   });
 
+  it("says in the alert that a run was lost to an offline daemon", async () => {
+    const { database, runtime, notifier, sent } = await setup();
+    await database.alerts.saveDestination(ORGANIZATION, HOOK, new Date(Date.now() - 60_000));
+    const runId = await seedTerminalNotification(database, new Date());
+    await runtime.query(
+      `update trigger_runs set status = 'timed_out',
+         failure_reason = 'daemon vps was offline until the deadline' where id = $1`,
+      [runId],
+    );
+    await notifier.runOnce();
+    assert.equal(
+      sent[0]?.message.text,
+      `terminal did not finish: the run timed out. (${ORGANIZATION})\ndaemon vps was offline until the deadline`,
+    );
+  });
+
   it("alerts once for a permission request nobody answered", async () => {
     const { database, runtime, notifier, sent, later } = await setup();
     await database.alerts.saveDestination(ORGANIZATION, HOOK, new Date(Date.now() - 60_000));

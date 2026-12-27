@@ -63,7 +63,7 @@ export class RunWorktrees {
 
   async prepare(
     request: RunWorktreeRequest,
-    stepId: string,
+    step: { id: string; runId: string },
     wakeup: WorkflowWakeupRecord,
   ): Promise<RunWorktree | "deferred" | "failed"> {
     const { run } = request;
@@ -80,6 +80,7 @@ export class RunWorktrees {
     if (hasPath(record) && record.readyAt !== undefined) return record;
     if (this.options.dispatchableDaemonIds?.().includes(record.daemonId) === false) {
       await parkWorkflowWakeup(this.options.database, wakeup, record.daemonId, this.options.now());
+      await this.options.database.capacity.markOffline(step.runId, [record.daemonId]);
       return "deferred";
     }
     try {
@@ -87,9 +88,12 @@ export class RunWorktrees {
       return prepared === "deferred" ? await this.hold(record, wakeup) : prepared;
     } catch (error) {
       if (error instanceof DaemonResponseLostError) return this.hold(record, wakeup);
-      this.options.report(error, "workflow.worktree.prepare", { triggerRunId: run.id, stepId });
+      this.options.report(error, "workflow.worktree.prepare", {
+        triggerRunId: run.id,
+        stepId: step.id,
+      });
       const message = error instanceof Error ? error.message : String(error);
-      await this.options.failRun(run.id, `${NO_WORKTREE_PREFIX}${message}`, stepId);
+      await this.options.failRun(run.id, `${NO_WORKTREE_PREFIX}${message}`, step.id);
       return "failed";
     }
   }

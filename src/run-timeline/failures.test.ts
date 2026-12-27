@@ -247,6 +247,13 @@ describe("closed failure vocabulary", () => {
     }
   });
 
+  it("names the offline daemon rather than the time limit it ran into", () => {
+    expect(failurePhrase("daemon vps was offline until the deadline", "timed_out")).toEqual({
+      code: "daemon_offline",
+      phrase: "the daemon was offline until the deadline",
+    });
+  });
+
   it("copies only a canonical numeric script exit code in 0..255 and uses fixed timeout prefix vocabulary", () => {
     for (let exit = 0; exit <= 255; exit += 1) {
       expect(failurePhrase(`script exited ${exit}`)).toEqual({

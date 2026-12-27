@@ -1,4 +1,5 @@
 import { isNoRoomReason } from "../../daemons/capacity-mark.js";
+import { isOfflineReason } from "../../daemons/offline-mark.js";
 import type { GitHubCommentClient, GitHubReplyTarget } from "./reply.js";
 
 const TIMEOUT_REASONS: ReadonlySet<string> = new Set([
@@ -22,13 +23,18 @@ interface FailedRunComment {
   report: string;
 }
 
+function causeOf(reason: string): string {
+  if (isOfflineReason(reason)) return `did not finish: ${reason}`;
+  const timedOut = TIMEOUT_REASONS.has(reason) || isNoRoomReason(reason);
+  return timedOut ? "ran out of time" : "stopped before it could finish";
+}
+
 /**
  * What an unfinished run found, as one comment. The words are fenced: the agent read logs and code
  * others wrote, so they must not mention anyone or render as links.
  */
 export function failedRunCommentBody(reason: string, report: string): string {
-  const timedOut = TIMEOUT_REASONS.has(reason) || isNoRoomReason(reason);
-  const cause = timedOut ? "ran out of time" : "stopped before it could finish";
+  const cause = causeOf(reason);
   const longest = Math.max(2, ...Array.from(report.matchAll(/`+/gu), ([run]) => run.length));
   const fence = "`".repeat(longest + 1);
   return `This run ${cause}. What the agent had said:\n\n${fence}text\n${report}\n${fence}`;

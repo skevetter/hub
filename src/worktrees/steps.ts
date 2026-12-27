@@ -24,6 +24,8 @@ interface PreparedStep extends PlacedRun {
   run: AcceptedTriggerRunRecord;
   trigger: CompiledRunTrigger;
   step: CompiledStep;
+  /** The step run about to start. */
+  next: { id: string };
 }
 
 /** Points the steps of a run at its own worktree, making it before the first one starts. */
@@ -87,7 +89,7 @@ export class RunWorktreeSteps extends RunWorktrees {
         base: worktree.base,
         branch: renderExecutionTemplate(worktree.newBranch, run.id),
       },
-      step.id,
+      { id: step.id, runId: prepared.next.id },
       wakeup,
     );
     if (typeof outcome === "string") return outcome;

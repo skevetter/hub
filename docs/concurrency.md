@@ -82,4 +82,9 @@ on) waits, and the run's page says for which daemon. Waiting runs start oldest f
 
 A restarted Hub counts the same agents and keeps the same queue.
 
+A step whose daemons are all offline waits the same way, and the run's page says which daemon and
+since when. A run which reaches its limit with them still offline times out with
+"daemon <name> was offline until the deadline". A step which had already started keeps the ordinary
+timeout.
+
 To stop a trigger which overspends or keeps failing, see [limits](limits.md).

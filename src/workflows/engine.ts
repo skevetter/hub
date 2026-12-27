@@ -1180,7 +1180,10 @@ export class DurableWorkflowEngine {
     });
     if (preparedIntent === undefined) return;
     const { executionId, intent, wanted } = preparedIntent;
-    if (await this.deferUnavailableDispatch(intent, wakeup)) return "deferred";
+    if (await this.deferUnavailableDispatch(intent, wakeup)) {
+      await database.capacity.markOffline(next.id, wanted);
+      return "deferred";
+    }
     if (await this.failInvalidLaunchIntent(database, run, step, intent)) return;
     const created = await this.createStepExecution(database, prepared, {
       executionId,
@@ -1431,15 +1434,19 @@ export class DurableWorkflowEngine {
     { run, trigger }: ScriptLaunchSource,
     stepRun: WorkflowStepRun,
     environment: DaemonChoiceTarget,
-  ): Promise<string> {
+  ): Promise<{ daemonId: string; wanted: readonly string[] }> {
     const { daemons } = environment;
-    if (daemons === undefined) return environment.daemonId;
+    const only = (daemonId: string) => ({ daemonId, wanted: [daemonId] });
+    if (daemons === undefined) return only(environment.daemonId);
     const running = readScriptStepHandle(stepRun.output)?.daemon_id;
-    if (running !== undefined) return running;
-    return chooseDaemon(environment, {
+    if (running !== undefined) return only(running);
+    const previousDaemonId = await this.previousDaemonId(run.id, trigger, daemons);
+    const { daemonId } = chooseDaemon(environment, {
       dispatchable: this.options.dispatchableDaemonIds?.(),
-      previousDaemonId: await this.previousDaemonId(run.id, trigger, daemons),
-    }).daemonId;
+      previousDaemonId,
+    });
+    if (daemonId === previousDaemonId) return only(daemonId);
+    return { daemonId, wanted: daemons.map((daemon) => daemon.daemonId) };
   }
 
   /** The daemon and directory a script step runs in, or the run failed when they are unavailable. */
@@ -1465,12 +1472,12 @@ export class DurableWorkflowEngine {
       ) {
         throw new Error(`workflow environment ${environmentName} is unavailable`);
       }
-      const daemonId = await this.scriptDaemonId(prepared, stepRun, environment);
+      const placed = await this.scriptDaemonId(prepared, stepRun, environment);
       return {
         run,
         step,
         stepRun,
-        daemonId,
+        ...placed,
         ...(environment.daemons === undefined ? {} : { chosenFromSeveral: true as const }),
         cwd: environment.cwd,
         ...(prepared.worktreeWorkspaceId === undefined
