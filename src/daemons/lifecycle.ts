@@ -1217,8 +1217,10 @@ export class DaemonDispatchLifecycle {
   async recoverAgentExecutionDeadlines(): Promise<void> {
     const executions = await this.options.database.findPendingAgentExecutions();
     for (const execution of executions) {
-      // Called as Hub starts: whatever the agent said while it was down went unheard.
-      await this.recordModelCall(execution.id, { watchGap: true });
+      // Called as Hub starts: what an attached agent said while it was down went unheard.
+      if (execution.daemonAgentId !== null) {
+        await this.recordModelCall(execution.id, { watchGap: true });
+      }
       try {
         if (await this.expireExecutionIfDeadlineElapsed(execution)) {
           continue;

@@ -169,6 +169,27 @@ describe("model calls", () => {
     },
   );
 
+  it("marks no watch gap at startup for a run which has no agent yet", async () => {
+    const database = await createTestDatabase();
+    const fixture = await turnEndFixture({
+      database,
+      organizationId: "org-model-unattached",
+      workflow: true,
+    });
+    try {
+      const { execution } = await fixture.dispatch();
+      await testDatabaseRuntime(database).query(
+        "update agent_executions set daemon_agent_id = null, result = null where id = $1",
+        [execution.id],
+      );
+      await fixture.lifecycle.stop();
+      await fixture.lifecycle.recoverAgentExecutionDeadlines();
+      assert.equal((await fixture.execution(execution.id)).result, null);
+    } finally {
+      await fixture.lifecycle.stop();
+    }
+  });
+
   it.each([
     { recovery: "restart", deadline: "step_hard", reason: "step_hard_timeout" },
     { recovery: "reconnect", deadline: "whole_run", reason: "whole_run_timeout" },
