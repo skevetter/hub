@@ -180,8 +180,9 @@ If the install fails, the run stops and no agent starts.
 
 The agent commits on the daemon host and cannot push. Two more steps publish the commit: a script
 that pushes it to a new branch, and a request that opens a **draft** pull request. Nothing does this
-unless you add them. The example covers failures on `main`; put your repository and connection in
-place of `acme/webapp` and `your-github`.
+unless you add them. The example pushes the agent's original commit without signing it.
+Use a pushing template below if you need GitHub to sign the commit. The example covers failures
+on `main`; put your repository and connection in place of `acme/webapp` and `your-github`.
 
 ```yaml
 name: fix-main-ci
@@ -281,8 +282,11 @@ A **Weekly dependency update** whose checks fail does not finish, so it is not m
 with nothing to update. While one of its pull requests is still open, from this week or an earlier one,
 the next run stops before the install step, does not finish and names the pull request.
 
-Their push steps ask for a token with contents write, and their `install` steps for one with
-contents read, which is gone from the environment before your install command runs.
+Their push steps use the GitHub CLI (`gh`) and a token with contents write. GitHub signs each
+commit before the script publishes the branch. The script refuses merge commits and stops if
+GitHub cannot verify a signature. Fill an existing trigger's template again to get signed pushes.
+The `install` steps use a token with contents read, which is gone from the environment before your
+install command runs.
 
 **Rolling back.** A Hub older than script step tokens refuses `github` on a script step, so a
 trigger saved with it does not load there. Remove the block, and give the daemon host Git

@@ -377,6 +377,7 @@ const planApproveApply = pushTemplate({
   needs: [
     "A GitHub connection with Contents and Pull requests write. Only the push step and the pull request get them",
     NEEDS.claude,
+    NEEDS.gh,
     NEEDS.install,
     NEEDS.scripts,
     NEEDS.workflows,

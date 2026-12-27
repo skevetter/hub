@@ -43,9 +43,10 @@ afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true });
 });
 
+const IDENTITY = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+
 function git(cwd: string, ...args: string[]): string {
-  const identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
-  return execFileSync("git", [...identity, ...args], {
+  return execFileSync("git", [...IDENTITY, ...args], {
     cwd,
     encoding: "utf8",
   }).trim();
@@ -59,7 +60,83 @@ function commit(cwd: string, file: string): string {
   return git(cwd, "rev-parse", "HEAD");
 }
 
-function scene(id: string, step = "push") {
+const TOKEN = "ghs_test_token";
+
+const FAKE_GH = String.raw`#!/usr/bin/env node
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const { readFileSync } = require("node:fs");
+assert.equal(process.env.GH_TOKEN, "ghs_test_token");
+const [command, hostFlag, host, methodFlag, method, endpoint, inputFlag, inputFile] =
+  process.argv.slice(2);
+assert.deepEqual(
+  [command, hostFlag, host, methodFlag, method, inputFlag, inputFile],
+  ["api", "--hostname", "github.com", "--method", "POST", "--input", "-"],
+);
+const git = (args, input) => execFileSync("git", [
+  "-c", "user.name=GitHub App", "-c", "user.email=app@users.noreply.github.com", ...args,
+], { cwd: process.env.FAKE_GH_REMOTE, input, encoding: "utf8" }).trim();
+const body = JSON.parse(readFileSync(0, "utf8"));
+const failure = process.env.FAKE_GH_FAILURE;
+const refs = git(["for-each-ref", "--format=%(refname)", "refs/paseo-hub"]).split("\n");
+assert.equal(refs.length, 1);
+assert.match(refs[0], /^refs\/paseo-hub\/[0-9a-f-]+\/objects$/);
+
+switch (endpoint) {
+  case "repos/acme/webapp/git/commits": {
+    assert.deepEqual(Object.keys(body).sort(), ["message", "parents", "tree"]);
+    const { message, parents, tree } = body;
+    assert.equal(parents.length, 1);
+    if (failure === "commit") {
+      console.error("gh: commit creation failed");
+      process.exit(1);
+    }
+    const sha = git(
+      ["commit-tree", "--no-gpg-sign", tree, "-p", parents[0], "-F", "-"],
+      failure === "message" ? message.trimEnd() + " \n" : message,
+    );
+    process.stdout.write(JSON.stringify({
+      sha,
+      parents: parents.map((sha) => ({ sha })),
+      tree: { sha: failure === "tree" ? git(["rev-parse", "main^{tree}"]) : tree },
+      verification: { verified: failure !== "unverified" },
+    }));
+    break;
+  }
+  case "repos/acme/webapp/git/refs": {
+    assert.deepEqual(Object.keys(body).sort(), ["ref", "sha"]);
+    assert.equal(body.ref, refs[0].replace(/\/objects$/, "/signed"));
+    git(["update-ref", body.ref, body.sha, "0".repeat(40)]);
+    if (failure === "ref") {
+      console.error("gh: lost response to ref creation");
+      process.exit(1);
+    }
+    process.stdout.write(JSON.stringify({ ref: body.ref, object: { sha: body.sha } }));
+    break;
+  }
+  default:
+    assert.fail("unexpected endpoint: " + endpoint);
+}
+`;
+
+function ghEnv(remote: string) {
+  return {
+    PATH: `${path.dirname(remote)}:${process.env["PATH"] ?? ""}`,
+    FAKE_GH_REMOTE: remote,
+    GH_TOKEN: TOKEN,
+  };
+}
+
+function stagedRefs(remote: string): string {
+  return git(remote, "for-each-ref", "--format=%(refname)", "refs/paseo-hub");
+}
+
+function messageOf(cwd: string, sha: string): string {
+  const raw = execFileSync("git", ["cat-file", "commit", sha], { cwd, encoding: "utf8" });
+  return raw.slice(raw.indexOf("\n\n") + 2);
+}
+
+function scene(id: string) {
   const root = mkdtempSync(path.join(tmpdir(), "workflow-template-"));
   directories.push(root);
   const remote = path.join(root, "remote.git");
@@ -68,19 +145,25 @@ function scene(id: string, step = "push") {
   git(root, "init", "-q", "-b", "main", checkout);
   const start = commit(checkout, "app.txt");
   git(checkout, "push", "-q", remote, "main");
-  const script = scriptOf(id, step).replace("https://github.com/acme/webapp.git", remote);
-  const push = () => {
+  writeFileSync(path.join(root, "gh"), FAKE_GH, { mode: 0o755 });
+  const script = scriptOf(id).replace("https://github.com/acme/webapp.git", remote);
+  const push = ({ failure, runId = 10 }: { failure?: string; runId?: number | string } = {}) => {
     const event = {
       manual: { delivery_id: "delivery-1" },
       github: {
         item: { number: 7 },
-        workflow_run: { id: 10, branch: "main", head_sha: start, fork: false },
+        workflow_run: { id: runId, branch: "main", head_sha: start, fork: false },
       },
     };
     return spawnSync("/bin/sh", ["-c", script], {
       cwd: checkout,
       encoding: "utf8",
-      env: { ...process.env, HUB_EVENT_JSON: JSON.stringify(event) },
+      env: {
+        ...process.env,
+        ...ghEnv(remote),
+        ...(failure === undefined ? {} : { FAKE_GH_FAILURE: failure }),
+        HUB_EVENT_JSON: JSON.stringify(event),
+      },
     });
   };
   const branches = () => git(remote, "for-each-ref", "--format=%(refname:short)", "refs/heads");
@@ -100,6 +183,7 @@ function runScript(
     encoding: "utf8",
     env: {
       ...process.env,
+      ...ghEnv(remote),
       HUB_EVENT_JSON: JSON.stringify({ manual: { delivery_id: "delivery-1" } }),
     },
   });
@@ -144,25 +228,62 @@ const PUSHING = [
 ] as const;
 
 describe.each(PUSHING)("the %s push step", (id, branch) => {
-  it("pushes the commit to a new branch and runs no checkout hook", () => {
-    const { checkout, push, branches } = scene(id);
-    git(checkout, "checkout", "-q", "--detach");
-    commit(checkout, "fix.txt");
+  it("publishes verified replacements in order and leaves the checkout on the signed tip", () => {
+    const repo = scene(id);
+    const { checkout, remote, push } = repo;
+    const first = commit(checkout, "fix.txt");
+    const message =
+      'fix: keep "$(touch message-marker)" verbatim\n\nBody with \\ and "quotes".\n\n';
+    execFileSync(
+      "git",
+      [...IDENTITY, "commit", "-q", "--allow-empty", "--cleanup=verbatim", "-F", "-"],
+      {
+        cwd: checkout,
+        input: message,
+      },
+    );
     const marker = path.join(checkout, "hook-ran");
-    writeFileSync(path.join(checkout, ".git/hooks/pre-push"), `#!/bin/sh\ntouch ${marker}\n`, {
-      mode: 0o755,
-    });
+    for (const hook of ["pre-push", "post-checkout", "reference-transaction"]) {
+      writeFileSync(path.join(checkout, ".git/hooks", hook), "#!/bin/sh\ntouch hook-ran\n", {
+        mode: 0o755,
+      });
+    }
+    writeFileSync(path.join(checkout, "fix.txt"), "uncommitted");
+    const head = git(checkout, "rev-parse", "HEAD");
 
     const result = push();
 
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, branch);
-    assert.match(branches(), new RegExp(`^${result.stdout}$`, "mu"));
+    assert.equal(stagedRefs(remote), "");
+    const signed = git(remote, "rev-parse", result.stdout);
+    assert.notEqual(signed, head);
+    assert.equal(git(remote, "log", "--format=%an", `main..${signed}`), "GitHub App\nGitHub App");
+    assert.equal(git(remote, "rev-parse", `${signed}~2`), git(remote, "rev-parse", "main"));
+    for (const [original, replacement] of [
+      [first, `${signed}^`],
+      [head, signed],
+    ] as const) {
+      assert.equal(
+        git(remote, "rev-parse", `${replacement}^{tree}`),
+        git(checkout, "rev-parse", `${original}^{tree}`),
+      );
+      assert.equal(messageOf(remote, replacement), messageOf(checkout, original));
+    }
+    assert.equal(git(checkout, "rev-parse", "HEAD"), signed);
+    assert.equal(git(checkout, "rev-parse", "main"), head);
+    assert.match(git(checkout, "diff", "--", "fix.txt"), /\+uncommitted/u);
     assert.equal(existsSync(marker), false);
+    assert.equal(existsSync(path.join(checkout, "message-marker")), false);
+    if (id !== "fix-failing-ci") {
+      const title = runScript(id, "title", repo);
+      assert.equal(title.status, 0, title.stdout + title.stderr);
+      assert.equal(title.stdout, message.split("\n")[0]);
+    }
   });
 
   it("pushes nothing when the agent committed nothing", () => {
-    const { push, branches } = scene(id);
+    const { remote, push, branches } = scene(id);
 
     const result = push();
 
@@ -175,6 +296,7 @@ describe.each(PUSHING)("the %s push step", (id, branch) => {
       assert.equal(result.stdout, "nothing to push");
     }
     assert.equal(branches(), "main");
+    assert.equal(stagedRefs(remote), "");
   });
 
   it("refuses a change to .github and unrelated history", () => {
@@ -183,6 +305,8 @@ describe.each(PUSHING)("the %s push step", (id, branch) => {
     const changed = workflow.push();
     assert.equal(changed.status, 1);
     assert.match(changed.stdout, /change \.github/u);
+    assert.equal(workflow.branches(), "main");
+    assert.equal(stagedRefs(workflow.remote), "");
 
     const orphan = scene(id);
     git(orphan.checkout, "checkout", "-q", "--orphan", "elsewhere");
@@ -192,6 +316,71 @@ describe.each(PUSHING)("the %s push step", (id, branch) => {
     assert.match(unrelated.stdout, /refused/u);
     assert.equal(orphan.branches(), "main");
   });
+});
+
+it("treats a shell expression in a branch name as data", () => {
+  const { checkout, remote, push } = scene("fix-failing-ci");
+  commit(checkout, "fix.txt");
+  const runId = "$(touch>branch-marker)";
+
+  const result = push({ runId });
+
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(result.stdout, `hub/ci-fix-${runId}`);
+  assert.equal(
+    git(remote, "rev-parse", `refs/heads/${result.stdout}`),
+    git(checkout, "rev-parse", "HEAD"),
+  );
+  assert.equal(existsSync(path.join(checkout, "branch-marker")), false);
+});
+
+it("refuses a merge before publishing anything", () => {
+  const { checkout, remote, push, branches } = scene("implement-issue");
+  git(checkout, "checkout", "-qb", "side");
+  commit(checkout, "side.txt");
+  git(checkout, "checkout", "-q", "main");
+  commit(checkout, "fix.txt");
+  git(checkout, "merge", "-q", "--no-edit", "side");
+
+  const result = push();
+
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /merge commits/u);
+  assert.equal(branches(), "main");
+  assert.equal(stagedRefs(remote), "");
+});
+
+it.each([
+  ["commit", /commit creation failed/u],
+  ["unverified", /did not verify commit/u],
+  ["tree", /changed the tree/u],
+  ["message", /changed a commit tree or message/u],
+  ["ref", /lost response to ref creation/u],
+] as const)("leaves no new branch or staging refs after a %s failure", (failure, reason) => {
+  const { checkout, remote, push, branches } = scene("implement-issue");
+  const head = commit(checkout, "fix.txt");
+
+  const result = push({ failure });
+
+  assert.equal(result.status, 1);
+  assert.match(result.stdout + result.stderr, reason);
+  assert.equal(branches(), "main");
+  assert.equal(stagedRefs(remote), "");
+  assert.equal(git(checkout, "rev-parse", "HEAD"), head);
+});
+
+it("does not force a non-fast-forward branch update", () => {
+  const { checkout, remote, push } = scene("implement-issue");
+  const prior = commit(checkout, "previous.txt");
+  git(checkout, "push", "-q", remote, "HEAD:refs/heads/hub/issue-7");
+  git(checkout, "checkout", "-q", "--detach", "HEAD^");
+  commit(checkout, "fix.txt");
+
+  const result = push();
+
+  assert.equal(result.status, 1);
+  assert.equal(git(remote, "rev-parse", "hub/issue-7"), prior);
+  assert.equal(stagedRefs(remote), "");
 });
 
 describe("a pushed branch after the base has moved", () => {
@@ -211,46 +400,52 @@ describe("a pushed branch after the base has moved", () => {
   });
 });
 
-describe("push, wait for CI, fix once", () => {
-  it("adds the fix to the branch the first push made, and refuses to rewrite it", () => {
-    const first = scene("push-wait-fix");
+describe.each(["push-wait-fix", "fix-until-green"])("%s CI fix", (id) => {
+  it("adds verified fixes to the published tip and refuses to rewrite it", () => {
+    const first = scene(id);
     git(first.checkout, "checkout", "-q", "--detach");
     commit(first.checkout, "work.txt");
     const pushed = first.push();
     assert.equal(pushed.status, 0, pushed.stdout + pushed.stderr);
     assert.match(pushed.stdout, /^hub\/task-[0-9a-f]{12}$/u);
 
-    commit(first.checkout, "fix.txt");
-    const fix = () => runScript("push-wait-fix", "push-fix", first);
-    const fixed = fix();
+    const fix = () => runScript(id, "push-fix", first);
+    for (const file of ["fix.txt", "follow-up.txt"]) {
+      const ciSha = git(first.remote, "rev-parse", pushed.stdout);
+      git(first.checkout, "checkout", "-q", "--detach", ciSha);
+      const unsigned = commit(first.checkout, file);
 
-    assert.equal(fixed.status, 0, fixed.stdout + fixed.stderr);
-    assert.equal(fixed.stdout, pushed.stdout);
-    assert.equal(
-      git(first.remote, "log", "--format=%s", `main..${pushed.stdout}`),
-      "fix.txt\nwork.txt",
-    );
+      const fixed = fix();
 
-    git(first.checkout, "reset", "-q", "--hard", "HEAD~2");
+      assert.equal(fixed.status, 0, fixed.stdout + fixed.stderr);
+      assert.equal(fixed.stdout, pushed.stdout);
+      const signed = git(first.remote, "rev-parse", fixed.stdout);
+      assert.notEqual(signed, unsigned);
+      assert.equal(git(first.remote, "rev-parse", `${signed}^`), ciSha);
+      assert.equal(git(first.checkout, "rev-parse", "HEAD"), signed);
+      assert.equal(stagedRefs(first.remote), "");
+    }
+
+    git(first.checkout, "reset", "-q", "--hard", "HEAD~3");
     commit(first.checkout, "rewrite.txt");
     assert.match(fix().stdout, /does not build on/u);
   });
 
   it("fails the run when CI failed and the fix step committed nothing", () => {
-    const first = scene("push-wait-fix");
+    const first = scene(id);
     git(first.checkout, "checkout", "-q", "--detach");
     commit(first.checkout, "work.txt");
     const pushed = first.push();
     assert.equal(pushed.status, 0, pushed.stdout + pushed.stderr);
 
-    const result = runScript("push-wait-fix", "push-fix", first);
+    const result = runScript(id, "push-fix", first);
 
     assert.equal(result.status, 1);
     assert.match(result.stdout, /CI is still failing/u);
   });
 
   it("stops the run when the agent committed nothing", () => {
-    const result = scene("push-wait-fix").push();
+    const result = scene(id).push();
 
     assert.equal(result.status, 1);
     assert.match(result.stdout, /no new commit/u);
@@ -274,8 +469,15 @@ it("pushes the worktree's commit without pushing the original checkout's commit"
 
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /^hub\/task-[0-9a-f]{12}$/u);
-  assert.equal(git(remote, "rev-parse", result.stdout), head);
+  const signed = git(remote, "rev-parse", result.stdout);
+  assert.notEqual(signed, head);
+  assert.equal(git(worktree, "rev-parse", "HEAD"), signed);
+  assert.equal(
+    git(remote, "rev-parse", `${signed}^{tree}`),
+    git(worktree, "rev-parse", `${head}^{tree}`),
+  );
   assert.equal(git(remote, "log", "--format=%s", `main..${result.stdout}`), "work.txt");
+  assert.equal(git(checkout, "log", "-1", "--format=%s"), "local.txt");
 });
 
 describe.each([
@@ -470,13 +672,17 @@ async function privateRemote(root: string, token: string) {
 }
 
 /** Runs a script without blocking the server, and with no Git credential but the token's. */
-function runWithToken(script: string, cwd: string, token: string) {
+function runWithToken(
+  script: string,
+  { checkout, remote }: { checkout: string; remote: string },
+  token: string,
+) {
   return new Promise<{ status: number | null; stdout: string }>((resolve) => {
     const child = spawn("/bin/sh", ["-c", script], {
-      cwd,
+      cwd: checkout,
       env: {
-        PATH: process.env["PATH"],
-        HOME: cwd,
+        ...ghEnv(remote),
+        HOME: checkout,
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_TERMINAL_PROMPT: "0",
         GH_TOKEN: token,
@@ -490,29 +696,28 @@ function runWithToken(script: string, cwd: string, token: string) {
 }
 
 describe("a private repository", () => {
-  const token = "ghs_test_token";
-
   it.each([
-    { sent: token, status: 0 },
+    { sent: TOKEN, status: 0 },
     { sent: "ghs_wrong", status: 1 },
   ])("is installed from and pushed to only with the step's token", async ({ sent, status }) => {
-    const { checkout, remote } = scene("push-wait-fix");
+    const repo = scene("push-wait-fix");
+    const { checkout, remote } = repo;
     git(remote, "config", "http.receivepack", "true");
     writeFileSync(path.join(checkout, ".git/paseo-hub-checkout"), "");
     commit(checkout, "deps.txt");
     git(checkout, "push", "-q", remote, "main");
-    const server = await privateRemote(path.dirname(remote), token);
+    const server = await privateRemote(path.dirname(remote), TOKEN);
     const served = (step: string) =>
       scriptOf("push-wait-fix", step).replace(
         "https://github.com/acme/webapp.git",
         `${server.url}/remote.git`,
       );
     try {
-      const installed = await runWithToken(served("install"), checkout, sent);
+      const installed = await runWithToken(served("install"), repo, sent);
       assert.equal(installed.status === 0, status === 0, installed.stdout);
       commit(checkout, "work.txt");
 
-      const pushed = await runWithToken(served("push"), checkout, sent);
+      const pushed = await runWithToken(served("push"), repo, sent);
 
       assert.equal(pushed.status === 0, status === 0, pushed.stdout);
       const branches = git(remote, "for-each-ref", "--format=%(refname:short)", "refs/heads");
