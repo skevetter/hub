@@ -35,6 +35,12 @@ The address contains the bot token. Treat it as a secret, including the `getUpda
 response, and share it only with people allowed to control the bot. If you add `parse_mode=HTML` to
 the address, Hub escapes `<`, `>` and `&` in the message for Telegram's HTML parser.
 
+## Discord
+
+For a Discord incoming webhook address, choose **Webhook** under **Settings, Alerts** and paste the
+address. **Discord channel** is the other choice: it posts through a connected Discord bot to a
+channel ID.
+
 ## Daily summary
 
 **Daily summary**, under the same settings, sends one message a day to the organization's
