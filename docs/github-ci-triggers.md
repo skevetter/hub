@@ -34,6 +34,8 @@ App created before this trigger existed has neither: add both in the App's setti
 new permission on the installation. Without the permission, deliveries are recorded as
 "Configuration unavailable" and no run starts.
 
+Events sent while Hub is restarting are asked for again: see [missed events](missed-webhooks.md).
+
 ## Filters
 
 | Filter                     | Meaning                                                                   |

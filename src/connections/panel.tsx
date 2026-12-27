@@ -60,6 +60,7 @@ import {
   type ConnectionIdentity,
   type ConnectionQueryKeys,
 } from "./revocation-cache.js";
+import { MissedEventNote } from "./recovery-note.js";
 import type { ProviderConnectionStatus } from "./status.js";
 
 const HEADING_ID = "connections-heading";
@@ -370,6 +371,7 @@ function renderConnectionCard(card: (typeof PROVIDER_CARDS)[number], view: Conne
           onRevoke={view.revokeConnection}
         />
       ) : null}
+      {provider === "github" ? <MissedEventNote status={view.statuses.github} /> : null}
       {renderDroppedLinearNotice(provider, view, dropped)}
       {renderDroppedConnectionLink(card, view, dropped)}
       {updating ? null : (

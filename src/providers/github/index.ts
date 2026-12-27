@@ -36,6 +36,7 @@ import {
 } from "../../triggers/github/provider.js";
 import { organizationBillingUrl } from "../../triggers/failure-notice.js";
 import { createWebhookSource } from "../../triggers/github/webhook.js";
+import { createMissedEventRecovery, withRecoveryNote } from "./redelivery.js";
 import { WebhookSpool } from "../../triggers/github/webhook-spool.js";
 import { readWebhookSpoolSettings } from "../../runtime-configuration/webhook-spool.js";
 import {
@@ -180,12 +181,13 @@ function assembleGitHubRegistration(
 ): ProviderRegistration {
   const { options, configuration, publicBaseUrl, database } = registration;
   const { appAuth, connection, webhook, lifecycle, comments, triggerProvider } = services;
+  const recovery = createMissedEventRecovery(database, configuration, options.fetch);
   return {
     configurationSnapshot: {
       version: options.configurationVersion ?? 0,
       callbackOrigin: publicBaseUrl,
     },
-    connection,
+    connection: withRecoveryNote(connection, recovery),
     ...(options.runProgress?.progressMessagesEnabled !== true
       ? {}
       : {
@@ -203,8 +205,11 @@ function assembleGitHubRegistration(
         async start(handler) {
           await webhook.start(handler);
           lifecycle.start();
+          // Without a secret every delivery is refused, so asking for one again is no use.
+          if (configuration.webhookSecret !== undefined) recovery.start();
         },
         async stop() {
+          await recovery.stop();
           await webhook.stop();
           await lifecycle.stop();
         },
