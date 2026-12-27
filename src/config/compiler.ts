@@ -292,6 +292,7 @@ const RequestStepSchema = z
     id: z.string().min(1),
     max_runtime: z.string().min(1),
     request: HttpRequestSchema,
+    github: AuthoredGitHubAuthoritySchema.optional(),
     if: z.string().min(1).optional(),
     repeat: AuthoredRepeatSchema.optional(),
     retry: AuthoredRetrySchema.optional(),
@@ -508,6 +509,7 @@ export interface CompiledRequestStep {
   id: string;
   maxRuntimeMs: number;
   request: HttpRequest;
+  github?: CompiledGitHubAuthority | undefined;
   condition?: Expression | undefined;
   output?: undefined;
   repeat?: CompiledRepeat | undefined;
@@ -798,6 +800,7 @@ const CompiledRequestStepSchema = z
     id: z.string().regex(IDENTIFIER),
     maxRuntimeMs: z.number().int().positive().max(MAX_REQUEST_RUNTIME_MS),
     request: HttpRequestSchema,
+    github: CompiledGitHubAuthoritySchema.optional(),
     condition: z.custom<Expression>(isExpression).optional(),
     repeat: CompiledRepeatSchema.optional(),
     retry: CompiledRetrySchema.optional(),
@@ -1165,12 +1168,14 @@ function compileRequestStep(
     return runtime;
   });
   const condition = compileStepCondition(step.if, stepPath);
-  compileAt([...stepPath, "request"], () => validateHttpRequest(step.request));
+  const { github } = compileStepAuthority(trigger, step);
+  compileAt([...stepPath, "request"], () => validateHttpRequest(step.request, github?.connection));
   return {
     kind: "request",
     id: step.id,
     maxRuntimeMs,
     request: step.request,
+    ...(github === undefined ? {} : { github }),
     ...(condition === undefined ? {} : { condition }),
   };
 }
@@ -2323,7 +2328,8 @@ function validateCompiledSteps(
       continue;
     }
     if (isRequestStep(step)) {
-      validateHttpRequest(step.request);
+      validateHttpRequest(step.request, step.github?.connection);
+      validateStepEnvironmentContract(trigger, step.id, { env: undefined, github: step.github });
       validateCompiledStepCondition(step);
       continue;
     }

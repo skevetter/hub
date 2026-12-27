@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
+import { describeTriggerYaml } from "./describe.js";
+import { compileTriggerDocument } from "./index.js";
 import {
   changeStepAction,
+  createTriggerYaml,
   mergeTriggerForm,
   projectTriggerForm,
   type TriggerFormValue,
@@ -33,6 +36,18 @@ steps:
       message: Done
 `;
 
+const GITHUB = YAML.replace(
+  "    request:",
+  `    github:
+      connection: acme
+      repositories: [acme/app] # only this repository
+      permissions: { pull_requests: write } # open drafts
+      duration: 1m
+    request:`,
+)
+  .replace("https://slack.com/api/chat.postMessage", "https://api.github.com/repos/acme/app/pulls")
+  .replace("paseo.keys.slack", "paseo.connections.acme.token");
+
 function form(yaml = YAML): TriggerFormValue {
   const projected = projectTriggerForm(yaml);
   assert.equal(projected.status, "editable", JSON.stringify(projected));
@@ -59,6 +74,70 @@ describe("request and notify steps in the form", () => {
       "authorization: Bearer ${{ paseo.keys.slack }}\ncontent-type: application/json",
     );
     assert.equal(tell?.notifyMessage, "Done");
+  });
+
+  it("saves a scoped request in a new document and preserves it when editing an existing one", () => {
+    const value = form(GITHUB);
+    const [post] = value.steps;
+    assert.ok(post);
+    assert.equal(post.githubConnection, "acme");
+    assert.equal(post.githubRepositories, "acme/app");
+    assert.equal(post.githubDuration, "1m");
+    const [compiled] = compileTriggerDocument(createTriggerYaml(value)).events[0]?.steps ?? [];
+    assert.ok(compiled?.kind === "request");
+    assert.deepEqual(compiled.github, {
+      connection: "acme",
+      repositories: ["acme/app"],
+      permissions: { pull_requests: "write" },
+      durationMs: 60_000,
+    });
+
+    const steps = value.steps.with(0, { ...post, githubDuration: "2m" });
+    assert.deepEqual(mergeTriggerForm(GITHUB, { ...value, steps }), {
+      status: "ok",
+      yaml: GITHUB.replace("duration: 1m", "duration: 2m"),
+    });
+    assert.match(describeTriggerYaml(GITHUB) ?? "", /with scoped GitHub access for post/u);
+  });
+
+  it("adds and removes GitHub access without removing the request's token reference", () => {
+    const unscoped = GITHUB.replace(/    github:\n(?: {6}.*\n)+/u, "");
+    const value = form(unscoped);
+    const [post] = value.steps;
+    assert.ok(post);
+    const steps = value.steps.with(0, {
+      ...post,
+      githubConnection: "acme",
+      githubRepositories: "acme/app",
+      githubPermissions: '{"pull_requests":"write"}',
+    });
+    const scoped = mergeTriggerForm(unscoped, { ...value, steps });
+    assert.equal(scoped.status, "ok");
+    assert.match(scoped.yaml, /github:\n\s+connection: acme/u);
+    assert.match(scoped.yaml, /paseo\.connections\.acme\.token/u);
+
+    const added = form(scoped.yaml);
+    const [request] = added.steps;
+    assert.ok(request);
+    assert.deepEqual(
+      mergeTriggerForm(scoped.yaml, {
+        ...added,
+        steps: added.steps.with(0, { ...request, githubConnection: "" }),
+      }),
+      { status: "ok", yaml: unscoped },
+    );
+  });
+
+  it("drops request authority when the request becomes a notification", () => {
+    const value = changeStepAction(form(GITHUB), 0, "notify");
+    const [post] = value.steps;
+    assert.ok(post);
+    const merged = mergeTriggerForm(GITHUB, {
+      ...value,
+      steps: value.steps.with(0, { ...post, notifyMessage: "Sent" }),
+    });
+    assert.equal(merged.status, "ok");
+    assert.doesNotMatch(merged.yaml, /github:|request:/u);
   });
 
   it("changes one body key and keeps the comments around it", () => {

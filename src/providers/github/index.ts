@@ -49,6 +49,8 @@ import { synchronizeGitHubDefaultBranch } from "../../configuration/github-sync.
 import type { GitHubConfigurationProvider } from "../../configuration/github-sync.js";
 import { createGitHubConfigurationProvider } from "./configuration.js";
 import type { ConnectionResolutionContext } from "../../config/connections.js";
+import type { GitHubInstallationScope } from "../../config/github-authority.js";
+import { GITHUB_REQUEST_HOSTS } from "../../config/request-step.js";
 import type { ProjectConfigurationStore } from "../../configuration/store.js";
 import { replyOutputTool } from "../../execution-capabilities/outputs.js";
 import { createGitHubApiClients } from "./api-clients.js";
@@ -353,19 +355,47 @@ function githubRequestCredential(
   appAuth: GitHubAuth,
 ): ProviderRequestCredential {
   return {
-    hosts: ["api.github.com", "uploads.github.com"],
-    async issue(organizationId, slug) {
-      const usage = await database.organizationConnectionUsage(organizationId);
-      const connection = usage.github.find(
-        (candidate) => candidate.organizationId === organizationId && candidate.slug === slug,
-      );
-      if (connection === undefined || connection.status !== "active") {
-        throw new Error(`github connection is unavailable: ${slug}`);
-      }
-      const { token } = await appAuth.mintInstallationToken(connection.installationId);
+    hosts: GITHUB_REQUEST_HOSTS,
+    async issue(organizationId, slug, target) {
+      const connection = await activeGitHubConnection(database, organizationId, slug);
+      const { token } =
+        target.github === undefined
+          ? await appAuth.mintInstallationToken(connection.installationId)
+          : await mintScopedToken(appAuth, connection, target.github);
       return { token, release: () => appAuth.revokeInstallationToken(token) };
     },
   };
+}
+
+async function activeGitHubConnection(
+  database: Database,
+  organizationId: string | undefined,
+  slug: string,
+): Promise<GitHubConnectionRecord> {
+  const connection =
+    organizationId === undefined
+      ? undefined
+      : (await database.organizationConnectionUsage(organizationId)).github.find(
+          (candidate) => candidate.organizationId === organizationId && candidate.slug === slug,
+        );
+  if (connection === undefined || connection.status !== "active") {
+    throw new Error(`github connection is unavailable: ${slug}`);
+  }
+  return connection;
+}
+
+function mintScopedToken(
+  appAuth: GitHubAuth,
+  { installationId, accountLogin }: GitHubConnectionRecord,
+  { repositories, permissions }: GitHubInstallationScope,
+) {
+  repositoryNamesForAccount(repositories, accountLogin);
+  return appAuth.mintInstallationAccessToken({
+    installationId,
+    accountLogin,
+    repositories,
+    permissions,
+  });
 }
 
 function createGitHubIntegration(
@@ -379,18 +409,12 @@ function createGitHubIntegration(
         throw new Error(`unsupported github integration value: ${value}`);
       }
       const project = await database.findProjectById(projectId);
-      const selectedConnection =
-        project === undefined
-          ? undefined
-          : (await database.organizationConnectionUsage(project.organizationId)).github.find(
-              (candidate) =>
-                candidate.organizationId === project.organizationId &&
-                candidate.slug === connectionSlug,
-            );
-      if (selectedConnection === undefined || selectedConnection.status !== "active") {
-        throw new Error(`github connection is unavailable: ${connectionSlug}`);
-      }
-      const token = await appAuth.mintInstallationToken(selectedConnection.installationId);
+      const connection = await activeGitHubConnection(
+        database,
+        project?.organizationId,
+        connectionSlug,
+      );
+      const token = await appAuth.mintInstallationToken(connection.installationId);
       await context?.registerToken?.({
         provider: "github",
         token: token.token,
@@ -410,24 +434,12 @@ function createGitHubAuthority(
   return {
     async mint(input) {
       const project = await database.findProjectById(input.projectId);
-      const selectedConnection =
-        project === undefined
-          ? undefined
-          : (await database.organizationConnectionUsage(project.organizationId)).github.find(
-              (candidate) =>
-                candidate.organizationId === project.organizationId &&
-                candidate.slug === input.connectionSlug,
-            );
-      if (selectedConnection === undefined || selectedConnection.status !== "active") {
-        throw new Error(`github connection is unavailable: ${input.connectionSlug}`);
-      }
-      repositoryNamesForAccount(input.repositories, selectedConnection.accountLogin);
-      const token = await appAuth.mintInstallationAccessToken({
-        installationId: selectedConnection.installationId,
-        accountLogin: selectedConnection.accountLogin,
-        repositories: input.repositories,
-        permissions: input.permissions,
-      });
+      const connection = await activeGitHubConnection(
+        database,
+        project?.organizationId,
+        input.connectionSlug,
+      );
+      const token = await mintScopedToken(appAuth, connection, input);
       try {
         const bot = await appAuth.getAppBotIdentity(configuration.appSlug, token.token);
         return {

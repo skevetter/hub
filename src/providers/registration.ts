@@ -1,4 +1,5 @@
 import type { RequestTarget, RequestToken } from "../workflows/request-credentials.js";
+import type { GitHubInstallationScope } from "../config/github-authority.js";
 import type { IntegrationToolHandlers } from "../integration-tools/index.js";
 import type { ProjectConfigurationStore } from "../configuration/store.js";
 import type { ConnectionResolutionContext, ConnectionResolver } from "../config/connections.js";
@@ -35,12 +36,7 @@ export interface ProviderIntegrationRegistration {
 }
 
 export interface GitHubAuthorityRegistration {
-  mint(input: {
-    projectId: string;
-    connectionSlug: string;
-    repositories: readonly string[];
-    permissions: Readonly<Record<string, "read" | "write" | "admin">>;
-  }): Promise<{
+  mint(input: GitHubInstallationScope & { projectId: string; connectionSlug: string }): Promise<{
     token: string;
     expiresAt: number;
     botUserId: number;

@@ -222,7 +222,8 @@ const implementIssue = pushTemplate({
   description:
     "When the label agent is added to an issue, an agent implements it and Hub opens a draft pull request.",
   needs: [
-    "A GitHub connection with Contents read and Issues and Pull requests write",
+    "A GitHub connection with Contents read and Issues write for the issue reply",
+    NEEDS.pullRequest,
     NEEDS.claude,
     NEEDS.gh,
     NEEDS.install,
@@ -375,7 +376,8 @@ const planApproveApply = pushTemplate({
   description:
     "Run it by hand with a task. An agent writes a plan and waits for your approval on the run page, then carries it out and Hub opens a draft pull request.",
   needs: [
-    "A GitHub connection with Contents and Pull requests write. Only the push step and the pull request get them",
+    NEEDS.push,
+    NEEDS.pullRequest,
     NEEDS.claude,
     NEEDS.gh,
     NEEDS.install,
@@ -673,7 +675,8 @@ const weeklyDependencies = pushTemplate({
   description:
     "Every Monday at 9:00, an agent updates dependencies within their declared ranges, runs the tests, and Hub opens a draft pull request. It waits while an earlier one is still open.",
   needs: [
-    "A GitHub connection with Contents read and Pull requests write",
+    "A GitHub connection with Contents read to fetch the repository",
+    NEEDS.pullRequest,
     NEEDS.claude,
     NEEDS.gh,
     "Your package registry in the sandbox's allowed hosts; the template lists the npm registry",

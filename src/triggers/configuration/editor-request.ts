@@ -168,7 +168,7 @@ export function notifyErrors(
 }
 
 export function requestErrors(
-  step: RequestStepFormValue,
+  step: RequestStepFormValue & { githubConnection: string },
 ): Partial<Record<RequestStepField, string>> {
   if (step.requestUrl.trim() === "") return { requestUrl: "URL is required." };
   try {
@@ -182,7 +182,10 @@ export function requestErrors(
     return { requestBody: message(cause) };
   }
   try {
-    validateHttpRequest(HttpRequestSchema.parse(requestDocument(step)));
+    validateHttpRequest(
+      HttpRequestSchema.parse(requestDocument(step)),
+      step.githubConnection.trim() || undefined,
+    );
     return {};
   } catch (cause) {
     const text = message(cause);

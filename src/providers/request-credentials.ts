@@ -33,6 +33,9 @@ export function createRequestCredentials(
       const { organizationId } = project;
       const usage = await database.organizationConnectionUsage(organizationId);
       const provider = providerOf(usage, organizationId, slug);
+      if (target.github !== undefined && provider !== "github") {
+        throw new Error(`connection ${slug} is not a GitHub connection`);
+      }
       const credential = registrations.find(
         (registration) => registration.connection.name === provider,
       )?.requestCredential;

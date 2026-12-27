@@ -187,9 +187,9 @@ export function StepBody(props: StepAgentProps & { hasDaemon: boolean }) {
     <>
       <StepActionField {...fields} />
       {action === "script" ? <StepScriptFields {...fields} /> : null}
-      {action === "script" ? <StepGitHubFields {...fields} /> : null}
       {action === "wait" ? <StepWaitFields {...fields} connections={fields.connections} /> : null}
       {action === "request" ? <StepRequestFields {...fields} /> : null}
+      {action === "script" || action === "request" ? <StepGitHubFields {...fields} /> : null}
       {action === "notify" ? <StepNotifyFields {...fields} /> : null}
       {action === "prompt" && hasDaemon ? <StepAgentFields {...fields} /> : null}
     </>

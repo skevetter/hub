@@ -248,6 +248,7 @@ const TriggerRequestStepSchema = z
     ...StepIdentitySchema,
     ...StepRetrySchema,
     request: HttpRequestSchema,
+    github: AuthoredGitHubAuthoritySchema.optional(),
     max_runtime: z.string().min(1).default(DEFAULT_REQUEST_MAX_RUNTIME),
   })
   .strict();

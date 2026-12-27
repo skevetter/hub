@@ -192,8 +192,14 @@ function describeSteps(
     const retry = retryOf(step);
     return retry === undefined ? [] : [`, retrying ${names[index]} ${times(retry.max)}`];
   });
+  const access = names.filter((_, index) => {
+    const step = steps[index];
+    return step !== undefined && isRequestStep(step) && step.github !== undefined;
+  });
+  const scoped =
+    access.length === 0 ? "" : `, with scoped GitHub access for ${together.format(access)}`;
   const extra = [...loops, ...retries].join("");
-  return `${String(steps.length)} steps (${together.format(names)})${extra}`;
+  return `${String(steps.length)} steps (${together.format(names)})${scoped}${extra}`;
 }
 
 function retryOf(step: TriggerStep) {
@@ -207,7 +213,11 @@ function times(max: number): string {
 /** A step where Hub itself sends something, or holds the run. */
 function describeHubStep(step: TriggerRequestStep | TriggerNotifyStep | TriggerWaitStep): string {
   if (isNotifyStep(step)) return "a notification";
-  if (isRequestStep(step)) return "an HTTP request";
+  if (isRequestStep(step)) {
+    return step.github === undefined
+      ? "an HTTP request"
+      : "an HTTP request with scoped GitHub access";
+  }
   if (step.wait.delay !== undefined) return "a delay";
   return step.wait.approval === undefined ? "a wait for CI" : "an approval";
 }

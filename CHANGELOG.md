@@ -4,6 +4,7 @@
 
 ### Added
 
+- Request steps can limit a GitHub connection's token to named repositories and permissions. Templates that open draft pull requests ask for Pull requests write on the selected repository.
 - Trigger templates that push code offer a fresh worktree for each run. It is the default when the selected daemon has granted `workspace.manage`.
 - A run waiting because its daemon is offline now says which daemon and since when. When the deadline ends it, the run, its alert and its failed-run comment say the daemon was offline, not that the time limit was too short.
 - The trigger form edits a trigger with several events from one service and connection. Add or remove an event there, and give each its own filters and, when they differ, its own audience.
