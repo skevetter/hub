@@ -18,6 +18,22 @@ to the organization's destination only. Nothing that happened before alerts were
 
 A trigger can also send its own message there with a [notify step](notify-step.md).
 
+## Telegram
+
+Use a dedicated Telegram bot for Hub alerts.
+
+1. In Telegram, message [BotFather](https://t.me/BotFather), create a bot with `/newbot`, and
+   save its bot token.
+2. Add the bot to the chat and send a message in that chat. In a private chat, start the bot first.
+3. Open `https://api.telegram.org/bot<BOT_TOKEN>/getUpdates` in a browser and find the chat's
+   `id` in the response. If the bot uses a Telegram webhook, remove it before using `getUpdates`.
+4. Under **Settings, Alerts**, choose **Webhook** and enter
+   `https://api.telegram.org/bot<BOT_TOKEN>/sendMessage?chat_id=<CHAT_ID>`, replacing both
+   placeholders. Save it, then use **Send now** under **Daily summary** to check it.
+
+The address contains the bot token. Treat it as a secret, including the `getUpdates` address and
+response, and share it only with people allowed to control the bot.
+
 ## Daily summary
 
 **Daily summary**, under the same settings, sends one message a day to the organization's

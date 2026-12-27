@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- Telegram webhook alerts and summaries keep `<`, `>` and `&` as written.
 - Run pages, failure alerts and failed-run comments explain when the model could not be called or never answered.
 - Saving a change to a trigger, or turning it on or off, keeps the spacing of lists and maps you did not change. It rewrote `[a]` as `[ a ]` throughout the document.
 - **Run again** on a script run is off, with the reason and the way to fix it, when the trigger does not let you start it, and a run with no agent step no longer speaks of its agents.
