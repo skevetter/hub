@@ -701,17 +701,19 @@ export class InteractiveSessionCoordinator {
     if (await this.isNativeSession(principal, input))
       return { outcome: "refused", code: "forbidden" };
     const now = this.now();
-    return this.outcome(
-      await this.database.acceptInteractiveSessionCommand({
-        ...input,
-        principal,
-        now,
-        bodyCutoff: this.bodyCutoff(now),
-        kind: "retry",
-        maxQueued: this.options.settings.maxQueued,
-      }),
-      "message",
-    );
+    const result = await this.database.acceptInteractiveSessionCommand({
+      ...input,
+      principal,
+      now,
+      bodyCutoff: this.bodyCutoff(now),
+      kind: "retry",
+      maxQueued: this.options.settings.maxQueued,
+    });
+    if (result.status === "accepted") {
+      const worker = this.worker(result.session, Math.max(0, result.session.hubSeq - 1));
+      void this.enqueue(worker, "message", async () => this.clearTimer(worker, "message"));
+    }
+    return this.outcome(result, "message");
   }
 
   stop(principal: SessionPrincipal, input: ControlCommand): Promise<CommandOutcome> {
