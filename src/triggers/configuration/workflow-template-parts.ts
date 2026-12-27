@@ -17,6 +17,10 @@ export const GITHUB_HOSTS = [
   '"*.blob.core.windows.net"',
 ];
 
+const CLONE_STATE = ["HEAD", "index", "info", "logs", "packed-refs", "refs"]
+  .map((name) => `"{{CWD}}/.git/${name}"`)
+  .join(", ");
+
 /**
  * A Claude agent held to its checkout. The `extraArgs` also keep the run cheap: the daemon user's
  * MCP servers, skills and unused tools are never loaded into the agent's context.
@@ -31,7 +35,9 @@ export function claudeAgent({
   let write = "";
   if (!edits) write = `\n        denyWrite: [${worktree ? '"~/", "{{CWD}}/.git"' : '"{{CWD}}"'}]`;
   else if (worktree) {
-    write = '\n        allowWrite: ["{{CWD}}/.git/objects", "{{CWD}}/.git/worktrees"]';
+    write = `\n        allowWrite: ["{{CWD}}/.git/objects", "{{CWD}}/.git/worktrees"]
+        # The sandbox opens a worktree's whole Git directory. These are the clone's own branches.
+        denyWrite: [${CLONE_STATE}]`;
   }
   return `agent:
   provider: claude
@@ -144,7 +150,10 @@ printf '%s' "$fix"`;
  */
 function installScript(ref: string, worktree: boolean): string {
   const guard = worktree
-    ? ""
+    ? `# The agent's sandbox protects this file, and breaks Git there if it is missing.
+refs=$(g rev-parse --git-common-dir)/packed-refs
+[ -f "$refs" ] || : >"$refs"
+`
     : `marker=$(g rev-parse --absolute-git-dir)/paseo-hub-checkout
 [ -f "$marker" ] || {
   echo "refused: this checkout is not marked as the trigger's own. Runs delete its uncommitted"

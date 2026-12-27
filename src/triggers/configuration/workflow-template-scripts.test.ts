@@ -271,6 +271,7 @@ describe.each([
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(existsSync(path.join(worktree, "installed.txt")), true);
     assert.equal(existsSync(path.join(worktree, "setup.txt")), true);
+    assert.equal(existsSync(path.join(checkout, ".git/packed-refs")), true);
     assert.equal(existsSync(path.join(checkout, "installed.txt")), false);
     assert.match(git(checkout, "diff", "--", "app.txt"), /\+uncommitted/u);
     assert.equal(git(checkout, "branch", "--show-current"), "main");

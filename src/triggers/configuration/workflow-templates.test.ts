@@ -104,6 +104,11 @@ describe("workflow templates", () => {
       worktree,
       /allowRead: \[ "\/srv\/checkouts\/webapp\/\.git" \]\n\s+allowWrite: \[ "\/srv\/checkouts\/webapp\/\.git\/objects", "\/srv\/checkouts\/webapp\/\.git\/worktrees" \]/u,
     );
+    for (const name of ["HEAD", "index", "info", "logs", "packed-refs", "refs"])
+      assert.match(
+        worktree,
+        new RegExp(`denyWrite: \\[[^\\]]*"/srv/checkouts/webapp/\\.git/${name}"`, "u"),
+      );
   });
 
   it.each(WORKFLOW_TEMPLATES.filter((template) => template.worktreeYaml !== undefined))(
