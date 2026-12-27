@@ -30,6 +30,13 @@ describe("the comment for an unfinished run", () => {
     assert.match(failedRunCommentBody("permission required: Bash", "x"), /stopped before/u);
   });
 
+  it("says which daemon was offline", () => {
+    assert.match(
+      failedRunCommentBody("daemon vps was offline until the deadline", "x"),
+      /^This run did not finish: daemon vps was offline until the deadline\. What/u,
+    );
+  });
+
   it("is posted once on a pull request", async () => {
     const comments = client();
     await post(comments, { issueNumber: 7 });

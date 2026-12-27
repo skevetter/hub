@@ -36,6 +36,13 @@ describe("explainFailure", () => {
     );
   });
 
+  it("says to reconnect a daemon which was offline until the deadline", () => {
+    assert.deepEqual(explainFailure("daemon vps was offline until the deadline", context), {
+      message: "Daemon vps was offline until the deadline.",
+      next: "Reconnect the daemon, then Run again.",
+    });
+  });
+
   it("still reads when the trigger cannot be found", () => {
     assert.equal(
       explainFailure("step_hard_timeout", {})?.message,

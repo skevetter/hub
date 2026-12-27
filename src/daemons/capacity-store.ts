@@ -1,5 +1,6 @@
 import type { DatabaseRuntime, QueryHandle, QueryRow } from "../db/runtime/index.js";
 import { wakeupDaemonUuid } from "../db/workflow-wakeups.js";
+import { writeOfflineMark } from "./offline-store.js";
 import { noRoomReason, readDaemonWaitMark, type DaemonWaitMark } from "./capacity-mark.js";
 
 /** An agent step asking for a place. */
@@ -38,6 +39,8 @@ export interface CapacityStore {
   /** Of these daemons, those with no room for this step now. */
   full(daemonIds: readonly string[], request: RoomRequest): Promise<FullDaemon[]>;
   markWaiting(stepRunId: string, mark: DaemonWaitMark): Promise<void>;
+  /** A step which could not be sent because none of these daemons is there. */
+  markOffline(stepRunId: string, daemons: readonly string[]): Promise<void>;
 }
 
 /** Each running agent once, however many executions share its conversation. */
@@ -162,7 +165,7 @@ export async function claimRoomOnClient(
 async function clearMark(client: QueryHandle, stepRunId: string) {
   await client.query(
     `update workflow_step_runs set output = null
-     where id = $1 and output -> 'daemon_wait' is not null`,
+     where id = $1 and (output -> 'daemon_wait' is not null or output -> 'daemon_offline' is not null)`,
     [stepRunId],
   );
 }
@@ -228,6 +231,10 @@ export class CapacityRepository implements CapacityStore {
       if (room !== undefined) full.push(room);
     }
     return full;
+  }
+
+  markOffline(stepRunId: string, daemons: readonly string[]): Promise<void> {
+    return writeOfflineMark(this.runtime, stepRunId, daemons);
   }
 
   markWaiting(stepRunId: string, mark: DaemonWaitMark): Promise<void> {

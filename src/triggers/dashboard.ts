@@ -1,3 +1,4 @@
+import { isOfflineReason } from "../daemons/offline-mark.js";
 import type { OrganizationRole } from "../auth/organization-contract.js";
 import { OrganizationTriggerNotFoundError } from "../db/errors.js";
 import { startedThroughApi, testOf } from "../reruns/delivery.js";
@@ -1276,6 +1277,7 @@ function activityRow(
       payloadExpiredAt: run.payloadExpiredAt?.toISOString() ?? null,
       status: run.status,
       ...listFlags(run),
+      ...missedRun(run),
       ...originMarks(receipt),
       receivedAt: receipt.receivedAt.toISOString(),
       startedAt: run.createdAt.toISOString(),
@@ -1293,6 +1295,12 @@ function activityRow(
         }
       : {},
   );
+}
+
+/** Said in the list too, so the runs an outage lost can be picked out. */
+function missedRun(run: ProjectActivityRunListRecord["run"]): { missed?: string } {
+  const reason = "failureReason" in run ? run.failureReason : null;
+  return reason !== null && isOfflineReason(reason) ? { missed: reason } : {};
 }
 
 /** A trigger that runs can belong to, whether or not it still exists. */

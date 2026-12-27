@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readOfflineMark } from "../daemons/offline-mark.js";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "vitest";
 import { compiledConfigurationHash, type CompiledHubConfig } from "../config/compiler.js";
@@ -154,6 +155,7 @@ async function started(
   document = DOCUMENT,
   daemon = daemons(),
   permissions = ["hub.execute", "workspace.read", "workspace.write", "workspace.manage"],
+  dispatchableDaemonIds?: () => readonly string[],
 ) {
   const context = await fixture(document);
   let offset = 0;
@@ -171,6 +173,7 @@ async function started(
         NO_WAIT,
       ),
       daemonConnection: () => ({ workspaces: daemon.workspaces.client, permissions }),
+      ...(dispatchableDaemonIds === undefined ? {} : { dispatchableDaemonIds }),
       dispatchLaunchMachineIntent: async (intent) => {
         intents.push(intent);
       },
@@ -253,6 +256,17 @@ describe("a run with its own worktree", () => {
       [workspaceId, workspaceId],
     );
     assert.equal(run.workspaces.worktrees.size, 0);
+    await run.engine.stop();
+  });
+
+  it("notes on the first step that its daemon is offline, before there is a worktree", async () => {
+    const run = await started(DOCUMENT, daemons(), undefined, () => []);
+    await run.advance();
+
+    const { id } = await onlyRun(run.context);
+    const [step] = await run.context.database.listWorkflowStepRunsForTriggerRun(id);
+    assert.equal(readOfflineMark(step?.output)?.daemons.length, 1);
+    assert.equal(run.workspaces.sent("workspace.create.request").length, 0);
     await run.engine.stop();
   });
 

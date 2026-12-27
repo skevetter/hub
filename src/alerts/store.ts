@@ -478,9 +478,14 @@ export class AlertRepository implements AlertStore {
          returning *)
        select c.id, c.organization_id, c.attempts, c.kind, c.subject_id, c.name, c.payload,
               org.slug as organization_slug, org.name as organization_name,
-              (select step.output ->> 'message' from workflow_step_runs step
-                where c.kind = 'run_needs_approval' and step.trigger_run_id = c.subject_id
-                  and c.dedupe_key = 'approval:' || step.id) as detail,
+              coalesce(
+                (select step.output ->> 'message' from workflow_step_runs step
+                  where c.kind = 'run_needs_approval' and step.trigger_run_id = c.subject_id
+                    and c.dedupe_key = 'approval:' || step.id),
+                (select run.failure_reason from trigger_runs run
+                  where c.kind = 'run_timed_out' and run.id = c.subject_id
+                    and run.failure_reason like 'daemon % was offline until the deadline')
+              ) as detail,
               ${EFFECTIVE_DESTINATION} as destination
          from claimed c
          join organization org on org.id = c.organization_id

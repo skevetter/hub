@@ -1,3 +1,4 @@
+import { isOfflineReason } from "../daemons/offline-mark.js";
 import { PERMISSION_REQUIRED_PREFIX } from "../daemons/permission-wait.js";
 import { decodeEntitlementDenialFailureReason } from "../entitlements/denial.js";
 import { RUN_COST_LIMIT_REASON } from "../limits/gate.js";
@@ -27,6 +28,7 @@ const PHRASES = {
   agent_failed: "the agent run failed",
   host_unavailable: "the daemon could not be reached",
   daemon_restarted: "the daemon restarted while the agent was working",
+  daemon_offline: "the daemon was offline until the deadline",
   launch_failed: "the agent could not be started",
   credentials_unavailable: "access for the run was not available",
   configuration_error: "the trigger configuration could not be applied",
@@ -132,6 +134,8 @@ export function failurePhrase(
   reason: unknown,
   status?: "running" | "succeeded" | "failed" | "timed_out",
 ): TimelineFailurePhrase {
+  // Ahead of the timeout: the time ran out, but the daemon is what to look at.
+  if (typeof reason === "string" && isOfflineReason(reason)) return fixed("daemon_offline");
   if (status === "timed_out") return fixed("run_timeout");
   if (typeof reason !== "string") return fixed("failed");
   if (Object.hasOwn(REASONS, reason)) {

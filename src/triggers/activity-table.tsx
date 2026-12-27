@@ -12,7 +12,7 @@ import type { ComponentProps } from "react";
 
 export const ACTIVITY_COLUMNS = [
   { header: "Status", lead: true },
-  { header: "Trigger", fill: true },
+  { header: "Trigger", fill: true, wrap: true },
   { header: "Source", fill: true, className: "hidden sm:table-cell" },
   { header: "Took" },
   { header: "Received" },
@@ -48,6 +48,9 @@ export function TriggerActivityTable({
               {run.triggerName}
             </a>
             {run.repo === null ? null : <div className="text-muted-foreground">{run.repo}</div>}
+            {run.missed === undefined ? null : (
+              <div className="text-muted-foreground">{sentenceCase(run.missed)}</div>
+            )}
           </DataCell>
           <DataCell>
             <div className="flex items-center gap-2">
@@ -75,6 +78,10 @@ export function TriggerActivityTable({
       ))}
     </DataTable>
   );
+}
+
+function sentenceCase(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** A running run counts up. One that ended without a recorded time says nothing. */

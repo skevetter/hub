@@ -1,3 +1,4 @@
+import { isOfflineReason } from "../daemons/offline-mark.js";
 import { CONDITION_FALSE_MESSAGE, CONDITION_FALSE_REASON } from "./failures.js";
 import { formatDuration } from "../components/app/duration-format.js";
 import type { CompiledAgentSelection } from "../config/compiler.js";
@@ -97,6 +98,10 @@ function runTimeout(_: string, context: FailureContext): FailureExplanation {
     message: `The run reached its time limit${limit(context.trigger?.maxRuntimeMs)}.`,
     next: "Raise max_runtime at the top of the trigger.",
   };
+}
+
+function daemonOffline(reason: string): FailureExplanation {
+  return { message: `${sentence(reason)}.`, next: "Reconnect the daemon, then Run again." };
 }
 
 function costLimit(_: string, context: FailureContext): FailureExplanation {
@@ -285,5 +290,6 @@ export function explainFailure(
   const whole = Object.hasOwn(WHOLE, reason) ? WHOLE[reason] : undefined;
   const explain = whole ?? PREFIXED.find(([prefix]) => reason.startsWith(prefix))?.[1];
   if (explain !== undefined) return explain(reason, context);
+  if (isOfflineReason(reason)) return daemonOffline(reason);
   return requestAnswer(reason, context) ?? scriptExit(reason, context);
 }
