@@ -3,9 +3,14 @@ import type { AgentEvent } from "./agents/index.js";
 /** How much of what the agent said is kept, counted from the end. */
 const MAX_REPORT_CHARS = 8_000;
 
-interface Said {
+interface Message {
   text: string;
   messageId: string | undefined;
+  isApiError: boolean;
+}
+
+interface Said {
+  messages: Message[];
   sequence: number;
 }
 
@@ -46,22 +51,23 @@ export class AgentReports {
   }
 
   private add(executionId: string, part: Part): void {
-    const before = this.said.get(executionId) ?? { text: "", messageId: undefined, sequence: -1 };
+    const before = this.said.get(executionId) ?? { messages: [], sequence: -1 };
     const sequence = part.sequence ?? before.sequence;
     if (part.sequence !== undefined && part.sequence <= before.sequence) return;
+    const last = before.messages.at(-1);
     // Parts of one message join as they are; separate messages get a blank line between them.
-    const joins = part.messageId !== undefined && part.messageId === before.messageId;
-    const separator = joins || before.text === "" ? "" : "\n\n";
+    const joined =
+      part.messageId !== undefined && part.messageId === last?.messageId ? last : undefined;
+    const earlier = joined === undefined ? before.messages : before.messages.slice(0, -1);
     this.said.set(executionId, {
-      text: `${before.text}${separator}${part.text}`.slice(-MAX_REPORT_CHARS),
-      messageId: part.messageId,
+      messages: newest([...earlier, message(joined, part)]),
       sequence,
     });
   }
 
   /** Text Postgres can store, or `undefined` when the agent said nothing. */
   read(executionId: string): string | undefined {
-    const said = this.said.get(executionId)?.text.replaceAll("\u0000", "") ?? "";
+    const said = assembled(this.said.get(executionId)?.messages ?? []).replaceAll("\u0000", "");
     // The round trip replaces a surrogate the cut left without its pair.
     const text = Buffer.from(said, "utf8").toString("utf8").trim();
     return text === "" ? undefined : text;
@@ -74,4 +80,29 @@ export class AgentReports {
   clearAll(): void {
     this.said.clear();
   }
+}
+
+/** The daemon's own error messages hold raw provider text, so nothing of them is kept. */
+function message(joined: Message | undefined, part: Part): Message {
+  const text = `${joined?.text ?? ""}${part.text}`;
+  const isApiError = joined?.isApiError === true || text.trimStart().startsWith("API Error:");
+  return {
+    text: isApiError ? "" : text.slice(-MAX_REPORT_CHARS),
+    messageId: part.messageId,
+    isApiError,
+  };
+}
+
+function newest(messages: Message[]): Message[] {
+  let size = 0;
+  const first = messages.findLastIndex((entry) => (size += entry.text.length) >= MAX_REPORT_CHARS);
+  return messages.slice(Math.max(first, 0));
+}
+
+function assembled(messages: readonly Message[]): string {
+  return messages
+    .filter((entry) => !entry.isApiError)
+    .map((entry) => entry.text)
+    .join("\n\n")
+    .slice(-MAX_REPORT_CHARS);
 }

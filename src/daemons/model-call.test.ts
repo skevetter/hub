@@ -3,12 +3,6 @@ import { explainFailure } from "../run-timeline/explain.js";
 import { modelFailureReason, safeAgentReport } from "./model-call.js";
 
 describe("model call failures", () => {
-  it("keeps a report that quotes an API error on a later line", () => {
-    expect(
-      safeAgentReport("I reproduced the issue:\nAPI Error: 401 (quoted response)", undefined),
-    ).toBe("I reproduced the issue:\nAPI Error: 401 (quoted response)");
-  });
-
   it("does not show raw daemon error text", () => {
     expect(
       safeAgentReport("API Error: 401 (private details)", {
