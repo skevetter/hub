@@ -105,11 +105,61 @@ const NOTHING_PUSHED = "nothing to push";
 const SHALLOW_REFUSAL =
   "refused: this checkout is a shallow clone, and a push needs a full one. In it, run: git fetch --unshallow";
 
-/**
- * Pushes the agent's commit to a new branch with the step's short-lived token, from a new
- * repository so that no hook or setting in the checkout runs with it. It refuses changes to
- * .github. The step needs \`github\` with contents write. \`before\` sets `fix`, the branch to push, and `from`, the commit the work must add to.
- */
+const SIGN_COMMITS = `node - "$clean" "$from" "$head" "$staging/signed" <<'NODE'
+const { execFileSync, spawnSync } = require("node:child_process");
+const [cwd, from, head, ref] = process.argv.slice(2);
+const git = (...args) => execFileSync("git", args, { cwd });
+const refuse = (reason) => {
+  console.error("refused: " + reason);
+  process.exit(1);
+};
+const api = (path, body) => {
+  const result = spawnSync("gh", [
+    "api", "--hostname", "github.com", "--method", "POST", "repos/{{REPOSITORY}}/" + path,
+    "--input", "-",
+  ], { cwd, input: JSON.stringify(body), encoding: "utf8", stdio: ["pipe", "pipe", "inherit"] });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
+  return JSON.parse(result.stdout);
+};
+
+let parent = from;
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+for (const sha of git("rev-list", "--reverse", from + ".." + head).toString().trimEnd().split("\\n")) {
+  const raw = git("cat-file", "commit", sha);
+  const tree = raw.toString("ascii", 5, raw.indexOf(10));
+  let message;
+  try {
+    message = decoder.decode(raw.subarray(raw.indexOf("\\n\\n") + 2));
+  } catch {
+    refuse("commit " + sha + " does not have a UTF-8 message");
+  }
+  const signed = api("git/commits", { message, tree, parents: [parent] });
+  if (signed.verification?.verified !== true) refuse("GitHub did not verify commit " + sha);
+  if (signed.tree?.sha !== tree) refuse("GitHub changed the tree of commit " + sha);
+  if (!/^[0-9a-f]{40}$/.test(signed.sha) ||
+      signed.parents?.length !== 1 || signed.parents[0].sha !== parent) {
+    refuse("GitHub returned an unexpected commit for " + sha);
+  }
+  parent = signed.sha;
+}
+api("git/refs", { ref, sha: parent });
+process.stdout.write(parent);
+NODE
+`;
+
+const PUSH_REMOTE = `${REMOTE_GIT}
+push_remote() {
+  out=$(remote_git push -q "$remote" "$@" 2>&1) || { printf '%s\\n' "$out"; return 1; }
+}
+clear_staging() {
+  [ -n "$staging" ] || return 0
+  push_remote ":$staging/objects" ":$staging/signed" ||
+    { echo "could not remove the temporary refs"; return 1; }
+  staging=
+}`;
+
+/** \`before\` sets \`fix\`, the branch to publish, and \`from\`, the commit the work must build on. */
 export function pushScript(
   before: string,
   { failWithoutCommit }: { failWithoutCommit?: string } = {},
@@ -120,23 +170,56 @@ export function pushScript(
       : `refuse "${failWithoutCommit}"`;
   return `set -eu
 refuse() { echo "refused: $1"; exit 1; }
+checkout_git() (
+  unset GH_TOKEN
+  git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"
+)
 remote=https://github.com/{{REPOSITORY}}.git
+${PUSH_REMOTE}
 clean=$(mktemp -d)
-trap 'rm -rf "$clean"' EXIT
-git init -q --bare "$clean"
-${REMOTE_GIT}
-[ "$(git rev-parse --is-shallow-repository)" = false ] ||
+staging=
+trap 'status=$?; clear_staging || status=1; [ "$status" = 0 ] || cat "$clean/errors"; rm -rf "$clean"; exit "$status"' EXIT
+trap 'exit 1' HUP INT TERM
+# The step's output is the branch name, and a terminal merges warnings into it.
+exec 2>"$clean/errors"
+git init -q --bare --template= "$clean"
+[ "$(checkout_git rev-parse --is-shallow-repository)" = false ] ||
   { echo "${SHALLOW_REFUSAL}"; exit 1; }
-git -C "$clean" fetch -q --no-tags "$PWD" HEAD
+checkout_git -C "$clean" fetch -q --no-tags "$PWD" HEAD
 head=$(git -C "$clean" rev-parse FETCH_HEAD)
 ${before}
+from=$(git -C "$clean" rev-parse --verify --quiet --end-of-options "$from^{commit}") ||
+  refuse "the starting commit is missing"
 [ "$head" != "$from" ] || ${nothing}
 git -C "$clean" merge-base --is-ancestor "$from" "$head" ||
   refuse "the commit does not build on the starting one"
+[ -z "$(git -C "$clean" rev-list --max-count=1 --merges "$from..$head")" ] ||
+  refuse "merge commits cannot be signed by this step"
 [ -z "$(git -C "$clean" log --format= --name-only "$from..$head" -- .github)" ] ||
   refuse "the commits change .github"
-out=$(remote_git push -q "$remote" "$head:refs/heads/$fix" 2>&1) ||
-  { printf '%s\\n' "$out"; exit 1; }
+git check-ref-format "refs/heads/$fix" || refuse "invalid branch name"
+
+nonce=$(node -p 'require("node:crypto").randomUUID()')
+staging="refs/paseo-hub/$nonce"
+push_remote "$head:$staging/objects"
+signed=$(
+${SIGN_COMMITS})
+remote_git fetch -q --no-tags "$remote" "$staging/signed"
+[ "$(git -C "$clean" rev-parse FETCH_HEAD)" = "$signed" ] ||
+  refuse "the temporary signed ref moved"
+clear_staging
+snapshot() {
+  git -C "$clean" log --no-show-signature --reverse -z --format='%T%n%B' --encoding=none "$from..$1"
+}
+snapshot "$head" >"$clean/original"
+snapshot "$signed" >"$clean/replacement"
+cmp -s "$clean/original" "$clean/replacement" || refuse "GitHub changed a commit tree or message"
+
+push_remote "$signed:refs/heads/$fix"
+# The trees are unchanged, so move HEAD without touching files, the index, or a local branch.
+printf '%s\\n' "$signed" "^$head" | git -C "$clean" pack-objects -q --stdout --revs >"$clean/signed.pack"
+checkout_git unpack-objects -q <"$clean/signed.pack"
+checkout_git update-ref --no-deref HEAD "$signed" "$head"
 printf '%s' "$fix"`;
 }
 
