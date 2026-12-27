@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- An agent from a template with a fresh worktree for each run can no longer move or delete the clone's own branches, or rewrite its index or `HEAD`. A trigger saved earlier keeps its old settings: fill the template again to get the new ones.
 - A run that timed out no longer says the model never answered when the agent was thinking, or when Hub could not hear it because its daemon was offline or Hub had restarted.
 - Telegram webhook alerts and summaries keep `<`, `>` and `&` as written.
 - Run pages, failure alerts and failed-run comments explain when the model could not be called or never answered.

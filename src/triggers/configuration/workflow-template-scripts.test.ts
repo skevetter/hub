@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, it } from "vitest";
+import { afterEach, describe, it, vi } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
 import { WORKFLOW_TEMPLATES } from "./workflow-template-list.js";
@@ -271,9 +271,24 @@ describe.each([
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(existsSync(path.join(worktree, "installed.txt")), true);
     assert.equal(existsSync(path.join(worktree, "setup.txt")), true);
+    assert.equal(existsSync(path.join(checkout, ".git/packed-refs")), true);
     assert.equal(existsSync(path.join(checkout, "installed.txt")), false);
     assert.match(git(checkout, "diff", "--", "app.txt"), /\+uncommitted/u);
     assert.equal(git(checkout, "branch", "--show-current"), "main");
+  });
+
+  it("refuses a worktree of a reftable clone", () => {
+    const { checkout, remote } = scene(id);
+    // Read by `git config`, without the clone needing a Git new enough to make one.
+    vi.stubEnv("GIT_CONFIG_COUNT", "1");
+    vi.stubEnv("GIT_CONFIG_KEY_0", "extensions.refstorage");
+    vi.stubEnv("GIT_CONFIG_VALUE_0", "reftable");
+
+    const result = runScript(id, "install", { checkout, remote }, "worktree");
+    vi.unstubAllEnvs();
+
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /^refused: a reftable clone/u);
   });
 
   it("installs from the base branch, removing what an earlier run left, without hooks", () => {
