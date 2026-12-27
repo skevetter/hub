@@ -345,7 +345,7 @@ describe("run timeline UI", () => {
     assert.doesNotMatch(rows[0].detail, /Waiting/u);
   });
 
-  it("renders no-id tools as separate rows and stored text only as escaped text", () => {
+  it("renders no-id tools as separate rows and turn errors as plain text", () => {
     const markup = render({
       ...runDetailFixture,
       timeline: {
@@ -358,6 +358,7 @@ describe("run timeline UI", () => {
       },
     });
     assert.match(markup, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/u);
+    assert.match(markup, /Turn failed/u);
     assert.match(markup, /\[click\]\(https:\/\/example.test\)/u);
     assert.doesNotMatch(markup, /<script>|href="https:\/\/example.test"/u);
     assert.match(markup, /2 other tools/u);

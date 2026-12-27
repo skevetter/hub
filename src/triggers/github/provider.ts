@@ -449,7 +449,7 @@ function wantsFailureReport(
 async function reportFailedRun(
   options: GitHubTriggerProviderOptions,
   triggerContext: GitHubTriggerContext,
-  failed: { triggerRunId: string; reason: string; report: string },
+  failed: { triggerRunId: string; reason: string; report?: string },
 ): Promise<void> {
   if (triggerContext.reportOnFailure !== true) return;
   const target = githubReplyTarget(triggerContext);

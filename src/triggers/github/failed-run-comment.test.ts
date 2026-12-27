@@ -37,6 +37,32 @@ describe("the comment for an unfinished run", () => {
     );
   });
 
+  it.each([undefined, "raw private provider error"])(
+    "posts only the fixed model cause with report %s",
+    async (report) => {
+      const comments = client();
+      await postFailedRunComment(comments, {
+        installationId: 42,
+        repository: "acme/app",
+        target: { issueNumber: 7 },
+        triggerRunId: "run-1",
+        reason: "model_authentication_failed",
+        ...(report === undefined ? {} : { report }),
+      });
+      assert.deepEqual(comments.createIssueComment.mock.calls, [
+        [
+          {
+            installationId: 42,
+            owner: "acme",
+            repo: "app",
+            issueNumber: 7,
+            body: "The model service refused the sign-in or API key. Sign in again on the daemon or check the API key it uses.\n\n<!-- hub-failed-run:run-1 -->",
+          },
+        ],
+      ]);
+    },
+  );
+
   it("is posted once on a pull request", async () => {
     const comments = client();
     await post(comments, { issueNumber: 7 });

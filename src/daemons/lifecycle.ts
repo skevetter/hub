@@ -73,6 +73,13 @@ import type { Logger } from "pino";
 import { isHubFinishExecutionToolName } from "../hub/protocol.js";
 import { inferredTurnEndResult, TURN_END_SETTLE_MS, TurnEndTracker } from "./turn-end.js";
 import { AgentReports } from "./agent-report.js";
+import {
+  modelCallDiagnostic,
+  modelCallDiagnostics,
+  readModelCall,
+  safeAgentReport,
+  type ModelCallEvidence,
+} from "./model-call.js";
 import { recordHeldReaction } from "../held-replies/hold.js";
 import { deliverFailedRunReport, recordHeldFailureReport } from "./failed-run-report.js";
 import { PermissionWaits } from "./permission-wait.js";
@@ -234,6 +241,7 @@ export class DaemonDispatchLifecycle {
   private readonly turnEndTimers = new Map<string, () => void>();
   private readonly turnEndRuns = new Set<Promise<void>>();
   private readonly agentReports = new AgentReports();
+  private readonly awaitingModelAnswer = new Set<string>();
   private readonly streamEvents = new StreamEventBudget();
   private readonly permissionWaits = new PermissionWaits(
     (callback, delayMs) => this.scheduleDeadline(callback, delayMs),
@@ -290,6 +298,10 @@ export class DaemonDispatchLifecycle {
       canResumeAuthority: (execution, intent) => this.canResumeAuthority(execution, intent),
       redispatch: (daemonId, execution, intent) => this.redispatch(daemonId, execution, intent),
       failExecution: async (executionId, error) => {
+        await this.recordAgentError(
+          executionId,
+          error instanceof AgentSessionError ? error.lastError : undefined,
+        );
         await this.failAgentExecution(executionId, toDaemonDispatchFailure(error).reason);
       },
       observeSessionEvent: (executionId, daemonId, event) =>
@@ -321,13 +333,16 @@ export class DaemonDispatchLifecycle {
     );
   }
 
-  private redispatch(
+  private async redispatch(
     daemonId: string,
     execution: AgentExecutionRecord,
     intent: LaunchMachineIntent,
   ): Promise<string> {
     const { publicBaseUrl } = this.options;
     if (publicBaseUrl === undefined) throw new Error("execution launch intent cannot be recovered");
+    if (execution.daemonAgentId !== null) {
+      await this.recordModelCall(execution.id, { watchGap: true });
+    }
     return this.dispatchSessionWithRetry(
       {
         daemonId,
@@ -413,6 +428,7 @@ export class DaemonDispatchLifecycle {
     this.turnEnds.clear();
     this.permissionWaits.clearAll();
     this.agentReports.clearAll();
+    this.awaitingModelAnswer.clear();
     this.streamEvents.clear();
     this.replyCapture?.stop();
     this.startedExecutions.clear();
@@ -781,6 +797,10 @@ export class DaemonDispatchLifecycle {
         executionId: execution.id,
         ...optionalDeliveryId(intent.triggerContext),
       });
+      await this.recordAgentError(
+        execution.id,
+        error instanceof AgentSessionError ? error.lastError : undefined,
+      );
       await this.failAgentExecution(execution.id, failure.reason);
       throw failure;
     }
@@ -883,6 +903,13 @@ export class DaemonDispatchLifecycle {
     event: DaemonAgentStreamEvent,
     observedAt: Date,
   ): Promise<void> {
+    if (event.type === "turn_failed") {
+      await this.recordModelCall(executionId, {
+        turnFailed: modelCallDiagnostic(event.error, event.code),
+      });
+    } else if (event.type === "timeline" && this.awaitingModelAnswer.has(executionId)) {
+      await this.recordModelAnswer(executionId, event.item);
+    }
     if (event.type === "thread_started") {
       if (await this.refreshAgentIdleDeadline(executionId, observedAt)) {
         await this.startAgentExecution(executionId);
@@ -966,7 +993,7 @@ export class DaemonDispatchLifecycle {
       await this.options.database.attachAgentToExecution(executionId, daemonId, event.agentId);
     }
     const observedAt = new Date(event.timestamp);
-    await this.handleAgentStatus(executionId, event.agent.status, "live", observedAt);
+    await this.handleAgentStatus(executionId, event.agent, "live", observedAt);
     if (event.agent.status === "idle") {
       await this.options.database.recordAgentExecutionHubAcknowledgement(executionId, {
         kind: "idle",
@@ -1006,13 +1033,40 @@ export class DaemonDispatchLifecycle {
     }
   }
 
+  private async recordModelCall(
+    executionId: string,
+    evidence: ModelCallEvidence,
+  ): Promise<boolean> {
+    try {
+      await this.options.database.modelCalls.record(executionId, evidence);
+      return true;
+    } catch (error) {
+      this.report(error, "daemon.execution.model-call", { executionId });
+      return false;
+    }
+  }
+
+  private async recordModelAnswer(executionId: string, item: TimelineItem): Promise<void> {
+    if (item.type !== "tool_call" && (item.type !== "assistant_message" || !item.text?.trim()))
+      return;
+    if (await this.recordModelCall(executionId, { answered: true }))
+      this.awaitingModelAnswer.delete(executionId);
+  }
+
+  private async recordAgentError(executionId: string, error: unknown): Promise<void> {
+    if (typeof error === "string")
+      await this.recordModelCall(executionId, { agentError: modelCallDiagnostic(error) });
+  }
+
   private async handleAgentStatus(
     executionId: string,
-    status: AgentStatus,
+    agent: { status: AgentStatus; lastError?: unknown },
     source: "live" | "restore",
     observedAt: Date,
   ): Promise<void> {
+    const { status } = agent;
     if (status === "error" || status === "closed") {
+      if (status === "error") await this.recordAgentError(executionId, agent.lastError);
       await this.failAgentExecution(executionId, "agent_interrupted");
       return;
     }
@@ -1237,8 +1291,8 @@ export class DaemonDispatchLifecycle {
   }
 
   /** A timed-out run is settled by the database, which never saw what the agent had said. */
-  private async keepTimedOutReport(executionId: string): Promise<void> {
-    const report = this.agentReports.read(executionId);
+  private async keepTimedOutReport(executionId: string, result: unknown): Promise<void> {
+    const report = safeAgentReport(this.agentReports.read(executionId), readModelCall(result));
     if (report === undefined) return;
     await this.options.database.timedOutReports
       .record(executionId, report)
@@ -1258,11 +1312,11 @@ export class DaemonDispatchLifecycle {
   }
 
   private async releaseWorkflowExecution(executionId: string) {
-    await this.keepTimedOutReport(executionId);
+    const execution = await this.options.database.findAgentExecutionById(executionId);
+    await this.keepTimedOutReport(executionId, execution?.result);
     this.clearExecutionDeadline(executionId);
     this.releaseExecutionResources(executionId);
     this.startedExecutions.delete(executionId);
-    const execution = await this.options.database.findAgentExecutionById(executionId);
     if (execution === undefined || !isTerminalExecutionStatus(execution.status)) return undefined;
     await this.notifyExecutionTerminal(execution);
     return execution;
@@ -1382,7 +1436,10 @@ export class DaemonDispatchLifecycle {
   ): Promise<AgentExecutionRecord | undefined> {
     const current = await this.options.database.findAgentExecutionById(executionId);
     if (current === undefined) throw new Error(`agent execution not found: ${executionId}`);
-    const report = this.agentReports.read(executionId);
+    const report = safeAgentReport(
+      this.agentReports.read(executionId),
+      readModelCall(current.result),
+    );
     const { fields, workflow } = failedExecutionTransition(
       current,
       reason,
@@ -1395,7 +1452,8 @@ export class DaemonDispatchLifecycle {
       fields,
       workflow,
     );
-    if (details.deadlineCondition !== undefined) await this.keepTimedOutReport(executionId);
+    if (details.deadlineCondition !== undefined)
+      await this.keepTimedOutReport(executionId, transition.execution.result);
     if (!transition.transitioned) {
       this.releaseIfExecutionTerminal(executionId, transition.execution);
       return undefined;
@@ -1798,6 +1856,7 @@ export class DaemonDispatchLifecycle {
         intent: input.intent,
         connection: connection.agents,
         beforePromptSend: () => {
+          this.awaitingModelAnswer.add(input.executionId);
           this.watchForTurnEnd(input.executionId, input.intent);
           if (input.intent.replyMessage === true || input.intent.replyCaptureCandidate === true) {
             this.replyCapture?.begin(input.executionId, {
@@ -1833,6 +1892,7 @@ export class DaemonDispatchLifecycle {
       });
     this.executionSubscriptions.get(input.executionId)?.();
     this.executionSubscriptions.set(input.executionId, dispatched.unsubscribe);
+    await this.recordModelCall(input.executionId, { watching: true });
     await this.startAgentExecution(input.executionId);
     // Also reached on recovery, whose first event must be written.
     this.streamEvents.forgetIdleRefresh(input.executionId);
@@ -2204,6 +2264,7 @@ export class DaemonDispatchLifecycle {
     this.clearTurnEnd(executionId);
     this.permissionWaits.clear(executionId);
     this.agentReports.clear(executionId);
+    this.awaitingModelAnswer.delete(executionId);
     this.streamEvents.release(executionId);
     this.finishCalls.release(executionId);
   }
@@ -2517,11 +2578,13 @@ function successfulExecutionTransition(
   );
   return {
     fields: {
-      result:
-        inferred ??
-        (structuredOutput === undefined
-          ? { status: "succeeded" }
-          : { status: "succeeded", output: options.output }),
+      result: {
+        ...(inferred ??
+          (structuredOutput === undefined
+            ? { status: "succeeded" }
+            : { status: "succeeded", output: options.output })),
+        ...modelCallDiagnostics(existing.result),
+      },
       completedByAgent: options.completedByAgent === true,
     },
     workflow: {
@@ -2548,7 +2611,7 @@ function failedExecutionTransition(
   const stepStatus = failedExecutionStepStatus(current, details, now);
   return {
     fields: {
-      result,
+      result: { ...result, ...modelCallDiagnostics(current.result) },
       ...(details.alreadyInterrupted === true ? { hubAction: null } : {}),
       ...(details.deadlineCondition === undefined
         ? {}

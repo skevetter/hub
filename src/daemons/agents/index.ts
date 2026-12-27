@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  AgentSnapshotPayloadSchema,
   AgentStreamMessageSchema,
   type AgentTimelineCursorSchema,
   AgentTimelineEntryPayloadSchema,
@@ -21,7 +22,7 @@ const SnapshotSchema = z.object({
   status: HubExecutionAgentSnapshotSchema.shape.status,
   archivedAt: z.unknown().optional(),
   pendingPermissions: z.array(z.unknown()).optional(),
-  lastError: z.string().optional(),
+  lastError: AgentSnapshotPayloadSchema.shape.lastError,
 });
 const StreamSchema = AgentStreamMessageSchema.shape.payload
   .pick({ agentId: true, timestamp: true, seq: true, epoch: true })

@@ -1,5 +1,5 @@
 import type { RunProgressSettings } from "../run-progress/settings.js";
-import { memberTimelineData } from "../run-timeline/member-redaction.js";
+import { visibleTimelineData } from "../run-timeline/member-redaction.js";
 import type { AcceptedTriggerRunRecord } from "../db/types.js";
 import type { RunTimelineReconciler } from "../run-timeline/reconcile.js";
 import { isRunTimelineExpired, retentionCutoff } from "../run-timeline/retention.js";
@@ -204,7 +204,7 @@ export class RunStreamSubscriber {
           kind: row.kind,
           at: row.at,
           stepId: row.stepId,
-          data: this.options.forMember ? memberTimelineData(row.kind, row.data) : row.data,
+          data: visibleTimelineData(row.kind, row.data, this.options.forMember),
         })}\n\n`,
       )
     ) {

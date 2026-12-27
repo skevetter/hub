@@ -277,6 +277,23 @@ describe("progress message vocabulary", () => {
     }
   });
 
+  it("uses the fixed model explanation in the final comment", () => {
+    const body = renderProgress({
+      ...defaults,
+      run: {
+        ...run,
+        status: "timed_out",
+        failureReason: "model_never_answered",
+        completedAt: finish,
+      },
+    });
+    assert.match(
+      body,
+      /The model never answered\. Check the account's usage limit and that the model service is up\./u,
+    );
+    assert.doesNotMatch(body, /model_never_answered/u);
+  });
+
   it("keeps a mention-like URL inside its Linear code span", () => {
     const body = renderProgress({
       ...defaults,

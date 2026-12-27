@@ -1,3 +1,4 @@
+import { modelCallTextReason } from "../daemons/model-call.js";
 import { readScriptStepResult } from "../workflows/script-output.js";
 import {
   readApprovalAnswer,
@@ -5,6 +6,7 @@ import {
   readWaitingStep,
 } from "../workflows/wait-output.js";
 import { CONDITION_FALSE_MESSAGE, CONDITION_FALSE_REASON, failurePhrase } from "./failures.js";
+import { modelCallExplanation, modelCallSentence } from "./model-call-failure.js";
 import type { TimelineData, TimelineKind } from "./store.js";
 
 /*
@@ -25,7 +27,7 @@ export function memberFailureText(reason: string | null, status?: unknown): stri
   if (reason === null) return null;
   // A skipped step did not fail, and the sentence carries nothing authored.
   if (reason === CONDITION_FALSE_REASON) return CONDITION_FALSE_MESSAGE;
-  return failurePhrase(reason, stepStatus(status)).phrase;
+  return modelCallExplanation(reason)?.message ?? failurePhrase(reason, stepStatus(status)).phrase;
 }
 
 /**
@@ -51,6 +53,18 @@ function memberScriptOutput(output: unknown) {
     truncated: false,
     output_hidden: true,
   };
+}
+
+export function visibleTimelineData(
+  kind: TimelineKind,
+  data: TimelineData,
+  forMember: boolean,
+): TimelineData {
+  if (kind === "turn_failed" && typeof data["error"] === "string") {
+    const sentence = modelCallSentence(modelCallTextReason(data["error"]));
+    if (sentence !== undefined) return { ...data, error: sentence };
+  }
+  return forMember ? memberTimelineData(kind, data) : data;
 }
 
 const AGENT_FAILED = failurePhrase("agent_execution_failed").phrase;

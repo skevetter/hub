@@ -140,6 +140,35 @@ describe("alerts", () => {
     );
   });
 
+  it.each([
+    [
+      "failed",
+      "model_authentication_failed",
+      "The model service refused the sign-in or API key. Sign in again on the daemon or check the API key it uses.",
+    ],
+    [
+      "timed_out",
+      "model_never_answered",
+      "The model never answered. Check the account's usage limit and that the model service is up.",
+    ],
+    ["failed", "SECRET raw error", ""],
+  ])("sends the safe model explanation for %s (%s)", async (status, reason, words) => {
+    const { database, runtime, notifier, sent } = await setup();
+    await database.alerts.saveDestination(ORGANIZATION, HOOK, new Date(Date.now() - 60_000));
+    const runId = await seedTerminalNotification(database, new Date());
+    await runtime.query("update trigger_runs set status = $2, failure_reason = $3 where id = $1", [
+      runId,
+      status,
+      reason,
+    ]);
+    await notifier.runOnce();
+    const action = status === "failed" ? "failed" : "timed out";
+    assert.equal(
+      sent[0]?.message.text,
+      `terminal did not finish: the run ${action}. (${ORGANIZATION})${words === "" ? "" : `\n${words}`}`,
+    );
+  });
+
   it("alerts once for a permission request nobody answered", async () => {
     const { database, runtime, notifier, sent, later } = await setup();
     await database.alerts.saveDestination(ORGANIZATION, HOOK, new Date(Date.now() - 60_000));

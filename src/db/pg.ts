@@ -59,6 +59,8 @@ import { lockEnabledTriggerProject, lockUnstartedRunIds } from "./unstarted-runs
 import { GitHubNotificationRepository } from "../triggers/github-notifications/index.js";
 import { AlertRepository } from "../alerts/store.js";
 import { TimedOutReportRepository } from "../daemons/report-store.js";
+import { ModelCallRepository } from "../daemons/model-call-store.js";
+import { modelFailureReason, readModelCall } from "../daemons/model-call.js";
 import { AgentUsageRepository } from "../usage/store.js";
 import { TriggerRevisionRepository } from "../triggers/revision-store.js";
 import { listFlags, TRIGGER_CANCEL_REASONS } from "../triggers/run-queue.js";
@@ -705,6 +707,7 @@ class PgDatabase implements Database {
   readonly repeats;
   readonly capacity;
   readonly timedOutReports;
+  readonly modelCalls;
   readonly executionAuthority;
   private readonly connections;
   private readonly triggerAcceptance;
@@ -827,6 +830,7 @@ class PgDatabase implements Database {
     this.repeats = new RepeatRepository(this.pool);
     this.capacity = new CapacityRepository(this.pool);
     this.timedOutReports = new TimedOutReportRepository(this.pool);
+    this.modelCalls = new ModelCallRepository(this.pool);
     this.executionAuthority = new ExecutionAuthorityRepository(this.pool);
     this.connections = new ConnectionRepository(this.pool, locks);
     this.triggerAcceptance = new ProviderEventAcceptanceRepository(
@@ -1450,7 +1454,7 @@ class PgDatabase implements Database {
       executionStatus: execution.status === "succeeded" ? "succeeded" : "failed",
       stepStatus: status,
       result,
-      stepOutput: result,
+      stepOutput: workflowStepOutputFromResult(result),
       ...(failureReason === undefined ? {} : { failureReason }),
     });
     const step = await this.findWorkflowStepRunById(execution.workflowStepRunId);
@@ -7123,7 +7127,8 @@ async function completeLinkedWorkflowExecution(
     return { execution: toAgentExecutionRecord(execution), transitioned: false };
   }
 
-  await finishWorkflowStepAndRun(client, step, run, input);
+  const reason = workflowAgentFailureReason(input.failureReason, liveTransition.execution.result);
+  await finishWorkflowStepAndRun(client, { step, run }, input, reason);
   const terminalRun = await findTriggerRunOnClient(client, run.id);
 
   return transitionWithTerminalRun(
@@ -7134,6 +7139,18 @@ async function completeLinkedWorkflowExecution(
     },
     terminalRun,
   );
+}
+
+function workflowStepOutputFromResult(result: unknown): unknown {
+  if (typeof result !== "object" || result === null || !("modelCall" in result)) return result;
+  const { modelCall: _modelCall, ...output } = result;
+  return output;
+}
+
+function workflowAgentFailureReason(reason: string | undefined, result: unknown) {
+  return reason === "agent_interrupted"
+    ? (modelFailureReason(readModelCall(result)) ?? reason)
+    : reason;
 }
 
 async function lockWorkflowCompletionRows(
@@ -7343,11 +7360,12 @@ async function timeoutWorkflowStepOnClient(
   },
 ): Promise<AgentExecutionRow> {
   const { client, execution, step, run, deadlineKind, observedAt } = options;
-  const reason = deadlineKind === "step_idle" ? "step_idle_timeout" : "step_hard_timeout";
+  const timeout = deadlineKind === "step_idle" ? "step_idle_timeout" : "step_hard_timeout";
+  const reason = modelFailureReason(readModelCall(execution.result), true) ?? timeout;
   const updatedExecution = await client.query<AgentExecutionRow>(
     `update agent_executions
      set status = 'failed', completed_at = $2,
-         result = jsonb_build_object('status', 'failed', 'reason', $3::text),
+         result = coalesce(result, '{}') || jsonb_build_object('status', 'failed', 'reason', $3::text),
          idle_deadline_at = null,
          hub_action = case
            when daemon_id is null then null
@@ -7357,7 +7375,7 @@ async function timeoutWorkflowStepOnClient(
          hub_action_completed_at = null::timestamptz
      where id = $1 and status in ('spawning', 'running')
      returning *`,
-    [execution.id, observedAt, reason],
+    [execution.id, observedAt, timeout],
   );
   const updated = updatedExecution.rows[0] ?? execution;
   await client.query(
@@ -7367,7 +7385,8 @@ async function timeoutWorkflowStepOnClient(
     [step.id, reason, deadlineKind, observedAt],
   );
   if (run.status === "running") {
-    if (await retryFailedStep(client, { run, step, reason, at: observedAt })) return updated;
+    if (await retryFailedStep(client, { run, step, reason: timeout, at: observedAt }))
+      return updated;
     await client.query(
       `update trigger_runs
        set status = 'timed_out', deadline_kind = $2, failure_reason = $3, completed_at = $4,
@@ -7386,10 +7405,10 @@ async function timeoutWorkflowRunOnClient(
   run: TriggerRunRow,
   observedAt: Date,
 ): Promise<WorkflowDeadlineRecovery> {
-  const executionRows = await client.query<{ id: string }>(
+  const executionRows = await client.query<{ id: string; result: unknown }>(
     `update agent_executions
      set status = 'failed', completed_at = $2,
-         result = jsonb_build_object('status', 'failed', 'reason', 'whole_run_timeout'),
+         result = coalesce(result, '{}') || jsonb_build_object('status', 'failed', 'reason', 'whole_run_timeout'),
          idle_deadline_at = null,
          hub_action = case
            when daemon_id is null then null
@@ -7401,12 +7420,15 @@ async function timeoutWorkflowRunOnClient(
        select id from workflow_step_runs where trigger_run_id = $1
      )
        and status in ('spawning', 'running')
-     returning id`,
+     returning id, result`,
     [run.id, observedAt],
   );
   const reason =
     (await readOfflineReason(client, run.id)) ??
     (await readNoRoomReason(client, run.id)) ??
+    executionRows.rows
+      .map(({ result }) => modelFailureReason(readModelCall(result), true))
+      .find((candidate) => candidate !== undefined) ??
     "whole_run_timeout";
   await client.query(
     `update workflow_step_runs
@@ -7478,14 +7500,14 @@ async function transitionWorkflowAgentExecution(
 
 async function finishWorkflowStepAndRun(
   client: QueryHandle,
-  step: WorkflowStepRunRow,
-  run: TriggerRunRow,
+  { step, run }: { step: WorkflowStepRunRow; run: TriggerRunRow },
   input: WorkflowAgentCompletionInput,
+  reason: string | undefined,
 ): Promise<void> {
   if (isTerminalWorkflowStepStatus(step.status)) return;
 
   const completedAt = input.observedAt ?? new Date();
-  await updateFinishedWorkflowStep(client, step.id, input, completedAt);
+  await updateFinishedWorkflowStep(client, step.id, input, { reason, completedAt });
   if (input.stepStatus === "succeeded") {
     if (run.status === "running") await wakeWorkflowRun(client, step.trigger_run_id, completedAt);
     return;
@@ -7506,7 +7528,7 @@ async function finishWorkflowStepAndRun(
       [
         step.trigger_run_id,
         input.stepStatus,
-        input.failureReason ?? null,
+        reason ?? null,
         completedAt,
         input.deadlineKind ?? null,
       ],
@@ -7521,7 +7543,7 @@ async function updateFinishedWorkflowStep(
   client: QueryHandle,
   stepRunId: string,
   input: WorkflowAgentCompletionInput,
-  completedAt: Date,
+  { reason, completedAt }: { reason: string | undefined; completedAt: Date },
 ) {
   await client.query(
     `update workflow_step_runs
@@ -7532,7 +7554,7 @@ async function updateFinishedWorkflowStep(
       stepRunId,
       input.stepStatus,
       input.stepOutput !== undefined ? input.stepOutput : (input.result ?? null),
-      input.failureReason ?? null,
+      reason ?? null,
       completedAt,
       input.deadlineKind ?? null,
     ],

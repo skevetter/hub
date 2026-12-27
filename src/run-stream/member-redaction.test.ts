@@ -11,6 +11,9 @@ import {
 
 const STEP_FAILURE = "SENTINEL-STREAM-STEP-FAILURE";
 const TURN_ERROR = "SENTINEL-STREAM-TURN-ERROR";
+const MODEL_ERROR = "API Error: 401 (SENTINEL-STREAM-MODEL-ERROR)";
+const MODEL_SENTENCE =
+  "The model service refused the sign-in or API key. Sign in again on the daemon or check the API key it uses.";
 const TURN_CANCELED = "SENTINEL-STREAM-TURN-CANCELED";
 
 function browserRequest(runId: string) {
@@ -45,6 +48,7 @@ describe("run stream events by role", () => {
     const events = [
       { kind: "step_finished", data: { status: "failed", durationMs: 5, failure: STEP_FAILURE } },
       { kind: "turn_failed", data: { error: TURN_ERROR } },
+      { kind: "turn_failed", data: { error: MODEL_ERROR } },
       { kind: "turn_canceled", data: { reason: TURN_CANCELED } },
     ] as const;
     for (const { kind, data } of events) {
@@ -68,32 +72,37 @@ describe("run stream events by role", () => {
     services.push(service);
     const reader = new StreamReader(await service.handle(request, runId));
     await reader.event("step_finished");
-    await reader.event("turn_failed");
+    const unknown = await reader.event("turn_failed");
+    const model = await reader.event("turn_failed");
     await reader.event("turn_canceled");
     const { text } = reader;
     await reader.cancel();
-    return text;
+    assert.deepEqual(model.data["data"], { error: MODEL_SENTENCE });
+    return { text, turn: unknown.data["data"] };
   }
 
-  it("sends a member fixed failure sentences and a manager or key the stored text", async () => {
+  it("replaces known model errors for everyone and redacts other failures only for members", async () => {
     const run = await runWithFailures();
 
     const member = await received(browserRequest(run.id), run.id);
-    assert.doesNotMatch(member, new RegExp(`${STEP_FAILURE}|${TURN_ERROR}|${TURN_CANCELED}`, "u"));
-    assert.match(member, /"failure":"the run failed"/u);
-    assert.match(member, /"error":"the agent run failed"/u);
-    assert.match(member, /"reason":"the turn was canceled"/u);
+    assert.doesNotMatch(
+      member.text,
+      new RegExp(`${STEP_FAILURE}|${TURN_ERROR}|${TURN_CANCELED}`, "u"),
+    );
+    assert.deepEqual(member.turn, { error: "the agent run failed" });
+    assert.match(member.text, /"failure":"the run failed"/u);
+    assert.match(member.text, /"reason":"the turn was canceled"/u);
 
     const key = await received(streamRequest(run.id, harness.key), run.id);
-    assert.match(key, new RegExp(STEP_FAILURE, "u"));
-    assert.match(key, new RegExp(TURN_ERROR, "u"));
-    assert.match(key, new RegExp(TURN_CANCELED, "u"));
+    assert.deepEqual(key.turn, { error: TURN_ERROR });
+    assert.match(key.text, new RegExp(STEP_FAILURE, "u"));
+    assert.match(key.text, new RegExp(TURN_CANCELED, "u"));
 
     await runtime().query("update member set role = 'admin' where id = 'stream-member-row'");
     const admin = await received(browserRequest(run.id), run.id);
-    assert.match(admin, new RegExp(STEP_FAILURE, "u"));
-    assert.match(admin, new RegExp(TURN_ERROR, "u"));
-    assert.match(admin, new RegExp(TURN_CANCELED, "u"));
+    assert.deepEqual(admin.turn, { error: TURN_ERROR });
+    assert.match(admin.text, new RegExp(STEP_FAILURE, "u"));
+    assert.match(admin.text, new RegExp(TURN_CANCELED, "u"));
   });
 
   it("ends a stream opened by a manager once the viewer is demoted", async () => {

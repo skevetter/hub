@@ -192,8 +192,8 @@ describe("run output by role", async () => {
     }
     for (const text of [
       SENTINEL.stepEvent,
-      SENTINEL.turnEvent,
       SENTINEL.runEvent,
+      SENTINEL.turnEvent,
       SENTINEL.canceled,
     ]) {
       expect(detail).toContain(text);
@@ -226,6 +226,8 @@ describe("run output by role", async () => {
     }
     expect(events).toContain('"exitCode":2');
     expect(events).toContain("the run failed");
+    expect(events).toContain("the agent run failed");
+    expect(detail).toContain("the agent run failed");
     expect(events).toContain("the turn was canceled");
   });
 

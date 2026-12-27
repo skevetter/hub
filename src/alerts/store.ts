@@ -1,4 +1,5 @@
 import { notATestDelivery } from "../reruns/delivery.js";
+import { modelCallSentence } from "../run-timeline/model-call-failure.js";
 import type { DatabaseRuntime, QueryRow } from "../db/runtime/index.js";
 import {
   alertDestinationSchema,
@@ -113,6 +114,7 @@ interface DeliveryRow extends QueryRow {
   organization_name: string;
   destination: unknown;
   detail: string | null;
+  failure_reason: string | null;
   payload: unknown;
 }
 
@@ -133,12 +135,13 @@ function subjectOf(row: DeliveryRow): AlertSubject {
     return { kind: row.kind, summary: dailySummarySchema.parse(row.payload), ...organization };
   }
   const kind: EventKind = row.kind;
+  const detail = modelCallSentence(row.failure_reason) ?? row.detail;
   return {
     kind,
     subjectId: row.subject_id,
     name: row.name,
     ...organization,
-    ...(row.detail === null || row.detail === "" ? {} : { detail: row.detail }),
+    ...(detail === null || detail === "" ? {} : { detail }),
   };
 }
 
@@ -478,17 +481,19 @@ export class AlertRepository implements AlertStore {
          returning *)
        select c.id, c.organization_id, c.attempts, c.kind, c.subject_id, c.name, c.payload,
               org.slug as organization_slug, org.name as organization_name,
+              r.failure_reason,
               coalesce(
                 (select step.output ->> 'message' from workflow_step_runs step
                   where c.kind = 'run_needs_approval' and step.trigger_run_id = c.subject_id
                     and c.dedupe_key = 'approval:' || step.id),
-                (select run.failure_reason from trigger_runs run
-                  where c.kind = 'run_timed_out' and run.id = c.subject_id
-                    and run.failure_reason like 'daemon % was offline until the deadline')
+                case when c.kind = 'run_timed_out'
+                  and r.failure_reason like 'daemon % was offline until the deadline'
+                  then r.failure_reason end
               ) as detail,
               ${EFFECTIVE_DESTINATION} as destination
          from claimed c
          join organization org on org.id = c.organization_id
+         left join trigger_runs r on r.id = c.subject_id and c.kind in ('run_failed', 'run_timed_out')
          left join alert_settings s on s.organization_id = c.organization_id
          left join trigger_alert_settings o on o.trigger_id = c.trigger_id`,
       [now, new Date(now.getTime() + leaseMs)],
