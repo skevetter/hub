@@ -105,6 +105,38 @@ function runScript(
   });
 }
 
+describe.each(["implement-issue", "plan-approve-apply", "weekly-dependency-update"])(
+  "the %s title step",
+  (id) => {
+    it("reads the newest subject without a newline or checkout hooks", () => {
+      const repo = scene(id);
+      const subject = "fix(parser): preserve the latest value";
+      git(repo.checkout, "commit", "-q", "--allow-empty", "-m", subject);
+      const marker = path.join(repo.checkout, "hook-ran");
+      writeFileSync(
+        path.join(repo.checkout, ".git/hooks/post-checkout"),
+        `#!/bin/sh\ntouch ${marker}\n`,
+        {
+          mode: 0o755,
+        },
+      );
+      const result = runScript(id, "title", repo);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(result.stdout, subject);
+      assert.equal(existsSync(marker), false);
+    });
+
+    it("limits a long subject to 200 characters", () => {
+      const repo = scene(id);
+      const subject = "fix: " + "é".repeat(210);
+      git(repo.checkout, "commit", "-q", "--allow-empty", "-m", subject);
+      const result = runScript(id, "title", repo);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(result.stdout, Array.from(subject).slice(0, 200).join(""));
+    });
+  },
+);
+
 const PUSHING = [
   ["fix-failing-ci", /^hub\/ci-fix-10$/u],
   ["implement-issue", /^hub\/issue-7$/u],

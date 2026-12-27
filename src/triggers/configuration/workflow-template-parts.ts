@@ -82,7 +82,8 @@ skills or subagents.`;
 
 export const COMMIT = `Commit, staging the files you changed by name, with
 \`git -c commit.gpgsign=false -c user.name="Paseo Hub" -c user.email=paseo-hub@localhost commit\`.
-Do not push: a later step does that.`;
+Write a subject that says what changed, using type(scope): subject when the repository's history
+uses Conventional Commits. Do not include tracker IDs. Do not push: a later step does that.`;
 
 export const FETCH = `git -c credential.helper='!gh auth git-credential' fetch`;
 
@@ -191,11 +192,26 @@ from=$(git -C "$clean" merge-base FETCH_HEAD "$head") || refuse "the commit shar
 [ -n "$(git -C "$clean" rev-list "FETCH_HEAD..$head")" ] || from=$head`;
 
 export function draftPullRequest(
-  title: string,
   body: string,
   condition = `steps.push.outputs.output_tail != '${NOTHING_PUSHED}'`,
 ): string {
-  return `- id: pull-request
+  return `- id: title
+  if: "\${{ ${condition} }}"
+${indent(
+  [
+    script(`set -eu
+clean=$(mktemp -d)
+trap 'rm -rf "$clean"' EXIT
+git init -q --bare "$clean"
+git -C "$clean" fetch -q --no-tags "$PWD" HEAD
+subject=$(git -C "$clean" log -1 --format=%s FETCH_HEAD)
+node -e 'process.stdout.write(Array.from(process.argv[1]).slice(0, 200).join(""))' -- "$subject"
+`),
+    "max_runtime: 1m",
+  ].join("\n"),
+  2,
+)}
+- id: pull-request
   if: "\${{ ${condition} }}"
   request:
     method: POST
@@ -204,7 +220,7 @@ export function draftPullRequest(
       accept: application/vnd.github+json
       authorization: "Bearer \${{ paseo.connections.{{CONNECTION}}.token }}"
     body:
-      title: ${JSON.stringify(title)}
+      title: "\${{ steps.title.outputs.output_tail }}"
       head: "\${{ steps.push.outputs.output_tail }}"
       base: "{{BASE_BRANCH}}"
       draft: true

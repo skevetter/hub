@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
+import { parse } from "yaml";
+import { z } from "zod";
 import { mergeTriggerForm, projectTriggerForm } from "./editor.js";
 import { compileTriggerDocument } from "./index.js";
 import { TEMPLATE_GALLERY } from "./templates.js";
@@ -275,12 +277,59 @@ describe("workflow templates", () => {
     const yaml = filled(plan);
 
     const steps = [...yaml.matchAll(/^ {2}- id: (\S+)/gmu)].map((match) => match[1]);
-    assert.deepEqual(steps, ["install", "plan", "approve", "apply", "push", "pull-request"]);
+    assert.deepEqual(steps, [
+      "install",
+      "plan",
+      "approve",
+      "apply",
+      "push",
+      "title",
+      "pull-request",
+    ]);
     assert.match(yaml, /refuse "the apply step made no commit"/u);
     // No agent holds a GitHub token.
     assert.equal(yaml.match(/contents: write/gu)?.length, 1);
     compileTriggerDocument(yaml);
   });
+
+  it.each(["implement-issue", "plan-approve-apply", "weekly-dependency-update"])(
+    "%s uses the commit subject as its pull request title",
+    (id) => {
+      const template = WORKFLOW_TEMPLATES.find((candidate) => candidate.id === id);
+      assert.ok(template !== undefined);
+      for (const checkout of ["dedicated", "worktree"] as const) {
+        const yaml = filled(template, VALUES, checkout);
+        compileTriggerDocument(yaml);
+        const { steps } = z
+          .object({
+            steps: z.array(
+              z.looseObject({
+                id: z.string(),
+                if: z.string().optional(),
+                github: z.unknown().optional(),
+                request: z
+                  .object({ body: z.object({ title: z.string(), body: z.string() }) })
+                  .optional(),
+              }),
+            ),
+          })
+          .parse(parse(yaml));
+        const title = steps.find((item) => item.id === "title");
+        const pull = steps.find((item) => item.id === "pull-request");
+        assert.ok(title && pull?.request);
+        assert.equal(title.if, pull.if);
+        assert.equal(title.github, undefined);
+        assert.equal(pull.request.body.title, "${{ steps.title.outputs.output_tail }}");
+        if (id === "implement-issue") {
+          assert.match(
+            pull.request.body.body,
+            /Closes #\$\{\{ steps\.issue\.outputs\.output_tail \}\}/u,
+          );
+          assert.ok(steps.some((item) => item.id === "issue"));
+        }
+      }
+    },
+  );
 
   it("does not end a dependency update as succeeded when its checks failed", () => {
     const update = WORKFLOW_TEMPLATES.find(({ id }) => id === "weekly-dependency-update");
