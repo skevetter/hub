@@ -1,4 +1,5 @@
 import { CONDITION_FALSE_MESSAGE, CONDITION_FALSE_REASON } from "../run-timeline/failures.js";
+import { modelCallExplanation } from "../run-timeline/model-call-failure.js";
 import { runState } from "../components/app/state-label.js";
 import type { RunEvent } from "./run-events.js";
 
@@ -158,7 +159,7 @@ function stepFinishedDetail({ data, stepId }: DetailInput): string {
     stepId,
     text(data["status"]),
     typeof data["exitCode"] === "number" ? `Exit code ${String(data["exitCode"])}` : "",
-    failure,
+    modelCallExplanation(failure)?.message ?? failure,
   ]);
 }
 
@@ -175,7 +176,13 @@ const detailByKind: Record<RunEvent["kind"], (input: DetailInput) => string> = {
   turn_failed: ({ data }) => text(data["error"]),
   turn_canceled: ({ data }) => text(data["reason"]),
   step_finished: stepFinishedDetail,
-  run_finished: ({ data }) => joinDetail([finishedStatus(data["status"]), text(data["failure"])]),
+  run_finished: ({ data }) => {
+    const failure = text(data["failure"]);
+    return joinDetail([
+      finishedStatus(data["status"]),
+      modelCallExplanation(failure)?.message ?? failure,
+    ]);
+  },
   truncated: truncatedDetail,
 };
 

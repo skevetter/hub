@@ -127,6 +127,19 @@ describe("run result", () => {
     assert.deepEqual(view, { kind: "failed", reason: "x", report: "add() is wrong" });
   });
 
+  it("renders only the fixed model failure and advice when an agent echoed its error", () => {
+    const view = runResult(
+      detail([step(0, { output: { report: "private API error" } })], {
+        status: "failed",
+        failureReason: "model_authentication_failed",
+      }),
+    );
+    const html = renderToStaticMarkup(<RunResultSection view={view} />);
+    assert.match(html, /The model service refused the sign-in or API key\./u);
+    assert.match(html, /Sign in again on the daemon or check the API key it uses\./u);
+    assert.doesNotMatch(html, /private API error|model_authentication_failed/u);
+  });
+
   it("keeps a finished agent's output when Stop only interrupted a later script", () => {
     const view = runResult(
       detail(

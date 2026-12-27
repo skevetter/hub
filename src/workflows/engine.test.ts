@@ -1893,6 +1893,34 @@ run:
     );
   });
 
+  it("keeps model diagnostics on a terminal dispatch execution and out of step output", async () => {
+    const fixture = await workflowFixture({ terminalRecovery: true });
+    const output = { status: "failed", reason: "agent_interrupted" };
+    const result = { ...output, modelCall: { turnFailed: { error: "private dispatch details" } } };
+    const { handler, engine } = engineFor(fixture, [], {
+      async beforeDispatch(intent) {
+        assert.ok(intent.workflowStepRunId);
+        const execution = await fixture.database.findAgentExecutionByWorkflowStepRunId(
+          intent.workflowStepRunId,
+        );
+        assert.ok(execution);
+        await fixture.database.transitionAgentExecution(execution.id, "failed", { result });
+      },
+    });
+    await handler(fixture.trigger("repo=hub work"));
+    await engine.processAvailable();
+
+    const [run] = await fixture.database.findTriggerRunsByProviderEventReceiptId(
+      fixture.providerEventReceiptId,
+    );
+    assert.ok(run);
+    const [step] = await fixture.database.listWorkflowStepRunsForTriggerRun(run.id);
+    assert.equal(step?.status, "failed");
+    assert.deepEqual(step.output, output);
+    const execution = await fixture.database.findAgentExecutionByWorkflowStepRunId(step.id);
+    assert.deepEqual(execution?.result, result);
+  });
+
   it.each([
     { terminalStatus: "succeeded" as const, expectedRunStatus: "running" as const },
     { terminalStatus: "failed" as const, expectedRunStatus: "failed" as const },
@@ -1917,8 +1945,13 @@ run:
       assert.ok(firstExecution);
       assert.deepEqual(dispatches, ["first"]);
 
+      const output = { status: terminalStatus };
+      const result = {
+        ...output,
+        modelCall: { turnFailed: { error: "private recovery details" } },
+      };
       await fixture.database.transitionAgentExecution(firstExecution.id, terminalStatus, {
-        result: { status: terminalStatus },
+        result,
       });
 
       const restarted = engineFor(fixture, dispatches, {
@@ -1934,9 +1967,12 @@ run:
       await restarted.engine.processAvailable();
 
       assert.equal((await fixture.database.findTriggerRunById(run.id))?.status, expectedRunStatus);
-      assert.equal(
-        (await fixture.database.findWorkflowStepRunById(firstStep.id))?.status,
-        terminalStatus,
+      const finished = await fixture.database.findWorkflowStepRunById(firstStep.id);
+      assert.equal(finished?.status, terminalStatus);
+      assert.deepEqual(finished.output, output);
+      assert.deepEqual(
+        (await fixture.database.findAgentExecutionById(firstExecution.id))?.result,
+        result,
       );
       assert.deepEqual(
         dispatches,

@@ -26,7 +26,7 @@ import { CONFIGURED_EVENT, declaredTriggerEvent, declaresReusedEvent } from "./e
 import type { OrganizationTriggerStore } from "./store.js";
 import type { LaunchMachineIntent } from "../dispatcher/launch-machine-intent.js";
 import { triggerConcurrency, triggerRunFacts } from "./run-facts.js";
-import { memberTimelineData } from "../run-timeline/member-redaction.js";
+import { visibleTimelineData } from "../run-timeline/member-redaction.js";
 import { triggerStepsView, type TriggerStepsView } from "./step-view.js";
 
 import { type decodeActivityCursor, encodeActivityCursor } from "./activity-cursor.js";
@@ -115,9 +115,10 @@ export function visibleEvents(
   events: Awaited<ReturnType<Database["listRunTimelineEvents"]>>,
   forMember: boolean,
 ) {
-  return forMember
-    ? events.map((event) => ({ ...event, data: memberTimelineData(event.kind, event.data) }))
-    : events;
+  return events.map((event) => {
+    const data = visibleTimelineData(event.kind, event.data, forMember);
+    return data === event.data ? event : { ...event, data };
+  });
 }
 
 export function timelinePageView(

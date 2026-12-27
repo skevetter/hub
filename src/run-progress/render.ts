@@ -1,6 +1,7 @@
 import type { AcceptedTriggerRunRecord, WorkflowStepRunRecord } from "../db/types.js";
 import { TOOL_CATEGORIES } from "../run-timeline/categories.js";
 import { failurePhrase } from "../run-timeline/failures.js";
+import { modelCallSentence } from "../run-timeline/model-call-failure.js";
 import type { ProgressProviderName, RunTimelineEvent } from "../run-timeline/store.js";
 
 export interface ProgressRenderInput {
@@ -108,9 +109,12 @@ function runningLines(
 function terminalTitle(run: AcceptedTriggerRunRecord, elapsed: string, value: FormatValue): string {
   if (run.status === "succeeded") return `Paseo run: Succeeded in ${value(elapsed)}`;
   if (run.status === "canceled") return `Paseo run: stopped by a person after ${value(elapsed)}.`;
-  const failure = failurePhrase(run.failureReason, run.status);
   const status = run.status === "timed_out" ? "Timed out" : "Failed";
-  return `Paseo run: ${value(status)} in ${value(elapsed)}: ${value(failure.phrase)} (${value(failure.code)}).`;
+  const prefix = `Paseo run: ${value(status)} in ${value(elapsed)}`;
+  const model = modelCallSentence(run.failureReason);
+  if (model !== undefined) return `${prefix}. ${model}`;
+  const failure = failurePhrase(run.failureReason, run.status);
+  return `${prefix}: ${value(failure.phrase)} (${value(failure.code)}).`;
 }
 
 function terminalLines(
