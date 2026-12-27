@@ -490,9 +490,6 @@
     "src/triggers/activity-paging.route.test.tsx": {
       "typescript(no-non-null-assertion)": 1
     },
-    "src/triggers/configuration/editor-steps.ts": {
-      "eslint(max-lines)": 1
-    },
     "src/triggers/configuration/legacy-migration.matrix.test.ts": {
       "typescript(no-non-null-assertion)": 5
     },

@@ -18,7 +18,8 @@ import {
   stepListEditError,
   type TriggerFormValue,
 } from "./configuration/editor.js";
-import { retries, type StepListChange } from "./configuration/editor-steps.js";
+import { retries } from "./configuration/editor-steps.js";
+import type { StepListChange } from "./configuration/editor-step-list.js";
 import { MAX_TRIGGER_STEPS } from "./configuration/schema.js";
 import { EditorPart } from "./editor-part.js";
 import {

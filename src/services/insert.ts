@@ -1,5 +1,5 @@
 import { isMap, isSeq, parseDocument, type Document } from "yaml";
-import { convertRunToSteps } from "../triggers/configuration/editor-steps.js";
+import { convertRunToSteps } from "../triggers/configuration/editor-step-yaml.js";
 import { writeKeepingSpacing } from "../triggers/configuration/yaml-spacing.js";
 import { actionRequest, authHeaders, type ServiceDefinition } from "./catalog.js";
 

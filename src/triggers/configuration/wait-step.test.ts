@@ -6,7 +6,7 @@ import {
   triggerFormErrors,
   type TriggerFormValue,
 } from "./editor.js";
-import { changeWaitKind } from "./editor-steps.js";
+import { changeWaitKind } from "./editor-step-list.js";
 import { compileTriggerDocument } from "./index.js";
 
 function document(steps: string, root = ""): string {

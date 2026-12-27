@@ -6,7 +6,7 @@ import { Section } from "../../components/app/section.js";
 import { Steps } from "../../components/app/steps.js";
 import { EditorPart } from "../editor-part.js";
 import { sharedYamlField, type TriggerFormValue } from "../configuration/editor.js";
-import { isShorthandSteps } from "../configuration/editor-steps.js";
+import { isShorthandSteps } from "../configuration/editor-step-yaml.js";
 import {
   StepBody,
   StepCard,
