@@ -17,6 +17,8 @@ const githubStatusSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("disconnected") }),
   z.object({
     status: z.enum(["connected", "suspended"]),
+    /** Events Hub missed and asked GitHub for again, in the last day. */
+    recovery: z.object({ recovered: z.number(), failed: z.number(), at: z.string() }).optional(),
   }),
 ]);
 const discordStatusSchema = z.discriminatedUnion("status", [

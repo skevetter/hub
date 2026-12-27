@@ -96,6 +96,14 @@ interface TokenRestrictions {
   permissions: Readonly<Record<string, GitHubAppPermissionLevel>>;
 }
 
+/** The short-lived token which speaks as the App itself rather than one of its installations. */
+export function signGitHubAppJwt(appId: string, privateKey: string, nowMs = Date.now()): string {
+  const nowSeconds = Math.floor(nowMs / 1000);
+  return jwt.sign({ iat: nowSeconds - 60, exp: nowSeconds + 10 * 60, iss: appId }, privateKey, {
+    algorithm: "RS256",
+  });
+}
+
 class GitHubAppClient {
   private readonly installationTokenCache = new Map<number, InstallationTokenCacheEntry>();
   private readonly appBotIdentityCache = new Map<string, Promise<GitHubAppBotIdentity>>();
@@ -285,19 +293,7 @@ class GitHubAppClient {
   }
 
   private async createAppJwt(): Promise<string> {
-    const nowSeconds = Math.floor(this.now() / 1000);
-
-    return jwt.sign(
-      {
-        iat: nowSeconds - 60,
-        exp: nowSeconds + 10 * 60,
-        iss: this.options.appId,
-      },
-      this.options.privateKey,
-      {
-        algorithm: "RS256",
-      },
-    );
+    return signGitHubAppJwt(this.options.appId, this.options.privateKey, this.now());
   }
 }
 
